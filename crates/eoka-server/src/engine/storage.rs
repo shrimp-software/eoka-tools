@@ -15,6 +15,10 @@ impl Engine {
                 secure: c.secure,
                 same_site: c.same_site,
                 expires: c.expires,
+                partition_key: c.partition_key.map(|key| eoka_protocol::CookiePartition {
+                    top_level_site: key.top_level_site,
+                    has_cross_site_ancestor: key.has_cross_site_ancestor,
+                }),
             })
             .collect();
         Ok(typed(cookies))

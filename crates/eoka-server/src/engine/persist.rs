@@ -28,6 +28,8 @@ pub struct SavedCookie {
     pub http_only: bool,
     pub secure: bool,
     pub same_site: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_key: Option<eoka::CookiePartitionKey>,
 }
 
 impl From<eoka::SessionCookie> for SavedCookie {
@@ -41,6 +43,7 @@ impl From<eoka::SessionCookie> for SavedCookie {
             http_only: c.http_only,
             secure: c.secure,
             same_site: c.same_site,
+            partition_key: c.partition_key,
         }
     }
 }
@@ -60,7 +63,7 @@ impl SavedCookie {
             } else {
                 None
             },
-            ..Default::default()
+            partition_key: self.partition_key.clone(),
         }
     }
 }
@@ -253,6 +256,7 @@ mod tests {
                 http_only: false,
                 secure: false,
                 same_site: None,
+                partition_key: None,
             }],
             local_storage: HashMap::new(),
             session_storage: HashMap::new(),
@@ -331,5 +335,43 @@ mod tests {
         assert_eq!(state.session_storage["key"], "value");
         assert_eq!(state.user_agent, "Mozilla/5.0");
         assert!(state.saved_at.is_empty());
+        assert!(state.cookies[0].partition_key.is_none());
+    }
+
+    #[test]
+    fn saved_cookie_keeps_chips_partition_key() {
+        let partitioned = eoka::SessionCookie {
+            secure: true,
+            same_site: Some("None".into()),
+            partition_key: Some(eoka::CookiePartitionKey {
+                top_level_site: "https://top.test".into(),
+                has_cross_site_ancestor: true,
+            }),
+            ..cookie("chips", "1", "embed.test")
+        };
+        let saved = SavedCookie::from(partitioned);
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(
+            json["partition_key"],
+            json!({"top_level_site": "https://top.test", "has_cross_site_ancestor": true})
+        );
+        let loaded: SavedCookie = serde_json::from_value(json).unwrap();
+        let restored = loaded.to_session_cookie();
+        assert_eq!(
+            restored.partition_key,
+            Some(eoka::CookiePartitionKey {
+                top_level_site: "https://top.test".into(),
+                has_cross_site_ancestor: true,
+            })
+        );
+
+        let plain = SavedCookie::from(cookie("plain", "1", "app.test"));
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("partition_key").is_none());
+        assert!(serde_json::from_value::<SavedCookie>(json)
+            .unwrap()
+            .to_session_cookie()
+            .partition_key
+            .is_none());
     }
 }

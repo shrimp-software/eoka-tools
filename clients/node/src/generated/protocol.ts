@@ -46,7 +46,8 @@ export type Artifact__ArtifactContainer = ("mp4" & string);
 export type ArtifactContainer = ("mp4" & string);
 
 export type BrowserState = { "cookies": Array<BrowserState__SessionCookie>; "localStorage"?: Record<string, string>; "sessionStorage"?: Record<string, string>; "url": string; "userAgent": string; [key: string]: unknown; };
-export type BrowserState__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
+export type BrowserState__CookiePartitionKey = { "has_cross_site_ancestor"?: boolean; "top_level_site": string; [key: string]: unknown; };
+export type BrowserState__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "partition_key"?: (BrowserState__CookiePartitionKey | null); "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
 
 export type CdpErrorDetail = { "code"?: (number | null); "message": string; "method"?: (string | null); [key: string]: unknown; };
 
@@ -339,7 +340,8 @@ export type MethodContentResult = string;
 export type MethodCookiesParams = { "pageId": string; };
 
 export type MethodCookiesResult = Array<MethodCookiesResult__Cookie>;
-export type MethodCookiesResult__Cookie = { "domain": string; "expires"?: (number | null); "httpOnly": boolean; "name": string; "path": string; "sameSite"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
+export type MethodCookiesResult__Cookie = { "domain": string; "expires"?: (number | null); "httpOnly": boolean; "name": string; "partitionKey"?: (MethodCookiesResult__CookiePartition | null); "path": string; "sameSite"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
+export type MethodCookiesResult__CookiePartition = { "hasCrossSiteAncestor"?: boolean; "topLevelSite": string; [key: string]: unknown; };
 
 export type MethodDeleteCookieParams = { "domain"?: (string | null); "name": string; "pageId": string; [key: string]: unknown; };
 
@@ -749,11 +751,13 @@ export type MethodPageCaptureStateParams = { "pageId": string; [key: string]: un
 
 export type MethodPageCaptureStateResult = { "state": MethodPageCaptureStateResult__BrowserState; [key: string]: unknown; };
 export type MethodPageCaptureStateResult__BrowserState = { "cookies": Array<MethodPageCaptureStateResult__SessionCookie>; "localStorage"?: Record<string, string>; "sessionStorage"?: Record<string, string>; "url": string; "userAgent": string; [key: string]: unknown; };
-export type MethodPageCaptureStateResult__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
+export type MethodPageCaptureStateResult__CookiePartitionKey = { "has_cross_site_ancestor"?: boolean; "top_level_site": string; [key: string]: unknown; };
+export type MethodPageCaptureStateResult__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "partition_key"?: (MethodPageCaptureStateResult__CookiePartitionKey | null); "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
 
 export type MethodPageRestoreStateParams = { "pageId": string; "state": MethodPageRestoreStateParams__BrowserState; [key: string]: unknown; };
 export type MethodPageRestoreStateParams__BrowserState = { "cookies": Array<MethodPageRestoreStateParams__SessionCookie>; "localStorage"?: Record<string, string>; "sessionStorage"?: Record<string, string>; "url": string; "userAgent": string; [key: string]: unknown; };
-export type MethodPageRestoreStateParams__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
+export type MethodPageRestoreStateParams__CookiePartitionKey = { "has_cross_site_ancestor"?: boolean; "top_level_site": string; [key: string]: unknown; };
+export type MethodPageRestoreStateParams__SessionCookie = { "domain": string; "expires"?: (number | null); "http_only": boolean; "name": string; "partition_key"?: (MethodPageRestoreStateParams__CookiePartitionKey | null); "path": string; "same_site"?: (string | null); "secure": boolean; "value": string; [key: string]: unknown; };
 
 export type MethodPageRestoreStateResult = Record<string, never>;
 
