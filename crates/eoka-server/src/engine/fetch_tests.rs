@@ -72,7 +72,7 @@ impl PausePeer {
             }
         });
         let transport = Arc::new(
-            eoka::cdp::Transport::connect_with_options(&url, Duration::from_secs(30), true, true)
+            eoka::cdp::Transport::connect_with_options(&url, Duration::from_secs(30), true)
                 .await
                 .unwrap(),
         );

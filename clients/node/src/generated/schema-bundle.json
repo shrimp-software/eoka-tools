@@ -552,7 +552,7 @@
               },
               "timeout_ms": {
                 "default": 30000,
-                "description": "Total action deadline in milliseconds, including queueing, from 1 to\n86400000 (24 hours).",
+                "description": "Total action deadline in milliseconds, including queueing, from 1 to 86400000 (24 hours).",
                 "format": "uint64",
                 "maximum": 9007199254740991,
                 "minimum": 0,
@@ -22931,7 +22931,7 @@
         },
         "timeout_ms": {
           "default": 30000,
-          "description": "Total action deadline in milliseconds, including queueing, from 1 to\n86400000 (24 hours).",
+          "description": "Total action deadline in milliseconds, including queueing, from 1 to 86400000 (24 hours).",
           "format": "uint64",
           "maximum": 9007199254740991,
           "minimum": 0,

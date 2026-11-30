@@ -47,9 +47,7 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
             config.viewport_height = height;
         }
         if let Some(proxy) = proxy {
-            config.proxy = Some(proxy.server);
-            config.proxy_username = proxy.username;
-            config.proxy_password = proxy.password;
+            config.proxy = Some(proxy.into());
             config.cdp_timeout = std::time::Duration::from_secs(90);
         }
     })

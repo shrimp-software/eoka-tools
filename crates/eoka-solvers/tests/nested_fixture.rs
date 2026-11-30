@@ -20,7 +20,7 @@ async fn nested_local_slider_and_block_notice() {
             c.extra_args.extend([
                 "--host-resolver-rules=MAP * 127.0.0.1".into(),
                 "--no-proxy-server".into(),
-                "--disable-features=AutomationControlled,EnableAutomation".into(),
+                "--disable-features=AutomationControlled".into(),
                 "--site-per-process".into(),
             ])
         })
@@ -97,7 +97,7 @@ async fn adversarial_fixture(mode: &str) {
         c.extra_args.extend([
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
-            "--disable-features=AutomationControlled,EnableAutomation".into(),
+            "--disable-features=AutomationControlled".into(),
             "--site-per-process".into(),
         ])
     })

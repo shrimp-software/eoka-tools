@@ -72,19 +72,19 @@ impl BrowserState {
             .transpose()?;
 
         let mut proxy_forwarder = None;
-        let (proxy, proxy_username, proxy_password) = match proxy {
-            Some(proxy) => match (proxy.username, proxy.password) {
+        let proxy: Option<eoka::Proxy> = match proxy {
+            Some(proxy) => match (&proxy.username, &proxy.password) {
                 (Some(username), Some(password)) if proxy.server.starts_with("http://") => {
-                    let forwarder = ProxyForwarder::start(&proxy.server, &username, &password)
+                    let forwarder = ProxyForwarder::start(&proxy.server, username, password)
                         .await
                         .map_err(|error| eoka::Error::launch(error.to_string()))?;
                     let server = forwarder.server().to_owned();
                     proxy_forwarder = Some(forwarder);
-                    (Some(server), None, None)
+                    Some(eoka::Proxy::new(server))
                 }
-                (username, password) => (Some(proxy.server), username, password),
+                _ => Some(proxy.into()),
             },
-            None => (None, None, None),
+            None => None,
         };
 
         let cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
@@ -127,12 +127,13 @@ impl BrowserState {
             headless,
             patch_binary: patch_binary && !no_stealth,
             proxy,
-            proxy_username,
-            proxy_password,
             cdp_timeout,
             extra_args,
-            live_session: no_stealth,
-            filter_cdp: !no_stealth,
+            mode: if no_stealth {
+                eoka::Mode::Plain
+            } else {
+                eoka::Mode::Stealth
+            },
             user_data_dir,
             geo_align: geo_align && !no_stealth,
             sandbox,

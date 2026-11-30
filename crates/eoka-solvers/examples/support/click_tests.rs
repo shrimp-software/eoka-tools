@@ -55,7 +55,7 @@ async fn nested_clicks_reject_ancestor_overlays() {
             ]);
             if isolated {
                 config.extra_args.extend([
-                    "--disable-features=AutomationControlled,EnableAutomation".into(),
+                    "--disable-features=AutomationControlled".into(),
                     "--site-per-process".into(),
                 ]);
             }
