@@ -3,8 +3,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use eoka::cdp::transport::CdpMessage;
-use eoka::cdp::Transport;
+use eoka::cdp::{CdpMessage, Transport};
 use eoka::Page;
 use eoka_protocol::{ActionStatus, ErrorContext, ErrorDetail, Response};
 use serde_json::{json, Value};
@@ -377,9 +376,14 @@ fn watcher(page: &Page) -> Arc<Watcher> {
     watcher
 }
 
-async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiver<CdpMessage>) {
+async fn follow(
+    key: usize,
+    watcher: Arc<Watcher>,
+    mut events: broadcast::Receiver<Arc<CdpMessage>>,
+) {
     loop {
-        match events.recv().await {
+        let message = events.recv().await;
+        match message.as_deref() {
             Ok(CdpMessage::Event {
                 method,
                 params,
@@ -388,12 +392,10 @@ async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiv
                 if !(method.starts_with("Page.") || method == "Target.detachedFromTarget") {
                     continue;
                 }
-                let changed = watcher.sessions().apply(
-                    session_id.as_deref(),
-                    &method,
-                    &params,
-                    Instant::now(),
-                );
+                let changed =
+                    watcher
+                        .sessions()
+                        .apply(session_id.as_deref(), method, params, Instant::now());
                 if changed {
                     watcher.bump();
                 }

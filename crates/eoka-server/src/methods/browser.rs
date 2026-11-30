@@ -33,7 +33,8 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
         config.chrome_path = params.executable_path;
         config.runtime_dir = params.runtime_dir;
         config.sandbox = params.sandbox;
-        config.aggressive_cdp_evasion = params.aggressive_cdp_evasion;
+        // eoka 0.11 removed aggressive CDP evasion; the wire field is accepted and ignored.
+        let _ = params.aggressive_cdp_evasion;
         config.geo_align = params.geo_align;
         if !params.extra_args.is_empty() {
             config.extra_args = params.extra_args;
@@ -49,7 +50,7 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
             config.proxy = Some(proxy.server);
             config.proxy_username = proxy.username;
             config.proxy_password = proxy.password;
-            config.cdp_timeout = 90;
+            config.cdp_timeout = std::time::Duration::from_secs(90);
         }
     })
     .await?;
@@ -177,7 +178,7 @@ async fn navigate_opened_page(page: &eoka::Page, url: &str) -> Result<(), Server
     match navigation {
         Ok(result) => {
             if let Some(error) = result["errorText"].as_str() {
-                return Err(eoka::Error::Navigation(error.to_owned()).into());
+                return Err(eoka::Error::coded(eoka::ErrorCode::NavigationFailed, error).into());
             }
             tokio::time::sleep(OPENED_PAGE_SETTLE).await;
             Ok(())

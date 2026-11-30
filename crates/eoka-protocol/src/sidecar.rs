@@ -382,14 +382,28 @@ impl From<eoka::Error> for ServerError {
             eoka::Error::ElementNotVisible { .. } => {
                 Self::new(ErrorCode::ElementNotVisible, message)
             }
-            eoka::Error::Timeout(_) => Self::new(ErrorCode::Timeout, message),
+            eoka::Error::Coded { code, message: _ } => match code {
+                eoka::ErrorCode::Timeout => Self::new(ErrorCode::Timeout, message),
+                eoka::ErrorCode::InvalidArgument => Self::new(ErrorCode::InvalidParams, message),
+                // Formerly Error::Launch/Navigation/InputState/Decode.
+                eoka::ErrorCode::LaunchFailed
+                | eoka::ErrorCode::NavigationFailed
+                | eoka::ErrorCode::InputState
+                | eoka::ErrorCode::DecodeFailed => Self::internal(message),
+                // Formerly Error::Cdp messages with a "code:" prefix.
+                _ => Self::new(ErrorCode::Cdp, message.clone()).with_data(ErrorData {
+                    cdp: Some(CdpErrorDetail {
+                        method: None,
+                        code: None,
+                        message,
+                    }),
+                    ..Default::default()
+                }),
+            },
             eoka::Error::EvaluationTooLarge { .. } => {
                 Self::new(ErrorCode::MessageTooLarge, message)
             }
             eoka::Error::RetryExhausted { .. } => Self::new(ErrorCode::RetryExhausted, message),
-            eoka::Error::InvalidScreenshotOptions(_) => {
-                Self::new(ErrorCode::InvalidParams, message)
-            }
             _ => Self::internal(message),
         }
     }

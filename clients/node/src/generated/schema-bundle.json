@@ -552,7 +552,7 @@
               },
               "timeout_ms": {
                 "default": 30000,
-                "description": "Total action deadline in milliseconds, including queueing.",
+                "description": "Total action deadline in milliseconds, including queueing, from 1 to\n86400000 (24 hours).",
                 "format": "uint64",
                 "maximum": 9007199254740991,
                 "minimum": 0,
@@ -849,6 +849,11 @@
               {
                 "const": "bulk",
                 "description": "Insert the whole string in one native input event.",
+                "type": "string"
+              },
+              {
+                "const": "human",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
                 "type": "string"
               }
             ]
@@ -2139,6 +2144,11 @@
               {
                 "const": "bulk",
                 "description": "Insert the whole string in one native input event.",
+                "type": "string"
+              },
+              {
+                "const": "human",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
                 "type": "string"
               }
             ]
@@ -8592,6 +8602,11 @@
               {
                 "const": "bulk",
                 "description": "Insert the whole string in one native input event.",
+                "type": "string"
+              },
+              {
+                "const": "human",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
                 "type": "string"
               }
             ]
@@ -21855,6 +21870,11 @@
               "const": "bulk",
               "description": "Insert the whole string in one native input event.",
               "type": "string"
+            },
+            {
+              "const": "human",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+              "type": "string"
             }
           ]
         },
@@ -22911,7 +22931,7 @@
         },
         "timeout_ms": {
           "default": 30000,
-          "description": "Total action deadline in milliseconds, including queueing.",
+          "description": "Total action deadline in milliseconds, including queueing, from 1 to\n86400000 (24 hours).",
           "format": "uint64",
           "maximum": 9007199254740991,
           "minimum": 0,
@@ -23094,6 +23114,11 @@
             {
               "const": "bulk",
               "description": "Insert the whole string in one native input event.",
+              "type": "string"
+            },
+            {
+              "const": "human",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
               "type": "string"
             }
           ]
@@ -25663,6 +25688,11 @@
         {
           "const": "bulk",
           "description": "Insert the whole string in one native input event.",
+          "type": "string"
+        },
+        {
+          "const": "human",
+          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
           "type": "string"
         }
       ],

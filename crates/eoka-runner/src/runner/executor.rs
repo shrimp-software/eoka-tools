@@ -11,6 +11,7 @@ use eoka_email::{
 };
 use regex::Regex;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tracing::{debug, info};
 
 impl From<&ImapConfigAction> for ImapConfig {
@@ -99,22 +100,27 @@ pub async fn execute_with_context(
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
-            page.wait(a.ms).await;
+            page.wait(Duration::from_millis(a.ms)).await;
         }
         Action::WaitForNetworkIdle(a) => {
             debug!(
                 "wait_for_network_idle: idle={}ms, timeout={}ms",
                 a.idle_ms, a.timeout_ms
             );
-            page.wait_for_network_idle(a.idle_ms, a.timeout_ms).await?;
+            page.wait_for_network_idle(
+                Duration::from_millis(a.idle_ms),
+                Duration::from_millis(a.timeout_ms),
+            )
+            .await?;
         }
         Action::WaitForText(a) => {
             debug!("wait_for_text: '{}'", a.text);
-            page.wait_for_text(&a.text, a.timeout_ms).await?;
+            page.wait_for_text(&a.text, Duration::from_millis(a.timeout_ms))
+                .await?;
         }
         Action::WaitForUrl(a) => {
             debug!("wait_for_url: contains '{}'", a.contains);
-            page.wait_for_url_contains(&a.contains, a.timeout_ms)
+            page.wait_for_url_contains(&a.contains, Duration::from_millis(a.timeout_ms))
                 .await?;
         }
         Action::WaitForEmail(a) => {
@@ -174,15 +180,18 @@ pub async fn execute_with_context(
         }
         Action::WaitFor(a) => {
             debug!("wait_for: {}", a.selector);
-            page.wait_for(&a.selector, a.timeout_ms).await?;
+            page.wait_for(&a.selector, Duration::from_millis(a.timeout_ms))
+                .await?;
         }
         Action::WaitForVisible(a) => {
             debug!("wait_for_visible: {}", a.selector);
-            page.wait_for_visible(&a.selector, a.timeout_ms).await?;
+            page.wait_for_visible(&a.selector, Duration::from_millis(a.timeout_ms))
+                .await?;
         }
         Action::WaitForHidden(a) => {
             debug!("wait_for_hidden: {}", a.selector);
-            page.wait_for_hidden(&a.selector, a.timeout_ms).await?;
+            page.wait_for_hidden(&a.selector, Duration::from_millis(a.timeout_ms))
+                .await?;
         }
         Action::IfTextExists(a) => {
             let text = page.text().await?;

@@ -114,12 +114,12 @@ pub fn resolve_cdp_spec(spec: &str) -> Result<String, String> {
             spec
         )
     })?;
-    eoka::cdp::discover::discover_browser_ws("127.0.0.1", port)
+    eoka::cdp::discover_browser_ws("127.0.0.1", port)
         .map_err(|e| format!("Failed to discover Chrome on 127.0.0.1:{}: {}", port, e))
 }
 
 pub fn auto_connect() -> Result<(u16, String), String> {
-    eoka::cdp::discover::auto_connect(9222, 9229)
+    eoka::cdp::auto_connect(9222, 9229)
         .ok_or_else(|| "No running Chrome found on ports 9222-9229".to_string())
 }
 

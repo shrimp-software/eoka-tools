@@ -267,7 +267,7 @@ fn a_pointer_action_on_a_page_that_runs_no_frames_says_so() {
     );
     let message = record["error"]["message"].as_str().unwrap();
     assert!(
-        message.starts_with("Timeout: Action deadline exceeded during preparation"),
+        message.starts_with("timeout: Action deadline exceeded during preparation"),
         "{message}"
     );
     assert!(message.contains("the tab is hidden"), "{message}");

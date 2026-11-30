@@ -67,7 +67,7 @@ impl BrowserState {
 
         let proxy = proxy
             .map(|value| {
-                crate::proxy::parse(&value).map_err(|error| eoka::Error::Launch(error.to_string()))
+                crate::proxy::parse(&value).map_err(|error| eoka::Error::launch(error.to_string()))
             })
             .transpose()?;
 
@@ -77,7 +77,7 @@ impl BrowserState {
                 (Some(username), Some(password)) if proxy.server.starts_with("http://") => {
                     let forwarder = ProxyForwarder::start(&proxy.server, &username, &password)
                         .await
-                        .map_err(|error| eoka::Error::Launch(error.to_string()))?;
+                        .map_err(|error| eoka::Error::launch(error.to_string()))?;
                     let server = forwarder.server().to_owned();
                     proxy_forwarder = Some(forwarder);
                     (Some(server), None, None)
@@ -87,7 +87,7 @@ impl BrowserState {
             None => (None, None, None),
         };
 
-        let cdp_timeout = if proxy.is_some() { 90 } else { 30 };
+        let cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
 
         let extra_args: Vec<String> = std::env::var(eoka_protocol::env::CHROME_ARGS)
             .unwrap_or_default()
@@ -118,7 +118,7 @@ impl BrowserState {
             "[eoka] launching browser (headless={}, stealth={}, cdp_timeout={}s, proxy={}, profile_clone={})",
             headless,
             !no_stealth,
-            cdp_timeout,
+            cdp_timeout.as_secs(),
             proxy.is_some(),
             copy_profile_from.is_some()
         );
@@ -285,8 +285,8 @@ impl BrowserState {
                     release_error.get_or_insert(error);
                 }
                 Err(_) if adopted => {
-                    release_error.get_or_insert(eoka::Error::Timeout(
-                        "Held input was not released within 2 s".into(),
+                    release_error.get_or_insert(eoka::Error::timeout(
+                        "Held input was not released within 2 s",
                     ));
                 }
                 Err(_) => {}

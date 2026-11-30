@@ -247,7 +247,7 @@ fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
             let error = &record["result"]["error"];
             assert_eq!(
                 error["message"],
-                "Timeout: Action deadline exceeded during preparation: target not found",
+                "timeout: Action deadline exceeded during preparation: target not found",
                 "{value:?}: {record}"
             );
             assert_eq!(error["code"], "action_timeout", "{record}");

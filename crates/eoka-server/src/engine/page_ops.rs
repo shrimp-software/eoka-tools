@@ -299,8 +299,9 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
         return Ok(Response::ok_text(format!("Waited {ms}ms")));
     }
     let timeout = args.timeout.unwrap_or(10_000);
+    let timeout_duration = Duration::from_millis(timeout);
     if let Some(expect) = args.expect.as_ref() {
-        page.wait_for_expectation(expect, timeout).await?;
+        page.wait_for_expectation(expect, timeout_duration).await?;
         return Ok(Response::ok_text("Readiness condition satisfied"));
     }
     if let Some(text) = args.text.as_deref() {
@@ -314,7 +315,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
         return Ok(Response::ok_text(format!("Text \"{text}\" appeared")));
     }
     if let Some(url) = args.url.as_deref() {
-        page.wait_for_url_contains(url, timeout).await?;
+        page.wait_for_url_contains(url, timeout_duration).await?;
         return Ok(Response::ok_text(format!("URL matched \"{url}\"")));
     }
     if let Some(selector) = args.selector.as_deref() {
@@ -353,8 +354,11 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
         return Ok(Response::ok_text(format!("\"{selector}\" is {outcome}")));
     }
     if args.network_idle.is_some() || args.load.is_some() {
-        page.wait_for_network_idle(args.network_idle.unwrap_or(500), timeout)
-            .await?;
+        page.wait_for_network_idle(
+            Duration::from_millis(args.network_idle.unwrap_or(500)),
+            timeout_duration,
+        )
+        .await?;
         return Ok(Response::ok_text("Network idle"));
     }
     Err(ServerError::invalid_params(
@@ -368,7 +372,7 @@ async fn across_navigations<T, Fut, Recovered>(
     timeout: u64,
     missed: impl FnOnce() -> String,
     recover: impl Fn() -> Recovered,
-    wait: impl Fn(u64) -> Fut,
+    wait: impl Fn(Duration) -> Fut,
 ) -> eoka::Result<T>
 where
     Fut: Future<Output = eoka::Result<T>>,
@@ -378,14 +382,17 @@ where
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
-            return Err(eoka::Error::Timeout(missed()));
+            return Err(eoka::Error::timeout(missed()));
         }
-        match wait(left.as_millis() as u64).await {
+        match wait(left).await {
             Err(error) if navigated(&error) => {
                 tokio::time::sleep(NAVIGATION_RETRY).await;
                 recover().await;
             }
-            Err(eoka::Error::Timeout(_)) => return Err(eoka::Error::Timeout(missed())),
+            Err(eoka::Error::Coded {
+                code: eoka::ErrorCode::Timeout,
+                ..
+            }) => return Err(eoka::Error::timeout(missed())),
             result => return result,
         }
     }
@@ -470,7 +477,7 @@ mod tests {
         .unwrap_err();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(
-            matches!(&error, eoka::Error::Timeout(message) if message == "Element 'h1' not found within 300ms"),
+            matches!(&error, eoka::Error::Coded { code: eoka::ErrorCode::Timeout, message } if message == "Element 'h1' not found within 300ms"),
             "{error}"
         );
 

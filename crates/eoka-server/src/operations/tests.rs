@@ -155,7 +155,7 @@ fn fuses_with_a_word(message: &str) -> bool {
 
 #[test]
 fn redaction_never_rewrites_the_inside_of_a_word() {
-    let prose = "Timeout: Action deadline exceeded during preparation: target not found";
+    let prose = "timeout: Action deadline exceeded during preparation: target not found";
     for value in ["x", "e", "ex", "ded", "prep", "o", " ", ": ", "t n"] {
         let message = redact(prose, &sensitive(value));
         assert!(message.contains("exceeded"), "{value:?}: {message}");
@@ -213,9 +213,9 @@ fn redaction_still_removes_an_echoed_value() {
 
 fn deadline(context: &str) -> Error {
     Error::Action {
-        code: "action_timeout".into(),
+        code: eoka::ErrorCode::ActionTimeout,
         receipt: Box::new(receipt(DispatchState::NotSent)),
-        source: Box::new(Error::Timeout(format!(
+        source: Box::new(Error::timeout(format!(
             "Action deadline exceeded during {context}"
         ))),
     }
@@ -224,7 +224,7 @@ fn deadline(context: &str) -> Error {
 #[test]
 fn a_stored_diagnostic_keeps_its_wording_for_every_single_character_value() {
     let id = "6e8b0670-a457-4ce1-8d21-f1e4cf8c8e9b";
-    let expected = "Timeout: Action deadline exceeded during preparation: target not found";
+    let expected = "timeout: Action deadline exceeded during preparation: target not found";
     let error = deadline("preparation: target not found");
     for value in ('a'..='z')
         .chain('A'..='Z')
@@ -255,7 +255,7 @@ fn the_failure_phase_is_read_before_the_value_is_removed() {
         let stored = diagnostic(&deadline(context), &sensitive(context), id);
         assert_eq!(
             stored.message,
-            "Timeout: Action deadline exceeded during [redacted]"
+            "timeout: Action deadline exceeded during [redacted]"
         );
         assert_eq!(stored.context.unwrap().phase.as_deref(), Some(phase));
     }
@@ -304,10 +304,10 @@ fn receipt(dispatch: DispatchState) -> ActionReceipt {
 
 fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {
     Some(Err(Error::Action {
-        code: "action_timeout".into(),
+        code: eoka::ErrorCode::ActionTimeout,
         receipt: Box::new(receipt(dispatch)),
-        source: Box::new(Error::Timeout(
-            "Action deadline exceeded during preparation".into(),
+        source: Box::new(Error::timeout(
+            "Action deadline exceeded during preparation",
         )),
     }))
 }
@@ -331,7 +331,7 @@ fn only_a_navigation_whose_command_never_returned_is_abandoned() {
         true
     ));
     assert!(!navigation_unanswered(
-        &Some(Err(Error::Timeout("unrelated".into()))),
+        &Some(Err(Error::timeout("unrelated"))),
         true
     ));
     assert!(navigation_unanswered(&None, true));
@@ -553,7 +553,7 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     let hidden = without_frames(stored.clone(), "double_click", Some(Unpainted::Hidden));
     assert_eq!(
         hidden.message,
-        "Timeout: Action deadline exceeded during preparation: the tab is hidden \
+        "timeout: Action deadline exceeded during preparation: the tab is hidden \
          (document.visibilityState is hidden) and ran no animation frame, and a double click \
          waits two frames to confirm its target has stopped moving"
     );
