@@ -10,10 +10,10 @@
 {"method":"exists","params":{"pageId":"<page>","selector":"h1"},"reply":{"result":{"exists":true}}}
 {"method":"exists","params":{"pageId":"<page>","selector":"#missing"},"reply":{"result":{"exists":false}}}
 {"method":"wait","params":{"pageId":"<page>","selector":"h1","state":"attached","timeout":2000},"reply":{"result":"\"h1\" is attached"}}
-{"method":"wait","params":{"pageId":"<page>","selector":"#missing","state":"attached","timeout":300},"reply":{"error":{"code":"Timeout","message":"Timeout: Element '#missing' not found within 300ms"}}}
+{"method":"wait","params":{"pageId":"<page>","selector":"#missing","state":"attached","timeout":300},"reply":{"error":{"code":"Timeout","message":"timeout: Element '#missing' not found within 300ms"}}}
 {"method":"wait","params":{"pageId":"<page>","selector":"h1","state":"visible","timeout":2000},"reply":{"result":"\"h1\" is visible"}}
 {"method":"wait","params":{"pageId":"<page>","text":"Heading","timeout":2000},"reply":{"result":"Text \"Heading\" appeared"}}
-{"method":"wait","params":{"pageId":"<page>","text":"absent words","timeout":300},"reply":{"error":{"code":"Timeout","message":"Timeout: Element with text 'absent words' not found within 300ms"}}}
+{"method":"wait","params":{"pageId":"<page>","text":"absent words","timeout":300},"reply":{"error":{"code":"Timeout","message":"timeout: Element with text 'absent words' not found within 300ms"}}}
 {"method":"eval","params":{"arguments":[2,3],"code":"(a, b) => a + b","function":true,"pageId":"<page>"},"reply":{"result":5}}
 {"method":"eval","params":{"code":"() => { throw new Error('boom') }","function":true,"pageId":"<page>"},"reply":{"error":{"code":"Cdp","data":{"cdp":{"code":null,"message":"JavaScript error: Error: boom","method":null}},"message":"CDP error: JavaScript error: Error: boom"}}}
 {"method":"exec","params":{"code":"() => { document.title = 'fixture' }","function":true,"pageId":"<page>"},"reply":{"result":"Executed successfully"}}
@@ -21,8 +21,8 @@
 {"method":"eval","params":{"code":"undefinedName.x","json":true,"pageId":"<page>","raw":true},"reply":{"error":{"code":"Cdp","data":{"cdp":{"code":null,"message":"JavaScript error: ReferenceError: undefinedName is not defined","method":null}},"message":"CDP error: JavaScript error: ReferenceError: undefinedName is not defined"}}}
 {"method":"exec","params":{"code":"void 0","pageId":"<page>","raw":true},"reply":{"result":"Executed successfully"}}
 {"method":"frames","params":{"pageId":"<page>"},"reply":{"result":[{"id":"<volatile>","url":"<origin>/"},{"id":"<volatile>","name":"inner","url":"about:srcdoc"}]}}
-{"method":"frame_eval","params":{"code":"1","frame":"id:no-such-frame","pageId":"<page>"},"reply":{"error":{"code":"Operation","data":{"detail":{"code":"eoka_error","message":"CDP error: Frame not in this page: no-such-frame"}},"message":"CDP error: Frame not in this page: no-such-frame"}}}
-{"method":"click_shadow","params":{"pageId":"<page>","selector":"#missing","timeout_ms":"<volatile>"},"reply":{"error":{"code":"Timeout","message":"Timeout: Shadow click did not complete within 300ms"}}}
+{"method":"frame_eval","params":{"code":"1","frame":"id:no-such-frame","pageId":"<page>"},"reply":{"error":{"code":"Operation","data":{"detail":{"code":"eoka_error","message":"precondition_failed: Frame not in this page: no-such-frame"}},"message":"precondition_failed: Frame not in this page: no-such-frame"}}}
+{"method":"click_shadow","params":{"pageId":"<page>","selector":"#missing","timeout_ms":"<volatile>"},"reply":{"error":{"code":"Timeout","message":"timeout: Shadow click did not complete within 300ms"}}}
 {"method":"captcha.turnstile","params":{"pageId":"<page>","timeout_ms":"<volatile>"},"reply":{"result":{"clicks":0,"elapsed_ms":"<volatile>","tab_id":"<page>"}}}
 {"method":"fetch","params":{"pageId":"<page>","url":"<origin>/data"},"reply":{"result":{"body":"ok","bodyOmitted":null,"bytesRead":2,"headers":{"connection":"close","content-length":"2","content-type":"text/plain"},"redirected":false,"status":200,"statusText":"OK","truncated":false,"type":"basic","url":"<origin>/data"}}}
 {"method":"fetch","params":{"max_body":1,"pageId":"<page>","url":"<origin>/data"},"reply":{"result":{"body":"o","bodyOmitted":null,"bytesRead":1,"headers":{"connection":"close","content-length":"2","content-type":"text/plain"},"redirected":false,"status":200,"statusText":"OK","truncated":true,"type":"basic","url":"<origin>/data"}}}

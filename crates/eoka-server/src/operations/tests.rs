@@ -555,7 +555,7 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
         hidden.message,
         "timeout: Action deadline exceeded during preparation: the tab is hidden \
          (document.visibilityState is hidden) and ran no animation frame, and a double click \
-         waits two frames to confirm its target has stopped moving"
+         waits one animation frame to confirm its target has stopped moving"
     );
     assert!(hidden
         .hint
@@ -571,8 +571,8 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     let visible = without_frames(stored, "scroll_into_view", Some(Unpainted::Visible));
     assert!(
         visible.message.ends_with(
-            "the page ran no animation frame, and a scroll into view waits two frames to confirm \
-             its target has stopped moving"
+            "the page ran no animation frame, and a scroll into view waits one animation frame to \
+             confirm its target has stopped moving"
         ),
         "{}",
         visible.message

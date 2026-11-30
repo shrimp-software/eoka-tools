@@ -562,11 +562,11 @@ fn without_frames(
         ),
         Unpainted::Visible => (
             "the page ran no animation frame",
-            "The page is not rendering; check that it is not frozen or replacing requestAnimationFrame, then repeat the action.",
+            "The page is not rendering; check that it is not frozen, then repeat the action.",
         ),
     };
     detail.message = format!(
-        "{}: {page}, and a {} waits two frames to confirm its target has stopped moving",
+        "{}: {page}, and a {} waits one animation frame to confirm its target has stopped moving",
         detail.message,
         action.replace('_', " ")
     );

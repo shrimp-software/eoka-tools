@@ -251,44 +251,20 @@ fn a_hidden_tab_is_given_frames_only_while_its_action_runs() {
 
 #[test]
 #[ignore = "requires Chrome"]
-fn a_pointer_action_on_a_page_that_runs_no_frames_says_so() {
+fn a_pointer_action_lands_on_a_hidden_tab_and_ignores_a_replaced_animation_frame() {
+    // eoka runs its stability check in an isolated world, so the page's own
+    // requestAnimationFrame stub cannot stall it, and the frame driver paints
+    // the hidden tab without bringing it to the front.
     let mut tabs = Blocked::serving(pointer_fixture());
     let (behind, front) = behind_and_front(&mut tabs, "/still");
     let click = json!({"kind":"click","target":css("#go")});
     let clicked = shows("#outcome", "clicked");
 
-    let (record, _) = tabs.act(&behind, click.clone(), Some(clicked.clone()), 2000);
-    assert_eq!(record["outcome"], "not_dispatched", "{record}");
-    assert_eq!(record["error_code"], "action_timeout", "{record}");
-    assert_eq!(record["receipt"]["dispatch"], "not_sent", "{record}");
-    assert_eq!(
-        record["error"]["context"]["phase"], "preparation",
-        "{record}"
-    );
-    let message = record["error"]["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("timeout: Action deadline exceeded during preparation"),
-        "{message}"
-    );
-    assert!(message.contains("the tab is hidden"), "{message}");
-    assert!(message.contains("ran no animation frame"), "{message}");
-    assert!(message.contains("a click waits two frames"), "{message}");
-    assert!(
-        record["error"]["hint"]
-            .as_str()
-            .unwrap()
-            .contains("Bring this tab to the front"),
-        "{record}"
-    );
-
-    let (record, _) = tabs.act(&front, click, Some(clicked), 2000);
-    assert_eq!(record["outcome"], "not_dispatched", "{record}");
-    let message = record["error"]["message"].as_str().unwrap();
-    assert!(
-        message.contains("the page ran no animation frame"),
-        "{message}"
-    );
-    assert!(!message.contains("hidden"), "{message}");
+    for page in [&behind, &front] {
+        let (record, _) = tabs.act(page, click.clone(), Some(clicked.clone()), 2000);
+        assert_eq!(record["outcome"], "verified_complete", "{record}");
+        assert_eq!(record["receipt"]["dispatch"], "acknowledged", "{record}");
+    }
 
     let (record, _) = tabs.act(
         &behind,
