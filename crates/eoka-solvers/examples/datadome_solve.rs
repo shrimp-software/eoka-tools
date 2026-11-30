@@ -92,7 +92,7 @@ async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
             .success_selector
             .as_deref()
             .expect("validated proof selector"),
-        10_000,
+        std::time::Duration::from_secs(10),
     )
     .await?;
     let expected = url::Url::parse(&options.url)?;

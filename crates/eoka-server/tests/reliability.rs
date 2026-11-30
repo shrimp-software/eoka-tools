@@ -155,7 +155,7 @@ async fn a_capture_stuck_on_a_hidden_tab_is_finished_by_the_next_server_capture(
     let browser = Browser::launch_with_config(StealthConfig {
         headless: true,
         geo_align: false,
-        cdp_timeout: 3,
+        cdp_timeout: std::time::Duration::from_secs(3),
         ..Default::default()
     })
     .await

@@ -60,6 +60,7 @@ impl SavedCookie {
             } else {
                 None
             },
+            ..Default::default()
         }
     }
 }
@@ -218,6 +219,7 @@ mod tests {
             http_only: false,
             same_site: None,
             expires: None,
+            ..Default::default()
         }
     }
 

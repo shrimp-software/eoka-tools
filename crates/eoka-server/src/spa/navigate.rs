@@ -35,7 +35,7 @@ pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> 
     })?;
 
     if result.success {
-        page.wait(100).await;
+        page.wait(std::time::Duration::from_millis(100)).await;
         Ok(result.new_path.unwrap_or_else(|| path.to_string()))
     } else {
         Err(crate::eoka::Error::cdp_msg(format!(

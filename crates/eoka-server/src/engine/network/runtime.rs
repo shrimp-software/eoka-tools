@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use eoka::cdp::{transport::CdpMessage, Session as CdpSession, Transport};
+use eoka::cdp::{CdpMessage, Session as CdpSession, Transport};
 use serde_json::{json, Map, Value};
 use tokio::sync::{broadcast, mpsc, oneshot, Mutex, Notify, Semaphore};
 
@@ -27,7 +27,7 @@ pub(super) enum NetworkControl {
 pub(super) async fn run_recorder(
     store: Arc<Mutex<NetworkStore>>,
     transport: Arc<Transport>,
-    mut rx: broadcast::Receiver<CdpMessage>,
+    mut rx: broadcast::Receiver<Arc<CdpMessage>>,
     mut control_rx: mpsc::Receiver<(
         NetworkControl,
         oneshot::Sender<eoka_protocol::NetworkStatus>,
@@ -46,10 +46,14 @@ pub(super) async fn run_recorder(
             }
             message = rx.recv() => {
                 match message {
-                    Ok(CdpMessage::Event { method, params, session_id }) => {
-                        handle_network_event(&store, transport.clone(), body_permits.clone(), notify.clone(), method, params, session_id).await;
+                    Ok(message) => {
+                        // Only Network.* events are handled; skip cloning the rest.
+                        if let CdpMessage::Event { method, params, session_id } = &*message {
+                            if method.starts_with("Network.") {
+                                handle_network_event(&store, transport.clone(), body_permits.clone(), notify.clone(), method.clone(), params.clone(), session_id.clone()).await;
+                            }
+                        }
                     }
-                    Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(n)) => {
                         let mut store = store.lock().await;
                         store.lagged_events += n;

@@ -41,10 +41,7 @@ use crate::recordings::RecordingControl;
 use crate::{annotate, observe, snapshot};
 use ::eoka_solvers::{build_captcha_inject_js, parse_captcha_inject_kind};
 use base64::Engine as _;
-use eoka::cdp::{
-    transport::{CommandDispatch, RequestPause},
-    Session as CdpSession,
-};
+use eoka::cdp::{CommandDispatch, RequestPause, Session as CdpSession};
 use serde_json::{json, Value};
 
 use crate::tabs::Tab;

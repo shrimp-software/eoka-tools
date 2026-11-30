@@ -1,5 +1,11 @@
+use std::time::Duration;
+
 use eoka::{Page, Result};
 use url::Url;
+
+/// Longest wait for the page to finish loading before its frames are read.
+const LOAD_WAIT: Duration = Duration::from_secs(5);
+const LOAD_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Detection {
@@ -14,10 +20,25 @@ pub async fn detect(page: &Page) -> Result<Detection> {
     if top != Detection::NotPresent {
         return Ok(top);
     }
+    wait_for_load(page).await;
     let frames = page.frames().await?;
     Ok(classify_embedded(
         frames.iter().map(|frame| frame.url.as_str()),
     ))
+}
+
+/// A challenge iframe is part of the page load, but navigation returns once
+/// the top document is interactive: a nested challenge frame can still be
+/// blank then. Wait (bounded) until the document and its frames have loaded.
+async fn wait_for_load(page: &Page) {
+    let deadline = tokio::time::Instant::now() + LOAD_WAIT;
+    loop {
+        let state: Result<String> = page.evaluate("document.readyState").await;
+        if matches!(state.as_deref(), Ok("complete")) || tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(LOAD_POLL).await;
+    }
 }
 
 fn classify_embedded<'a>(urls: impl Iterator<Item = &'a str>) -> Detection {

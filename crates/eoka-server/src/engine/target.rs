@@ -18,9 +18,12 @@ pub async fn click_once(tab: &Tab, target: &str, _viewport_only: bool) -> Result
 }
 
 pub async fn wait_for_stable(page: &Page) -> Result<(), String> {
-    page.wait_for_expectation(&eoka::Expectation::DocumentReady, 10_000)
-        .await
-        .map_err(|e| e.to_string())
+    page.wait_for_expectation(
+        &eoka::Expectation::DocumentReady,
+        std::time::Duration::from_secs(10),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 pub async fn title_nonblocking(page: &Page) -> String {

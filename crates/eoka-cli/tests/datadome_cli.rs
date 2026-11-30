@@ -181,7 +181,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
-            "--disable-features=AutomationControlled,EnableAutomation".into(),
+            "--disable-features=AutomationControlled".into(),
             "--site-per-process".into(),
         ])
     })

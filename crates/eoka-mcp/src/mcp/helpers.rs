@@ -19,8 +19,8 @@ pub(crate) fn parse_proxy_env() -> eoka_server::eoka::Result<Option<String>> {
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
             .collect();
         if lines.is_empty() {
-            return Err(eoka_server::eoka::Error::Launch(
-                "proxy file does not contain a proxy".to_owned(),
+            return Err(eoka_server::eoka::Error::launch(
+                "proxy file does not contain a proxy",
             ));
         }
         use std::time::SystemTime;

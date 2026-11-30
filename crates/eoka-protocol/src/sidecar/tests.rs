@@ -399,7 +399,7 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
         cleanup_pending: true,
     };
     let error = ServerError::from(eoka::Error::Action {
-        code: "outcome_unknown".into(),
+        code: eoka::ErrorCode::ActionFailed,
         receipt: Box::new(receipt),
         source: Box::new(eoka::Error::Cdp {
             method: Some("Input.dispatchMouseEvent".into()),
@@ -414,7 +414,7 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
     };
     assert_eq!(error.code, ErrorCode::Action);
     let data = error.data.unwrap();
-    assert_eq!(data.detail.unwrap().code, "outcome_unknown");
+    assert_eq!(data.detail.unwrap().code, "action_failed");
     let receipt = data.receipt.unwrap();
     assert_eq!(receipt.outcome, crate::ActionOutcome::OutcomeUnknown);
     assert_eq!(receipt.dispatch, crate::DispatchState::MayHaveBeenSent);

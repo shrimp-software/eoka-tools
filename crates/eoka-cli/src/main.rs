@@ -162,7 +162,7 @@ async fn main() {
                     _ => None,
                 })
                 .unwrap_or(9222);
-            let result = eoka::cdp::discover::discover_browser_ws("127.0.0.1", p);
+            let result = eoka::cdp::discover_browser_ws("127.0.0.1", p);
             if json_mode {
                 let response = match &result {
                     Ok(url) => protocol::Response::ok_text(url.clone()),
@@ -416,7 +416,7 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
             "headless": headless,
         }),
     };
-    let chrome_9222 = eoka::cdp::discover::discover_browser_ws("127.0.0.1", 9222).ok();
+    let chrome_9222 = eoka::cdp::discover_browser_ws("127.0.0.1", 9222).ok();
     Response::ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "daemon": daemon,

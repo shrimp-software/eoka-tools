@@ -318,7 +318,7 @@ impl OperationManager {
                         Some(Err(Error::Action { receipt, code, .. })) => {
                             record.outcome = receipt.outcome;
                             record.receipt = Some(*receipt);
-                            record.error_code = Some(code);
+                            record.error_code = Some(code.into());
                         }
                         None if interruption.is_some() => {
                             record.outcome = if record.dispatch_intent {
@@ -526,7 +526,7 @@ fn awaited_frames(action: &str, error: &Error) -> bool {
     matches!(
         action,
         "click" | "double_click" | "hover" | "drag" | "scroll_into_view"
-    ) && matches!(source, Error::Timeout(description) if description.starts_with("Action deadline exceeded during preparation"))
+    ) && matches!(source, Error::Coded { code: eoka::ErrorCode::Timeout, message: description } if description.starts_with("Action deadline exceeded during preparation"))
 }
 
 async fn frames_stalled(page: &Page) -> Option<Unpainted> {
@@ -562,11 +562,11 @@ fn without_frames(
         ),
         Unpainted::Visible => (
             "the page ran no animation frame",
-            "The page is not rendering; check that it is not frozen or replacing requestAnimationFrame, then repeat the action.",
+            "The page is not rendering; check that it is not frozen, then repeat the action.",
         ),
     };
     detail.message = format!(
-        "{}: {page}, and a {} waits two frames to confirm its target has stopped moving",
+        "{}: {page}, and a {} waits one animation frame to confirm its target has stopped moving",
         detail.message,
         action.replace('_', " ")
     );

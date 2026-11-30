@@ -70,7 +70,7 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
             let cause = last_error
                 .map(|error| format!("; last click failed: {error}"))
                 .unwrap_or_default();
-            return Err(eoka::Error::Timeout(format!(
+            return Err(eoka::Error::timeout(format!(
                 "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
                 timeout.as_millis()
             )));

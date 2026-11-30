@@ -43,6 +43,7 @@ impl Engine {
             http_only: false,
             same_site: None,
             expires: None,
+            ..Default::default()
         };
         tab.page.set_cookies_bulk(vec![cookie]).await?;
         Ok(Response::ok_text(format!("Set cookie: {}={}", name, value)))

@@ -33,10 +33,8 @@ impl Runner {
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let stealth = eoka::StealthConfig {
             headless: config.headless,
-            proxy: proxy.as_ref().map(|proxy| proxy.server.clone()),
-            proxy_username: proxy.as_ref().and_then(|proxy| proxy.username.clone()),
-            proxy_password: proxy.as_ref().and_then(|proxy| proxy.password.clone()),
-            cdp_timeout: if proxy.is_some() { 90 } else { 30 },
+            cdp_timeout: std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 }),
+            proxy: proxy.clone().map(Into::into),
             user_agent: config.user_agent.clone(),
             viewport_width: config.viewport.as_ref().map(|v| v.width).unwrap_or(1280),
             viewport_height: config.viewport.as_ref().map(|v| v.height).unwrap_or(720),

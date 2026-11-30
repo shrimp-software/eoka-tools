@@ -101,8 +101,7 @@ impl Options {
                 ]);
             }
             if self.native {
-                config.live_session = true;
-                config.strip_x_client_data = false;
+                config.mode = eoka::Mode::Plain;
                 config.extra_args.extend([
                     "--no-first-run".into(),
                     "--no-default-browser-check".into(),

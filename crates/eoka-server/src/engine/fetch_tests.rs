@@ -72,7 +72,7 @@ impl PausePeer {
             }
         });
         let transport = Arc::new(
-            eoka::cdp::Transport::connect_with_options(&url, 30, true, true)
+            eoka::cdp::Transport::connect_with_options(&url, Duration::from_secs(30), true)
                 .await
                 .unwrap(),
         );
@@ -236,10 +236,7 @@ async fn cancellation_before_resolution_dispatch_hands_off_owned_and_queued_paus
     for _ in 0..2 {
         let command = peer.next().await;
         assert_eq!(command["method"], "Fetch.continueRequest");
-        assert_eq!(
-            command["params"]["headers"],
-            json!([{"name":"Other","value":"keep"}])
-        );
+        assert!(command["params"].get("headers").is_none());
     }
     assert_ne!(failures.load(Ordering::Relaxed), 0);
     peer.assert_progress_without_duplicate_resolution().await;

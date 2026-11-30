@@ -534,7 +534,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
     let owner = runtime
         .block_on(eoka_server::eoka::Browser::launch_with(|config| {
             config.patch_binary = false;
-            config.live_session = true;
+            config.mode = eoka_server::eoka::Mode::Plain;
             config.user_data_dir = Some(profile.to_string_lossy().into_owned());
             config
                 .extra_args

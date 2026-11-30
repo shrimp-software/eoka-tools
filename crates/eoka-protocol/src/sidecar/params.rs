@@ -219,6 +219,7 @@ impl From<BrowserState> for eoka::BrowserState {
                     http_only: cookie.http_only,
                     same_site: cookie.same_site,
                     expires: cookie.expires,
+                    ..Default::default()
                 })
                 .collect(),
             local_storage: state.local_storage,

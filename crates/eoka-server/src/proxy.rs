@@ -10,6 +10,16 @@ pub struct ProxyConfig {
     pub password: Option<String>,
 }
 
+impl From<ProxyConfig> for eoka::Proxy {
+    fn from(proxy: ProxyConfig) -> Self {
+        Self {
+            server: proxy.server,
+            username: proxy.username,
+            password: proxy.password,
+        }
+    }
+}
+
 impl fmt::Debug for ProxyConfig {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
