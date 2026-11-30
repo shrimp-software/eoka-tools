@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b75b89fda30459a0ab72d4552b2aa5337edac1d99f6e26160875f5db7a2d49b"
+checksum = "4d3fbc3c45725ac2d22499a90eb7100bb018485e3116a0f0a77a378e369835d1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-cli"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-email"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "imap",
  "mailparse",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-mcp"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-protocol"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "clap",
  "eoka",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-runner"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "clap",
  "eoka",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-sdk"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-server"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-solvers"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "base64 0.23.1",
  "eoka",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-tack"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "async-trait",
  "eoka-protocol",
@@ -3050,9 +3050,9 @@ checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
