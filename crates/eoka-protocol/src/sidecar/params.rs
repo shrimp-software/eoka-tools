@@ -172,6 +172,32 @@ pub struct SessionCookie {
     pub http_only: bool,
     pub same_site: Option<String>,
     pub expires: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_key: Option<CookiePartitionKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CookiePartitionKey {
+    pub top_level_site: String,
+    #[serde(default)]
+    pub has_cross_site_ancestor: bool,
+}
+
+impl From<eoka::CookiePartitionKey> for CookiePartitionKey {
+    fn from(key: eoka::CookiePartitionKey) -> Self {
+        Self {
+            top_level_site: key.top_level_site,
+            has_cross_site_ancestor: key.has_cross_site_ancestor,
+        }
+    }
+}
+impl From<CookiePartitionKey> for eoka::CookiePartitionKey {
+    fn from(key: CookiePartitionKey) -> Self {
+        Self {
+            top_level_site: key.top_level_site,
+            has_cross_site_ancestor: key.has_cross_site_ancestor,
+        }
+    }
 }
 dto!(BrowserState {
     cookies: Vec<SessionCookie>,
@@ -195,6 +221,7 @@ impl From<eoka::BrowserState> for BrowserState {
                     http_only: cookie.http_only,
                     same_site: cookie.same_site,
                     expires: cookie.expires,
+                    partition_key: cookie.partition_key.map(Into::into),
                 })
                 .collect(),
             local_storage: state.local_storage,
@@ -219,7 +246,7 @@ impl From<BrowserState> for eoka::BrowserState {
                     http_only: cookie.http_only,
                     same_site: cookie.same_site,
                     expires: cookie.expires,
-                    ..Default::default()
+                    partition_key: cookie.partition_key.map(Into::into),
                 })
                 .collect(),
             local_storage: state.local_storage,

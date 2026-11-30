@@ -238,6 +238,16 @@ pub struct Cookie {
     pub secure: bool,
     pub same_site: Option<String>,
     pub expires: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_key: Option<CookiePartition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CookiePartition {
+    pub top_level_site: String,
+    #[serde(default)]
+    pub has_cross_site_ancestor: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

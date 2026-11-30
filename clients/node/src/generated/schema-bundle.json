@@ -5471,6 +5471,16 @@
               "name": {
                 "type": "string"
               },
+              "partitionKey": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CookiePartition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "path": {
                 "type": "string"
               },
@@ -5494,6 +5504,21 @@
               "path",
               "httpOnly",
               "secure"
+            ],
+            "type": "object"
+          },
+          "CookiePartition": {
+            "properties": {
+              "hasCrossSiteAncestor": {
+                "default": false,
+                "type": "boolean"
+              },
+              "topLevelSite": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "topLevelSite"
             ],
             "type": "object"
           }
@@ -17373,6 +17398,21 @@
             ],
             "type": "object"
           },
+          "CookiePartitionKey": {
+            "properties": {
+              "has_cross_site_ancestor": {
+                "default": false,
+                "type": "boolean"
+              },
+              "top_level_site": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "top_level_site"
+            ],
+            "type": "object"
+          },
           "SessionCookie": {
             "properties": {
               "domain": {
@@ -17390,6 +17430,16 @@
               },
               "name": {
                 "type": "string"
+              },
+              "partition_key": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CookiePartitionKey"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "path": {
                 "type": "string"
@@ -17470,6 +17520,21 @@
             ],
             "type": "object"
           },
+          "CookiePartitionKey": {
+            "properties": {
+              "has_cross_site_ancestor": {
+                "default": false,
+                "type": "boolean"
+              },
+              "top_level_site": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "top_level_site"
+            ],
+            "type": "object"
+          },
           "SessionCookie": {
             "properties": {
               "domain": {
@@ -17487,6 +17552,16 @@
               },
               "name": {
                 "type": "string"
+              },
+              "partition_key": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CookiePartitionKey"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "path": {
                 "type": "string"
@@ -24148,6 +24223,21 @@
     },
     "BrowserState": {
       "$defs": {
+        "CookiePartitionKey": {
+          "properties": {
+            "has_cross_site_ancestor": {
+              "default": false,
+              "type": "boolean"
+            },
+            "top_level_site": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "top_level_site"
+          ],
+          "type": "object"
+        },
         "SessionCookie": {
           "properties": {
             "domain": {
@@ -24165,6 +24255,16 @@
             },
             "name": {
               "type": "string"
+            },
+            "partition_key": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CookiePartitionKey"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "path": {
               "type": "string"

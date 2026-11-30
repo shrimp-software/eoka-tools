@@ -335,6 +335,26 @@ func TestPageState(t *testing.T) {
 	}
 }
 
+func TestSessionCookiePartitionKeyRoundTrip(t *testing.T) {
+	var cookie SessionCookie
+	raw := `{"name":"chips","value":"1","domain":"embed.test","path":"/","secure":true,"http_only":false,"same_site":"None","expires":null,"partition_key":{"top_level_site":"https://top.test","has_cross_site_ancestor":true}}`
+	if err := json.Unmarshal([]byte(raw), &cookie); err != nil {
+		t.Fatal(err)
+	}
+	if cookie.PartitionKey == nil || cookie.PartitionKey.TopLevelSite != "https://top.test" || !cookie.PartitionKey.HasCrossSiteAncestor {
+		t.Fatalf("partition key = %#v", cookie.PartitionKey)
+	}
+	encoded, err := json.Marshal(cookie)
+	if err != nil || !strings.Contains(string(encoded), `"partition_key":{"top_level_site":"https://top.test","has_cross_site_ancestor":true}`) {
+		t.Fatalf("encoded = %s, %v", encoded, err)
+	}
+	cookie.PartitionKey = nil
+	encoded, err = json.Marshal(cookie)
+	if err != nil || strings.Contains(string(encoded), "partition_key") {
+		t.Fatalf("unpartitioned encoded = %s, %v", encoded, err)
+	}
+}
+
 func TestPageScreenshot(t *testing.T) {
 	want := []byte("\x89PNGfake-image-bytes")
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {

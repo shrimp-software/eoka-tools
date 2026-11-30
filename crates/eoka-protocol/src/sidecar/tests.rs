@@ -572,6 +572,83 @@ fn canonical_state_conversion_preserves_cookie_and_storage_shapes() {
 }
 
 #[test]
+fn state_conversion_preserves_chips_partition_key() {
+    let state: BrowserState = serde_json::from_value(json!({
+        "cookies":[
+            {"name":"chips","value":"1","domain":"embed.test","path":"/","secure":true,"http_only":false,"same_site":"None","expires":null,
+             "partition_key":{"top_level_site":"https://top.test","has_cross_site_ancestor":true}},
+            {"name":"legacy","value":"1","domain":"embed.test","path":"/","secure":true,"http_only":false,
+             "partition_key":{"top_level_site":"https://top.test"}}
+        ],
+        "userAgent":"agent","url":"https://top.test/"
+    })).unwrap();
+    let before = serde_json::to_value(&state).unwrap();
+    let core: eoka::BrowserState = state.into();
+    assert_eq!(
+        core.cookies[0].partition_key,
+        Some(eoka::CookiePartitionKey {
+            top_level_site: "https://top.test".into(),
+            has_cross_site_ancestor: true,
+        })
+    );
+    assert_eq!(
+        core.cookies[1].partition_key,
+        Some(eoka::CookiePartitionKey {
+            top_level_site: "https://top.test".into(),
+            has_cross_site_ancestor: false,
+        })
+    );
+    assert_eq!(serde_json::to_value(&core).unwrap(), before);
+    assert_eq!(
+        serde_json::to_value(BrowserState::from(core)).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn cookies_result_reports_partition_in_camel_case() {
+    let cookie = crate::Cookie {
+        name: "chips".into(),
+        value: "1".into(),
+        domain: "embed.test".into(),
+        path: "/".into(),
+        http_only: false,
+        secure: true,
+        same_site: Some("None".into()),
+        expires: None,
+        partition_key: Some(crate::CookiePartition {
+            top_level_site: "https://top.test".into(),
+            has_cross_site_ancestor: false,
+        }),
+    };
+    let value = serde_json::to_value(&cookie).unwrap();
+    assert_eq!(
+        value["partitionKey"],
+        json!({"topLevelSite": "https://top.test", "hasCrossSiteAncestor": false})
+    );
+    let plain = crate::Cookie {
+        partition_key: None,
+        ..cookie
+    };
+    assert!(serde_json::to_value(&plain)
+        .unwrap()
+        .get("partitionKey")
+        .is_none());
+}
+
+#[test]
+fn state_without_partition_key_stays_unpartitioned() {
+    let state: BrowserState = serde_json::from_value(json!({
+        "cookies":[{"name":"session","value":"1","domain":"example.test","path":"/","secure":false,"http_only":false}],
+        "userAgent":"agent","url":"https://example.test/"
+    })).unwrap();
+    let core: eoka::BrowserState = state.into();
+    assert!(core.cookies[0].partition_key.is_none());
+    let back = serde_json::to_value(BrowserState::from(core)).unwrap();
+    assert!(back["cookies"][0].get("partition_key").is_none());
+}
+
+#[test]
 fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
     let bundle = schema_bundle();
     let list = &bundle["methods"]["operations.list"]["result"];

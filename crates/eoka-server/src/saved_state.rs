@@ -138,6 +138,8 @@ struct JarCookie {
     name: String,
     domain: String,
     path: String,
+    #[serde(default, rename = "partitionKey")]
+    partition_key: Option<serde_json::Value>,
 }
 
 pub async fn clear_covered_cookies<'a>(
@@ -165,15 +167,16 @@ pub async fn clear_covered_cookies<'a>(
         .and_then(|parsed| parsed.host_str().map(str::to_owned));
     let covered = saved_domains.into_iter().map(str::to_owned).chain(host);
     for cookie in cookies_to_clear(jar.cookies, covered) {
+        let mut params = serde_json::json!({
+            "name": cookie.name,
+            "domain": cookie.domain,
+            "path": cookie.path,
+        });
+        if let Some(partition_key) = cookie.partition_key {
+            params["partitionKey"] = partition_key;
+        }
         session
-            .send::<_, serde_json::Value>(
-                "Network.deleteCookies",
-                &serde_json::json!({
-                    "name": cookie.name,
-                    "domain": cookie.domain,
-                    "path": cookie.path,
-                }),
-            )
+            .send::<_, serde_json::Value>("Network.deleteCookies", &params)
             .await?;
     }
     Ok(())
@@ -232,6 +235,7 @@ mod tests {
             name: name.into(),
             domain: domain.into(),
             path: "/".into(),
+            partition_key: None,
         }
     }
 
@@ -271,6 +275,25 @@ mod tests {
             &["www.app.test"],
         );
         assert_eq!(names, ["parent"]);
+    }
+
+    #[test]
+    fn covered_partitioned_cookies_keep_their_partition_for_deletion() {
+        let jar: JarCookies = serde_json::from_value(serde_json::json!({"cookies": [
+            {"name": "chips", "domain": "app.test", "path": "/",
+             "partitionKey": {"topLevelSite": "https://top.test", "hasCrossSiteAncestor": false}},
+            {"name": "plain", "domain": "app.test", "path": "/"}
+        ]}))
+        .unwrap();
+        let mut cleared = cookies_to_clear(jar.cookies, ["app.test"]);
+        cleared.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(
+            cleared[0].partition_key,
+            Some(
+                serde_json::json!({"topLevelSite": "https://top.test", "hasCrossSiteAncestor": false})
+            )
+        );
+        assert!(cleared[1].partition_key.is_none());
     }
 
     #[test]
