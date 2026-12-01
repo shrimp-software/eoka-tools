@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e9fff9ed011582b705d34c19899f0ec764517e120bacf32be542ee8c37bc9cd"
+checksum = "dfa943c2512a10d72c2560aec60a31d73fc82142dc946a97c03d013e07440e77"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-cli"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-email"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "imap",
  "mailparse",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-mcp"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-protocol"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "clap",
  "eoka",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-runner"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "clap",
  "eoka",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-sdk"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-server"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-solvers"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "base64 0.23.1",
  "eoka",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-tack"
-version = "0.28.1"
+version = "0.28.2"
 dependencies = [
  "async-trait",
  "eoka-protocol",
