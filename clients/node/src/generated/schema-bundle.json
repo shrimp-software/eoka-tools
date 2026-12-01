@@ -560,7 +560,7 @@
               },
               "wait_for_target": {
                 "default": true,
-                "description": "Wait for target actionability; false makes try-actions skip immediately.",
+                "description": "Wait for target actionability; false fails at once, without sending input, when the target is missing or not actionable.",
                 "type": "boolean"
               }
             },
@@ -843,7 +843,7 @@
             "oneOf": [
               {
                 "const": "sequential",
-                "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+                "description": "Deliver one native input event per Unicode scalar.",
                 "type": "string"
               },
               {
@@ -853,7 +853,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
                 "type": "string"
               }
             ]
@@ -2138,7 +2138,7 @@
             "oneOf": [
               {
                 "const": "sequential",
-                "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+                "description": "Deliver one native input event per Unicode scalar.",
                 "type": "string"
               },
               {
@@ -2148,7 +2148,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
                 "type": "string"
               }
             ]
@@ -8621,7 +8621,7 @@
             "oneOf": [
               {
                 "const": "sequential",
-                "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+                "description": "Deliver one native input event per Unicode scalar.",
                 "type": "string"
               },
               {
@@ -8631,7 +8631,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
                 "type": "string"
               }
             ]
@@ -21938,7 +21938,7 @@
           "oneOf": [
             {
               "const": "sequential",
-              "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+              "description": "Deliver one native input event per Unicode scalar.",
               "type": "string"
             },
             {
@@ -21948,7 +21948,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
               "type": "string"
             }
           ]
@@ -23014,7 +23014,7 @@
         },
         "wait_for_target": {
           "default": true,
-          "description": "Wait for target actionability; false makes try-actions skip immediately.",
+          "description": "Wait for target actionability; false fails at once, without sending input, when the target is missing or not actionable.",
           "type": "boolean"
         }
       },
@@ -23183,7 +23183,7 @@
           "oneOf": [
             {
               "const": "sequential",
-              "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+              "description": "Deliver one native input event per Unicode scalar.",
               "type": "string"
             },
             {
@@ -23193,7 +23193,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
               "type": "string"
             }
           ]
@@ -25782,7 +25782,7 @@
       "oneOf": [
         {
           "const": "sequential",
-          "description": "Deliver one native input event per Unicode scalar, 30ms apart.",
+          "description": "Deliver one native input event per Unicode scalar.",
           "type": "string"
         },
         {
@@ -25792,7 +25792,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals. Used by\n`human_type` and `human_fill`.",
+          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
           "type": "string"
         }
       ],
