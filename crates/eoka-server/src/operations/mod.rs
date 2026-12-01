@@ -315,11 +315,14 @@ impl OperationManager {
                             record.outcome = receipt.outcome;
                             record.receipt = Some(receipt);
                         }
-                        Some(Err(Error::Action { receipt, code, .. })) => {
-                            record.outcome = receipt.outcome;
-                            record.receipt = Some(*receipt);
-                            record.error_code = Some(code.into());
-                        }
+                        Some(Err(error)) => match error.detail() {
+                            eoka::Detail::Action { receipt, .. } => {
+                                record.outcome = receipt.outcome;
+                                record.receipt = Some(ActionReceipt::clone(receipt));
+                                record.error_code = Some(error.code().into());
+                            }
+                            _ => unconfirmed(record, "action_failed"),
+                        },
                         None if interruption.is_some() => {
                             record.outcome = if record.dispatch_intent {
                                 ActionOutcome::OutcomeUnknown
@@ -327,27 +330,11 @@ impl OperationManager {
                                 ActionOutcome::NotDispatched
                             };
                             record.receipt = Some(interrupted_receipt(record));
-                            record.error_code = interruption.as_ref().map(|detail| detail.code.clone());
+                            record.error_code =
+                                interruption.as_ref().map(|detail| detail.code.clone());
                             record.error = interruption;
                         }
-                        other => {
-                            record.outcome = if record.dispatch_intent {
-                                ActionOutcome::OutcomeUnknown
-                            } else {
-                                ActionOutcome::NotDispatched
-                            };
-                            record.error_code = Some(
-                                if other.is_none() {
-                                    "operation_canceled"
-                                } else {
-                                    "action_failed"
-                                }
-                                .into(),
-                            );
-                            if record.error.is_none() {
-                                record.error = Some(eoka_protocol::ErrorDetail::new(record.error_code.as_deref().unwrap_or("action_failed"), "Operation canceled; inspect dispatch evidence before further input").retryable(false));
-                            }
-                        }
+                        None => unconfirmed(record, "operation_canceled"),
                     }
                 })
                 .await;
@@ -492,9 +479,9 @@ fn diagnostic(
     sensitive: &[String],
     operation_id: &str,
 ) -> eoka_protocol::ErrorDetail {
-    let (code, source) = match error {
-        Error::Action { code, source, .. } => (code.as_str(), source.as_ref()),
-        error => ("action_failed", error),
+    let (code, source) = match error.detail() {
+        eoka::Detail::Action { cause, .. } => (error.code().as_str(), &**cause),
+        _ => ("action_failed", error),
     };
     let description = source.to_string();
     let phase = failure_phase(&description);
@@ -508,6 +495,26 @@ fn diagnostic(
         })
 }
 
+/// Finishes a record whose action produced no receipt: failed before one
+/// existed, or was canceled.
+fn unconfirmed(record: &mut OperationRecord, code: &str) {
+    record.outcome = if record.dispatch_intent {
+        ActionOutcome::OutcomeUnknown
+    } else {
+        ActionOutcome::NotDispatched
+    };
+    record.error_code = Some(code.into());
+    if record.error.is_none() {
+        record.error = Some(
+            eoka_protocol::ErrorDetail::new(
+                code,
+                "Operation canceled; inspect dispatch evidence before further input",
+            )
+            .retryable(false),
+        );
+    }
+}
+
 const INTERRUPTED_INPUT_RELEASE: Duration = Duration::from_secs(5);
 const FRAME_PROBE: Duration = Duration::from_millis(1500);
 const FRAME_PROBE_SCRIPT: &str = "(()=>Promise.race([new Promise(resolve=>requestAnimationFrame(()=>resolve(true))),new Promise(resolve=>setTimeout(()=>resolve(false),500))]).then(frame=>({frame,hidden:document.visibilityState==='hidden'})))()";
@@ -519,20 +526,24 @@ enum Unpainted {
 }
 
 fn awaited_frames(action: &str, error: &Error) -> bool {
-    let source = match error {
-        Error::Action { source, .. } => source.as_ref(),
-        error => error,
+    let source = match error.detail() {
+        eoka::Detail::Action { cause, .. } => &**cause,
+        _ => error,
     };
     matches!(
         action,
         "click" | "double_click" | "hover" | "drag" | "scroll_into_view"
-    ) && matches!(source, Error::Coded { code: eoka::ErrorCode::Timeout, message: description } if description.starts_with("Action deadline exceeded during preparation"))
+    ) && source.receipt().is_none()
+        && source.code() == eoka::ErrorCode::Timeout
+        && source
+            .message()
+            .starts_with("Action deadline exceeded during preparation")
 }
 
 async fn frames_stalled(page: &Page) -> Option<Unpainted> {
     let probed = tokio::time::timeout(
         FRAME_PROBE,
-        page.evaluate::<serde_json::Value>(FRAME_PROBE_SCRIPT),
+        page.eval::<serde_json::Value>(FRAME_PROBE_SCRIPT),
     )
     .await
     .ok()?
@@ -698,9 +709,9 @@ fn navigates(action: &Action) -> bool {
 fn navigation_unanswered(result: &Option<eoka::Result<ActionReceipt>>, dispatched: bool) -> bool {
     match result {
         None => dispatched,
-        Some(Err(Error::Action { receipt, .. })) => {
-            receipt.dispatch == DispatchState::MayHaveBeenSent
-        }
+        Some(Err(error)) => error
+            .receipt()
+            .is_some_and(|receipt| receipt.dispatch == DispatchState::MayHaveBeenSent),
         Some(_) => false,
     }
 }

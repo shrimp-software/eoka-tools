@@ -65,21 +65,24 @@ async fn nested_clicks_reject_ancestor_overlays() {
         let page = browser.new_page(&fixture.url).await.unwrap();
         let frames = page.frames().await.unwrap();
         let child = frames.iter().find(|f| f.url.ends_with("/inner")).unwrap();
+        let in_child = || eoka::Frame::Id(child.id.clone());
         click_visible(&page, Some(&child.id), "#target", Some("Continue"))
             .await
             .unwrap();
         let count: String = page
-            .evaluate_in_frame_id(&child.id, "document.body.dataset.clicks")
+            .eval("document.body.dataset.clicks")
+            .frame(in_child())
             .await
             .unwrap();
         assert_eq!(count, "1");
         let trusted: String = page
-            .evaluate_in_frame_id(&child.id, "document.body.dataset.trusted")
+            .eval("document.body.dataset.trusted")
+            .frame(in_child())
             .await
             .unwrap();
         assert_eq!(trusted, "true");
         for ancestor in frames.iter().filter(|f| f.id != child.id) {
-            page.evaluate_in_frame_id::<bool>(&ancestor.id,r#"(() => {const cover=document.createElement('div');cover.id='cover';cover.style='position:fixed;inset:0;z-index:10000';document.body.appendChild(cover);return true})()"#).await.unwrap();
+            page.eval::<bool>(r#"(() => {const cover=document.createElement('div');cover.id='cover';cover.style='position:fixed;inset:0;z-index:10000';document.body.appendChild(cover);return true})()"#).frame(eoka::Frame::Id(ancestor.id.clone())).await.unwrap();
             assert!(
                 click_visible(&page, Some(&child.id), "#target", None)
                     .await
@@ -88,16 +91,15 @@ async fn nested_clicks_reject_ancestor_overlays() {
                 ancestor.url
             );
             let count: String = page
-                .evaluate_in_frame_id(&child.id, "document.body.dataset.downs")
+                .eval("document.body.dataset.downs")
+                .frame(in_child())
                 .await
                 .unwrap();
             assert_eq!(count, "1");
-            page.evaluate_in_frame_id::<bool>(
-                &ancestor.id,
-                "(document.querySelector('#cover').remove(),true)",
-            )
-            .await
-            .unwrap();
+            page.eval::<bool>("(document.querySelector('#cover').remove(),true)")
+                .frame(eoka::Frame::Id(ancestor.id.clone()))
+                .await
+                .unwrap();
         }
         click_visible(&page, Some(&child.id), "#target", None)
             .await
@@ -108,7 +110,7 @@ async fn nested_clicks_reject_ancestor_overlays() {
 
 async fn top_fixture(browser: &Browser) -> Page {
     let page = browser.new_blank_page().await.unwrap();
-    page.execute_sync(r#"document.body.innerHTML='<button id="target" class="pick" style="position:absolute;left:30.25px;top:40.25px;width:2px;height:2px;padding:0;border:0;font-size:0"><span>Continue</span></button>';window.clicks=[];window.downs=0;document.addEventListener('mousedown',()=>downs++);target.onclick=e=>clicks.push({x:e.clientX,y:e.clientY,trusted:e.isTrusted});"#).await.unwrap();
+    page.eval(r#"document.body.innerHTML='<button id="target" class="pick" style="position:absolute;left:30.25px;top:40.25px;width:2px;height:2px;padding:0;border:0;font-size:0"><span>Continue</span></button>';window.clicks=[];window.downs=0;document.addEventListener('mousedown',()=>downs++);target.onclick=e=>clicks.push({x:e.clientX,y:e.clientY,trusted:e.isTrusted});"#).no_await().discard().await.unwrap();
     page
 }
 
@@ -122,7 +124,7 @@ async fn tiny_targets_use_the_checked_point_and_reject_unavailable_matches() {
             .await
             .unwrap();
     }
-    let clicks: Vec<Value> = page.evaluate_sync("clicks").await.unwrap();
+    let clicks: Vec<Value> = page.eval("clicks").no_await().await.unwrap();
     assert_eq!(clicks.len(), 12);
     assert!(clicks.iter().all(|click| click["trusted"] == true
         && (click["x"].as_f64().unwrap() - 31.25).abs() < 0.5
@@ -135,9 +137,9 @@ async fn tiny_targets_use_the_checked_point_and_reject_unavailable_matches() {
         "const other=target.cloneNode(true);other.id='other';other.style.left='100px';document.body.appendChild(other)",
     ] {
         let page=top_fixture(&browser).await;
-        page.execute_sync(script).await.unwrap();
+        page.eval(script).no_await().discard().await.unwrap();
         assert!(click_visible(&page,None,".pick",None).await.is_err(),"{script}");
-        assert_eq!(page.evaluate_sync::<u32>("downs").await.unwrap(),0);
+        assert_eq!(page.eval::<u32>("downs").no_await().await.unwrap(),0);
     }
     browser.close().await.unwrap();
 }
@@ -153,11 +155,11 @@ async fn hover_mutations_are_rejected_without_pressing_or_retargeting() {
     ] {
         let page=top_fixture(&browser).await;
         page.mouse_move(0.0,0.0).await.unwrap();
-        page.execute_sync(&format!("target.addEventListener('mouseenter',()=>{{{mutation}}},{{once:true}})")).await.unwrap();
+        page.eval(&format!("target.addEventListener('mouseenter',()=>{{{mutation}}},{{once:true}})")).no_await().discard().await.unwrap();
         assert!(click_visible(&page,None,"#target",None).await.is_err(),"{mutation}");
-        assert_eq!(page.evaluate_sync::<u32>("downs").await.unwrap(),0);
+        assert_eq!(page.eval::<u32>("downs").no_await().await.unwrap(),0);
         let root=page.frames().await.unwrap().remove(0);
-        assert_eq!(page.evaluate_in_frame_id::<usize>(&root.id,"Object.keys(globalThis).filter(key=>key.startsWith('__eoka_click_guard_')).length").await.unwrap(),0);
+        assert_eq!(page.eval::<usize>("Object.keys(globalThis).filter(key=>key.startsWith('__eoka_click_guard_')).length").frame(eoka::Frame::Id(root.id.clone())).await.unwrap(),0);
     }
     browser.close().await.unwrap();
 }

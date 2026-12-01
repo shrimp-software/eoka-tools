@@ -1,4 +1,5 @@
 use crate::support::*;
+use std::future::IntoFuture;
 
 #[test]
 #[ignore = "requires Chrome"]
@@ -549,9 +550,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
     runtime
         .block_on(original.set_viewport(640, 360, 2.0))
         .unwrap();
-    runtime.block_on(original.execute(
-        "globalThis.sidecarHeld=false;document.addEventListener('keydown',()=>globalThis.sidecarHeld=true);document.addEventListener('keyup',()=>globalThis.sidecarHeld=false)"
-    )).unwrap();
+    runtime.block_on(original.eval("globalThis.sidecarHeld=false;document.addEventListener('keydown',()=>globalThis.sidecarHeld=true);document.addEventListener('keyup',()=>globalThis.sidecarHeld=false)").discard().into_future()).unwrap();
     let endpoint: Value = runtime.block_on(async {
         reqwest::get(format!("http://127.0.0.1:{port}/json/version"))
             .await
@@ -586,7 +585,8 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
             let before: Value = runtime
                 .block_on(
                     original
-                        .evaluate("({width:innerWidth,height:innerHeight,scale:devicePixelRatio})"),
+                        .eval("({width:innerWidth,height:innerHeight,scale:devicePixelRatio})")
+                        .into_future(),
                 )
                 .unwrap();
             assert_eq!(page_metrics(&mut borrower, 3, &original_id), before);
@@ -605,12 +605,19 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
                 "later tab"
             );
             runtime.block_on(owner.close_tab(later_id)).unwrap();
-            let tabs = borrower.request(6, "browser.tabs", json!({}));
-            assert!(!tabs["result"]["tabs"]
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while borrower.request(6, "browser.tabs", json!({}))["result"]["tabs"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|tab| tab["id"] == later_id));
+                .any(|tab| tab["id"] == later_id)
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "the closed tab is still listed after 5 seconds"
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
             assert_eq!(
                 borrower.request(7, "info", json!({"pageId":later_id}))["error"]["code"],
                 "InvalidPage"
@@ -632,7 +639,11 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
                 json!("Held Shift")
             );
             assert!(runtime
-                .block_on(original.evaluate::<bool>("globalThis.sidecarHeld"))
+                .block_on(
+                    original
+                        .eval::<bool>("globalThis.sidecarHeld")
+                        .into_future()
+                )
                 .unwrap());
             if mode == "close" {
                 assert_eq!(
@@ -644,7 +655,11 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
             }
             borrower.exit();
             assert!(!runtime
-                .block_on(original.evaluate::<bool>("globalThis.sidecarHeld"))
+                .block_on(
+                    original
+                        .eval::<bool>("globalThis.sidecarHeld")
+                        .into_future()
+                )
                 .unwrap());
         }
         assert_eq!(runtime.block_on(owner.version()).unwrap(), version);

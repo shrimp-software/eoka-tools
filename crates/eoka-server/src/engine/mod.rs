@@ -675,7 +675,7 @@ impl Engine {
     }
 }
 async fn eval_json_or_string(page: &eoka::Page, js: &str) -> Result<Value, String> {
-    let result: String = page.evaluate_sync(js).await.map_err(|e| e.to_string())?;
+    let result: String = page.eval(js).no_await().await.map_err(|e| e.to_string())?;
     Ok(serde_json::from_str(&result).unwrap_or(Value::String(result)))
 }
 async fn tab_summary(tab: &Tab) -> Result<(String, String), String> {

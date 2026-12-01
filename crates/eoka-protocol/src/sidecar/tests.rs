@@ -398,15 +398,11 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
         already_satisfied: false,
         cleanup_pending: true,
     };
-    let error = ServerError::from(eoka::Error::Action {
-        code: eoka::ErrorCode::ActionFailed,
-        receipt: Box::new(receipt),
-        source: Box::new(eoka::Error::Cdp {
-            method: Some("Input.dispatchMouseEvent".into()),
-            code: Some(-32000),
-            message: "connection interrupted".into(),
-        }),
-    });
+    let error = ServerError::from(eoka::Error::action(
+        eoka::ErrorCode::ActionFailed,
+        receipt,
+        eoka::Error::cdp("Input.dispatchMouseEvent", -32000, "connection interrupted"),
+    ));
     let wire = serde_json::to_value(Response::err(1_u64, error)).unwrap();
     let decoded: Response = serde_json::from_value(wire).unwrap();
     let Response::Failure { error, .. } = decoded else {
@@ -422,6 +418,132 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
     let cdp = data.source.unwrap().data.unwrap().cdp.unwrap();
     assert_eq!(cdp.method.as_deref(), Some("Input.dispatchMouseEvent"));
     assert_eq!(cdp.code, Some(-32000));
+}
+
+#[test]
+fn core_errors_keep_their_wire_codes_and_messages() {
+    let cases = [
+        (
+            eoka::Error::element_not_found("h1"),
+            ErrorCode::ElementNotFound,
+            "Element not found: h1",
+            None,
+        ),
+        (
+            eoka::Error::element_not_visible("h1"),
+            ErrorCode::ElementNotVisible,
+            "Element not visible: 'h1' exists in DOM but is not rendered (hidden, display:none, or off-screen)",
+            None,
+        ),
+        (
+            eoka::Error::timeout("late"),
+            ErrorCode::Timeout,
+            "timeout: late",
+            None,
+        ),
+        (
+            eoka::Error::coded(eoka::ErrorCode::InvalidArgument, "bad"),
+            ErrorCode::InvalidParams,
+            "invalid_argument: bad",
+            None,
+        ),
+        (
+            eoka::Error::launch("no chrome"),
+            ErrorCode::Internal,
+            "launch_failed: no chrome",
+            None,
+        ),
+        (
+            eoka::Error::coded(eoka::ErrorCode::TargetStale, "gone"),
+            ErrorCode::Cdp,
+            "target_stale: gone",
+            Some((None, None, "target_stale: gone")),
+        ),
+        (
+            eoka::Error::cdp("DOM.focus", -32000, "nope"),
+            ErrorCode::Cdp,
+            "CDP error in DOM.focus: nope (code -32000)",
+            Some((Some("DOM.focus"), Some(-32000), "nope")),
+        ),
+        (
+            eoka::Error::cdp_msg("JavaScript error: x"),
+            ErrorCode::Cdp,
+            "CDP error: JavaScript error: x",
+            Some((None, None, "JavaScript error: x")),
+        ),
+        (
+            eoka::Error::too_large(8),
+            ErrorCode::MessageTooLarge,
+            "Evaluation result exceeds its JSON byte limit of 8",
+            None,
+        ),
+        (
+            eoka::Error::coded(eoka::ErrorCode::ResultTooLarge, "big"),
+            ErrorCode::Cdp,
+            "result_too_large: big",
+            Some((None, None, "result_too_large: big")),
+        ),
+        (
+            eoka::Error::from(serde_json::from_str::<serde_json::Value>("").unwrap_err()),
+            ErrorCode::Internal,
+            "Serialization error: EOF while parsing a value at line 1 column 0",
+            None,
+        ),
+        (
+            eoka::Error::retry_exhausted(2, eoka::Error::timeout("late")),
+            ErrorCode::RetryExhausted,
+            "Retry exhausted after 2 attempts: timeout: late",
+            None,
+        ),
+        (
+            eoka::Error::invalid_url("no host"),
+            ErrorCode::Internal,
+            "Invalid URL: no host",
+            None,
+        ),
+        (
+            eoka::Error::value_mismatch("#q", 3, 2),
+            ErrorCode::Internal,
+            "Value mismatch for #q: the control holds 2 characters after filling 3",
+            None,
+        ),
+        (
+            eoka::Error::chrome_not_found(),
+            ErrorCode::Internal,
+            "Chrome not found",
+            None,
+        ),
+        (
+            eoka::Error::from(std::io::Error::other("disk")),
+            ErrorCode::Internal,
+            "IO error: disk",
+            None,
+        ),
+        (
+            eoka::Error::transport("closed"),
+            ErrorCode::Internal,
+            "Transport error: closed",
+            None,
+        ),
+        (
+            eoka::Error::patching("scan", "bad elf"),
+            ErrorCode::Internal,
+            "Patching error in scan: bad elf",
+            None,
+        ),
+    ];
+    for (error, code, message, cdp) in cases {
+        let error = ServerError::from(error);
+        assert_eq!((error.code, error.message.as_str()), (code, message));
+        let detail = error.data.and_then(|data| data.cdp);
+        assert_eq!(
+            detail
+                .as_ref()
+                .map(|cdp| (cdp.method.as_deref(), cdp.code, cdp.message.as_str())),
+            cdp,
+            "{message}"
+        );
+    }
 }
 
 #[test]

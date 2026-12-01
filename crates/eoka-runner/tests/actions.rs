@@ -36,9 +36,7 @@ async fn durable_workflow_handles_unicode_debug_logs_and_large_scrolls() {
     assert!(result.success, "{result:?}");
     assert_eq!(result.actions_executed, 8);
     assert_eq!(result.retries, 0);
-    let state: serde_json::Value = runner.page().evaluate(
-        "({name:document.getElementById('name').value,choice:document.getElementById('choice').value,hits:window.hits,note:window.note})"
-    ).await.unwrap();
+    let state: serde_json::Value = runner.page().eval("({name:document.getElementById('name').value,choice:document.getElementById('choice').value,hits:window.hits,note:window.note})").await.unwrap();
     assert_eq!(state["name"], "Ada Lovelace");
     assert_eq!(state["choice"], "b");
     assert_eq!(state["hits"], 1);

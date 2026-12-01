@@ -88,7 +88,7 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
         let hidden = tokio::select! {
             biased;
             _ = released(&mut stopped) => break,
-            hidden = page.evaluate_sync::<bool>(HIDDEN) => hidden.unwrap_or(false),
+            hidden = page.eval::<bool>(HIDDEN).no_await() => hidden.unwrap_or(false),
         };
         if hidden {
             let held = match demand.take() {

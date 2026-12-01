@@ -249,7 +249,7 @@ impl Transfer {
                 },
                 _ = tokio::time::sleep_until(deadline), if guid.is_none() => {
                     let error = match trigger_result.as_ref() {
-                        Some(Err(eoka::Error::Action{code,..})) if code=="action_timeout" => failure("download_not_started","No native download started before the deadline; the action was not replayed"),
+                        Some(Err(error)) if error.receipt().is_some() && error.code()=="action_timeout" => failure("download_not_started","No native download started before the deadline; the action was not replayed"),
                         Some(Err(error)) => failure("download_trigger_failed", format!("No native download started; trigger failed: {error}")),
                         _ => failure("download_not_started", "No native download started before the deadline; the action was not replayed"),
                     };

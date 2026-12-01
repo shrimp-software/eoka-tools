@@ -45,16 +45,16 @@ async fn nested_local_slider_and_block_notice() {
             ..DataDomeSolver::new()
         };
         if simple && !reblock {
-            page.execute_sync("const unrelated=document.createElement('iframe'); unrelated.srcdoc='<h1>You have been blocked</h1>'; unrelated.style.left='9000px'; document.body.appendChild(unrelated)").await.unwrap();
+            page.eval("const unrelated=document.createElement('iframe'); unrelated.srcdoc='<h1>You have been blocked</h1>'; unrelated.style.left='9000px'; document.body.appendChild(unrelated)").no_await().discard().await.unwrap();
             let failed = solver
                 .solve_with_drag(&page, |_| async {
-                    Err(eoka::Error::Io(std::io::Error::other(
+                    Err(eoka::Error::from(std::io::Error::other(
                         "fixture input failure",
                     )))
                 })
                 .await;
             assert!(
-                matches!(failed,Err(eoka_solvers::datadome::SolveError::Browser(eoka::Error::Io(error))) if error.to_string()=="fixture input failure")
+                matches!(failed,Err(eoka_solvers::datadome::SolveError::Browser(error)) if error.code()==eoka::ErrorCode::Io && error.message()=="fixture input failure")
             );
         }
         let outcome = if simple {
@@ -79,7 +79,8 @@ async fn nested_local_slider_and_block_notice() {
         } else {
             assert_eq!(outcome.unwrap(), SolveOutcome::ChallengeCleared);
             let restored: bool = page
-                .evaluate_sync("document.body.dataset.restored === 'true'")
+                .eval("document.body.dataset.restored === 'true'")
+                .no_await()
                 .await
                 .unwrap();
             assert!(restored, "local fixture must confirm accepted displacement");
@@ -139,7 +140,8 @@ async fn adversarial_fixture(mode: &str) {
             "{mode}: {outcome:?}"
         );
         assert!(!page
-            .evaluate_sync::<bool>("document.body.dataset.pressed==='true'")
+            .eval::<bool>("document.body.dataset.pressed==='true'")
+            .no_await()
             .await
             .unwrap());
     } else {
@@ -153,7 +155,8 @@ async fn adversarial_fixture(mode: &str) {
             "{mode}"
         );
         assert!(page
-            .evaluate_sync::<bool>("document.body.dataset.restored==='true'")
+            .eval::<bool>("document.body.dataset.restored==='true'")
+            .no_await()
             .await
             .unwrap());
         assert!(page
@@ -169,7 +172,7 @@ async fn adversarial_fixture(mode: &str) {
             .iter()
             .any(|c| c.name == "datadome" && !c.value.is_empty()));
     }
-    assert_eq!(page.evaluate_sync::<i32>("1+1").await.unwrap(), 2);
+    assert_eq!(page.eval::<i32>("1+1").no_await().await.unwrap(), 2);
     browser.close().await.unwrap();
 }
 

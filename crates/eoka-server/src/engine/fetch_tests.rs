@@ -290,7 +290,9 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     .is_ok()
     {}
     handler.service_idle_fetch();
-    page.execute_sync("fetch('/idle').then(()=>document.body.dataset.idle='done'); void 0")
+    page.eval("fetch('/idle').then(()=>document.body.dataset.idle='done'); void 0")
+        .no_await()
+        .discard()
         .await
         .unwrap();
     tokio::time::timeout(
@@ -307,9 +309,10 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     };
     let (result, ()) = tokio::join!(command, release);
     assert!(page
-        .evaluate_sync::<bool>(
+        .eval::<bool>(
             "document.body.dataset.restored==='true' && document.body.dataset.idle==='done'"
         )
+        .no_await()
         .await
         .unwrap());
     assert_eq!(

@@ -71,15 +71,16 @@ impl Engine {
             return Err("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported".into());
         }
         let page = self.require_tab()?.page.clone();
-        let value: Value = if let Some(id) = frame.strip_prefix("id:") {
-            if id.is_empty() {
-                return Err("Missing frame ID after id:".into());
-            }
-            page.evaluate_in_frame_id(id, &code).await
-        } else {
-            page.evaluate_in_frame(frame, &code).await
-        }
-        .map_err(|e| e.to_string())?;
+        let frame = match frame.strip_prefix("id:") {
+            Some("") => return Err("Missing frame ID after id:".into()),
+            Some(id) => eoka::Frame::Id(id.into()),
+            None => eoka::Frame::Selector(frame.into()),
+        };
+        let value: Value = page
+            .eval(&code)
+            .frame(frame)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(serde_json::to_string(&value).map(Response::ok_text)?)
     }
 }
@@ -107,12 +108,7 @@ pub(crate) async fn evaluate(
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
-        let value: Value = page
-            .evaluate_json(
-                &eoka::Page::function_expression(&code, &args.arguments)?,
-                limit,
-            )
-            .await?;
+        let value: Value = page.eval_fn(&code, &args.arguments).json(limit).await?;
         return Ok(Response::ok(value));
     }
     if args.json {
@@ -122,7 +118,7 @@ pub(crate) async fn evaluate(
             ));
         }
         let limit = args.max_size.unwrap_or(limit).min(limit);
-        let value: Value = page.evaluate_json(&code, limit).await?;
+        let value: Value = page.eval(&code).json(limit).await?;
         return Ok(Response::ok(value));
     }
     let await_promise = !args.no_await;
@@ -172,18 +168,18 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Result<Resp
                 "Function execution awaits completion; no-await also requires raw",
             ));
         }
-        page.execute_sync(&code).await?;
+        page.eval(&code).no_await().discard().await?;
         return Ok(Response::err_detail(eoka_protocol::ErrorDetail::new("outcome_unknown", "Raw execution dispatched; asynchronous completion was not awaited. Inspect the page before further input.")));
     }
     if args.raw {
-        page.execute(&code).await?;
+        page.eval(&code).discard().await?;
     } else {
         let code = if args.function {
             code
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
-        page.execute_function(&code, &args.arguments).await?;
+        page.eval_fn(&code, &args.arguments).discard().await?;
     }
     Ok(Response::ok_text("Executed successfully"))
 }
@@ -391,11 +387,10 @@ fn statement_script(source: &str) -> String {
 async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>, ServerError> {
     let encoded =
         serde_json::to_string(script).map_err(|error| ServerError::internal(error.to_string()))?;
-    Ok(page
-        .evaluate_sync(&format!(
-            "(() => {{ try {{ new Function({encoded}); return null; }} catch (error) {{ return error instanceof SyntaxError ? String(error) : null; }} }})()"
-        ))
-        .await?)
+    let probe = format!(
+        "(() => {{ try {{ new Function({encoded}); return null; }} catch (error) {{ return error instanceof SyntaxError ? String(error) : null; }} }})()"
+    );
+    Ok(page.eval(&probe).no_await().await?)
 }
 
 fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, String> {
@@ -527,7 +522,8 @@ mod tests {
             ),
         ] {
             let result: Value = page
-                .evaluate_json(expression, SIDECAR_EVALUATION_BYTES)
+                .eval(expression)
+                .json(SIDECAR_EVALUATION_BYTES)
                 .await
                 .unwrap();
             assert_eq!(result, expected);
@@ -548,13 +544,14 @@ mod tests {
             "(() => { const value = {}; value.self = value; return value; })()",
         ] {
             assert!(
-                page.evaluate_json::<Value>(expression, SIDECAR_EVALUATION_BYTES)
+                page.eval::<Value>(expression)
+                    .json(SIDECAR_EVALUATION_BYTES)
                     .await
                     .is_err(),
                 "{expression}"
             );
         }
-        page.execute("undefined").await.unwrap();
+        page.eval("undefined").discard().await.unwrap();
         drop(page);
         browser.close().await.unwrap();
     }

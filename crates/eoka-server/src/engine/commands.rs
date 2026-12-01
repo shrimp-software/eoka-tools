@@ -345,18 +345,30 @@ impl Engine {
         match target_str {
             "up" => {
                 tab.page
-                    .execute_sync("window.scrollBy(0, -window.innerHeight * 0.8)")
+                    .eval("window.scrollBy(0, -window.innerHeight * 0.8)")
+                    .no_await()
+                    .discard()
                     .await
             }
             "down" => {
                 tab.page
-                    .execute_sync("window.scrollBy(0, window.innerHeight * 0.8)")
+                    .eval("window.scrollBy(0, window.innerHeight * 0.8)")
+                    .no_await()
+                    .discard()
                     .await
             }
-            "top" => tab.page.execute_sync("window.scrollTo(0, 0)").await,
+            "top" => {
+                tab.page
+                    .eval("window.scrollTo(0, 0)")
+                    .no_await()
+                    .discard()
+                    .await
+            }
             "bottom" => {
                 tab.page
-                    .execute_sync("window.scrollTo(0, document.body.scrollHeight)")
+                    .eval("window.scrollTo(0, document.body.scrollHeight)")
+                    .no_await()
+                    .discard()
                     .await
             }
             _ => {
@@ -396,7 +408,7 @@ impl Engine {
         let js = build_captcha_inject_js(token, kind, callback);
         let result: String = {
             let tab = self.require_tab()?;
-            tab.page.evaluate(&js).await?
+            tab.page.eval(&js).await?
         };
         let mut injected = eoka_protocol::CaptchaInjectResult {
             injection: serde_json::from_str(&result)?,
@@ -469,7 +481,8 @@ impl Engine {
         if clear {
             let _: String = tab
                 .page
-                .evaluate_sync("__eoka_console = []")
+                .eval("__eoka_console = []")
+                .no_await()
                 .await
                 .unwrap_or_default();
         }
@@ -488,7 +501,8 @@ impl Engine {
         if clear {
             let _: String = tab
                 .page
-                .evaluate_sync("__eoka_errors = []")
+                .eval("__eoka_errors = []")
+                .no_await()
                 .await
                 .unwrap_or_default();
         }
@@ -565,7 +579,7 @@ impl Engine {
                 &json!({ "source": js }),
             )
             .await?;
-        let _: String = tab.page.evaluate_sync(&js).await.unwrap_or_default();
+        let _: String = tab.page.eval(&js).no_await().await.unwrap_or_default();
 
         let _ = tab
             .page

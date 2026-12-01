@@ -92,7 +92,7 @@ pub async fn solve_captcha(state: &AppState, params: Value) -> Result<Value, Ser
 
 #[cfg(feature = "anti-captcha")]
 async fn captcha_injection_result(page: &eoka::Page, script: &str) -> Result<Value, ServerError> {
-    let result: String = page.evaluate(script).await?;
+    let result: String = page.eval(script).await?;
     serde_json::from_str(&result).map_err(|error| {
         ServerError::internal(format!("invalid CAPTCHA injection result: {error}"))
     })

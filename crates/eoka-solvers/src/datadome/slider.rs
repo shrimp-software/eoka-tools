@@ -16,7 +16,7 @@ pub async fn simple_geometry(
     page: &Page,
     frame_id: &str,
 ) -> Result<Option<SliderDrag>, SolveError> {
-    let geometry: Option<SimpleSlider> = page.evaluate_in_frame_id(frame_id, r#"(() => {
+    let geometry: Option<SimpleSlider> = page.eval(r#"(() => {
         const widget = document.querySelector('#captcha__frame.simple');
         if (!widget || !widget.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return null;
         const handles = widget.querySelectorAll('.sliderContainer > .slider');
@@ -25,7 +25,7 @@ pub async fn simple_geometry(
         const rect = e => { const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; };
         if (![handles[0], targets[0]].every(e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))) return null;
         return {handle:rect(handles[0]), target:rect(targets[0])};
-    })()"#).await?;
+    })()"#).frame(eoka::Frame::Id(frame_id.into())).await?;
     let Some(geometry) = geometry else {
         return Ok(None);
     };

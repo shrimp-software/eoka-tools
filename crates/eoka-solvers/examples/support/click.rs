@@ -48,9 +48,7 @@ pub async fn click_visible(
     selector: &str,
     text: Option<&str>,
 ) -> Result<()> {
-    let unavailable = || Error::ElementNotVisible {
-        selector: selector.into(),
-    };
+    let unavailable = || Error::element_not_visible(selector);
     if selector.len() > 4096 {
         return Err(unavailable());
     }
@@ -64,29 +62,31 @@ pub async fn click_visible(
                 .ok_or_else(unavailable)?
         }
     };
+    let frame = || eoka::Frame::Id(frame_id.into());
     let key = format!(
         "__eoka_click_guard_{}",
         NEXT_GUARD.fetch_add(1, Ordering::Relaxed)
     );
     let args = json!({"selector":selector,"text":text,"key":key});
     let script = SELECT_TARGET.replace("__ARGS__", &args.to_string());
-    let point: Option<[f64; 2]> = page.evaluate_in_frame_id(frame_id, &script).await?;
+    let point: Option<[f64; 2]> = page.eval(&script).frame(frame()).await?;
     let [x, y] = point.ok_or_else(unavailable)?;
     let guard = format!("globalThis[{}]", serde_json::to_string(&key)?);
     let result = async {
         let position = page.frame_point_for_input(frame_id,x,y).await?;
         page.mouse_move(position.0,position.1).await?;
-        page.evaluate::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
+        page.eval::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
         if page.frame_point_for_input(frame_id,x,y).await? != position {
             return Err(unavailable());
         }
-        let ready: bool = page.evaluate_in_frame_id(frame_id, &format!("Boolean({guard}?.check())")).await?;
+        let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;
         if !ready { return Err(unavailable()); }
         page.click_at(position.0,position.1).await
     }.await;
     if result.is_err() {
         let _ = page
-            .evaluate_in_frame_id::<bool>(frame_id, &format!("({guard}?.dispose(),true)"))
+            .eval::<bool>(&format!("({guard}?.dispose(),true)"))
+            .frame(frame())
             .await;
     }
     result

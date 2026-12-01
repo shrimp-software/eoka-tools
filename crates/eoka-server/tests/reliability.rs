@@ -17,7 +17,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
     .await
     .unwrap();
     let page = browser.new_blank_page().await.unwrap();
-    page.execute("document.body.innerHTML='<label>Name<input id=name required readonly aria-invalid=true></label>'+Array.from({length:250},(_,i)=>`<button id=b${i}>Button ${i}</button>`).join('');document.querySelector('#name').focus()").await.unwrap();
+    page.eval("document.body.innerHTML='<label>Name<input id=name required readonly aria-invalid=true></label>'+Array.from({length:250},(_,i)=>`<button id=b${i}>Button ${i}</button>`).join('');document.querySelector('#name').focus()").discard().await.unwrap();
     let mut agent = AgentSession::default();
     let first = agent
         .observe(
@@ -82,7 +82,8 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::VerifiedComplete);
-    page.execute("document.querySelector('#b0').outerHTML='<button id=b0>Replacement</button>'")
+    page.eval("document.querySelector('#b0').outerHTML='<button id=b0>Replacement</button>'")
+        .discard()
         .await
         .unwrap();
     let mut args = args;
@@ -106,7 +107,7 @@ async fn verify_is_default_and_timeout_preserves_diagnostics_without_input_value
     .await
     .unwrap();
     let page = browser.new_blank_page().await.unwrap();
-    page.execute("document.body.innerHTML='<button id=go>Save</button><label>Name<input disabled></label>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").await.unwrap();
+    page.eval("document.body.innerHTML='<button id=go>Save</button><label>Name<input disabled></label>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
     let mut agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, Default::default())
@@ -132,7 +133,7 @@ async fn verify_is_default_and_timeout_preserves_diagnostics_without_input_value
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::NotDispatched);
-    assert_eq!(page.evaluate::<u32>("hits").await.unwrap(), 0);
+    assert_eq!(page.eval::<u32>("hits").await.unwrap(), 0);
     let fill = serde_json::from_value(json!({"action":{"kind":"fill","target":field,"text":"sensitive-fixture"},"action_timeout_ms":150})).unwrap();
     let result = agent
         .step(&browser, &page, &operations, fill)
@@ -192,14 +193,14 @@ async fn a_capture_stuck_on_a_hidden_tab_is_finished_by_the_next_server_capture(
     }
     assert_eq!(
         behind
-            .evaluate::<String>("document.visibilityState")
+            .eval::<String>("document.visibilityState")
             .await
             .unwrap(),
         "hidden"
     );
     assert_eq!(
         front
-            .evaluate::<String>("document.visibilityState")
+            .eval::<String>("document.visibilityState")
             .await
             .unwrap(),
         "visible"

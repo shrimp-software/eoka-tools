@@ -11,7 +11,8 @@ impl Engine {
         let js = include_str!("js/wasm_info.js");
         let result: String = tab
             .page
-            .evaluate_sync(js)
+            .eval(js)
+            .no_await()
             .await
             .map_err(|e| e.to_string())?;
         let parsed: Value = serde_json::from_str(&result).unwrap_or(Value::Array(vec![]));
@@ -49,7 +50,8 @@ impl Engine {
             );
             let chunk: String = tab
                 .page
-                .evaluate_sync(&js)
+                .eval(&js)
+                .no_await()
                 .await
                 .map_err(|e| e.to_string())?;
             if chunk == "null" || chunk.is_empty() {
@@ -115,7 +117,8 @@ impl Engine {
         let tab = self.require_tab()?;
         let result: String = tab
             .page
-            .evaluate_sync(&js)
+            .eval(&js)
+            .no_await()
             .await
             .map_err(|e| e.to_string())?;
         if result.starts_with("error:") {
@@ -185,7 +188,8 @@ impl Engine {
         let tab = self.require_tab()?;
         let result: String = tab
             .page
-            .evaluate_sync(&js)
+            .eval(&js)
+            .no_await()
             .await
             .map_err(|e| e.to_string())?;
         let parsed: Value = serde_json::from_str(&result).unwrap_or(Value::Null);

@@ -62,7 +62,7 @@ pub async fn observe(page: &Page, viewport_only: bool) -> Result<Vec<Interactive
         "var __eoka_viewport_only = {}; {}",
         viewport_only, OBSERVE_JS
     );
-    let json_str: String = page.evaluate(&js).await?;
+    let json_str: String = page.eval(&js).await?;
 
     parse_raw_elements(&json_str).map_err(crate::eoka::Error::cdp_msg)
 }

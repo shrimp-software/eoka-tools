@@ -35,7 +35,7 @@ impl Engine {
         let tab = self.require_tab()?;
         let domain = match args.domain.as_deref() {
             Some(d) => d.to_string(),
-            None => tab.page.evaluate_sync("location.hostname").await?,
+            None => tab.page.eval("location.hostname").no_await().await?,
         };
 
         let cookie = eoka::SessionCookie {
@@ -63,7 +63,8 @@ impl Engine {
             Some(d) => d.to_string(),
             None => {
                 tab.page
-                    .evaluate_sync::<String>("location.hostname")
+                    .eval::<String>("location.hostname")
+                    .no_await()
                     .await?
             }
         };
@@ -98,7 +99,7 @@ impl Engine {
 
         if let Some(k) = key {
             let js = format!("{}.getItem({})", s, json_str(k));
-            let val: Value = tab.page.evaluate(&js).await?;
+            let val: Value = tab.page.eval(&js).await?;
             Ok(Response::ok(val))
         } else {
             let js = format!("JSON.stringify(Object.fromEntries(Object.entries({})))", s);
@@ -120,7 +121,7 @@ impl Engine {
         };
         let tab = self.require_tab()?;
         let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
-        tab.page.execute_sync(&js).await?;
+        tab.page.eval(&js).no_await().discard().await?;
         Ok(Response::ok_text(format!(
             "Set {}.{} = \"{}\"",
             s, key, value

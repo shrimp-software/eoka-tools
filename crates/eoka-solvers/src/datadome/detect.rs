@@ -33,7 +33,7 @@ pub async fn detect(page: &Page) -> Result<Detection> {
 async fn wait_for_load(page: &Page) {
     let deadline = tokio::time::Instant::now() + LOAD_WAIT;
     loop {
-        let state: Result<String> = page.evaluate("document.readyState").await;
+        let state: Result<String> = page.eval("document.readyState").await;
         if matches!(state.as_deref(), Ok("complete")) || tokio::time::Instant::now() >= deadline {
             return;
         }

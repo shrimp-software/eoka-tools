@@ -25,10 +25,11 @@ pub async fn annotated_screenshot(page: &Page, elements: &[InteractiveElement]) 
     let json = serde_json::to_string(&elem_data).unwrap_or_default();
     let inject_js = ANNOTATE_JS.replace("/*ELEM_DATA*/", &json);
 
-    page.execute(&inject_js).await?;
+    page.eval(&inject_js).discard().await?;
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let png = crate::capture::screenshot(page, &Default::default()).await?;
-    page.execute("document.getElementById('__eoka_overlay')?.remove()")
+    page.eval("document.getElementById('__eoka_overlay')?.remove()")
+        .discard()
         .await?;
 
     Ok(png)
