@@ -37,7 +37,10 @@ impl Engine {
             if let Some(allow) = intercept {
                 let id = args["operation_id"].as_str().unwrap_or_default();
                 if self.operations.get(id).await.is_err() {
-                    page.execute_sync(&nav_intercept_script(allow)).await?;
+                    page.eval(&nav_intercept_script(allow))
+                        .no_await()
+                        .discard()
+                        .await?;
                 }
             }
             let budget = commands::options(args)?

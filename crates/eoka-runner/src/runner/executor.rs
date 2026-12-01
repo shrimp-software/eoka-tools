@@ -144,7 +144,7 @@ pub async fn execute_with_context(
         }
         Action::Execute(a) => {
             debug!("execute: {}...", a.js.chars().take(50).collect::<String>());
-            page.execute(&a.js).await?;
+            page.eval(&a.js).discard().await?;
         }
         Action::Screenshot(a) => {
             info!("screenshot: {}", a.path);
@@ -209,7 +209,7 @@ pub async fn execute_with_context(
         Action::IfSelectorExists(a) => {
             let exists = match page.find(&a.selector).await {
                 Ok(_) => true,
-                Err(eoka::Error::ElementNotFound(_)) => false,
+                Err(error) if error.code() == eoka::ErrorCode::ElementNotFound => false,
                 Err(error) => return Err(error.into()),
             };
             debug!("if_selector_exists '{}': {}", a.selector, exists);
@@ -355,7 +355,9 @@ async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result
         ScrollDirection::Left => (-distance, 0),
         ScrollDirection::Right => (distance, 0),
     };
-    page.execute(&format!("window.scrollBy({x}, {y})")).await?;
+    page.eval(&format!("window.scrollBy({x}, {y})"))
+        .discard()
+        .await?;
     Ok(())
 }
 

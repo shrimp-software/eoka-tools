@@ -77,27 +77,30 @@ pub async fn capture_state(page: &Page) -> Result<SavedState, String> {
         .map(SavedCookie::from)
         .collect();
 
+    const LOCAL_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(localStorage)) } catch(e) { return {} } })()";
+    const SESSION_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(sessionStorage)) } catch(e) { return {} } })()";
+
     let local_storage: HashMap<String, String> = page
-        .evaluate_sync(
-            "(() => { try { return Object.fromEntries(Object.entries(localStorage)) } catch(e) { return {} } })()",
-        )
+        .eval(LOCAL_STORAGE)
+        .no_await()
         .await
         .map_err(|e| e.to_string())?;
 
     let session_storage: HashMap<String, String> = page
-        .evaluate_sync(
-            "(() => { try { return Object.fromEntries(Object.entries(sessionStorage)) } catch(e) { return {} } })()",
-        )
+        .eval(SESSION_STORAGE)
+        .no_await()
         .await
         .map_err(|e| e.to_string())?;
 
     let url: String = page
-        .evaluate_sync("location.href")
+        .eval("location.href")
+        .no_await()
         .await
         .map_err(|e| e.to_string())?;
 
     let user_agent: String = page
-        .evaluate_sync("navigator.userAgent")
+        .eval("navigator.userAgent")
+        .no_await()
         .await
         .map_err(|e| e.to_string())?;
 
@@ -199,7 +202,8 @@ pub async fn ensure_console_capture(tab: &Tab) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let _: String = tab
         .page
-        .evaluate_sync(CONSOLE_CAPTURE_JS)
+        .eval(CONSOLE_CAPTURE_JS)
+        .no_await()
         .await
         .unwrap_or_default();
     tab.mark_console_injected();

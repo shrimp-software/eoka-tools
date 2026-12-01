@@ -853,7 +853,8 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
     .unwrap();
     let fixture = Fixture::new().await;
     let page = browser.new_page(&fixture.url).await.unwrap();
-    page.execute("window.clicks=0;document.addEventListener('click',()=>window.clicks++)")
+    page.eval("window.clicks=0;document.addEventListener('click',()=>window.clicks++)")
+        .discard()
         .await
         .unwrap();
     let cli = session().flags(&["--cdp", &port.to_string()]);
@@ -868,7 +869,7 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
         ])
         .await;
     assert_eq!(response["error_detail"]["code"], "download_unsupported");
-    assert_eq!(page.evaluate::<u64>("window.clicks").await.unwrap(), 0);
+    assert_eq!(page.eval::<u64>("window.clicks").await.unwrap(), 0);
     assert!(!cli.directory.path().join("borrowed.bin").exists());
     assert!(cli
         .directory
@@ -877,7 +878,7 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
         .unwrap()
         .all(|entry| entry.unwrap().file_name() == "state"));
     cli.ok(&["close"]).await;
-    page.execute("window.alive=true").await.unwrap();
+    page.eval("window.alive=true").discard().await.unwrap();
     browser.close().await.unwrap();
 }
 

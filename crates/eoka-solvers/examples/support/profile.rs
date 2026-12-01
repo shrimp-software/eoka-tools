@@ -40,17 +40,15 @@ pub async fn at_password_stage(
     profile: &str,
 ) -> eoka::Result<bool> {
     let point: Option<[f64; 2]> = page
-        .evaluate_in_frame_id(
-            frame_id,
-            &format!(
-                r#"(() => {{
+        .eval(&format!(
+            r#"(() => {{
         if (location.origin !== 'https://secure.soundcloud.com' || !{}) return null;
         const r=document.querySelector('#enter_password_field').getBoundingClientRect();
         return [r.left+r.width/2,r.top+r.height/2];
     }})()"#,
-                password_form_script(profile)
-            ),
-        )
+            password_form_script(profile)
+        ))
+        .frame(eoka::Frame::Id(frame_id.into()))
         .await?;
     let Some([x, y]) = point else {
         return Ok(false);
@@ -58,11 +56,11 @@ pub async fn at_password_stage(
     let Ok((x, y)) = page.frame_point_to_viewport(frame_id, x, y).await else {
         return Ok(false);
     };
-    page.evaluate_sync(&format!(r#"(() => {{
+    page.eval(&format!(r#"(() => {{
         const hit=document.elementFromPoint({x},{y});
         if (hit?.tagName !== 'IFRAME') return false;
         try {{ return new URL(hit.src,location.href).origin === 'https://secure.soundcloud.com'; }} catch {{ return false; }}
-    }})()"#)).await
+    }})()"#)).no_await().await
 }
 
 #[cfg(test)]
@@ -106,8 +104,8 @@ mod tests {
             ("document.querySelector('[name=password]').style.opacity=0",false),
             ("document.body.insertAdjacentHTML('beforeend','<div style=\"position:fixed;inset:0;z-index:999\"></div>')",false),
         ] {
-            page.execute_sync(&format!("document.body.innerHTML={};{mutation}",serde_json::to_string(html).unwrap())).await.unwrap();
-            assert_eq!(page.evaluate_sync::<bool>(&script).await.unwrap(),expected,"{mutation}");
+            page.eval(&format!("document.body.innerHTML={};{mutation}",serde_json::to_string(html).unwrap())).no_await().discard().await.unwrap();
+            assert_eq!(page.eval::<bool>(&script).no_await().await.unwrap(),expected,"{mutation}");
         }
         browser.close().await.unwrap();
     }
@@ -120,17 +118,15 @@ pub async fn enter(page: &eoka::Page, profile: &str) -> Result<(), Box<dyn std::
     if at_password_stage(page, &auth.id, profile).await? {
         return Ok(());
     }
-    let initial: bool = page.evaluate_in_frame_id(&auth.id,
-        "location.origin === 'https://secure.soundcloud.com' && document.body.innerText.includes('Your email address or profile URL')").await?;
+    let in_auth = || eoka::Frame::Id(auth.id.clone());
+    let initial: bool = page.eval("location.origin === 'https://secure.soundcloud.com' && document.body.innerText.includes('Your email address or profile URL')").frame(in_auth()).await?;
     if !initial {
         return Err("not the initial profile-entry stage".into());
     }
     super::click_visible(page, Some(&auth.id), "input[name=email]", None).await?;
     let focused: bool = page
-        .evaluate_in_frame_id(
-            &auth.id,
-            "document.activeElement?.getAttribute('name') === 'email'",
-        )
+        .eval("document.activeElement?.getAttribute('name') === 'email'")
+        .frame(in_auth())
         .await?;
     if !focused {
         return Err("profile input did not receive focus".into());
@@ -140,10 +136,8 @@ pub async fn enter(page: &eoka::Page, profile: &str) -> Result<(), Box<dyn std::
         .unwrap_or(profile)
         .trim_end_matches('/');
     let current: String = page
-        .evaluate_in_frame_id(
-            &auth.id,
-            "document.querySelector('input[name=email]').value",
-        )
+        .eval("document.querySelector('input[name=email]').value")
+        .frame(in_auth())
         .await?;
     if current.is_empty() {
         page.type_text(profile).await?;
@@ -152,20 +146,18 @@ pub async fn enter(page: &eoka::Page, profile: &str) -> Result<(), Box<dyn std::
     }
     let accepted = serde_json::to_string(&[profile, normalized])?;
     let filled: bool = page
-        .evaluate_in_frame_id(
-            &auth.id,
-            &format!("{accepted}.includes(document.querySelector('input[name=email]')?.value)"),
-        )
+        .eval(&format!(
+            "{accepted}.includes(document.querySelector('input[name=email]')?.value)"
+        ))
+        .frame(in_auth())
         .await?;
     if !filled {
         return Err("profile input did not retain the supplied identifier".into());
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
     let initial: bool = page
-        .evaluate_in_frame_id(
-            &auth.id,
-            "document.body.innerText.includes('Your email address or profile URL')",
-        )
+        .eval("document.body.innerText.includes('Your email address or profile URL')")
+        .frame(in_auth())
         .await?;
     if !initial {
         return Err("profile-entry stage changed before Continue".into());

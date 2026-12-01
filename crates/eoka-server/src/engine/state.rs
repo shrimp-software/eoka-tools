@@ -99,7 +99,7 @@ impl BrowserState {
         let mut user_data_dir = persist_profile_dir.map(|dir| dir.to_string_lossy().to_string());
         let mut cloned_profile = None;
         if let Some(src) = copy_profile_from {
-            let clone = clone_profile_dir(src).map_err(eoka::Error::Io)?;
+            let clone = clone_profile_dir(src).map_err(eoka::Error::from)?;
             user_data_dir = Some(clone.path().to_string_lossy().to_string());
             eprintln!(
                 "[eoka] cloned profile {} → {}",
@@ -110,7 +110,7 @@ impl BrowserState {
         }
 
         if let Some(ref dir) = user_data_dir {
-            std::fs::create_dir_all(dir).map_err(eoka::Error::Io)?;
+            std::fs::create_dir_all(dir).map_err(eoka::Error::from)?;
             eprintln!("[eoka] durable profile dir {}", dir);
         }
 

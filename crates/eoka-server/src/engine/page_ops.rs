@@ -389,10 +389,9 @@ where
                 tokio::time::sleep(NAVIGATION_RETRY).await;
                 recover().await;
             }
-            Err(eoka::Error::Coded {
-                code: eoka::ErrorCode::Timeout,
-                ..
-            }) => return Err(eoka::Error::timeout(missed())),
+            Err(error) if error.receipt().is_none() && error.code() == eoka::ErrorCode::Timeout => {
+                return Err(eoka::Error::timeout(missed()))
+            }
             result => return result,
         }
     }
@@ -406,13 +405,14 @@ async fn request_new_document(page: &Page) {
 }
 
 fn navigated(error: &eoka::Error) -> bool {
-    matches!(error, eoka::Error::Cdp { message, .. } if [
-        "Cannot find context with specified id",
-        "Execution context was destroyed",
-        "Inspected target navigated or closed",
-    ]
-    .iter()
-    .any(|text| message.contains(text)))
+    error.cdp_context().is_some()
+        && [
+            "Cannot find context with specified id",
+            "Execution context was destroyed",
+            "Inspected target navigated or closed",
+        ]
+        .iter()
+        .any(|text| error.message().contains(text))
 }
 
 #[cfg(test)]
@@ -438,10 +438,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_dom_wait_retries_a_poll_the_navigation_raced_until_its_deadline() {
-        let raced = || eoka::Error::Cdp {
-            method: Some("DOM.requestNode".into()),
-            code: Some(-32000),
-            message: "Cannot find context with specified id".into(),
+        let raced = || {
+            eoka::Error::cdp(
+                "DOM.requestNode",
+                -32000,
+                "Cannot find context with specified id",
+            )
         };
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let recovered = std::sync::atomic::AtomicUsize::new(0);
@@ -477,7 +479,8 @@ mod tests {
         .unwrap_err();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(
-            matches!(&error, eoka::Error::Coded { code: eoka::ErrorCode::Timeout, message } if message == "Element 'h1' not found within 300ms"),
+            error.code() == eoka::ErrorCode::Timeout
+                && error.message() == "Element 'h1' not found within 300ms",
             "{error}"
         );
 
@@ -489,8 +492,8 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(error, eoka::Error::Cdp { .. }), "{error}");
-        assert!(!navigated(&eoka::Error::ElementNotFound("h1".into())));
+        assert!(error.cdp_context().is_some(), "{error}");
+        assert!(!navigated(&eoka::Error::element_not_found("h1")));
     }
 
     #[test]

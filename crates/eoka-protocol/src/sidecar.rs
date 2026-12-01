@@ -355,56 +355,54 @@ pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
 impl From<eoka::Error> for ServerError {
     fn from(error: eoka::Error) -> Self {
         let message = error.to_string();
-        match error {
-            eoka::Error::Action {
-                code,
-                receipt,
-                source,
-            } => Self::new(ErrorCode::Action, message).with_data(ErrorData {
-                detail: Some(crate::ErrorDetail::new(code, source.to_string())),
-                receipt: Some(*receipt),
-                source: Some(Box::new(Self::from(*source))),
+        if let eoka::Detail::Action { receipt, cause } = error.detail() {
+            return Self::new(ErrorCode::Action, message).with_data(ErrorData {
+                detail: Some(crate::ErrorDetail::new(error.code(), cause.to_string())),
+                receipt: Some(eoka::ActionReceipt::clone(receipt)),
+                source: Some(Box::new(Self::from(eoka::Error::clone(cause)))),
                 ..Default::default()
-            }),
-            eoka::Error::Cdp {
-                method,
-                code,
-                message: cdp_message,
-            } => Self::new(ErrorCode::Cdp, message).with_data(ErrorData {
+            });
+        }
+        if let Some((method, code)) = error.cdp_context() {
+            return Self::new(ErrorCode::Cdp, message).with_data(ErrorData {
                 cdp: Some(CdpErrorDetail {
-                    method,
+                    method: method.map(str::to_owned),
                     code,
-                    message: cdp_message,
+                    message: error.message().to_owned(),
                 }),
                 ..Default::default()
-            }),
-            eoka::Error::ElementNotFound(_) => Self::new(ErrorCode::ElementNotFound, message),
-            eoka::Error::ElementNotVisible { .. } => {
-                Self::new(ErrorCode::ElementNotVisible, message)
-            }
-            eoka::Error::Coded { code, message: _ } => match code {
-                eoka::ErrorCode::Timeout => Self::new(ErrorCode::Timeout, message),
-                eoka::ErrorCode::InvalidArgument => Self::new(ErrorCode::InvalidParams, message),
-                // Formerly Error::Launch/Navigation/InputState/Decode.
-                eoka::ErrorCode::LaunchFailed
-                | eoka::ErrorCode::NavigationFailed
-                | eoka::ErrorCode::InputState
-                | eoka::ErrorCode::DecodeFailed => Self::internal(message),
-                // Formerly Error::Cdp messages with a "code:" prefix.
-                _ => Self::new(ErrorCode::Cdp, message.clone()).with_data(ErrorData {
-                    cdp: Some(CdpErrorDetail {
-                        method: None,
-                        code: None,
-                        message,
-                    }),
-                    ..Default::default()
-                }),
-            },
-            eoka::Error::EvaluationTooLarge { .. } => {
+            });
+        }
+        match error.code() {
+            eoka::ErrorCode::ElementNotFound => Self::new(ErrorCode::ElementNotFound, message),
+            eoka::ErrorCode::ElementNotVisible => Self::new(ErrorCode::ElementNotVisible, message),
+            eoka::ErrorCode::ResultTooLarge
+                if matches!(error.detail(), eoka::Detail::TooLarge { .. }) =>
+            {
                 Self::new(ErrorCode::MessageTooLarge, message)
             }
-            eoka::Error::RetryExhausted { .. } => Self::new(ErrorCode::RetryExhausted, message),
-            _ => Self::internal(message),
+            eoka::ErrorCode::RetryExhausted => Self::new(ErrorCode::RetryExhausted, message),
+            eoka::ErrorCode::Timeout => Self::new(ErrorCode::Timeout, message),
+            eoka::ErrorCode::InvalidArgument => Self::new(ErrorCode::InvalidParams, message),
+            eoka::ErrorCode::LaunchFailed
+            | eoka::ErrorCode::NavigationFailed
+            | eoka::ErrorCode::InputState
+            | eoka::ErrorCode::DecodeFailed
+            | eoka::ErrorCode::Transport
+            | eoka::ErrorCode::Io
+            | eoka::ErrorCode::Serialization
+            | eoka::ErrorCode::Patching
+            | eoka::ErrorCode::InvalidUrl
+            | eoka::ErrorCode::ChromeNotFound
+            | eoka::ErrorCode::ValueMismatch => Self::internal(message),
+            _ => Self::new(ErrorCode::Cdp, message.clone()).with_data(ErrorData {
+                cdp: Some(CdpErrorDetail {
+                    method: None,
+                    code: None,
+                    message,
+                }),
+                ..Default::default()
+            }),
         }
     }
 }

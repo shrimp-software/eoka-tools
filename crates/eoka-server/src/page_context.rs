@@ -5,7 +5,7 @@ use std::{fmt::Write, time::Duration};
 pub async fn capture(page: &Page) -> Option<PageContext> {
     let mut context: PageContext = tokio::time::timeout(
         Duration::from_secs(2),
-        page.evaluate_sync(include_str!("js/page_context.js")),
+        page.eval(include_str!("js/page_context.js")).no_await(),
     )
     .await
     .ok()?

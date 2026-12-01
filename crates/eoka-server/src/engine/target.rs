@@ -27,7 +27,8 @@ pub async fn wait_for_stable(page: &Page) -> Result<(), String> {
 }
 
 pub async fn title_nonblocking(page: &Page) -> String {
-    page.evaluate_sync("document.title || ''")
+    page.eval("document.title || ''")
+        .no_await()
         .await
         .unwrap_or_default()
 }

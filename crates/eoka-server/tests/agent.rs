@@ -27,7 +27,7 @@ async fn browser() -> Browser {
 async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
-    page.execute("document.body.innerHTML='<h1>Reports</h1><button id=go>Generate report</button><label>Name<input id=name></label><p role=status id=status>Ready</p>';window.hits=0;document.querySelector('#go').onclick=()=>{window.hits++;document.querySelector('#status').textContent='Generated'}").await.unwrap();
+    page.eval("document.body.innerHTML='<h1>Reports</h1><button id=go>Generate report</button><label>Name<input id=name></label><p role=status id=status>Ready</p>';window.hits=0;document.querySelector('#go').onclick=()=>{window.hits++;document.querySelector('#status').textContent='Generated'}").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
     let mut agent = AgentSession::default();
@@ -76,7 +76,8 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .unwrap()
         .text_excerpt
         .contains("Generated"));
-    page.execute("document.querySelector('#go').remove()")
+    page.eval("document.querySelector('#go').remove()")
+        .discard()
         .await
         .unwrap();
     let result = agent
@@ -84,7 +85,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .await
         .unwrap();
     assert!(result.operation_error.is_none());
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 1);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
     request.action = AgentAction::PressKey {
         key: "Enter".into(),
     };
@@ -97,7 +98,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .unwrap()
         .message
         .contains("operation_id_conflict"));
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 1);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -127,12 +128,12 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         ActionOutcome::VerifiedComplete
     );
     assert_eq!(
-        page.evaluate::<String>("document.querySelector('#name').value")
+        page.eval::<String>("document.querySelector('#name').value")
             .await
             .unwrap(),
         "Ada"
     );
-    page.execute("document.body.innerHTML='<label>Checked<input type=checkbox checked></label><label>Unchecked<input type=checkbox></label><label>Mixed<input id=mixed type=checkbox></label>';document.querySelector('#mixed').indeterminate=true").await.unwrap();
+    page.eval("document.body.innerHTML='<label>Checked<input type=checkbox checked></label><label>Unchecked<input type=checkbox></label><label>Mixed<input id=mixed type=checkbox></label>';document.querySelector('#mixed').indeterminate=true").discard().await.unwrap();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -160,9 +161,10 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
 async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
-    page.execute(
+    page.eval(
         "document.body.innerHTML='<button id=go onclick=window.hits++>Go</button>';window.hits=0",
     )
+    .discard()
     .await
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -178,9 +180,10 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         .await
         .unwrap();
     assert_eq!(unchanged.controls[0].target, old);
-    page.execute(
+    page.eval(
         "document.querySelector('#go').outerHTML='<button id=go onclick=window.hits++>Go</button>'",
     )
+    .discard()
     .await
     .unwrap();
     agent
@@ -219,9 +222,10 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         .unwrap()
         .message
         .contains("stale_reference"));
-    page.execute(
+    page.eval(
         "document.querySelector('#go').outerHTML='<button id=go onclick=window.hits++>Go</button>'",
     )
+    .discard()
     .await
     .unwrap();
     let result = agent
@@ -237,7 +241,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         result.operation.unwrap().outcome,
         ActionOutcome::NotDispatched
     );
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 0);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let target = result.observation.unwrap().controls[0].target.clone();
     let mut request = step(AgentAction::Click { target });
     request.mode = AgentMode::Verify;
@@ -249,14 +253,13 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         result.operation.unwrap().outcome,
         ActionOutcome::NotDispatched
     );
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 0);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let old_document_target = result.observation.unwrap().controls[0].target.clone();
     page.reload().await.unwrap();
-    page.execute(
-        "document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0",
-    )
-    .await
-    .unwrap();
+    page.eval("document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0")
+        .discard()
+        .await
+        .unwrap();
     let result = agent
         .step(
             &browser,
@@ -273,7 +276,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         .unwrap()
         .message
         .contains("document navigated"));
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 0);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     browser.close().await.unwrap();
 }
 
@@ -282,7 +285,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
 async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
-    page.execute("document.body.innerHTML='<button id=go disabled>Go</button>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").await.unwrap();
+    page.eval("document.body.innerHTML='<button id=go disabled>Go</button>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
     let mut agent = AgentSession::default();
@@ -304,12 +307,13 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
         .await
         .unwrap();
     assert!(started.elapsed() < std::time::Duration::from_millis(1000));
-    page.execute("document.querySelector('#go').disabled=false")
+    page.eval("document.querySelector('#go').disabled=false")
+        .discard()
         .await
         .unwrap();
     let operation = operations.wait(&result.operation_id, 2000).await.unwrap();
     assert_eq!(operation.outcome, ActionOutcome::OutcomeUnknown);
     assert!(operation.receipt.is_some());
-    assert_eq!(page.evaluate::<u32>("window.hits").await.unwrap(), 1);
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
     browser.close().await.unwrap();
 }

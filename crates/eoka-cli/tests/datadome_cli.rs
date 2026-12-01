@@ -190,7 +190,12 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     let fixture = Fixture::scenario("simple").await;
     let page = browser.new_page(&fixture.url).await.unwrap();
     let other = browser.new_page("about:blank").await.unwrap();
-    other.execute_sync("window.untouched='yes'").await.unwrap();
+    other
+        .eval("window.untouched='yes'")
+        .no_await()
+        .discard()
+        .await
+        .unwrap();
     let cli = session("frame-eval", Some(port));
     cli.ok(&["tab", "attach", page.target_id()]).await;
     let pid = std::fs::read_to_string(cli.pid_path()).unwrap();
@@ -268,7 +273,8 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     }
     assert_eq!(
         other
-            .evaluate_sync::<String>("window.untouched")
+            .eval::<String>("window.untouched")
+            .no_await()
             .await
             .unwrap(),
         "yes"
@@ -276,7 +282,9 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     assert_eq!(browser.tabs().await.unwrap().len(), count);
     assert_eq!(std::fs::read_to_string(cli.pid_path()).unwrap(), pid);
     assert_eq!(cli.ok(&["info"]).await["url"], fixture.url);
-    page.execute_sync("document.querySelector('iframe').remove()")
+    page.eval("document.querySelector('iframe').remove()")
+        .no_await()
+        .discard()
         .await
         .unwrap();
     assert_eq!(
@@ -285,7 +293,12 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     );
     assert_eq!(cli.ok(&["info"]).await["url"], fixture.url);
     cli.ok(&["close"]).await;
-    other.execute_sync("window.stillAlive=true").await.unwrap();
+    other
+        .eval("window.stillAlive=true")
+        .no_await()
+        .discard()
+        .await
+        .unwrap();
     browser.close().await.unwrap();
 }
 
@@ -545,7 +558,12 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
     let fixture = Fixture::scenario("simple").await;
     let page = browser.new_page(&fixture.url).await.unwrap();
     let other = browser.new_page("about:blank").await.unwrap();
-    other.execute_sync("window.untouched='yes'").await.unwrap();
+    other
+        .eval("window.untouched='yes'")
+        .no_await()
+        .discard()
+        .await
+        .unwrap();
     let cli = session("borrowed", Some(port));
     cli.ok(&["tab", "attach", page.target_id()]).await;
     let data = cli
@@ -555,7 +573,8 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
     assert_eq!(data["tab_id"], page.target_id());
     assert_eq!(
         other
-            .evaluate_sync::<String>("window.untouched")
+            .eval::<String>("window.untouched")
+            .no_await()
             .await
             .unwrap(),
         "yes"
@@ -567,13 +586,19 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
     assert_eq!(response["ok"], false);
     assert_eq!(
         other
-            .evaluate_sync::<String>("window.untouched")
+            .eval::<String>("window.untouched")
+            .no_await()
             .await
             .unwrap(),
         "yes"
     );
     cli.ok(&["close"]).await;
-    other.execute_sync("window.stillAlive=true").await.unwrap();
+    other
+        .eval("window.stillAlive=true")
+        .no_await()
+        .discard()
+        .await
+        .unwrap();
     browser.close().await.unwrap();
 }
 

@@ -213,7 +213,8 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
         let password = read_secret(Path::new(&path))?;
         let script = form_action_script("https://secure.soundcloud.com", slug, Some(&password));
         let filled: bool = page
-            .evaluate_in_frame_id(auth, &script)
+            .eval(&script)
+            .frame(eoka::Frame::Id(auth.into()))
             .await
             .map_err(|_| "credential entry failed; details suppressed")?;
         drop(script);
@@ -232,10 +233,12 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
         }
         let submitted_at = std::time::SystemTime::now();
         let submitted: bool = page
-            .evaluate_in_frame_id(
-                auth,
-                &form_action_script("https://secure.soundcloud.com", slug, None),
-            )
+            .eval(&form_action_script(
+                "https://secure.soundcloud.com",
+                slug,
+                None,
+            ))
+            .frame(eoka::Frame::Id(auth.into()))
             .await
             .map_err(|_| "credential submission failed; no retry will be made")?;
         if !submitted {
@@ -446,7 +449,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            page.evaluate::<u16>("fetch('/me').then(r=>r.status)")
+            page.eval::<u16>("fetch('/me').then(r=>r.status)")
                 .await
                 .unwrap(),
             401
@@ -469,40 +472,47 @@ mod tests {
             (origin.as_str(), "wrong-user"),
         ] {
             assert!(!page
-                .evaluate_sync::<bool>(&form_action_script(
+                .eval::<bool>(&form_action_script(
                     expected_origin,
                     profile,
                     Some("fixture-password")
                 ))
+                .no_await()
                 .await
                 .unwrap());
             assert!(page
-                .evaluate_sync::<bool>("document.querySelector('[name=password]').value===''")
+                .eval::<bool>("document.querySelector('[name=password]').value===''")
+                .no_await()
                 .await
                 .unwrap());
         }
         assert!(!page
-            .evaluate_sync::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .no_await()
             .await
             .unwrap());
         assert!(page
-            .evaluate_sync::<bool>(&form_action_script(&origin, "fixture-user", Some(&secret)))
+            .eval::<bool>(&form_action_script(&origin, "fixture-user", Some(&secret)))
+            .no_await()
             .await
             .unwrap());
         assert!(!page
-            .evaluate_sync::<bool>(&form_action_script(
+            .eval::<bool>(&form_action_script(
                 &origin,
                 "fixture-user",
                 Some("replacement")
             ))
+            .no_await()
             .await
             .unwrap());
         assert!(page
-            .evaluate_sync::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .no_await()
             .await
             .unwrap());
         assert!(!page
-            .evaluate_sync::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
+            .no_await()
             .await
             .unwrap());
         for _ in 0..40 {
@@ -552,7 +562,7 @@ mod tests {
             assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
         }
         assert_eq!(
-            page.evaluate_sync::<u64>("window.submits").await.unwrap(),
+            page.eval::<u64>("window.submits").no_await().await.unwrap(),
             1
         );
         browser.close().await.unwrap();

@@ -170,7 +170,8 @@ impl DataDomeSolver {
                 return Ok(SolveOutcome::IpBanned);
             }
             let text: String = page
-                .evaluate_in_frame_id(&frame.id, "document.body?.innerText || ''")
+                .eval("document.body?.innerText || ''")
+                .frame(eoka::Frame::Id(frame.id.clone()))
                 .await?;
             if is_block_notice(&text) {
                 return Ok(SolveOutcome::Blocked);
@@ -274,7 +275,10 @@ async fn observe(
     let challenge_present = frames
         .iter()
         .any(|f| detect::classify_url(&f.url) != Detection::NotPresent);
-    let top_text: String = page.evaluate_sync("document.body?.innerText || ''").await?;
+    let top_text: String = page
+        .eval("document.body?.innerText || ''")
+        .no_await()
+        .await?;
     if is_block_notice(&top_text) {
         return Ok(Observation::Settled(SolveOutcome::Blocked));
     }
@@ -285,7 +289,8 @@ async fn observe(
             return Ok(Observation::Settled(SolveOutcome::IpBanned));
         }
         let text: String = match page
-            .evaluate_in_frame_id(&frame.id, "document.body?.innerText || ''")
+            .eval("document.body?.innerText || ''")
+            .frame(eoka::Frame::Id(frame.id.clone()))
             .await
         {
             Ok(text) => text,
@@ -313,7 +318,7 @@ mod tests {
     fn browser_errors_preserve_their_source_chain() {
         use std::error::Error;
 
-        let error = SolveError::from(eoka::Error::Io(std::io::Error::other("fixture failure")));
+        let error = SolveError::from(eoka::Error::from(std::io::Error::other("fixture failure")));
         let source = error.source().unwrap();
         assert!(source.is::<eoka::Error>());
         assert_eq!(source.source().unwrap().to_string(), "fixture failure");

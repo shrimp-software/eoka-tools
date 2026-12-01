@@ -212,13 +212,11 @@ fn redaction_still_removes_an_echoed_value() {
 }
 
 fn deadline(context: &str) -> Error {
-    Error::Action {
-        code: eoka::ErrorCode::ActionTimeout,
-        receipt: Box::new(receipt(DispatchState::NotSent)),
-        source: Box::new(Error::timeout(format!(
-            "Action deadline exceeded during {context}"
-        ))),
-    }
+    Error::action(
+        eoka::ErrorCode::ActionTimeout,
+        receipt(DispatchState::NotSent),
+        Error::timeout(format!("Action deadline exceeded during {context}")),
+    )
 }
 
 #[test]
@@ -303,13 +301,11 @@ fn receipt(dispatch: DispatchState) -> ActionReceipt {
 }
 
 fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {
-    Some(Err(Error::Action {
-        code: eoka::ErrorCode::ActionTimeout,
-        receipt: Box::new(receipt(dispatch)),
-        source: Box::new(Error::timeout(
-            "Action deadline exceeded during preparation",
-        )),
-    }))
+    Some(Err(Error::action(
+        eoka::ErrorCode::ActionTimeout,
+        receipt(dispatch),
+        Error::timeout("Action deadline exceeded during preparation"),
+    )))
 }
 
 #[test]
@@ -539,7 +535,7 @@ fn only_a_frame_waiting_action_that_timed_out_preparing_is_checked_for_frames() 
     }
     assert!(!awaited_frames(
         "click",
-        &Error::ElementNotFound("Action target".into())
+        &Error::element_not_found("Action target")
     ));
 }
 

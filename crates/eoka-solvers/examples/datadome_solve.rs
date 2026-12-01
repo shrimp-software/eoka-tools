@@ -21,7 +21,7 @@ async fn observe_pass(page: &Page) -> RunResult {
         .await?
         .ok_or("missing auth frame")?
         .id;
-    page.evaluate_in_frame_id::<bool>(&auth, r#"(() => {
+    page.eval::<bool>(r#"(() => {
         const frame=[...document.querySelectorAll('iframe')].find(f => {
             try { const u=new URL(f.src); return u.origin==='https://geo.captcha-delivery.com' && u.pathname==='/captcha/'; } catch { return false; }
         });
@@ -40,7 +40,7 @@ async fn observe_pass(page: &Page) -> RunResult {
         };
         window.addEventListener('message',listener);
         return true;
-    })()"#).await?;
+    })()"#).frame(eoka::Frame::Id(auth.clone())).await?;
     Ok(())
 }
 
@@ -52,17 +52,15 @@ async fn verify_password_stage(page: &Page, options: &Options, identifier: &str)
         if let Some(frame) = profile::auth_frame(page).await? {
             let auth = frame.id;
             passed |= page
-                .evaluate_in_frame_id::<bool>(
-                    &auth,
-                    "document.documentElement.dataset.eokaDatadomePassed === 'true'",
-                )
+                .eval::<bool>("document.documentElement.dataset.eokaDatadomePassed === 'true'")
+                .frame(eoka::Frame::Id(auth.clone()))
                 .await?;
             advanced = profile::at_password_stage(page, &auth, identifier).await?;
             if advanced {
                 break;
             }
             if !retried && tick >= 8 && passed {
-                let initial: bool = page.evaluate_in_frame_id(&auth,"!!document.querySelector('input[name=email]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})").await?;
+                let initial: bool = page.eval("!!document.querySelector('input[name=email]')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})").frame(eoka::Frame::Id(auth.clone())).await?;
                 if initial {
                     page.goto(&options.url).await?;
                     tokio::time::sleep(Duration::from_secs(3)).await;

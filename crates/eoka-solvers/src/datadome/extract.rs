@@ -110,7 +110,10 @@ const EXTRACT_JS: &str = r#"(() => {
 })()"#;
 
 pub async fn extract(page: &Page, frame_id: &str) -> Result<Option<ExtractedPuzzle>> {
-    let payload: ExtractPayload = page.evaluate_in_frame_id(frame_id, EXTRACT_JS).await?;
+    let payload: ExtractPayload = page
+        .eval(EXTRACT_JS)
+        .frame(eoka::Frame::Id(frame_id.into()))
+        .await?;
     tracing::debug!(
         images = payload.imgs.len(),
         canvases = payload.canvas_count,

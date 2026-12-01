@@ -124,7 +124,7 @@ async fn restore_one(
         return Ok(false);
     };
     let script = storage_restore_script(storage, origin, data)?;
-    let outcome: String = page.evaluate_sync(&script).await?;
+    let outcome: String = page.eval(&script).no_await().await?;
     Ok(outcome == "restored")
 }
 
