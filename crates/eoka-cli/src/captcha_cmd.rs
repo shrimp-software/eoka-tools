@@ -8,13 +8,17 @@ pub(crate) async fn solve_captcha_command(
     session_name: &str,
     spec: LaunchSpec,
 ) -> Result<eoka_protocol::Response, String> {
+    let inject_type = if args.inject {
+        Some(captcha_inject_kind_from_solve(&args.captcha_type)?)
+    } else {
+        None
+    };
     let mut value = solve_captcha(args).await?;
-    if !args.inject {
+    let Some(inject_type) = inject_type else {
         return Ok(eoka_protocol::Response::ok(value));
-    }
+    };
 
     let token = captcha_solution_token(&value)?.to_string();
-    let inject_type = captcha_inject_kind_from_solve(&args.captcha_type)?;
     let response = eoka_sdk::send_command(
         session_name,
         eoka_protocol::Request::CaptchaInject(eoka_protocol::CaptchaInjectArgs {

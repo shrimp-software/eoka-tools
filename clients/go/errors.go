@@ -36,6 +36,9 @@ const (
 	ErrCodeDialogOpen             = "DialogOpen"
 	ErrCodeNavigationPending      = "NavigationPending"
 	ErrCodePageUnresponsive       = "PageUnresponsive"
+	ErrCodeProtocol               = "Protocol"
+	ErrCodeExpectationRequired    = "expectation_required"
+	ErrCodeOperationRunning       = "OperationRunning"
 )
 
 type Error struct {

@@ -110,6 +110,20 @@ one attempt are rejected. Use the operation ID to inspect an uncertain result.
 See [docs/operations.md](../../docs/operations.md) for the canonical `perform` request and
 recovery commands.
 
+Unknown keys are errors, at every level: the top level, `browser`, `params`,
+`success`, `on_failure`, each action and anything nested in it (`expect`,
+`imap`, `filter`, included flows). The error names the key, where it is and
+the valid keys, and suggests a near miss:
+
+```text
+unknown key `valeu` in `click.expect`; valid keys: `contains`, `kind`, `value`; did you mean `value`?
+```
+
+Each action is a list item with exactly one key, and `back`, `forward` and
+`reload` take no keys. `click` has no `scroll_into_view` (clicks always scroll
+their target into view), and `fill`/`type` have no `human` (use
+`input_mode: human`).
+
 ## Action Types
 
 ### Durable actions
@@ -137,7 +151,7 @@ recovery commands.
 - `try_click_any: { selectors?, texts?, expect }` — Try candidates in order (selectors first) until one completes; stops at the first uncertain result
 
 ### Input
-- `fill: { selector | text, value, input_mode? }` — Replace the value; `input_mode` is `sequential` (default), `bulk` or `human`
+- `fill: { selector | text, value, input_mode?, expect? }` — Replace the value; `input_mode` is `sequential` (default), `bulk` or `human`
 - `type: { selector | text, value, input_mode?, expect }` — Append text
 - `clear: { selector | text }` — Clear input field
 - `select: { selector | text, value }` — Select dropdown option

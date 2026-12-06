@@ -1,4 +1,5 @@
 use crate::{Error, Result};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -37,7 +38,8 @@ impl Params {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ParamDef {
     #[serde(default)]
     pub required: bool,
