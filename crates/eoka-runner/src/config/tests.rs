@@ -817,7 +817,7 @@ fn actions_take_exactly_one_key() {
 
 #[test]
 fn readme_yaml_examples_parse() {
-    let readme = include_str!("../../README.md");
+    let readme = include_str!("../../README.md").replace("\r\n", "\n");
     let params = Params::new()
         .set("email", "a@example.com")
         .set("password", "secret");
