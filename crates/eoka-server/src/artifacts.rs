@@ -55,6 +55,10 @@ pub struct StagedArtifact {
 }
 
 impl StagedArtifact {
+    pub fn partial_path(&self) -> String {
+        self.partial.to_string_lossy().into_owned()
+    }
+
     pub async fn prepare(output: &str) -> Result<Self, FileFailure> {
         let output = output.to_owned();
         tokio::task::spawn_blocking(move || {

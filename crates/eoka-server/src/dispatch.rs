@@ -1,20 +1,12 @@
 use serde_json::Value;
 
-use crate::methods::{blocked, browser, page};
+use crate::methods::{blocked, browser, encode, page, parse_params};
 use crate::state::AppState;
 use eoka_protocol::sidecar::{
     catalog_operation, catalog_request, method_names, validate_params, validate_safe_numbers,
     AgentObserveParams, AgentStepParams, ErrorCode, HelloParams, HelloResult, Method, ServerError,
     TransportLimits, CAPABILITIES, MAX_IN_FLIGHT, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
 };
-
-pub async fn dispatch(
-    state: &mut AppState,
-    method: &str,
-    params: Value,
-) -> Result<Value, ServerError> {
-    dispatch_shared(state, method, params).await
-}
 
 pub async fn dispatch_shared(
     state: &AppState,
@@ -133,8 +125,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             sidecar::control(&state.operations, OperationControl::Cancel, params).await
         }
         Method::AgentObserve => {
-            let args: AgentObserveParams = serde_json::from_value(params)
-                .map_err(|error| ServerError::invalid_params(error.to_string()))?;
+            let args: AgentObserveParams = parse_params(params)?;
             let browser = state.browser()?;
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
@@ -144,11 +135,10 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
                 .observe(&browser, &page, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
-            serde_json::to_value(result).map_err(|error| ServerError::internal(error.to_string()))
+            encode(result)
         }
         Method::AgentStep => {
-            let args: AgentStepParams = serde_json::from_value(params)
-                .map_err(|error| ServerError::invalid_params(error.to_string()))?;
+            let args: AgentStepParams = parse_params(params)?;
             let browser = state.browser()?;
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
@@ -165,17 +155,15 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
                         Some(format!("Destination attachment failed: {}", error.message));
                 }
             }
-            serde_json::to_value(result).map_err(|error| ServerError::internal(error.to_string()))
+            encode(result)
         }
         Method::PageCaptureState => page::capture_state(state, params).await,
         Method::PageRestoreState => page::restore_state(state, params).await,
         Method::RecordingStart => {
-            let params: eoka_protocol::sidecar::RecordingStartParams =
-                serde_json::from_value(params)
-                    .map_err(|error| ServerError::invalid_params(error.to_string()))?;
+            let params: eoka_protocol::sidecar::RecordingStartParams = parse_params(params)?;
             let page = state.page(&params.page_id);
             let record = state.recordings.start(params, page).await?;
-            serde_json::to_value(record).map_err(|error| ServerError::internal(error.to_string()))
+            encode(record)
         }
         Method::RecordingGet => {
             recordings::control(&state.recordings, RecordingControl::Get, params).await
@@ -202,8 +190,7 @@ async fn solve_captcha(_: &AppState, _: Value) -> Result<Value, ServerError> {
 
 pub fn hello(params: Value) -> Result<Value, ServerError> {
     validate_safe_numbers(&params)?;
-    let params: HelloParams = serde_json::from_value(params)
-        .map_err(|error| ServerError::invalid_params(error.to_string()))?;
+    let params: HelloParams = parse_params(params)?;
     if params.protocol.major != PROTOCOL_VERSION.major
         || params.protocol.minor > PROTOCOL_VERSION.minor
     {
@@ -218,7 +205,7 @@ pub fn hello(params: Value) -> Result<Value, ServerError> {
             ),
         ));
     }
-    serde_json::to_value(HelloResult {
+    encode(HelloResult {
         protocol: PROTOCOL_VERSION,
         server_version: env!("CARGO_PKG_VERSION").to_owned(),
         core_version: env!("EOKA_CORE_VERSION").to_owned(),
@@ -233,7 +220,6 @@ pub fn hello(params: Value) -> Result<Value, ServerError> {
             max_in_flight: MAX_IN_FLIGHT,
         },
     })
-    .map_err(|error| ServerError::internal(error.to_string()))
 }
 
 fn agent_error(error: anyhow::Error, method: &str, page: &eoka::Page) -> ServerError {

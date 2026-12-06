@@ -204,7 +204,7 @@ pub(super) async fn publish_screenshot(
         Ok(bytes) => bytes,
         Err(mut error) => {
             error.data.get_or_insert_with(Default::default).partial_path =
-                Some(staging.partial.to_string_lossy().into_owned());
+                Some(staging.partial_path());
             if let Err(cleanup) = staging.abandon().await {
                 error
                     .message

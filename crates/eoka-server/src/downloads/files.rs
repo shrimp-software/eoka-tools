@@ -105,7 +105,7 @@ impl Destination {
                 )
             })?;
         }
-        let mut state = gate.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = crate::sync::lock(gate);
         if *state == Publication::Canceled {
             return Err(failure(
                 "download_canceled",
@@ -147,7 +147,7 @@ impl Destination {
                 )
             })?;
         }
-        *gate.lock().unwrap_or_else(|e| e.into_inner()) = Publication::Published;
+        *crate::sync::lock(gate) = Publication::Published;
         std::fs::remove_file(path).map_err(io_failure)?;
         Ok(())
     }

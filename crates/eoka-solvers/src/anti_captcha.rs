@@ -20,107 +20,93 @@ impl std::error::Error for CaptchaError {}
 type Result<T> = std::result::Result<T, CaptchaError>;
 
 #[derive(Debug, Serialize)]
-struct CreateTaskRequest {
-    #[serde(rename = "clientKey")]
-    client_key: String,
+#[serde(rename_all = "camelCase")]
+struct CreateTaskRequest<'a> {
+    client_key: &'a str,
     task: CaptchaTask,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "type")]
+#[serde(tag = "type", rename_all_fields = "camelCase")]
 enum CaptchaTask {
     #[serde(rename = "HCaptchaTaskProxyless")]
     HCaptcha {
         #[serde(rename = "websiteURL")]
         website_url: String,
-        #[serde(rename = "websiteKey")]
         website_key: String,
     },
     #[serde(rename = "NoCaptchaTaskProxyless")]
     ReCaptchaV2 {
         #[serde(rename = "websiteURL")]
         website_url: String,
-        #[serde(rename = "websiteKey")]
         website_key: String,
     },
     #[serde(rename = "RecaptchaV2EnterpriseTaskProxyless")]
     ReCaptchaV2Enterprise {
         #[serde(rename = "websiteURL")]
         website_url: String,
-        #[serde(rename = "websiteKey")]
         website_key: String,
-        #[serde(rename = "enterprisePayload", skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         enterprise_payload: Option<Value>,
-        #[serde(rename = "apiDomain", skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         api_domain: Option<String>,
     },
     #[serde(rename = "RecaptchaV3TaskProxyless")]
     ReCaptchaV3 {
         #[serde(rename = "websiteURL")]
         website_url: String,
-        #[serde(rename = "websiteKey")]
         website_key: String,
-        #[serde(rename = "minScore")]
         min_score: f32,
-        #[serde(rename = "pageAction")]
         page_action: String,
     },
     #[serde(rename = "AmazonTaskProxyless")]
     AmazonWaf {
         #[serde(rename = "websiteURL")]
         website_url: String,
-        #[serde(rename = "websiteKey")]
         website_key: String,
         iv: String,
         context: String,
-        #[serde(rename = "captchaScript", skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         captcha_script: Option<String>,
-        #[serde(rename = "challengeScript", skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         challenge_script: Option<String>,
     },
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CreateTaskResponse {
-    #[serde(rename = "errorId")]
     error_id: u32,
-    #[serde(rename = "errorCode")]
     error_code: Option<String>,
-    #[serde(rename = "errorDescription")]
     error_description: Option<String>,
-    #[serde(rename = "taskId")]
     task_id: Option<u64>,
 }
+
 #[derive(Debug, Serialize)]
-struct GetResultRequest {
-    #[serde(rename = "clientKey")]
-    client_key: String,
-    #[serde(rename = "taskId")]
+#[serde(rename_all = "camelCase")]
+struct GetResultRequest<'a> {
+    client_key: &'a str,
     task_id: u64,
 }
+
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GetResultResponse {
-    #[serde(rename = "errorId")]
     error_id: u32,
-    #[serde(rename = "errorCode")]
     error_code: Option<String>,
-    #[serde(rename = "errorDescription")]
     error_description: Option<String>,
     status: Option<String>,
     solution: Option<CaptchaSolution>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaptchaSolution {
-    #[serde(rename = "gRecaptchaResponse")]
     pub g_recaptcha_response: Option<String>,
-    #[serde(rename = "gRecaptchaResponseWithoutSpaces")]
     pub g_recaptcha_response_without_spaces: Option<String>,
     pub text: Option<String>,
     pub token: Option<String>,
-    #[serde(rename = "userAgent")]
     pub user_agent: Option<String>,
-    #[serde(rename = "expireTime")]
     pub expire_time: Option<i64>,
 }
 impl CaptchaSolution {
@@ -259,7 +245,7 @@ impl AntiCaptcha {
             .post_json_with_retry(
                 "createTask",
                 &CreateTaskRequest {
-                    client_key: self.api_key.clone(),
+                    client_key: &self.api_key,
                     task,
                 },
             )
@@ -281,7 +267,7 @@ impl AntiCaptcha {
                 .post_json_with_retry(
                     "getTaskResult",
                     &GetResultRequest {
-                        client_key: self.api_key.clone(),
+                        client_key: &self.api_key,
                         task_id,
                     },
                 )
@@ -297,11 +283,10 @@ impl AntiCaptcha {
                 let solution = result
                     .solution
                     .ok_or_else(|| CaptchaError("task returned no solution".into()))?;
-                return solution
-                    .token()
-                    .is_some()
-                    .then_some(solution)
-                    .ok_or_else(|| CaptchaError("task returned an empty solution".into()));
+                if solution.token().is_none() {
+                    return Err(CaptchaError("task returned an empty solution".into()));
+                }
+                return Ok(solution);
             }
             if tokio::time::Instant::now() >= deadline {
                 break;

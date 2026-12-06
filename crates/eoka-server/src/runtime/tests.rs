@@ -7,8 +7,8 @@ const QUIET: Duration = Duration::from_millis(150);
 
 #[derive(Clone)]
 struct Fake {
-    started: Arc<parking_lot::Mutex<Vec<String>>>,
-    finished: Arc<parking_lot::Mutex<Vec<String>>>,
+    started: Arc<std::sync::Mutex<Vec<String>>>,
+    finished: Arc<std::sync::Mutex<Vec<String>>>,
     rendezvous: Arc<Barrier>,
     gate: Arc<Notify>,
     closed: Arc<AtomicBool>,
@@ -28,18 +28,18 @@ impl Fake {
     }
 
     fn started(&self) -> Vec<String> {
-        self.started.lock().clone()
+        self.started.lock().unwrap().clone()
     }
 
     fn finished(&self) -> Vec<String> {
-        self.finished.lock().clone()
+        self.finished.lock().unwrap().clone()
     }
 }
 
 impl Backend for Fake {
     async fn dispatch(&self, method: &str, params: Value) -> Result<Value, ServerError> {
         let label = params["label"].as_str().unwrap_or(method).to_owned();
-        self.started.lock().push(label.clone());
+        self.started.lock().unwrap().push(label.clone());
         match params["behaviour"].as_str().unwrap_or("answer") {
             "never" => std::future::pending::<()>().await,
             "rendezvous" => {
@@ -52,7 +52,7 @@ impl Backend for Fake {
             "close" => self.closed.store(true, Ordering::Release),
             _ => {}
         }
-        self.finished.lock().push(label.clone());
+        self.finished.lock().unwrap().push(label.clone());
         Ok(json!({ "label": label }))
     }
 
@@ -334,7 +334,7 @@ async fn shutdown_lets_protected_requests_finish_and_interrupts_the_rest() {
 
 struct SlotProbe {
     permits: Arc<Semaphore>,
-    free_when_written: Arc<parking_lot::Mutex<Vec<usize>>>,
+    free_when_written: Arc<std::sync::Mutex<Vec<usize>>>,
 }
 
 impl AsyncWrite for SlotProbe {
@@ -345,6 +345,7 @@ impl AsyncWrite for SlotProbe {
     ) -> std::task::Poll<std::io::Result<usize>> {
         self.free_when_written
             .lock()
+            .unwrap()
             .push(self.permits.available_permits());
         std::task::Poll::Ready(Ok(bytes.len()))
     }
@@ -367,7 +368,7 @@ impl AsyncWrite for SlotProbe {
 #[tokio::test]
 async fn an_in_flight_slot_is_free_before_its_response_reaches_the_client() {
     let permits = Arc::new(Semaphore::new(2));
-    let free_when_written = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let free_when_written = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (responses, receiver) = mpsc::channel(4);
     for id in [1, 2] {
         let permit = permits.clone().try_acquire_owned().unwrap();
@@ -385,11 +386,11 @@ async fn an_in_flight_slot_is_free_before_its_response_reaches_the_client() {
     )
     .await
     .unwrap();
-    assert_eq!(*free_when_written.lock(), [1, 2]);
+    assert_eq!(*free_when_written.lock().unwrap(), [1, 2]);
 }
 
 #[derive(Clone, Default)]
-struct Written(Arc<parking_lot::Mutex<Vec<u8>>>);
+struct Written(Arc<std::sync::Mutex<Vec<u8>>>);
 
 impl AsyncWrite for Written {
     fn poll_write(
@@ -397,7 +398,7 @@ impl AsyncWrite for Written {
         _: &mut std::task::Context<'_>,
         bytes: &[u8],
     ) -> std::task::Poll<std::io::Result<usize>> {
-        self.0.lock().extend_from_slice(bytes);
+        self.0.lock().unwrap().extend_from_slice(bytes);
         std::task::Poll::Ready(Ok(bytes.len()))
     }
 
@@ -424,7 +425,7 @@ async fn written(error: ServerError) -> Value {
     drop(responses);
     let written = Written::default();
     writer(written.clone(), receiver).await.unwrap();
-    let line = written.0.lock().clone();
+    let line = written.0.lock().unwrap().clone();
     serde_json::from_slice(&line).unwrap()
 }
 

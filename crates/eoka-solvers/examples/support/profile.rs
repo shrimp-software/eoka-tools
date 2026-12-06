@@ -16,12 +16,16 @@ fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> eoka::Result<Option<eoka::
     Ok(auth)
 }
 
-fn password_form_script(profile: &str) -> String {
-    let normalized = profile
+fn profile_name(profile: &str) -> &str {
+    profile
         .strip_prefix("https://soundcloud.com/")
         .unwrap_or(profile)
-        .trim_end_matches('/');
-    let accepted = serde_json::to_string(&[profile, normalized]).expect("string serialization");
+        .trim_end_matches('/')
+}
+
+fn password_form_script(profile: &str) -> String {
+    let accepted =
+        serde_json::to_string(&[profile, profile_name(profile)]).expect("string serialization");
     format!(
         r#"(() => {{
         const email=document.querySelector('input[name=email]');
@@ -131,10 +135,7 @@ pub async fn enter(page: &eoka::Page, profile: &str) -> Result<(), Box<dyn std::
     if !focused {
         return Err("profile input did not receive focus".into());
     }
-    let normalized = profile
-        .strip_prefix("https://soundcloud.com/")
-        .unwrap_or(profile)
-        .trim_end_matches('/');
+    let normalized = profile_name(profile);
     let current: String = page
         .eval("document.querySelector('input[name=email]').value")
         .frame(in_auth())

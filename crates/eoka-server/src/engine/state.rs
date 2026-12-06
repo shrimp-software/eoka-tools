@@ -141,14 +141,9 @@ impl BrowserState {
         };
         let browser = Browser::launch_with_config(config).await?;
         Ok(Self {
-            browser: Arc::new(browser),
-            tabs: Tabs::default(),
-            current_tab_id: None,
-            config: ObserveConfig::default(),
-            is_live: false,
-            adopted: false,
             _proxy_forwarder: proxy_forwarder,
             _cloned_profile: cloned_profile,
+            ..Self::new(Arc::new(browser), Tabs::default())
         })
     }
 
@@ -156,26 +151,26 @@ impl BrowserState {
         eprintln!("[eoka] connecting to {}", ws_url);
         let browser = Browser::connect(ws_url).await?;
         Ok(Self {
-            browser: Arc::new(browser),
-            tabs: Tabs::default(),
-            current_tab_id: None,
-            config: ObserveConfig::default(),
             is_live: true,
-            adopted: false,
-            _proxy_forwarder: None,
-            _cloned_profile: None,
+            ..Self::new(Arc::new(browser), Tabs::default())
         })
     }
 
     pub fn adopted(browser: Arc<Browser>, tabs: Tabs) -> Self {
-        let is_live = false;
+        Self {
+            adopted: true,
+            ..Self::new(browser, tabs)
+        }
+    }
+
+    fn new(browser: Arc<Browser>, tabs: Tabs) -> Self {
         Self {
             browser,
             tabs,
             current_tab_id: None,
             config: ObserveConfig::default(),
-            is_live,
-            adopted: true,
+            is_live: false,
+            adopted: false,
             _proxy_forwarder: None,
             _cloned_profile: None,
         }
@@ -194,14 +189,26 @@ impl BrowserState {
         }
 
         let page = self.browser.new_page(url).await?;
-        let tab = self.track(page);
-        self.current_tab_id = Some(tab.page.target_id().to_owned());
-        Ok(tab)
+        Ok(self.track_current(page))
     }
 
     fn track(&mut self, page: Page) -> Arc<Tab> {
         let id = page.target_id().to_owned();
         self.tabs.insert(id, page)
+    }
+
+    fn track_current(&mut self, page: Page) -> Arc<Tab> {
+        let tab = self.track(page);
+        self.current_tab_id = Some(tab.page.target_id().to_owned());
+        tab
+    }
+
+    async fn ensure_tracked(&mut self, tab_id: &str) -> eoka::Result<()> {
+        if !self.tabs.contains(tab_id) {
+            let page = self.browser.attach_page(tab_id).await?;
+            self.track(page);
+        }
+        Ok(())
     }
 
     pub fn current_tab(&self) -> Option<Arc<Tab>> {
@@ -212,9 +219,7 @@ impl BrowserState {
 
     pub async fn ensure_blank_tab(&mut self) -> eoka::Result<Arc<Tab>> {
         let page = self.browser.new_blank_page().await?;
-        let tab = self.track(page);
-        self.current_tab_id = Some(tab.page.target_id().to_owned());
-        Ok(tab)
+        Ok(self.track_current(page))
     }
 
     pub async fn new_tab(&mut self, url: Option<&str>) -> eoka::Result<(String, Arc<Tab>)> {
@@ -230,20 +235,14 @@ impl BrowserState {
     }
 
     pub async fn switch_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
-        if !self.tabs.contains(tab_id) {
-            let page = self.browser.attach_page(tab_id).await?;
-            self.track(page);
-        }
+        self.ensure_tracked(tab_id).await?;
         self.browser.activate_tab(tab_id).await?;
         self.current_tab_id = Some(tab_id.to_string());
         Ok(())
     }
 
     pub async fn attach_existing_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
-        if !self.tabs.contains(tab_id) {
-            let page = self.browser.attach_page(tab_id).await?;
-            self.track(page);
-        }
+        self.ensure_tracked(tab_id).await?;
         self.current_tab_id = Some(tab_id.to_string());
         Ok(())
     }

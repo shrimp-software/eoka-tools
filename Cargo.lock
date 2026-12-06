@@ -683,7 +683,6 @@ version = "0.28.5"
 dependencies = [
  "imap",
  "mailparse",
- "native-tls",
  "regex",
  "thiserror",
  "time",
@@ -765,7 +764,6 @@ dependencies = [
  "futures-util",
  "hmac",
  "libc",
- "parking_lot",
  "percent-encoding",
  "reqwest",
  "rusqlite",
