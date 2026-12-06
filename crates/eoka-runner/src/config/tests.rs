@@ -106,7 +106,6 @@ actions:
   - click:
       selector: "#btn"
       human: true
-      scroll_into_view: true
   - click:
       text: "Submit"
   - try_click:
@@ -120,7 +119,6 @@ actions:
     if let Action::Click(a) = &config.actions[0] {
         assert_eq!(a.target.selector, Some("#btn".into()));
         assert!(a.human);
-        assert!(a.scroll_into_view);
     } else {
         panic!("Expected Click action");
     }
@@ -152,7 +150,6 @@ actions:
   - fill:
       selector: "#email"
       value: "test@example.com"
-      human: true
   - type:
       text: "Search"
       value: "query"
@@ -358,7 +355,6 @@ actions:
 
     if let Action::Click(a) = &config.actions[1] {
         assert!(!a.human);
-        assert!(!a.scroll_into_view);
     } else {
         panic!("Expected Click");
     }
@@ -703,5 +699,141 @@ fn bundled_configs_parse() {
         "configs/flows/dismiss_cookies.yaml",
     ] {
         Config::load_with_params(path, &params).unwrap_or_else(|error| panic!("{path}: {error}"));
+    }
+}
+
+fn parse_error(actions: &str) -> String {
+    let yaml = format!("name: T\ntarget:\n  url: https://example.com\nactions:\n{actions}");
+    Config::parse(&yaml).unwrap_err().to_string()
+}
+
+#[test]
+fn unknown_top_level_keys_are_refused_with_a_suggestion() {
+    let error = Config::parse("name: T\ntarget:\n  url: https://example.com\nactoins: []\n")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "config error: unknown key `actoins` in `config`; valid keys: `actions`, `browser`, \
+         `name`, `on_failure`, `params`, `success`, `target`; did you mean `actions`?"
+    );
+}
+
+#[test]
+fn unknown_action_keys_name_the_action_and_the_valid_keys() {
+    let error = parse_error("  - fill: { selector: \"#a\", value: x, human: true }\n");
+    assert!(error.contains("unknown key `human` in `fill`"), "{error}");
+    assert!(error.contains("`input_mode`"), "{error}");
+    assert!(error.contains("use `input_mode: human` instead"), "{error}");
+
+    let error = parse_error("  - click: { text: Go, scroll_into_view: true }\n");
+    assert!(
+        error.contains("unknown key `scroll_into_view` in `click`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("always scroll their target into view"),
+        "{error}"
+    );
+
+    let error = parse_error("  - wait_for_text: { txt: Hi }\n");
+    assert!(error.contains("did you mean `text`?"), "{error}");
+}
+
+#[test]
+fn unknown_nested_keys_are_refused_with_their_path() {
+    let error =
+        parse_error("  - wait_for_email:\n      imap: { hots: h, username: u, password: p }\n");
+    assert!(
+        error.contains("unknown key `hots` in `wait_for_email.imap`"),
+        "{error}"
+    );
+    assert!(error.contains("did you mean `host`?"), "{error}");
+
+    let error = parse_error("  - click: { text: Go, expect: { kind: url, valeu: /next } }\n");
+    assert!(
+        error.contains("unknown key `valeu` in `click.expect`"),
+        "{error}"
+    );
+    assert!(error.contains("did you mean `value`?"), "{error}");
+
+    let error = parse_error(
+        "  - repeat:\n      times: 2\n      actions:\n        - if_text_exists:\n            text: x\n            then:\n              - hover: { text: y, humn: true }\n",
+    );
+    assert!(error.contains("unknown key `humn` in `hover`"), "{error}");
+
+    let error = parse_error(
+        "  - perform:\n      operation_id: op\n      action: { kind: click, target: { query: { kind: css, selector: a }, nth: 0 } }\n",
+    );
+    assert!(
+        error.contains("unknown key `nth` in `perform.action.target`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn unknown_keys_in_config_sections_are_refused() {
+    for (yaml, expected) in [
+        (
+            "browser:\n  viewport: { width: 1, hieght: 2 }\n",
+            "unknown key `hieght` in `config.browser.viewport`",
+        ),
+        (
+            "params:\n  email: { requird: true }\n",
+            "unknown key `requird` in `config.params.email`",
+        ),
+        (
+            "on_failure:\n  retry: { attempts: 1, delay: 5 }\n",
+            "unknown key `delay` in `config.on_failure.retry`",
+        ),
+        (
+            "success:\n  any:\n    - url_contains: /a\n      text: b\n",
+            "unknown key `text` in `config.success.any[0]`",
+        ),
+    ] {
+        let error = Config::parse(&format!(
+            "name: T\ntarget:\n  url: https://example.com\n{yaml}"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn actions_take_exactly_one_key() {
+    let error = parse_error("  - click: { text: A }\n    fill: { text: B, value: c }\n");
+    assert!(
+        error.contains("action `click` has a sibling key `fill`"),
+        "{error}"
+    );
+    let error = parse_error("  - back: { steps: 2 }\n");
+    assert!(error.contains("`back` takes no keys"), "{error}");
+    let error = parse_error(
+        "  - wait_for_email:\n      imap: { host: h, username: u, password: p }\n      action: { open_link: { new_tab: true } }\n",
+    );
+    assert!(error.contains("open_link takes no keys"), "{error}");
+}
+
+#[test]
+fn readme_yaml_examples_parse() {
+    let readme = include_str!("../../README.md");
+    let params = Params::new()
+        .set("email", "a@example.com")
+        .set("password", "secret");
+    let blocks: Vec<&str> = readme
+        .split("```yaml\n")
+        .skip(1)
+        .filter_map(|block| block.split_once("```").map(|(yaml, _)| yaml))
+        .collect();
+    assert_eq!(blocks.len(), 7);
+    for block in blocks {
+        let yaml = if block.contains("\nname:") || block.starts_with("name:") {
+            block.to_string()
+        } else {
+            format!("name: T\ntarget:\n  url: https://example.com\n{block}")
+        };
+        Config::parse_with_params(&yaml, &params)
+            .unwrap_or_else(|error| panic!("{error}\n{block}"));
     }
 }

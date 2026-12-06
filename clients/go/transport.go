@@ -10,12 +10,16 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 )
 
 const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
 const maxRequestID int64 = 1<<53 - 1
+const defaultCallTimeout = 120 * time.Second
+
+var serverWaitFields = []string{"timeout_ms", "timeout", "action_timeout_ms", "start_timeout_ms", "ms", "settle_ms"}
 
 var errTransportClosed = errors.New("eoka: transport closed")
 
@@ -74,6 +78,8 @@ type transport struct {
 	methods       map[string]bool
 	capabilities  map[string]bool
 
+	defaultTimeout time.Duration
+
 	nextID atomic.Int64
 	writes chan queuedRequest
 	done   chan struct{}
@@ -81,14 +87,15 @@ type transport struct {
 
 func newTransport(w io.WriteCloser, r io.Reader) *transport {
 	t := &transport{
-		w:             w,
-		r:             bufio.NewReaderSize(r, 256*1024),
-		pending:       make(map[int64]*pendingCall),
-		abandoned:     make(map[int64]struct{}),
-		messageLimit:  maxMessageBytes,
-		inFlightLimit: maxInFlight,
-		writes:        make(chan queuedRequest, maxInFlight+1),
-		done:          make(chan struct{}),
+		w:              w,
+		r:              bufio.NewReaderSize(r, 256*1024),
+		pending:        make(map[int64]*pendingCall),
+		abandoned:      make(map[int64]struct{}),
+		messageLimit:   maxMessageBytes,
+		inFlightLimit:  maxInFlight,
+		defaultTimeout: defaultCallTimeout,
+		writes:         make(chan queuedRequest, maxInFlight+1),
+		done:           make(chan struct{}),
 	}
 	t.reader, _ = r.(io.Closer)
 	go t.writeLoop()
@@ -253,8 +260,21 @@ func (t *transport) requireCapability(capability string) error {
 }
 
 func (t *transport) call(ctx context.Context, method string, params any, result any) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if _, bounded := ctx.Deadline(); !bounded && method != "server.shutdown" && method != "browser.close" && t.defaultTimeout > 0 {
+		limit := t.defaultTimeout
+		if wait := requestedServerWait(params); wait > 0 {
+			limit = max(limit, wait+serverGrace)
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, limit, &deadlineError{what: method, limit: limit})
+		defer cancel()
+	}
+	return t.dispatch(ctx, method, params, result)
+}
+
+func (t *transport) dispatch(ctx context.Context, method string, params any, result any) error {
+	if ctx.Err() != nil {
+		return contextError(ctx)
 	}
 	t.mu.Lock()
 	if t.closeErr != nil {
@@ -297,7 +317,7 @@ func (t *transport) call(ctx context.Context, method string, params any, result 
 		return t.closed()
 	case <-ctx.Done():
 		t.abandon(id, call)
-		return ctx.Err()
+		return contextError(ctx)
 	}
 
 	select {
@@ -316,7 +336,7 @@ func (t *transport) call(ctx context.Context, method string, params any, result 
 		return nil
 	case <-ctx.Done():
 		t.abandon(id, call)
-		return ctx.Err()
+		return contextError(ctx)
 	}
 }
 
@@ -329,4 +349,45 @@ func (t *transport) abandon(id int64, call *pendingCall) {
 		}
 	}
 	t.mu.Unlock()
+}
+
+func requestedServerWait(params any) time.Duration {
+	fields, ok := params.(map[string]any)
+	if !ok {
+		return 0
+	}
+	var total time.Duration
+	for _, name := range serverWaitFields {
+		total += milliseconds(fields[name])
+	}
+	switch options := fields["options"].(type) {
+	case ActionOptions:
+		total += time.Duration(options.TimeoutMS) * time.Millisecond
+	case map[string]any:
+		total += milliseconds(options["timeout_ms"])
+	}
+	if cloudflare, ok := fields["autoSolveCloudflare"].(map[string]any); ok {
+		total += milliseconds(cloudflare["timeoutMs"])
+	}
+	return total
+}
+
+func milliseconds(value any) time.Duration {
+	var ms float64
+	switch number := value.(type) {
+	case int:
+		ms = float64(number)
+	case int64:
+		ms = float64(number)
+	case uint64:
+		ms = float64(number)
+	case float64:
+		ms = number
+	default:
+		return 0
+	}
+	if ms <= 0 {
+		return 0
+	}
+	return time.Duration(min(ms, float64(maxOperationWait.Milliseconds()))) * time.Millisecond
 }

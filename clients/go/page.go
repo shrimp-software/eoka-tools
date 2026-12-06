@@ -61,6 +61,13 @@ type FetchResponse struct {
 
 const maxFetchBytes = 16 * 1024 * 1024
 
+const defaultWaitTimeout = 30 * time.Second
+
+const (
+	inputModeSequential = "sequential"
+	inputModeHuman      = "human"
+)
+
 func (p *Page) ID() string { return p.id }
 
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error {
@@ -112,15 +119,15 @@ func (p *Page) HumanClickText(ctx context.Context, text string, options ...Actio
 }
 
 func (p *Page) Fill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, ""), options)
+	return p.performAndWait(ctx, fillAction(selector, value, inputModeSequential), options)
 }
 
 func (p *Page) HumanFill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, "sequential"), options)
+	return p.performAndWait(ctx, fillAction(selector, value, inputModeHuman), options)
 }
 
 func (p *Page) TypeInto(ctx context.Context, selector, text string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, typeAction(selector, text, ""), options)
+	return p.performAndWait(ctx, typeAction(selector, text, inputModeSequential), options)
 }
 
 func (p *Page) Text(ctx context.Context) (string, error) {
@@ -196,7 +203,13 @@ func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Durati
 }
 
 func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.Duration) error {
-	condition["timeout"] = timeout.Milliseconds()
+	if timeout < 0 {
+		return errors.New("eoka: wait timeout must not be negative")
+	}
+	if timeout == 0 {
+		timeout = defaultWaitTimeout
+	}
+	condition["timeout"] = max(1, timeout.Milliseconds())
 	return p.call(ctx, OpWait, condition, nil)
 }
 
@@ -416,17 +429,16 @@ func clickAction(target map[string]any, human bool) map[string]any {
 }
 
 func fillAction(selector, value, inputMode string) map[string]any {
-	action := map[string]any{"kind": "fill", "target": cssTarget(selector), "value": value}
-	if inputMode != "" {
-		action["input_mode"] = inputMode
-	}
-	return action
+	return map[string]any{"kind": "fill", "target": cssTarget(selector), "value": value, "input_mode": orSequential(inputMode)}
 }
 
 func typeAction(selector, text, inputMode string) map[string]any {
-	action := map[string]any{"kind": "type", "target": cssTarget(selector), "text": text}
-	if inputMode != "" {
-		action["input_mode"] = inputMode
+	return map[string]any{"kind": "type", "target": cssTarget(selector), "text": text, "input_mode": orSequential(inputMode)}
+}
+
+func orSequential(inputMode string) string {
+	if inputMode == "" {
+		return inputModeSequential
 	}
-	return action
+	return inputMode
 }

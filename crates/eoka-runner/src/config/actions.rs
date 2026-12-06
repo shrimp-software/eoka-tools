@@ -1,8 +1,11 @@
+use super::keys;
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::fmt;
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, JsonSchema)]
 pub struct Target {
     pub selector: Option<String>,
     pub text: Option<String>,
@@ -47,7 +50,7 @@ macro_rules! actions {
             map: &mut M,
         ) -> Result<Action, M::Error> {
             Ok(match name {
-                $($name => actions!(@value map $variant $(($payload))?),)*
+                $($name => actions!(@value map $name $variant $(($payload))?),)*
                 other => return Err(de::Error::unknown_variant(other, ACTION_NAMES)),
             })
         }
@@ -56,11 +59,13 @@ macro_rules! actions {
     (@pattern $variant:ident ($payload:ty)) => { Self::$variant(_) };
     (@unit $variant:ident) => { Some(Action::$variant) };
     (@unit $variant:ident ($payload:ty)) => { None };
-    (@value $map:ident $variant:ident) => {{
-        $map.next_value::<serde_yaml::Value>()?;
+    (@value $map:ident $name:literal $variant:ident) => {{
+        unit_payload($name, $map.next_value()?)?;
         Action::$variant
     }};
-    (@value $map:ident $variant:ident ($payload:ty)) => { Action::$variant($map.next_value()?) };
+    (@value $map:ident $name:literal $variant:ident ($payload:ty)) => {
+        Action::$variant(payload::<$payload, M::Error>($name, $map.next_value()?)?)
+    };
 }
 
 actions! {
@@ -101,6 +106,34 @@ actions! {
     Include(IncludeAction) => "include",
 }
 
+fn unit_payload<E: de::Error>(name: &str, value: serde_yaml::Value) -> Result<(), E> {
+    match value {
+        serde_yaml::Value::Null => Ok(()),
+        serde_yaml::Value::Mapping(map) if map.is_empty() => Ok(()),
+        _ => Err(E::custom(format!(
+            "`{name}` takes no keys; write `- {name}`"
+        ))),
+    }
+}
+
+fn payload<P: DeserializeOwned + JsonSchema, E: de::Error>(
+    name: &str,
+    value: serde_yaml::Value,
+) -> Result<P, E> {
+    keys::check::<P>(name, &value).map_err(E::custom)?;
+    serde_yaml::from_value(value).map_err(|error| E::custom(format!("`{name}`: {error}")))
+}
+
+impl JsonSchema for Action {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Action".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({})
+    }
+}
+
 impl<'de> Deserialize<'de> for Action {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -134,18 +167,26 @@ impl<'de> Visitor<'de> for ActionVisitor {
         let key: String = map
             .next_key()?
             .ok_or_else(|| de::Error::custom("expected action type key"))?;
-        action_from_map(&key, &mut map)
+        let action = action_from_map(&key, &mut map)?;
+        match map.next_key::<String>()? {
+            Some(extra) => Err(de::Error::custom(keys::single_key_map_error(
+                "action", &key, &extra,
+            ))),
+            None => Ok(action),
+        }
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GotoAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
     pub url: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitAction {
     pub ms: u64,
 }
@@ -157,7 +198,8 @@ fn default_timeout_ms() -> u64 {
     10000
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitForNetworkIdleAction {
     #[serde(default = "default_idle_ms")]
     pub idle_ms: u64,
@@ -165,28 +207,32 @@ pub struct WaitForNetworkIdleAction {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitForAction {
     pub selector: String,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitForTextAction {
     pub text: String,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitForUrlAction {
     pub contains: String,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ImapConfigAction {
     pub host: String,
     #[serde(default = "ImapConfigAction::default_port")]
@@ -211,8 +257,8 @@ impl ImapConfigAction {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct EmailFilterAction {
     pub from: Option<String>,
     pub subject_contains: Option<String>,
@@ -233,7 +279,8 @@ impl Default for EmailFilterAction {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WaitForEmailAction {
     pub imap: ImapConfigAction,
     #[serde(default)]
@@ -257,30 +304,60 @@ impl WaitForEmailAction {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EmailExtractAction {
     pub link: Option<EmailLinkExtract>,
     pub code: Option<EmailCodeExtract>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EmailLinkExtract {
     pub allow_domains: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EmailCodeExtract {
     pub regex: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, JsonSchema)]
+#[schemars(rename_all = "snake_case")]
 pub enum EmailAction {
     OpenLink(EmailOpenLinkAction),
     Fill(EmailFillAction),
 }
 
-#[derive(Debug, Clone, Default)]
+impl<'de> Deserialize<'de> for EmailAction {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let serde_yaml::Value::Mapping(map) = serde_yaml::Value::deserialize(deserializer)? else {
+            return Err(de::Error::custom(
+                "expected `open_link: {}` or `fill: { selector }`",
+            ));
+        };
+        let mut entries = map.into_iter();
+        let (Some((serde_yaml::Value::String(kind), value)), None) =
+            (entries.next(), entries.next())
+        else {
+            return Err(de::Error::custom(
+                "an email action has exactly one key: `open_link` or `fill`",
+            ));
+        };
+        let action = match kind.as_str() {
+            "open_link" => serde_yaml::from_value(value).map(Self::OpenLink),
+            "fill" => serde_yaml::from_value(value).map(Self::Fill),
+            other => return Err(de::Error::unknown_variant(other, &["open_link", "fill"])),
+        };
+        action.map_err(de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, Default, JsonSchema)]
 pub struct EmailOpenLinkAction;
 
 impl<'de> Deserialize<'de> for EmailOpenLinkAction {
@@ -290,20 +367,23 @@ impl<'de> Deserialize<'de> for EmailOpenLinkAction {
     {
         let v = serde_yaml::Value::deserialize(deserializer)?;
         match v {
-            serde_yaml::Value::Null | serde_yaml::Value::Mapping(_) => Ok(Self),
+            serde_yaml::Value::Null => Ok(Self),
+            serde_yaml::Value::Mapping(map) if map.is_empty() => Ok(Self),
             _ => Err(serde::de::Error::custom(
-                "expected null or empty map for open_link",
+                "open_link takes no keys; write `open_link: {}`",
             )),
         }
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EmailFillAction {
     pub selector: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ClickAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -311,11 +391,10 @@ pub struct ClickAction {
     pub target: Target,
     #[serde(default)]
     pub human: bool,
-    #[serde(default)]
-    pub scroll_into_view: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TryClickAnyAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -323,7 +402,8 @@ pub struct TryClickAnyAction {
     pub texts: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FillAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -334,7 +414,8 @@ pub struct FillAction {
     pub input_mode: eoka::InputMode,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TypeAction {
     #[serde(default)]
     pub input_mode: eoka::InputMode,
@@ -345,7 +426,8 @@ pub struct TypeAction {
     pub value: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ClearAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -353,7 +435,8 @@ pub struct ClearAction {
     pub target: Target,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SelectAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -362,14 +445,16 @@ pub struct SelectAction {
     pub value: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PressKeyAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
     pub key: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TargetAction {
     #[serde(flatten)]
     pub operation: eoka_protocol::ActionSettings,
@@ -377,7 +462,8 @@ pub struct TargetAction {
     pub target: Target,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetCookieAction {
     pub name: String,
     pub value: String,
@@ -385,13 +471,15 @@ pub struct SetCookieAction {
     pub path: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeleteCookieAction {
     pub name: String,
     pub domain: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExecuteAction {
     pub js: String,
 }
@@ -400,14 +488,15 @@ fn default_scroll_amount() -> u32 {
     1
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScrollAction {
     pub direction: ScrollDirection,
     #[serde(default = "default_scroll_amount")]
     pub amount: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScrollDirection {
     Up,
@@ -416,27 +505,32 @@ pub enum ScrollDirection {
     Right,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScreenshotAction {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LogAction {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AssertTextAction {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AssertUrlAction {
     pub contains: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IfTextExistsAction {
     pub text: String,
     #[serde(rename = "then")]
@@ -445,7 +539,8 @@ pub struct IfTextExistsAction {
     pub else_actions: Vec<Action>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IfSelectorExistsAction {
     pub selector: String,
     #[serde(rename = "then")]
@@ -454,13 +549,15 @@ pub struct IfSelectorExistsAction {
     pub else_actions: Vec<Action>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RepeatAction {
     pub times: u32,
     pub actions: Vec<Action>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IncludeAction {
     pub path: String,
 

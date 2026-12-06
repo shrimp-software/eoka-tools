@@ -50,6 +50,23 @@ export interface AgentStepOptions extends AgentObserveOptions {
 
 export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
 export interface TurnstileResult { clicks: number; elapsedMs: number }
+export interface SolveTurnstileOptions extends CallOptions { solveTimeoutMs?: number }
+export type MouseButton = MethodParams['mouse.down']['button'];
+export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
+export type TextClickOptions = PerformOptions & { exact?: boolean };
+export interface SolveCaptchaOptions extends CallOptions {
+  apiKey: string;
+  websiteUrl: string;
+  websiteKey: string;
+  captchaMode?: 'anti_captcha_proxyless';
+  captchaType?: 'recaptcha_v2_enterprise';
+  enterprisePayload?: unknown;
+  apiDomain?: string;
+  callback?: string;
+}
+export interface CaptchaInjection {
+  kind: string; updatedCount: number; created: string[]; callbacks: string[]; errors: string[]; solverUserAgent?: string;
+}
 export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: string }
 export interface BoundedFetchOptions extends FetchOptions { maxBytes?: number }
 export interface FetchResult { url: string; status: number; ok: boolean; headers: Record<string, string>; body: string }
@@ -69,9 +86,21 @@ const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const defaultBoundedFetchBytes = 8192;
+const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
+
+function solveDeadline(value: number, name: string): number {
+  if (!Number.isInteger(value) || value < turnstileTimeout.minimum || value > turnstileTimeout.maximum) {
+    throw new ConfigurationError(`${name} must be an integer between ${turnstileTimeout.minimum} and ${turnstileTimeout.maximum} milliseconds`, { requestState: 'not_sent' });
+  }
+  return value;
+}
 
 function locator(target: LocatorInput): LocatorSpec {
   return typeof target === 'string' ? { query: { kind: 'css', selector: target } } : target;
+}
+
+function textLocator(text: string, exact: boolean | undefined): LocatorSpec {
+  return { query: exact === undefined ? { kind: 'text', text } : { kind: 'text', text, exact } };
 }
 
 function comparable(name: string): string {
@@ -216,6 +245,24 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
+  clickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+    const { exact, ...performOptions } = options;
+    return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
+  }
+
+  humanClick(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'click', target: locator(target), human: true }, options);
+  }
+
+  humanClickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+    const { exact, ...performOptions } = options;
+    return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
+  }
+
+  humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
+  }
+
   type(target: LocatorInput, text: string, options: PerformOptions & { inputMode?: InputMode } = {}): Promise<ActionReceipt> {
     return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
   }
@@ -230,6 +277,32 @@ export class Page implements InvokeClient {
 
   drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
+  }
+
+  async mouseDown(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    const { button = 'left', ...localOptions } = options;
+    await this.invoke('mouse.down', { pageId: this.id, x, y, button }, localOptions);
+  }
+
+  async mouseMove(x: number, y: number, options?: CallOptions): Promise<void> {
+    await this.invoke('mouse.move', { pageId: this.id, x, y }, options);
+  }
+
+  async mouseUp(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    const { button = 'left', ...localOptions } = options;
+    await this.invoke('mouse.up', { pageId: this.id, x, y, button }, localOptions);
+  }
+
+  async keyDown(key: string, options?: CallOptions): Promise<void> {
+    await this.invoke('key.down', { pageId: this.id, key }, options);
+  }
+
+  async keyUp(key: string, options?: CallOptions): Promise<void> {
+    await this.invoke('key.up', { pageId: this.id, key }, options);
+  }
+
+  async releaseAllInputs(options?: CallOptions): Promise<void> {
+    await this.invoke('release_all_inputs', { pageId: this.id }, options);
   }
 
   async text(options?: CallOptions): Promise<string> {
@@ -316,10 +389,30 @@ export class Page implements InvokeClient {
     return { frameId: click.frame_id, selector: click.selector, x: click.x, y: click.y };
   }
 
-  async solveTurnstile(options: { timeoutMs?: number } & CallOptions = {}): Promise<TurnstileResult> {
-    const { timeoutMs = 30_000, ...callOptions } = options;
-    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: timeoutMs }, { ...callOptions, timeoutMs: timeoutMs + serverGraceMs });
+  async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
+    const { solveTimeoutMs, ...localOptions } = options;
+    const legacy = solveTimeoutMs === undefined && localOptions.timeoutMs !== undefined;
+    const solveMs = solveDeadline(solveTimeoutMs ?? localOptions.timeoutMs ?? turnstileTimeout.default, legacy ? 'timeoutMs' : 'solveTimeoutMs');
+    const timeoutMs = legacy || localOptions.timeoutMs === undefined ? solveMs + serverGraceMs : localOptions.timeoutMs;
+    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...localOptions, timeoutMs });
     return { clicks: solved.clicks, elapsedMs: solved.elapsed_ms };
+  }
+
+  async solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection> {
+    const {
+      apiKey, websiteUrl, websiteKey, captchaMode = 'anti_captcha_proxyless', captchaType = 'recaptcha_v2_enterprise',
+      enterprisePayload, apiDomain, callback, ...localOptions
+    } = options;
+    const params: MethodParams['page.solve_captcha'] = { pageId: this.id, apiKey, captchaMode, captchaType, websiteURL: websiteUrl, websiteKey };
+    if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
+    if (apiDomain !== undefined) params.apiDomain = apiDomain;
+    if (callback !== undefined) params.callback = callback;
+    const { injection } = await this.invoke('page.solve_captcha', params, callOptions(localOptions));
+    const result: CaptchaInjection = {
+      kind: injection.kind, updatedCount: injection.updated_count, created: injection.created, callbacks: injection.callbacks, errors: injection.errors,
+    };
+    if (injection.solverUserAgent != null) result.solverUserAgent = injection.solverUserAgent;
+    return result;
   }
 
   async captureState(options?: CallOptions): Promise<BrowserState> {

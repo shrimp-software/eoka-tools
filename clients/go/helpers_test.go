@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+var expectText = ActionOptions{Expect: map[string]any{"kind": "text"}}
+
+func verifiedRecord(id, targetID string) map[string]any {
+	return map[string]any{"id": id, "target_id": targetID, "state": "finished", "outcome": "verified_complete", "receipt": map[string]any{"outcome": "verified_complete", "target_id": targetID}}
+}
+
 type fakeHandler func(id int64, method string, params json.RawMessage) (result any, rpcErr *rpcError)
 
 func pipeTransport(t *testing.T) (*transport, *io.PipeReader, *io.PipeWriter) {
