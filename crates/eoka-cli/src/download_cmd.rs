@@ -84,13 +84,7 @@ impl DownloadCli {
             }
             None => {
                 let output = self.output.as_ref().ok_or("--out is required")?;
-                let output = if output.is_absolute() {
-                    output.clone()
-                } else {
-                    std::env::current_dir()
-                        .map_err(|e| e.to_string())?
-                        .join(output)
-                };
+                let output = std::path::absolute(output).map_err(|e| e.to_string())?;
                 let output = output
                     .to_str()
                     .ok_or("Output path must be valid UTF-8")?
@@ -113,7 +107,7 @@ impl DownloadCli {
 pub async fn run(
     args: &DownloadCli,
     session: &str,
-    spec: crate::launch_spec::LaunchSpec,
+    spec: eoka_protocol::LaunchSpec,
     json: bool,
     operation_id: Option<String>,
 ) -> Response {
@@ -124,7 +118,7 @@ pub async fn run(
     if let Request::DownloadStart(args) = &mut request {
         args.operation_id = operation_id;
     }
-    let response = match crate::client::send_command(session, request, spec.clone()).await {
+    let response = match eoka_sdk::send_command(session, request, spec.clone()).await {
         Ok(response) => response,
         Err(error) => return Response::err(error.to_string()),
     };
@@ -137,7 +131,7 @@ pub async fn run(
     if !json {
         eprintln!("Download {id} started; waiting for the saved file");
     }
-    let mut result = match crate::client::send_command(
+    let mut result = match eoka_sdk::send_command(
         session,
         Request::DownloadWait(DownloadWaitArgs {
             id: id.into(),
@@ -208,8 +202,8 @@ mod tests {
     async fn lost_wait_response_keeps_known_id_without_replaying_start() {
         use tokio::net::UnixListener;
         let session = format!("download-wait-loss-{}", std::process::id());
-        crate::session::ensure_runtime_dir().unwrap();
-        let path = crate::session::socket_path(&session);
+        eoka_sdk::session::ensure_runtime_dir().unwrap();
+        let path = eoka_sdk::session::socket_path(&session);
         let listener = UnixListener::bind(&path).unwrap();
         let server = tokio::spawn(async move {
             handshake(&listener).await;
@@ -249,7 +243,7 @@ mod tests {
         let response = run(
             &args,
             &session,
-            crate::launch_spec::LaunchSpec::Reuse,
+            eoka_protocol::LaunchSpec::Reuse,
             true,
             None,
         )

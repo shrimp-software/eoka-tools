@@ -1,6 +1,6 @@
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
-import { EokaError, type ErrorDetails } from './errors.js';
+import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
 import type { MethodParams, OperationRecord } from './generated/protocol.js';
 
 export interface WaitOptions extends CallOptions {
@@ -20,20 +20,12 @@ export class OperationError extends EokaError {
 
 export function operationFailure(error: unknown, id: string, record?: OperationRecord): OperationError {
   if (error instanceof OperationError && error.operationId === id) return error;
-  const details: ErrorDetails = { cause: error };
-  if (error instanceof EokaError) {
-    if (error.requestId !== undefined) details.requestId = error.requestId;
-    if (error.requestState !== undefined) details.requestState = error.requestState;
-    if (error.receipt !== undefined) details.receipt = error.receipt;
-    if (error.data !== undefined) details.data = error.data;
-    if (error.stderr !== undefined) details.stderr = error.stderr;
-  }
   return new OperationError(
     error instanceof EokaError ? error.code : 'Operation',
     error instanceof Error ? error.message : String(error),
     id,
     record,
-    details,
+    inheritedDetails(error),
   );
 }
 
@@ -59,35 +51,24 @@ export class Operation {
     return this.latest;
   }
 
-  async get(options?: CallOptions): Promise<OperationRecord> {
-    try {
-      const record = await this.client.invoke('operations.get', { id: this.id }, { ...options, operationId: this.id });
-      validateOperationRecord(record, this.id, this.latest?.target_id);
-      this.latest = record;
-      return record;
-    } catch (error) {
-      throw operationFailure(error, this.id, this.latest);
-    }
+  get(options?: CallOptions): Promise<OperationRecord> {
+    return this.refresh('operations.get', { id: this.id }, { ...options, operationId: this.id });
   }
 
-  async wait(options: WaitOptions = {}): Promise<OperationRecord> {
+  wait(options: WaitOptions = {}): Promise<OperationRecord> {
     const { waitTimeoutMs, ...localOptions } = options;
-    try {
-      const params: MethodParams['operations.wait'] = { id: this.id };
-      if (waitTimeoutMs !== undefined) params.timeout_ms = waitTimeoutMs;
-      localOptions.operationId = this.id;
-      const record = await this.client.invoke('operations.wait', params, localOptions);
-      validateOperationRecord(record, this.id, this.latest?.target_id);
-      this.latest = record;
-      return record;
-    } catch (error) {
-      throw operationFailure(error, this.id, this.latest);
-    }
+    const params: MethodParams['operations.wait'] = { id: this.id };
+    if (waitTimeoutMs !== undefined) params.timeout_ms = waitTimeoutMs;
+    return this.refresh('operations.wait', params, { ...localOptions, operationId: this.id });
   }
 
-  async cancel(options?: CallOptions): Promise<OperationRecord> {
+  cancel(options?: CallOptions): Promise<OperationRecord> {
+    return this.refresh('operations.cancel', { id: this.id }, { ...options, operationId: this.id });
+  }
+
+  private async refresh<M extends 'operations.get' | 'operations.wait' | 'operations.cancel'>(method: M, params: MethodParams[M], options: CallOptions): Promise<OperationRecord> {
     try {
-      const record = await this.client.invoke('operations.cancel', { id: this.id }, { ...options, operationId: this.id });
+      const record = await this.client.invoke(method, params, options);
       validateOperationRecord(record, this.id, this.latest?.target_id);
       this.latest = record;
       return record;

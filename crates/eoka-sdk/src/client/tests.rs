@@ -630,3 +630,19 @@ async fn a_daemon_from_another_version_is_reported_as_a_version_mismatch() {
     assert!(detail.hint.unwrap().contains("eoka update --kill-daemons"));
     assert!(started.elapsed() < Duration::from_secs(2));
 }
+
+#[tokio::test]
+async fn killing_a_daemon_stops_its_process_and_removes_its_files() {
+    let (session, socket, listener) = fake_daemon("kill-daemon");
+    let mut daemon = StdCommand::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(session::pid_path(&session), daemon.id().to_string()).unwrap();
+    let reaper = std::thread::spawn(move || daemon.wait().unwrap());
+    let killed = tokio::task::spawn_blocking(move || kill_daemon(&session))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(killed);
+    assert!(!reaper.join().unwrap().success());
+    assert!(!socket.exists());
+    drop(listener);
+}

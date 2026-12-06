@@ -1,6 +1,6 @@
 import type { PageBlocker } from './generated/protocol.js';
+import { fields } from './object.js';
 
-type Fields = Record<string, unknown>;
 export type BlockedPage = 'dialog' | 'navigation' | 'unresponsive' | 'navigation_timeout';
 
 const blockedPages: Record<string, BlockedPage> = {
@@ -15,8 +15,9 @@ const blockedPages: Record<string, BlockedPage> = {
 
 export const inspectBeforeContinuing = 'inspect the page before deciding what to do next';
 
-function fields(value: unknown): Fields | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined;
+export function sentence(text: string): string {
+  const trimmed = text.trimEnd();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 export function blockedPage(...codes: unknown[]): BlockedPage | undefined {
@@ -52,8 +53,7 @@ export function nodeNextStep(blocked: BlockedPage, blocker?: PageBlocker): strin
 export function withNodeNextStep(message: string, codes: readonly unknown[], data: unknown): string {
   const blocked = blockedPage(...codes);
   if (blocked === undefined) return message;
-  const sentence = message.trimEnd();
   const interrupted = fields(fields(fields(data)?.detail)?.context)?.action_status === 'may_have_executed';
   const consequence = interrupted ? ` The interrupted call may already have changed the page; ${inspectBeforeContinuing}.` : '';
-  return `${sentence}${/[.!?]$/.test(sentence) ? '' : '.'} ${nodeNextStep(blocked, pageBlocker(data))}${consequence}`;
+  return `${sentence(message)} ${nodeNextStep(blocked, pageBlocker(data))}${consequence}`;
 }

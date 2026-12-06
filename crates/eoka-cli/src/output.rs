@@ -1,4 +1,4 @@
-use crate::protocol::Response;
+use eoka_protocol::Response;
 
 pub fn print_response(response: &Response, json_mode: bool) {
     if json_mode {

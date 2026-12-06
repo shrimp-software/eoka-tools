@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
-import type { CallOptions, InvokeClient } from './client.js';
+import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
 import { ConfigurationError, EokaError, type ErrorDetails } from './errors.js';
 import type {
@@ -100,6 +100,10 @@ function actionBudget(options: PerformOptions): { actionMs: number | undefined; 
   return { actionMs, localMs: actionMs === 0 ? 0 : Math.min(maximumTimer, actionMs + serverGraceMs), settleMs: serverGraceMs / 2 };
 }
 
+function actionDeadlineElapsed(id: string, record: OperationRecord | undefined): OperationError {
+  return new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', id, record, { requestState: 'acknowledged' });
+}
+
 function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, maxBody: number): MethodParams['fetch'] {
   const { maxBytes: _maxBytes, ...request } = options;
   return { ...request, pageId, url, max_body: maxBody };
@@ -108,14 +112,6 @@ function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, 
 function captureParams(pageId: string, capture: ScreenshotOptions): MethodParams['screenshot'] {
   const { fullPage, ...rest } = capture;
   return { ...rest, pageId, ...(fullPage == null ? {} : { full_page: fullPage }) };
-}
-
-function localCallOptions(options: CallOptions): CallOptions {
-  const local: CallOptions = {};
-  if (options.signal !== undefined) local.signal = options.signal;
-  if (options.timeoutMs !== undefined) local.timeoutMs = options.timeoutMs;
-  if (options.operationId !== undefined) local.operationId = options.operationId;
-  return local;
 }
 
 function functionSource(fn: string | PageFunction, method: string): string {
@@ -168,10 +164,7 @@ export class Page implements InvokeClient {
     try {
       const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
       if (options.actionOptions !== undefined) params.options = options.actionOptions;
-      const callOptions: CallOptions = { operationId: id };
-      if (options.signal !== undefined) callOptions.signal = options.signal;
-      if (options.timeoutMs !== undefined) callOptions.timeoutMs = options.timeoutMs;
-      const record = await this.invoke('actions.perform', params, callOptions);
+      const record = await this.invoke('actions.perform', params, callOptions({ ...options, operationId: id }));
       validateOperationRecord(record, id, this.id);
       return new Operation(this.client, id, record);
     } catch (error) {
@@ -186,18 +179,14 @@ export class Page implements InvokeClient {
     const operation = await this.perform(action, { ...options, ...(actionOptions === undefined ? {} : { actionOptions }), timeoutMs: budget.localMs });
     let record = operation.record;
     const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      throw new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', operation.id, record, { requestState: 'acknowledged' });
-    }
+    if (remaining <= 0) throw actionDeadlineElapsed(operation.id, record);
     if (record?.state === 'running' || record === undefined) {
       const waitOptions: WaitOptions = { timeoutMs: remaining, waitTimeoutMs: Math.min(maximumWaitMs, Math.floor(Math.max(0, remaining - budget.settleMs))) };
       if (options.signal !== undefined) waitOptions.signal = options.signal;
       record = await operation.wait(waitOptions);
     }
     validateOperationRecord(record, operation.id, this.id);
-    if (performance.now() >= deadline) {
-      throw new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', operation.id, record, { requestState: 'acknowledged' });
-    }
+    if (performance.now() >= deadline) throw actionDeadlineElapsed(operation.id, record);
     if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
       const details: ErrorDetails = { requestState: 'acknowledged' };
       if (record.error != null) details.cause = new EokaError(record.error.code, record.error.message, { operationId: operation.id, data: record.error });
@@ -271,19 +260,21 @@ export class Page implements InvokeClient {
     return (await this.invoke('exists', { pageId: this.id, selector }, options)).exists;
   }
 
-  async waitFor(selector: string, options: PageWaitOptions = {}): Promise<void> {
-    const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, selector, state: 'attached', timeout: waitTimeoutMs }, localOptions);
+  waitFor(selector: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ selector, state: 'attached' }, options);
   }
 
-  async waitForVisible(selector: string, options: PageWaitOptions = {}): Promise<void> {
-    const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, selector, state: 'visible', timeout: waitTimeoutMs }, localOptions);
+  waitForVisible(selector: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ selector, state: 'visible' }, options);
   }
 
-  async waitForText(text: string, options: PageWaitOptions = {}): Promise<void> {
+  waitForText(text: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ text }, options);
+  }
+
+  private async wait(condition: { selector: string; state: 'attached' | 'visible' } | { text: string }, options: PageWaitOptions = {}): Promise<void> {
     const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, text, timeout: waitTimeoutMs }, localOptions);
+    await this.invoke('wait', { ...condition, pageId: this.id, timeout: waitTimeoutMs }, localOptions);
   }
 
   evaluate<R>(fn: PageFunction<R>, args?: unknown[], options?: CallOptions): Promise<Awaited<R>>;
@@ -355,14 +346,14 @@ export class Page implements InvokeClient {
   async screenshot(options: ScreenshotOptions & CallOptions = {}): Promise<Buffer> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotOptions');
     const { signal, timeoutMs, operationId, ...capture } = options;
-    const shot = await this.invoke('screenshot', { ...captureParams(this.id, capture), inline: true }, localCallOptions(options)) as { dataBase64: string };
+    const shot = await this.invoke('screenshot', { ...captureParams(this.id, capture), inline: true }, callOptions(options)) as { dataBase64: string };
     return Buffer.from(shot.dataBase64, 'base64');
   }
 
   async screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotFile');
     const { signal, timeoutMs, operationId, path, ...capture } = options;
-    return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, localCallOptions(options)) as ScreenshotFile;
+    return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, callOptions(options)) as ScreenshotFile;
   }
 
   async record(options: RecordOptions): Promise<Recording> {
@@ -375,11 +366,7 @@ export class Page implements InvokeClient {
         throw new RecordingError('Configuration', 'recordingId must be a UUID.', id, undefined, { requestState: 'not_sent' }, path);
       }
       const { signal, timeoutMs, operationId, recordingId, path: outputPath, ...nativeOptions } = options;
-      const localOptions: CallOptions = {};
-      if (signal !== undefined) localOptions.signal = signal;
-      if (timeoutMs !== undefined) localOptions.timeoutMs = timeoutMs;
-      if (operationId !== undefined) localOptions.operationId = operationId;
-      const record = await this.invoke('recording.start', { ...nativeOptions, pageId: this.id, recordingId: id, path }, localOptions);
+      const record = await this.invoke('recording.start', { ...nativeOptions, pageId: this.id, recordingId: id, path }, callOptions(options));
       validateRecordingRecord(record, id, this.id, path);
       if (record.state === 'failed' || record.state === 'cancelled') {
         throw new RecordingError(record.failure?.code ?? 'RecordingInvalidState', record.failure?.message ?? `Recording ${id} is ${record.state}.`, id, record, { requestState: 'acknowledged' });

@@ -1,4 +1,3 @@
-use eoka_protocol::launch_spec::LaunchSpec;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -30,23 +29,14 @@ async fn delayed_idle_file_operation_keeps_commands_and_shutdown_serviceable() {
             const SETUP: Duration = Duration::from_secs(30);
             const SERVICE: Duration = Duration::from_secs(3);
             let name = format!("idle-file-fixture-{}", std::process::id());
-            let spec = LaunchSpec::Launch {
-                headless: true,
-                from_profile: None,
-                clone_state_from: None,
-                no_stealth: false,
-                proxy: None,
-                no_js: false,
-                js_allow: Vec::new(),
-                js_block: Vec::new(),
-                persist: false,
-                geo_align: false,
-                auto_solve_cloudflare: false,
-                sandbox: true,
-            };
             let daemon_name = name.clone();
             let daemon = tokio::task::spawn_local(async move {
-                super::run(&daemon_name, spec, Duration::from_secs(1800)).await
+                super::run(
+                    &daemon_name,
+                    super::headless_launch(),
+                    Duration::from_secs(1800),
+                )
+                .await
             });
             for _ in 0..100 {
                 if eoka_sdk::session::socket_path(&name).exists() {

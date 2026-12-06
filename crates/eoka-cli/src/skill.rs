@@ -1,10 +1,10 @@
-use crate::{cli::SkillAction, protocol};
+use crate::cli::SkillAction;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 const NAME: &str = "eoka";
 const MANIFEST: &str = "SKILL.md";
-const FILES: &[(&str, &str)] = &[
+pub(crate) const FILES: &[(&str, &str)] = &[
     (MANIFEST, include_str!("../skill/SKILL.md")),
     (
         "references/actions.md",
@@ -109,7 +109,7 @@ fn differing_files(directory: &Path) -> Vec<&'static str> {
         .collect()
 }
 
-fn shipped(relative: &str) -> &'static str {
+pub(crate) fn shipped(relative: &str) -> &'static str {
     FILES
         .iter()
         .find(|(name, _)| *name == relative)
@@ -174,7 +174,11 @@ fn describe(copies: &[Value]) -> String {
         .join("\n")
 }
 
-fn report(copies: Vec<Value>) -> Value {
+fn report(directories: &[PathBuf], write: bool) -> Value {
+    let copies: Vec<Value> = directories
+        .iter()
+        .map(|directory| copy_state(directory, write))
+        .collect();
     json!({
         "skill_version": env!("CARGO_PKG_VERSION"),
         "text": describe(&copies),
@@ -183,13 +187,7 @@ fn report(copies: Vec<Value>) -> Value {
 }
 
 pub(crate) fn installed_copies(search: &Search, write: bool) -> Value {
-    report(
-        search
-            .installed()
-            .iter()
-            .map(|directory| copy_state(directory, write))
-            .collect(),
-    )
+    report(&search.installed(), write)
 }
 
 fn install(directory: Option<&Path>, search: &Search) -> Result<Value, String> {
@@ -222,31 +220,26 @@ fn install(directory: Option<&Path>, search: &Search) -> Result<Value, String> {
             written.push(directory);
         }
     }
-    Ok(report(
-        written
-            .iter()
-            .map(|directory| copy_state(directory, true))
-            .collect(),
-    ))
+    Ok(report(&written, true))
 }
 
-fn response(outcome: Result<Value, String>) -> protocol::Response {
+fn response(outcome: Result<Value, String>) -> eoka_protocol::Response {
     match outcome {
-        Ok(data) if any_failed(&data) => {
-            protocol::Response::err(data["text"].as_str().unwrap_or_default())
+        Ok(data)
+            if data["copies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|copy| copy["status"] == "failed") =>
+        {
+            eoka_protocol::Response::err(data["text"].as_str().unwrap_or_default())
         }
-        Ok(data) => protocol::Response::ok(data),
-        Err(error) => protocol::Response::err(error),
+        Ok(data) => eoka_protocol::Response::ok(data),
+        Err(error) => eoka_protocol::Response::err(error),
     }
 }
 
-fn any_failed(data: &Value) -> bool {
-    data["copies"]
-        .as_array()
-        .is_some_and(|copies| copies.iter().any(|copy| copy["status"] == "failed"))
-}
-
-pub(crate) fn run(action: &SkillAction) -> protocol::Response {
+pub(crate) fn run(action: &SkillAction) -> eoka_protocol::Response {
     let search = Search::from_environment();
     response(match action {
         SkillAction::Install { dir } => install(dir.as_deref(), &search),

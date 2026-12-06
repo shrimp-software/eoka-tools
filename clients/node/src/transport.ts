@@ -10,7 +10,7 @@ import type { CallOptions, InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
 import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails } from './errors.js';
 import { processTree } from './platform.js';
-import { object } from './release.js';
+import { object } from './object.js';
 
 export interface SidecarStartOptions {
   serverPath: string;
@@ -380,16 +380,20 @@ export class SidecarTransport implements InvokeClient {
     }
   }
 
+  private markSent(entry: Pending, frame: Buffer): Buffer {
+    this.queuedBytes -= frame.length;
+    entry.frame = undefined;
+    entry.sent = true;
+    this.inFlight++;
+    return frame;
+  }
+
   private flush(): void {
     if (this.blocked || this.closing) return;
     for (const entry of this.pending.values()) {
       if (!entry.frame) continue;
       if (this.inFlight >= this.pendingLimit) break;
-      const frame = entry.frame;
-      this.queuedBytes -= frame.length;
-      entry.frame = undefined;
-      entry.sent = true;
-      this.inFlight++;
+      const frame = this.markSent(entry, entry.frame);
       try {
         if (!this.child.stdin.write(frame)) {
           this.blocked = true;
@@ -572,11 +576,7 @@ export class SidecarTransport implements InvokeClient {
     if (this.finished) return this.closeCompletion.promise;
     try {
       if (terminal?.frame) {
-        const frame = terminal.frame;
-        this.queuedBytes -= frame.length;
-        terminal.frame = undefined;
-        terminal.sent = true;
-        this.inFlight++;
+        const frame = this.markSent(terminal, terminal.frame);
         if (terminal.method === 'browser.close') this.child.stdin.write(frame);
         else this.child.stdin.end(frame);
       } else if (!this.failure && !this.exited && !this.child.stdin.destroyed && this.nextId <= Number.MAX_SAFE_INTEGER) {

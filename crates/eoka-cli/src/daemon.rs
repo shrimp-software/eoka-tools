@@ -3,13 +3,12 @@ mod frontdoor;
 mod idle_file_tests;
 
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 
-use crate::launch_spec::LaunchSpec;
-use crate::protocol::{Request, Response};
-use crate::session;
+use eoka_protocol::LaunchSpec;
+use eoka_protocol::{Request, Response};
+use eoka_sdk::session;
 use eoka_server::engine::Engine;
 
 pub fn idle_timeout() -> Duration {
@@ -26,9 +25,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let sock_path = session::trusted_socket_path(session_name)?;
     let pid_path = session::pid_path(session_name);
 
-    if sock_path.exists() {
-        let _ = std::fs::remove_file(&sock_path);
-    }
+    let _ = std::fs::remove_file(&sock_path);
 
     let listener = UnixListener::bind(&sock_path)?;
     session::write_pid_file(session_name)?;
@@ -93,20 +90,18 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                 if let Request::DownloadWait(args) = req {
                     let manager = handler.download_manager();
                     waiters.spawn(async move {
-                        let mut disconnected = [0u8; 1];
                         tokio::select! {
                             response = manager.wait(&args.id, args.timeout_ms) => {
                                 let _ = writer.send(&response).await;
                             },
-                            _ = reader.read(&mut disconnected) => {},
+                            _ = frontdoor::hung_up(&mut reader) => {},
                         }
                     });
                     continue;
                 }
                 let (caller_left, left) = tokio::sync::watch::channel(false);
                 let watchdog = tokio::spawn(async move {
-                    let mut disconnected = [0u8; 1];
-                    let _ = reader.read(&mut disconnected).await;
+                    frontdoor::hung_up(&mut reader).await;
                     let _ = caller_left.send(true);
                 });
                 board.started(req.cmd(), &args);
@@ -228,29 +223,32 @@ mod wire_tests {
 }
 
 #[cfg(test)]
+fn headless_launch() -> LaunchSpec {
+    LaunchSpec::Launch {
+        headless: true,
+        from_profile: None,
+        clone_state_from: None,
+        no_stealth: false,
+        proxy: None,
+        no_js: false,
+        js_allow: Vec::new(),
+        js_block: Vec::new(),
+        persist: false,
+        geo_align: false,
+        auto_solve_cloudflare: false,
+        sandbox: true,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[tokio::test]
     async fn idle_timeout_shuts_daemon_down_with_no_clients() {
         let session_name = format!("eoka-idle-test-{}", std::process::id());
-        let spec = LaunchSpec::Launch {
-            headless: true,
-            from_profile: None,
-            clone_state_from: None,
-            no_stealth: false,
-            proxy: None,
-            no_js: false,
-            js_allow: Vec::new(),
-            js_block: Vec::new(),
-            persist: false,
-            geo_align: false,
-            auto_solve_cloudflare: false,
-            sandbox: true,
-        };
-
         let result = tokio::time::timeout(
             Duration::from_secs(15),
-            run(&session_name, spec, Duration::from_millis(50)),
+            run(&session_name, headless_launch(), Duration::from_millis(50)),
         )
         .await;
 

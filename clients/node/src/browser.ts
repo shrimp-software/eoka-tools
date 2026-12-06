@@ -1,9 +1,9 @@
-import { access, chmod, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
-import type { CallOptions, InvokeClient } from './client.js';
+import { callOptions, type CallOptions, type InvokeClient } from './client.js';
+import { maximumTimer } from './duration.js';
 import { ConfigurationError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 import { Operation } from './operations.js';
@@ -12,6 +12,7 @@ import { Recording } from './recording.js';
 import { SidecarTransport, defaultCallTimeoutMs } from './transport.js';
 import { installBrowser, type InstallProgress } from './browser-install.js';
 import { resolveCloudflareOptions, type CloudflareOptions } from './cloudflare.js';
+import { accessibleExecutable, pathOption } from './paths.js';
 import { resolveServerBinary } from './server-binary.js';
 
 export interface BrowserOptions {
@@ -45,49 +46,33 @@ export interface ConnectOptions extends BrowserOptions {
   browserWSEndpoint: string;
 }
 
+const lifecycleAborted = 'Browser lifecycle operation was aborted; cleanup is not canceled';
+const lifecycleDeadline = 'Browser lifecycle operation exceeded its local deadline';
+
 function validateTimeout(value: number | undefined, name: string): void {
-  if (value !== undefined && (!Number.isFinite(value) || value <= 0 || value > 2_147_483_647)) {
-    throw new ConfigurationError(`${name} must be finite, positive and at most 2147483647 milliseconds`);
+  if (value !== undefined && (!Number.isFinite(value) || value <= 0 || value > maximumTimer)) {
+    throw new ConfigurationError(`${name} must be finite, positive and at most ${maximumTimer} milliseconds`);
   }
-}
-
-function pathOption(value: string, name: string): string {
-  if (typeof value !== 'string' || value.trim() === '' || value.includes('\0')) {
-    throw new ConfigurationError(`${name} must be a nonempty filesystem path`);
-  }
-  return resolve(value);
-}
-
-async function executablePath(value: string, name: string): Promise<string> {
-  const absolute = pathOption(value, name);
-  try {
-    if (!(await stat(absolute)).isFile()) throw new Error('not a regular file');
-    await access(absolute, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
-  } catch (cause) {
-    throw new ConfigurationError(`${name} is not an accessible executable: ${absolute}`, { cause });
-  }
-  return absolute;
 }
 
 function checkAbort(signal: AbortSignal | undefined, requestState: 'not_sent' | 'acknowledged' = 'not_sent'): void {
   if (signal?.aborted) {
     const reason = signal.reason;
-    throw new TransportError(reason instanceof TransportError ? reason.code : 'Aborted', reason instanceof TransportError ? reason.message : 'Browser lifecycle operation was aborted; cleanup is not canceled', { cause: reason, requestState });
+    throw new TransportError(reason instanceof TransportError ? reason.code : 'Aborted', reason instanceof TransportError ? reason.message : lifecycleAborted, { cause: reason, requestState });
   }
 }
 
 function remainingTimeout(deadline: number | undefined): number | undefined {
   if (deadline === undefined) return undefined;
   const remaining = deadline - performance.now();
-  if (remaining <= 0) throw new TransportError('DeadlineExceeded', 'Browser lifecycle operation exceeded its local deadline', { requestState: 'not_sent' });
+  if (remaining <= 0) throw new TransportError('DeadlineExceeded', lifecycleDeadline, { requestState: 'not_sent' });
   return remaining;
 }
 
 function localOptions(options: CallOptions, deadline: number | undefined): CallOptions {
+  const { timeoutMs: _timeoutMs, ...rest } = options;
+  const local = callOptions(rest);
   const timeoutMs = remainingTimeout(deadline);
-  const local: CallOptions = {};
-  if (options.signal !== undefined) local.signal = options.signal;
-  if (options.operationId !== undefined) local.operationId = options.operationId;
   if (timeoutMs !== undefined) local.timeoutMs = timeoutMs;
   return local;
 }
@@ -99,10 +84,10 @@ function lifecycleScope(options: BrowserOptions): { options: BrowserOptions; dea
   checkAbort(options.signal);
   const deadline = options.timeoutMs === undefined ? undefined : performance.now() + options.timeoutMs;
   const controller = new AbortController();
-  const abort = () => controller.abort(new TransportError('Aborted', 'Browser lifecycle operation was aborted; cleanup is not canceled', { cause: options.signal?.reason, requestState: 'not_sent' }));
+  const abort = () => controller.abort(new TransportError('Aborted', lifecycleAborted, { cause: options.signal?.reason, requestState: 'not_sent' }));
   options.signal?.addEventListener('abort', abort, { once: true });
   const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
-    controller.abort(new TransportError('DeadlineExceeded', 'Browser lifecycle operation exceeded its local deadline', { requestState: 'not_sent' }));
+    controller.abort(new TransportError('DeadlineExceeded', lifecycleDeadline, { requestState: 'not_sent' }));
   }, options.timeoutMs);
   return {
     options: { ...options, signal: controller.signal },
@@ -119,7 +104,7 @@ function lifecycleFailure(primary: unknown, signal: AbortSignal | undefined, dea
     return new TransportError(signal.reason.code, signal.reason.message, { cause: primary, requestState: primary.requestState ?? 'not_sent', requestId: primary.requestId, stderr: primary.stderr });
   }
   if (deadline !== undefined && primary instanceof EokaError && primary.code === 'InstallationTimeout') {
-    return new TransportError('DeadlineExceeded', 'Browser lifecycle operation exceeded its local deadline', { cause: primary, requestState: 'not_sent' });
+    return new TransportError('DeadlineExceeded', lifecycleDeadline, { cause: primary, requestState: 'not_sent' });
   }
   return primary;
 }
@@ -218,6 +203,22 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   return params;
 }
 
+type SessionMethod = 'browser.launch' | 'browser.connect';
+
+interface SessionStart<M extends SessionMethod> {
+  options: BrowserOptions;
+  deadline: number | undefined;
+  serverPath: string;
+  env: NodeJS.ProcessEnv;
+  method: M;
+  params: MethodParams[M];
+  redactionValues: readonly string[];
+  runtimeDir?: string | undefined;
+  expectedServerVersion?: string | undefined;
+  expectedBrowserVersion?: string | undefined;
+  runtimeOwner?: { transport?: SidecarTransport };
+}
+
 export class Browser implements InvokeClient {
   readonly #transport: SidecarTransport;
   readonly #sessionInfo: MethodResults['browser.launch'];
@@ -250,13 +251,13 @@ export class Browser implements InvokeClient {
     let runtimeDir: string | undefined;
     const runtimeOwner: { transport?: SidecarTransport } = {};
     try {
-      const server = await resolveServerBinary({ ...(options.serverPath === undefined ? {} : { serverPath: options.serverPath }), env, signal: scope.options.signal! });
+      const server = await resolveServerBinary({ serverPath: options.serverPath, env, signal: scope.options.signal });
       checkAbort(scope.options.signal);
       remainingTimeout(scope.deadline);
       const chromePath = options.executablePath ?? env.EOKA_CHROME_PATH;
       let expectedBrowserVersion: string | undefined;
       if (chromePath !== undefined) {
-        params.executablePath = await executablePath(chromePath, 'executablePath');
+        params.executablePath = await accessibleExecutable(pathOption(chromePath, 'executablePath'), 'executablePath');
       } else {
         const installation = await installBrowser({
           ...(browserCacheDir === undefined ? {} : { browserCacheDir }),
@@ -274,7 +275,10 @@ export class Browser implements InvokeClient {
       params.runtimeDir = runtimeDir;
       const childEnv = { ...env, TMPDIR: runtimeDir, TMP: runtimeDir, TEMP: runtimeDir };
       const redactionValues = [params.proxy?.username, params.proxy?.password].filter((value): value is string => typeof value === 'string' && value.length > 0);
-      return await Browser.start(scope.options, server.executablePath, childEnv, 'browser.launch', params, scope.deadline, redactionValues, runtimeDir, server.expectedServerVersion, expectedBrowserVersion, runtimeOwner);
+      return await Browser.start({
+        options: scope.options, deadline: scope.deadline, serverPath: server.executablePath, env: childEnv, method: 'browser.launch', params, redactionValues,
+        runtimeDir, expectedServerVersion: server.expectedServerVersion, expectedBrowserVersion, runtimeOwner,
+      });
     } catch (primary) {
       const failure = lifecycleFailure(primary, scope.options.signal, scope.deadline);
       if (runtimeDir !== undefined) await removeClosedRuntime(runtimeDir, runtimeOwner.transport, failure);
@@ -292,8 +296,11 @@ export class Browser implements InvokeClient {
     const scope = lifecycleScope(options);
     try {
       const env = { ...process.env, ...options.serverEnv };
-      const server = await resolveServerBinary({ ...(options.serverPath === undefined ? {} : { serverPath: options.serverPath }), env, signal: scope.options.signal! });
-      return await Browser.start(scope.options, server.executablePath, env, 'browser.connect', { wsEndpoint: options.browserWSEndpoint }, scope.deadline, [options.browserWSEndpoint], undefined, server.expectedServerVersion);
+      const server = await resolveServerBinary({ serverPath: options.serverPath, env, signal: scope.options.signal });
+      return await Browser.start({
+        options: scope.options, deadline: scope.deadline, serverPath: server.executablePath, env, method: 'browser.connect',
+        params: { wsEndpoint: options.browserWSEndpoint }, redactionValues: [options.browserWSEndpoint], expectedServerVersion: server.expectedServerVersion,
+      });
     } catch (primary) {
       throw lifecycleFailure(primary, scope.options.signal, scope.deadline);
     } finally {
@@ -301,7 +308,9 @@ export class Browser implements InvokeClient {
     }
   }
 
-  private static async start<M extends 'browser.launch' | 'browser.connect'>(options: BrowserOptions, serverPath: string, env: NodeJS.ProcessEnv, method: M, params: MethodParams[M], deadline: number | undefined, redactionValues: readonly string[], runtimeDir?: string, expectedServerVersion?: string, expectedBrowserVersion?: string, runtimeOwner?: { transport?: SidecarTransport }): Promise<Browser> {
+  private static async start<M extends SessionMethod>(request: SessionStart<M>): Promise<Browser> {
+    const { options, deadline, serverPath, env, method, redactionValues, runtimeDir, expectedServerVersion, expectedBrowserVersion, runtimeOwner } = request;
+    let { params } = request;
     checkAbort(options.signal);
     const transport = await SidecarTransport.start({
       serverPath,

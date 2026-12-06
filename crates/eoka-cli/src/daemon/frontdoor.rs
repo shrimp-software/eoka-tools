@@ -17,7 +17,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use crate::protocol::{Request, Response};
+use eoka_protocol::{Request, Response};
 
 pub(super) type Reader = BufReader<OwnedReadHalf>;
 
@@ -242,11 +242,7 @@ fn mismatch() -> Response {
 
 type Incoming = Result<wire::Incoming, (Value, eoka_protocol::sidecar::ServerError)>;
 
-async fn next_frame(reader: &mut Reader) -> Option<Incoming> {
-    next_frame_from(reader).await
-}
-
-async fn next_frame_from<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Option<Incoming> {
+async fn next_frame<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Option<Incoming> {
     let frame = tokio::time::timeout(Duration::from_secs(5), async {
         if reader
             .fill_buf()
@@ -265,6 +261,20 @@ async fn next_frame_from<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> 
     }
 }
 
+async fn refuse(writer: &mut Replier, id: &Value, error: &eoka_protocol::sidecar::ServerError) {
+    let _ = wire::write_frame(&mut writer.writer, &wire::error_frame(id, error)).await;
+}
+
+async fn admitted_frame(reader: &mut Reader, writer: &mut Replier) -> Option<wire::Incoming> {
+    match next_frame(reader).await? {
+        Ok(frame) => Some(frame),
+        Err((id, error)) => {
+            refuse(writer, &id, &error).await;
+            None
+        }
+    }
+}
+
 async fn connection_task(
     stream: tokio::net::UnixStream,
     board: Arc<Board>,
@@ -278,13 +288,8 @@ async fn connection_task(
         writer,
         id: Value::Null,
     };
-    let hello = match next_frame(&mut reader).await {
-        Some(Ok(hello)) => hello,
-        Some(Err((id, error))) => {
-            let _ = wire::write_frame(&mut writer.writer, &wire::error_frame(&id, &error)).await;
-            return;
-        }
-        None => return,
+    let Some(hello) = admitted_frame(&mut reader, &mut writer).await else {
+        return;
     };
     writer.id = hello.id.clone();
     if hello.method != wire::HELLO || !hello.protocol_matches() {
@@ -292,22 +297,13 @@ async fn connection_task(
         return;
     }
     reply(&mut writer, Response::ok(board.hello().await)).await;
-    let incoming = match next_frame(&mut reader).await {
-        Some(Ok(incoming)) => incoming,
-        Some(Err((id, error))) => {
-            let _ = wire::write_frame(&mut writer.writer, &wire::error_frame(&id, &error)).await;
-            return;
-        }
-        None => return,
+    let Some(incoming) = admitted_frame(&mut reader, &mut writer).await else {
+        return;
     };
     writer.id = incoming.id.clone();
     let request = match incoming.request() {
         Ok(request) => request,
-        Err(error) => {
-            let _ = wire::write_frame(&mut writer.writer, &wire::error_frame(&incoming.id, &error))
-                .await;
-            return;
-        }
+        Err(error) => return refuse(&mut writer, &incoming.id, &error).await,
     };
     if matches!(request, Request::SessionHello) {
         reply(&mut writer, Response::ok(board.hello().await)).await;
@@ -413,7 +409,7 @@ async fn handle_dialog(
     })
 }
 
-async fn hung_up(reader: &mut Reader) {
+pub(super) async fn hung_up(reader: &mut Reader) {
     let mut probe = [0u8; 1];
     let _ = reader.read(&mut probe).await;
 }
@@ -487,7 +483,7 @@ mod tests {
         let (server_read, _server_write) = tokio::io::split(server);
         let mut reader = BufReader::new(server_read);
         let started = Instant::now();
-        assert!(next_frame_from(&mut reader).await.is_none());
+        assert!(next_frame(&mut reader).await.is_none());
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 

@@ -1,10 +1,20 @@
 use super::executor::ExecutionContext;
 use crate::{
-    config::{actions::Target, Action},
+    config::{
+        actions::{Target, TryClickAnyAction},
+        Action,
+    },
     Error, Result,
 };
 use eoka::{Action as Core, ActionOptions, LocatorSpec, Page};
 use eoka_protocol::{ActionOutcome, ActionPerformArgs, ActionSettings, OperationState};
+
+const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+const TARGET_UNAVAILABLE: &str = "target_unavailable";
+
+fn config_error(error: impl std::fmt::Display) -> Error {
+    Error::Config(error.to_string())
+}
 
 fn locator(target: &Target) -> Result<LocatorSpec> {
     match (&target.selector, &target.text) {
@@ -108,7 +118,7 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
         }
     };
     let options = ActionOptions {
-        timeout_ms: settings.timeout_ms.unwrap_or(30000),
+        timeout_ms: settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),
         expect: settings.expect.clone(),
         wait_for_target: !optional,
         ..Default::default()
@@ -126,37 +136,113 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     ))
 }
 
-pub(super) async fn run(
+fn failed(id: &str, outcome: ActionOutcome, error_code: Option<String>) -> Error {
+    Error::Config(format!(
+        "Operation {id}: {outcome:?} ({})",
+        error_code.unwrap_or_default()
+    ))
+}
+
+async fn settle(
     page: &Page,
     ctx: &ExecutionContext,
-    (request, optional): (ActionPerformArgs, bool),
-) -> Result<()> {
-    let id = request.operation_id.clone();
-    tracing::info!(operation_id=%id,"Executing durable action");
+    id: &str,
+    action: Core,
+    options: ActionOptions,
+    wait_ms: u64,
+) -> Result<bool> {
     let record = ctx
         .operations
-        .submit(page.clone(), id.clone(), request.action, request.options)
+        .submit(page.clone(), id.to_owned(), action, options)
         .await
-        .map_err(|e| Error::Config(e.to_string()))?;
+        .map_err(config_error)?;
     let record = if matches!(record.state, OperationState::Running) {
         ctx.operations
-            .wait(&id, 86_400_000)
+            .wait(id, wait_ms)
             .await
-            .map_err(|e| Error::Config(e.to_string()))?
+            .map_err(config_error)?
     } else {
         record
     };
-    if record.outcome == ActionOutcome::VerifiedComplete
-        || (optional
-            && record.outcome == ActionOutcome::NotDispatched
-            && record.error_code.as_deref() == Some("target_unavailable"))
-    {
+    match record.outcome {
+        ActionOutcome::VerifiedComplete => Ok(true),
+        ActionOutcome::NotDispatched
+            if record.error_code.as_deref() == Some(TARGET_UNAVAILABLE) =>
+        {
+            Ok(false)
+        }
+        outcome => Err(failed(id, outcome, record.error_code)),
+    }
+}
+
+pub(super) async fn run(
+    page: &Page,
+    ctx: &ExecutionContext,
+    request: ActionPerformArgs,
+    optional: bool,
+) -> Result<()> {
+    let id = request.operation_id;
+    tracing::info!(operation_id=%id,"Executing durable action");
+    let completed = settle(page, ctx, &id, request.action, request.options, 86_400_000).await?;
+    if completed || optional {
         Ok(())
     } else {
-        Err(Error::Config(format!(
-            "Operation {id}: {:?} ({})",
-            record.outcome,
-            record.error_code.unwrap_or_default()
-        )))
+        Err(failed(
+            &id,
+            ActionOutcome::NotDispatched,
+            Some(TARGET_UNAVAILABLE.into()),
+        ))
     }
+}
+
+pub(super) async fn try_click_any(
+    page: &Page,
+    action: &TryClickAnyAction,
+    ctx: &ExecutionContext,
+) -> Result<()> {
+    let group = match &action.operation.operation_id {
+        Some(id) => uuid::Uuid::parse_str(id).map_err(config_error)?,
+        None => uuid::Uuid::new_v4(),
+    };
+    let targets = action
+        .selectors
+        .iter()
+        .flatten()
+        .map(LocatorSpec::css)
+        .chain(action.texts.iter().flatten().map(LocatorSpec::text));
+    let started = tokio::time::Instant::now();
+    let timeout = action.operation.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
+    for (index, target) in targets.enumerate() {
+        let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let remaining = timeout.saturating_sub(elapsed);
+        if remaining == 0 {
+            return Err(Error::Config("try_click_any deadline exceeded".into()));
+        }
+        let id = uuid::Uuid::new_v5(&group, &index.to_be_bytes()).to_string();
+        tracing::info!(operation_id=%id,group_id=%group,"Trying durable click candidate");
+        let click = Core::Click {
+            target,
+            human: false,
+            double: false,
+        };
+        let options = ActionOptions {
+            timeout_ms: remaining,
+            expect: action.operation.expect.clone(),
+            wait_for_target: false,
+            ..Default::default()
+        };
+        if settle(
+            page,
+            ctx,
+            &id,
+            click,
+            options,
+            remaining.saturating_add(1000),
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+    Ok(())
 }

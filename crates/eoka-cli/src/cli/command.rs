@@ -105,29 +105,11 @@ pub enum Command {
     )]
     Key(eoka_protocol::KeyArgs),
     #[command(about = "Press and hold a mouse button at viewport coordinates")]
-    MouseDown {
-        #[command(flatten)]
-        position: eoka_protocol::MouseButtonArgs,
-        #[arg(
-            long,
-            default_value = "left",
-            help = "left, middle, right, back or forward"
-        )]
-        button: String,
-    },
+    MouseDown(MouseButtonPress),
     #[command(about = "Move the mouse to viewport coordinates")]
     MouseMove(eoka_protocol::MouseMoveArgs),
     #[command(about = "Release a held mouse button at viewport coordinates")]
-    MouseUp {
-        #[command(flatten)]
-        position: eoka_protocol::MouseButtonArgs,
-        #[arg(
-            long,
-            default_value = "left",
-            help = "left, middle, right, back or forward"
-        )]
-        button: String,
-    },
+    MouseUp(MouseButtonPress),
     #[command(about = "Press and hold a keyboard key")]
     KeyDown(eoka_protocol::HeldKeyArgs),
     #[command(about = "Release a held keyboard key")]

@@ -1,4 +1,5 @@
-use crate::{cli::UpdateArgs, client, launch_spec::LaunchSpec, protocol, session, skill};
+use crate::{cli::UpdateArgs, skill};
+use eoka_sdk::session;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -45,8 +46,8 @@ fn release_target() -> Option<&'static str> {
     }
 }
 
-fn http_client() -> Result<ureq::Agent, String> {
-    let config = ureq::Agent::config_builder()
+fn http_client() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .user_agent(concat!("eoka-cli/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(300)))
@@ -55,8 +56,8 @@ fn http_client() -> Result<ureq::Agent, String> {
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
-        .build();
-    Ok(config.into())
+        .build()
+        .into()
 }
 
 async fn get_bytes(client: &ureq::Agent, url: &str, limit: usize) -> Result<Vec<u8>, String> {
@@ -281,20 +282,16 @@ fn path_shadow(dest: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<PathBu
 async fn stale_daemons(installed: &str, kill: bool) -> Vec<Value> {
     let mut stale = Vec::new();
     for name in session::list_sessions() {
-        if !client::is_daemon_running(&name) {
+        if !eoka_sdk::is_daemon_running(&name) {
             continue;
         }
-        let hello =
-            client::send_command(&name, protocol::Request::SessionHello, LaunchSpec::Reuse).await;
-        let version = hello
-            .ok()
-            .filter(|response| response.ok)
-            .and_then(|response| response.data)
+        let version = crate::sessions::hello(&name)
+            .await
             .and_then(|data| data["serverVersion"].as_str().map(str::to_string));
         if version.as_deref() == Some(installed) {
             continue;
         }
-        let killed = kill && client::kill_daemon(&name).unwrap_or(false);
+        let killed = kill && eoka_sdk::kill_daemon(&name).unwrap_or(false);
         stale.push(json!({"session": name, "daemon_version": version, "killed": killed}));
     }
     stale
@@ -344,7 +341,7 @@ async fn update(args: &UpdateArgs) -> Result<Value, String> {
         .map_err(|error| format!("Cannot locate the running eoka binary: {error}"))?;
     let current = Version::parse(env!("CARGO_PKG_VERSION"))
         .ok_or_else(|| "This build has an unrecognized version".to_string())?;
-    let client = http_client()?;
+    let client = http_client();
     let latest = latest_version(&client, API_BASE).await?;
     let update_available = latest > current;
     let target = release_target();
@@ -385,11 +382,10 @@ async fn update(args: &UpdateArgs) -> Result<Value, String> {
     Ok(data)
 }
 
-pub(crate) async fn run(args: &UpdateArgs) -> protocol::Response {
-    match update(args).await {
-        Ok(data) => protocol::Response::ok(data),
-        Err(error) => protocol::Response::err(error),
-    }
+pub(crate) async fn run(args: &UpdateArgs) -> eoka_protocol::Response {
+    update(args)
+        .await
+        .map_or_else(eoka_protocol::Response::err, eoka_protocol::Response::ok)
 }
 
 #[cfg(test)]
@@ -494,16 +490,14 @@ mod tests {
             releases.to_string().into_bytes(),
         )]))
         .await;
-        let latest = latest_version(&http_client().unwrap(), &base).await;
+        let latest = latest_version(&http_client(), &base).await;
         assert_eq!(latest, Ok(Version(0, 10, 3)));
     }
 
     #[tokio::test]
     async fn latest_version_reports_a_missing_release_list() {
         let base = serve(HashMap::new()).await;
-        let error = latest_version(&http_client().unwrap(), &base)
-            .await
-            .unwrap_err();
+        let error = latest_version(&http_client(), &base).await.unwrap_err();
         assert!(error.contains("404"), "{error}");
     }
 
@@ -511,7 +505,7 @@ mod tests {
     async fn download_requires_a_matching_checksum() {
         let tarball = archive(&[("eoka", &script("eoka", "1.2.3"))]);
         let asset = format!("eoka-{TARGET}.tar.gz");
-        let client = http_client().unwrap();
+        let client = http_client();
         let version = Version(1, 2, 3);
 
         let good = format!("{}  {asset}\n", sha256_hex(&tarball));

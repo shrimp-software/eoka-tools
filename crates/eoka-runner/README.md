@@ -32,9 +32,9 @@ eoka-runner automation.yaml
 
 - **YAML configs** — define automation flows without writing code
 - **Parameterized configs** — `${variable}` substitution for reusable flows
-- **30 action types** — navigation, clicking, input, scrolling, cookies, JS, conditionals
+- **35 action types** — navigation, clicking, input, scrolling, cookies, JS, email, conditionals
 - **Text targeting** — click by visible text, not just CSS selectors
-- **Human-like actions** — optional mouse movement and typing delays
+- **Human-like actions** — `human: true` clicks and `input_mode: human` typing
 - **Durable actions** — stable operation IDs, explicit completion evidence, no replay of uncertain input
 - **Success conditions** — verify URL or text content after completion
 - **Failure screenshots** — capture state on error for debugging
@@ -112,6 +112,9 @@ recovery commands.
 
 ## Action Types
 
+### Durable actions
+- `perform: { operation_id, action, options }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md)
+
 ### Navigation
 - `goto: { url }` — Navigate to URL
 - `back` — Browser back
@@ -131,11 +134,11 @@ recovery commands.
 ### Clicking
 - `click: { selector | text, human, expect, operation_id?, timeout_ms? }`
 - `try_click: { selector | text, expect }` — Skip only a target unavailable before dispatch
-- `try_click_any: { texts, expect }` — Try candidates until one completes or has an uncertain result
+- `try_click_any: { selectors?, texts?, expect }` — Try candidates in order (selectors first) until one completes; stops at the first uncertain result
 
 ### Input
-- `fill: { selector | text, value, human }` — Clear and type
-- `type: { selector | text, value, expect }` — Append text
+- `fill: { selector | text, value, input_mode? }` — Replace the value; `input_mode` is `sequential` (default), `bulk` or `human`
+- `type: { selector | text, value, input_mode?, expect }` — Append text
 - `clear: { selector | text }` — Clear input field
 - `select: { selector | text, value }` — Select dropdown option
 - `press_key: { key, expect }` — Press key (Enter, Tab, Escape, ArrowDown, etc.)
@@ -151,7 +154,7 @@ recovery commands.
 - `execute: { js }` — Run arbitrary JavaScript
 
 ### Scrolling
-- `scroll: { direction, amount }`
+- `scroll: { direction, amount? }` — `up`, `down`, `left` or `right`, 300px per unit
 - `scroll_to: { selector | text }`
 
 ### Debug
