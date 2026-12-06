@@ -5,9 +5,12 @@
 set -euo pipefail
 
 mkdir -p "$EOKA_SERVER_ARTIFACTS_DIR"
-apt=(sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30)
-"${apt[@]}" update
-"${apt[@]}" install -y xvfb xauth ffmpeg libnss3 libatk-bridge2.0-0 libgbm1 libasound2
+packages=(xvfb xauth libnss3 libatk-bridge2.0-0 libgbm1 libasound2)
+if ! dpkg-query -W "${packages[@]}" >/dev/null 2>&1; then
+  apt=(sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30)
+  "${apt[@]}" update
+  "${apt[@]}" install -y "${packages[@]}"
+fi
 mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
 mise exec -- node .github/scripts/install-chrome.mjs
 # install-chrome.mjs exports through GITHUB_ENV, which this step can't see yet.

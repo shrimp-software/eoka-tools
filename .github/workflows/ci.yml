@@ -4,6 +4,10 @@ on:
   pull_request:
     branches: [main, master, "sdk/**"]
   merge_group:
+  # Main runs only the cached jobs, to write the caches every pull request
+  # and merge group restores; caches saved on other refs are not shared.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +21,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   # Pull requests and merge queue entries run only the jobs for the areas
@@ -68,6 +73,7 @@ jobs:
         if: env.RUST == 'true'
         with:
           components: rustfmt, clippy
+          save-cache: ${{ github.event_name == 'push' }}
       - if: env.RUST == 'true'
         run: cargo fmt --all -- --check
       - if: env.RUST == 'true'
@@ -107,6 +113,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
+        with:
+          save-cache: ${{ github.event_name == 'push' }}
       # macOS's per-user TMPDIR is long enough to push session socket paths
       # past the 104-byte limit; give the runtime directory a short base.
       - name: Short runtime directory
@@ -144,6 +152,7 @@ jobs:
       - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
         with:
           cache-key: node-schema
+          save-cache: ${{ github.event_name == 'push' }}
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
       - name: Install SDK dependencies
         run: mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
@@ -166,6 +175,7 @@ jobs:
       - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
         with:
           cache-key: browser
+          save-cache: ${{ github.event_name == 'push' }}
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
@@ -177,24 +187,27 @@ jobs:
           cargo nextest archive --workspace --all-features --locked --archive-file nextest.tar.zst
           mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
           mise run node-build
-          tar -czf browser-build.tgz nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
+          tar --zstd -cf browser-build.tar.zst nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'push'
         with:
           name: browser-build
-          path: browser-build.tgz
+          path: browser-build.tar.zst
           retention-days: 1
+          compression-level: 0
 
-  # Real-Chrome tests from the shared build: the Rust suite in two shards,
+  # Real-Chrome tests from the shared build: the Rust suite in three shards,
   # and the Node and Go test suites against the staged native client.
   browser:
     name: Browser (${{ matrix.suite }})
     needs: browser-build
+    if: github.event_name != 'push'
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        suite: [rust 1/2, rust 2/2, clients]
+        suite: [rust 1/3, rust 2/3, rust 3/3, clients]
     env:
       EOKA_RELIABILITY_SERVER: ${{ github.workspace }}/target/debug/eoka-server
     steps:
@@ -220,7 +233,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: browser-build
-      - run: tar -xzf browser-build.tgz
+      - run: tar --zstd -xf browser-build.tar.zst
       - name: Cache the pinned Chrome download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
