@@ -40,8 +40,8 @@ func TestPageNoResultMethods(t *testing.T) {
 			}
 		}
 		seen[method] = true
-		if operationID, ok := request["operation_id"]; ok {
-			return map[string]any{"id": operationID, "state": "finished", "outcome": "verified_complete"}, nil
+		if operationID, ok := request["operation_id"].(string); ok {
+			return verifiedRecord(operationID, "P1"), nil
 		}
 		return map[string]any{}, nil
 	})
@@ -52,14 +52,14 @@ func TestPageNoResultMethods(t *testing.T) {
 		call func() error
 	}{
 		{"action navigate", func() error { return page.Goto(ctx, "https://example.com") }},
-		{"action click", func() error { return page.Click(ctx, "#go") }},
-		{"action click human", func() error { return page.HumanClick(ctx, "#go") }},
-		{"action click", func() error { return page.ClickText(ctx, "Go") }},
-		{"action click human", func() error { return page.HumanClickText(ctx, "Go") }},
-		{"action fill", func() error { return page.Fill(ctx, "#user", "bob") }},
-		{"action fill sequential", func() error { return page.HumanFill(ctx, "#user", "bob") }},
+		{"action click", func() error { return page.Click(ctx, "#go", expectText) }},
+		{"action click human", func() error { return page.HumanClick(ctx, "#go", expectText) }},
+		{"action click", func() error { return page.ClickText(ctx, "Go", expectText) }},
+		{"action click human", func() error { return page.HumanClickText(ctx, "Go", expectText) }},
+		{"action fill sequential", func() error { return page.Fill(ctx, "#user", "bob") }},
+		{"action fill human", func() error { return page.HumanFill(ctx, "#user", "bob") }},
 		{"action fill bulk", func() error { return page.FillWithMode(ctx, "#user", "bob", "bulk") }},
-		{"action type", func() error { return page.TypeInto(ctx, "#user", "bob") }},
+		{"action type sequential", func() error { return page.TypeInto(ctx, "#user", "bob", expectText) }},
 		{"wait", func() error { return page.WaitFor(ctx, "#go", time.Second) }},
 		{"wait", func() error { return page.WaitForVisible(ctx, "#go", time.Second) }},
 		{"wait", func() error { return page.WaitForText(ctx, "hello", time.Second) }},
@@ -67,7 +67,7 @@ func TestPageNoResultMethods(t *testing.T) {
 		{"exec", func() error { return page.ExecuteRaw(ctx, "void 0") }},
 		{"action select_option", func() error { return page.Select(ctx, "#opt", "a") }},
 		{"action hover", func() error { return page.Hover(ctx, "#go") }},
-		{"action press_key", func() error { return page.PressKey(ctx, "Enter") }},
+		{"action press_key", func() error { return page.PressKey(ctx, "Enter", expectText) }},
 		{"mouse.down", func() error { return page.MouseDown(ctx, 10, 20, MouseButtonLeft) }},
 		{"mouse.move", func() error { return page.MouseMove(ctx, 20, 30) }},
 		{"mouse.up", func() error { return page.MouseUp(ctx, 20, 30, MouseButtonLeft) }},
@@ -391,7 +391,7 @@ func TestPageErrorPropagation(t *testing.T) {
 		return nil, &rpcError{Code: ErrCodeElementNotVisible, Message: "not visible"}
 	})
 
-	err := page.Click(context.Background(), "#hidden")
+	err := page.Click(context.Background(), "#hidden", expectText)
 	if !HasCode(err, ErrCodeElementNotVisible) {
 		t.Fatalf("expected ElementNotVisible, got %v", err)
 	}

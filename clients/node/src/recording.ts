@@ -1,7 +1,7 @@
 import { isAbsolute, toNamespacedPath } from 'node:path';
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
-import { EokaError, type ErrorDetails } from './errors.js';
+import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
 import type { Artifact, ErrorData, RecordingFailure, RecordingRecord } from './generated/protocol.js';
 
 export function requireCaptureCapability(client: InvokeClient, method: string, capability: string): void {
@@ -35,14 +35,9 @@ export class RecordingError extends EokaError {
 
 export function recordingFailure(error: unknown, id: string, record?: RecordingRecord, path?: string, pageId?: string): RecordingError {
   if (error instanceof RecordingError && error.recordingId === id) return error;
-  const details: ErrorDetails = { cause: error };
+  const details = inheritedDetails(error);
   if (error instanceof EokaError) {
-    if (error.requestId !== undefined) details.requestId = error.requestId;
     if (error.operationId !== undefined) details.operationId = error.operationId;
-    if (error.requestState !== undefined) details.requestState = error.requestState;
-    if (error.receipt !== undefined) details.receipt = error.receipt;
-    if (error.data !== undefined) details.data = error.data;
-    if (error.stderr !== undefined) details.stderr = error.stderr;
     const data = error.data as ErrorData | undefined;
     if (data?.recording != null) {
       try {

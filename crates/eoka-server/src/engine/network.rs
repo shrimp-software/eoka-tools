@@ -42,10 +42,7 @@ impl NetworkRecorder {
             .map_err(|_| "Network recorder stopped before acknowledging control".to_string())
     }
     pub fn spawn(namespace: impl Into<String>, transport: Arc<Transport>) -> Self {
-        let store = Arc::new(Mutex::new(NetworkStore {
-            config: NetworkConfig::default(),
-            ..NetworkStore::default()
-        }));
+        let store = Arc::new(Mutex::new(NetworkStore::default()));
         let notify = Arc::new(Notify::new());
         let (control, control_rx) = mpsc::channel(32);
         tokio::spawn(run_recorder(
@@ -78,7 +75,7 @@ impl NetworkRecorder {
             })
             .await?;
         Ok(NetworkRecording {
-            meta: self.meta_with_warnings(Vec::new()).await,
+            meta: self.meta().await,
             status,
         })
     }
@@ -94,10 +91,10 @@ impl NetworkRecorder {
         .map(|_| ())
     }
 
-    pub async fn stop(&self, _session: Option<CdpSession>) -> Result<NetworkRecording, String> {
+    pub async fn stop(&self) -> Result<NetworkRecording, String> {
         let status = self.apply(NetworkControl::Stop).await?;
         Ok(NetworkRecording {
-            meta: self.meta_with_warnings(Vec::new()).await,
+            meta: self.meta().await,
             status,
         })
     }
@@ -106,14 +103,14 @@ impl NetworkRecorder {
         self.apply(NetworkControl::Clear).await?;
         Ok(NetworkCleared {
             cleared: true,
-            meta: self.meta_with_warnings(Vec::new()).await,
+            meta: self.meta().await,
         })
     }
 
     pub async fn status(&self) -> NetworkRecording {
         let status = self.store.lock().await.status();
         NetworkRecording {
-            meta: self.meta_with_warnings(Vec::new()).await,
+            meta: self.meta().await,
             status,
         }
     }
@@ -166,7 +163,7 @@ impl NetworkRecorder {
             .or(since)
             .unwrap_or(0);
         NetworkLog {
-            meta: self.meta_from_store(&store, next_since, Vec::new()),
+            meta: self.meta_from_store(&store, next_since),
             count: rows.len(),
             entries: rows,
             filters: NetworkLogFilters {
@@ -188,7 +185,7 @@ impl NetworkRecorder {
     ) -> Option<NetworkShow> {
         let store = self.store.lock().await;
         store.entry_by_id(id).map(|entry| NetworkShow {
-            meta: self.meta_from_store(&store, id, Vec::new()),
+            meta: self.meta_from_store(&store, id),
             entry: if include_body {
                 NetworkShowEntry::WithBody(entry.full_detail_with_body_limit(max_body))
             } else {
@@ -259,7 +256,10 @@ impl NetworkRecorder {
             .filter(|body| body.omitted.is_some())
             .count();
         Ok(NetworkExport {
-            meta: self.meta_from_store(&store, self.highest_snapshot_id(&snapshot), Vec::new()),
+            meta: self.meta_from_store(
+                &store,
+                snapshot.iter().map(|entry| entry.id).max().unwrap_or(0),
+            ),
             path: path.to_string_lossy().into_owned(),
             format: format.to_owned(),
             entries: snapshot.len(),
@@ -343,22 +343,17 @@ impl NetworkRecorder {
         }
     }
 
-    pub async fn meta_with_warnings(&self, warnings: Vec<String>) -> NetworkMeta {
+    async fn meta(&self) -> NetworkMeta {
         let store = self.store.lock().await;
-        self.meta_from_store(&store, store.next_id, warnings)
+        self.meta_from_store(&store, store.next_id)
     }
 
     async fn meta_with_next_since(&self, next_since: u64) -> NetworkMeta {
         let store = self.store.lock().await;
-        self.meta_from_store(&store, next_since, Vec::new())
+        self.meta_from_store(&store, next_since)
     }
 
-    fn meta_from_store(
-        &self,
-        store: &NetworkStore,
-        next_since: u64,
-        warnings: Vec<String>,
-    ) -> NetworkMeta {
+    fn meta_from_store(&self, store: &NetworkStore, next_since: u64) -> NetworkMeta {
         NetworkMeta {
             namespace: self.namespace.clone(),
             active: store.active,
@@ -368,22 +363,14 @@ impl NetworkRecorder {
             next_since,
             body_pending: store.body_pending,
             body_failed: store.body_failed,
-            warnings,
+            warnings: Vec::new(),
             suggested_commands: suggested_commands(next_since),
         }
-    }
-
-    fn highest_snapshot_id(&self, entries: &[NetworkEntry]) -> u64 {
-        entries.iter().map(|entry| entry.id).max().unwrap_or(0)
     }
 }
 
 pub fn idle_status() -> NetworkStatus {
-    NetworkStore {
-        config: NetworkConfig::default(),
-        ..NetworkStore::default()
-    }
-    .status()
+    NetworkStore::default().status()
 }
 
 async fn wait_for_notify(notify: &Notify, deadline: Instant) -> bool {

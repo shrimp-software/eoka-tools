@@ -1,20 +1,32 @@
-use crate::{client, launch_spec::LaunchSpec, output, protocol, session};
-use serde_json::json;
+use crate::output;
+use eoka_protocol::LaunchSpec;
+use eoka_sdk::session;
+use serde_json::{json, Value};
+
+pub(crate) fn log_path(session_name: &str) -> std::path::PathBuf {
+    session::socket_path(session_name).with_extension("log")
+}
+
+pub(crate) async fn hello(session_name: &str) -> Option<Value> {
+    eoka_sdk::send_command(
+        session_name,
+        eoka_protocol::Request::SessionHello,
+        LaunchSpec::Reuse,
+    )
+    .await
+    .ok()
+    .filter(|response| response.ok)
+    .and_then(|response| response.data)
+}
 
 pub(crate) async fn print_sessions(json_mode: bool) {
     let mut rows = Vec::new();
     for name in session::list_sessions() {
-        let hello =
-            client::send_command(&name, protocol::Request::SessionHello, LaunchSpec::Reuse).await;
-        let details = hello
-            .ok()
-            .filter(|r| r.ok)
-            .and_then(|r| r.data)
-            .unwrap_or_default();
-        rows.push(json!({"session":name,"running":client::is_daemon_running(&name),"socket":session::socket_path(&name).to_string_lossy(),"mode":details["mode"],"daemon_version":details["serverVersion"],"protocol_major":details["protocol"]["major"]}));
+        let details = hello(&name).await.unwrap_or_default();
+        rows.push(json!({"session":name,"running":eoka_sdk::is_daemon_running(&name),"socket":session::socket_path(&name).to_string_lossy(),"mode":details["mode"],"daemon_version":details["serverVersion"],"protocol_major":details["protocol"]["major"]}));
     }
     if json_mode {
-        output::print_response(&protocol::Response::ok(json!({"sessions":rows})), true);
+        output::print_response(&eoka_protocol::Response::ok(json!({"sessions":rows})), true);
     } else if rows.is_empty() {
         println!("No sessions found");
     } else {
@@ -31,10 +43,10 @@ pub(crate) async fn print_sessions(json_mode: bool) {
     }
 }
 
-pub(crate) async fn status(session_name: &str) -> serde_json::Value {
-    let running = client::is_daemon_running(session_name);
+pub(crate) async fn status(session_name: &str) -> Value {
+    let running = eoka_sdk::is_daemon_running(session_name);
     let hello = if running {
-        client::session_status(session_name).await
+        eoka_sdk::session_status(session_name).await
     } else {
         None
     };
@@ -44,14 +56,14 @@ pub(crate) async fn status(session_name: &str) -> serde_json::Value {
         "responsive": hello.is_some(),
         "session": session_name,
         "socket": session::socket_path(session_name).to_string_lossy(),
-        "log": session::socket_path(session_name).with_extension("log").to_string_lossy(),
+        "log": log_path(session_name).to_string_lossy(),
         "busy": activity.map(|activity| activity["busy"].clone()),
         "queued": activity.map(|activity| activity["queued"].clone()),
         "blocker": activity.map(|activity| activity["blocker"].clone()),
     })
 }
 
-pub(crate) fn status_text(status: &serde_json::Value) -> String {
+pub(crate) fn status_text(status: &Value) -> String {
     use std::fmt::Write;
     let session = status["session"].as_str().unwrap_or_default();
     if !status["running"].as_bool().unwrap_or(false) {

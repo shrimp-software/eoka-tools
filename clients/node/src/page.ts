@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
-import type { CallOptions, InvokeClient } from './client.js';
+import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
 import { ConfigurationError, EokaError, type ErrorDetails } from './errors.js';
 import type {
@@ -50,6 +50,23 @@ export interface AgentStepOptions extends AgentObserveOptions {
 
 export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
 export interface TurnstileResult { clicks: number; elapsedMs: number }
+export interface SolveTurnstileOptions extends CallOptions { solveTimeoutMs?: number }
+export type MouseButton = MethodParams['mouse.down']['button'];
+export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
+export type TextClickOptions = PerformOptions & { exact?: boolean };
+export interface SolveCaptchaOptions extends CallOptions {
+  apiKey: string;
+  websiteUrl: string;
+  websiteKey: string;
+  captchaMode?: 'anti_captcha_proxyless';
+  captchaType?: 'recaptcha_v2_enterprise';
+  enterprisePayload?: unknown;
+  apiDomain?: string;
+  callback?: string;
+}
+export interface CaptchaInjection {
+  kind: string; updatedCount: number; created: string[]; callbacks: string[]; errors: string[]; solverUserAgent?: string;
+}
 export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: string }
 export interface BoundedFetchOptions extends FetchOptions { maxBytes?: number }
 export interface FetchResult { url: string; status: number; ok: boolean; headers: Record<string, string>; body: string }
@@ -69,9 +86,21 @@ const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const defaultBoundedFetchBytes = 8192;
+const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
+
+function solveDeadline(value: number, name: string): number {
+  if (!Number.isInteger(value) || value < turnstileTimeout.minimum || value > turnstileTimeout.maximum) {
+    throw new ConfigurationError(`${name} must be an integer between ${turnstileTimeout.minimum} and ${turnstileTimeout.maximum} milliseconds`, { requestState: 'not_sent' });
+  }
+  return value;
+}
 
 function locator(target: LocatorInput): LocatorSpec {
   return typeof target === 'string' ? { query: { kind: 'css', selector: target } } : target;
+}
+
+function textLocator(text: string, exact: boolean | undefined): LocatorSpec {
+  return { query: exact === undefined ? { kind: 'text', text } : { kind: 'text', text, exact } };
 }
 
 function comparable(name: string): string {
@@ -100,6 +129,10 @@ function actionBudget(options: PerformOptions): { actionMs: number | undefined; 
   return { actionMs, localMs: actionMs === 0 ? 0 : Math.min(maximumTimer, actionMs + serverGraceMs), settleMs: serverGraceMs / 2 };
 }
 
+function actionDeadlineElapsed(id: string, record: OperationRecord | undefined): OperationError {
+  return new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', id, record, { requestState: 'acknowledged' });
+}
+
 function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, maxBody: number): MethodParams['fetch'] {
   const { maxBytes: _maxBytes, ...request } = options;
   return { ...request, pageId, url, max_body: maxBody };
@@ -108,14 +141,6 @@ function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, 
 function captureParams(pageId: string, capture: ScreenshotOptions): MethodParams['screenshot'] {
   const { fullPage, ...rest } = capture;
   return { ...rest, pageId, ...(fullPage == null ? {} : { full_page: fullPage }) };
-}
-
-function localCallOptions(options: CallOptions): CallOptions {
-  const local: CallOptions = {};
-  if (options.signal !== undefined) local.signal = options.signal;
-  if (options.timeoutMs !== undefined) local.timeoutMs = options.timeoutMs;
-  if (options.operationId !== undefined) local.operationId = options.operationId;
-  return local;
 }
 
 function functionSource(fn: string | PageFunction, method: string): string {
@@ -168,10 +193,7 @@ export class Page implements InvokeClient {
     try {
       const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
       if (options.actionOptions !== undefined) params.options = options.actionOptions;
-      const callOptions: CallOptions = { operationId: id };
-      if (options.signal !== undefined) callOptions.signal = options.signal;
-      if (options.timeoutMs !== undefined) callOptions.timeoutMs = options.timeoutMs;
-      const record = await this.invoke('actions.perform', params, callOptions);
+      const record = await this.invoke('actions.perform', params, callOptions({ ...options, operationId: id }));
       validateOperationRecord(record, id, this.id);
       return new Operation(this.client, id, record);
     } catch (error) {
@@ -186,18 +208,14 @@ export class Page implements InvokeClient {
     const operation = await this.perform(action, { ...options, ...(actionOptions === undefined ? {} : { actionOptions }), timeoutMs: budget.localMs });
     let record = operation.record;
     const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      throw new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', operation.id, record, { requestState: 'acknowledged' });
-    }
+    if (remaining <= 0) throw actionDeadlineElapsed(operation.id, record);
     if (record?.state === 'running' || record === undefined) {
       const waitOptions: WaitOptions = { timeoutMs: remaining, waitTimeoutMs: Math.min(maximumWaitMs, Math.floor(Math.max(0, remaining - budget.settleMs))) };
       if (options.signal !== undefined) waitOptions.signal = options.signal;
       record = await operation.wait(waitOptions);
     }
     validateOperationRecord(record, operation.id, this.id);
-    if (performance.now() >= deadline) {
-      throw new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', operation.id, record, { requestState: 'acknowledged' });
-    }
+    if (performance.now() >= deadline) throw actionDeadlineElapsed(operation.id, record);
     if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
       const details: ErrorDetails = { requestState: 'acknowledged' };
       if (record.error != null) details.cause = new EokaError(record.error.code, record.error.message, { operationId: operation.id, data: record.error });
@@ -227,6 +245,24 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
+  clickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+    const { exact, ...performOptions } = options;
+    return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
+  }
+
+  humanClick(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'click', target: locator(target), human: true }, options);
+  }
+
+  humanClickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+    const { exact, ...performOptions } = options;
+    return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
+  }
+
+  humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
+  }
+
   type(target: LocatorInput, text: string, options: PerformOptions & { inputMode?: InputMode } = {}): Promise<ActionReceipt> {
     return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
   }
@@ -241,6 +277,32 @@ export class Page implements InvokeClient {
 
   drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
+  }
+
+  async mouseDown(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    const { button = 'left', ...localOptions } = options;
+    await this.invoke('mouse.down', { pageId: this.id, x, y, button }, localOptions);
+  }
+
+  async mouseMove(x: number, y: number, options?: CallOptions): Promise<void> {
+    await this.invoke('mouse.move', { pageId: this.id, x, y }, options);
+  }
+
+  async mouseUp(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    const { button = 'left', ...localOptions } = options;
+    await this.invoke('mouse.up', { pageId: this.id, x, y, button }, localOptions);
+  }
+
+  async keyDown(key: string, options?: CallOptions): Promise<void> {
+    await this.invoke('key.down', { pageId: this.id, key }, options);
+  }
+
+  async keyUp(key: string, options?: CallOptions): Promise<void> {
+    await this.invoke('key.up', { pageId: this.id, key }, options);
+  }
+
+  async releaseAllInputs(options?: CallOptions): Promise<void> {
+    await this.invoke('release_all_inputs', { pageId: this.id }, options);
   }
 
   async text(options?: CallOptions): Promise<string> {
@@ -271,19 +333,21 @@ export class Page implements InvokeClient {
     return (await this.invoke('exists', { pageId: this.id, selector }, options)).exists;
   }
 
-  async waitFor(selector: string, options: PageWaitOptions = {}): Promise<void> {
-    const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, selector, state: 'attached', timeout: waitTimeoutMs }, localOptions);
+  waitFor(selector: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ selector, state: 'attached' }, options);
   }
 
-  async waitForVisible(selector: string, options: PageWaitOptions = {}): Promise<void> {
-    const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, selector, state: 'visible', timeout: waitTimeoutMs }, localOptions);
+  waitForVisible(selector: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ selector, state: 'visible' }, options);
   }
 
-  async waitForText(text: string, options: PageWaitOptions = {}): Promise<void> {
+  waitForText(text: string, options?: PageWaitOptions): Promise<void> {
+    return this.wait({ text }, options);
+  }
+
+  private async wait(condition: { selector: string; state: 'attached' | 'visible' } | { text: string }, options: PageWaitOptions = {}): Promise<void> {
     const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { pageId: this.id, text, timeout: waitTimeoutMs }, localOptions);
+    await this.invoke('wait', { ...condition, pageId: this.id, timeout: waitTimeoutMs }, localOptions);
   }
 
   evaluate<R>(fn: PageFunction<R>, args?: unknown[], options?: CallOptions): Promise<Awaited<R>>;
@@ -325,10 +389,30 @@ export class Page implements InvokeClient {
     return { frameId: click.frame_id, selector: click.selector, x: click.x, y: click.y };
   }
 
-  async solveTurnstile(options: { timeoutMs?: number } & CallOptions = {}): Promise<TurnstileResult> {
-    const { timeoutMs = 30_000, ...callOptions } = options;
-    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: timeoutMs }, { ...callOptions, timeoutMs: timeoutMs + serverGraceMs });
+  async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
+    const { solveTimeoutMs, ...localOptions } = options;
+    const legacy = solveTimeoutMs === undefined && localOptions.timeoutMs !== undefined;
+    const solveMs = solveDeadline(solveTimeoutMs ?? localOptions.timeoutMs ?? turnstileTimeout.default, legacy ? 'timeoutMs' : 'solveTimeoutMs');
+    const timeoutMs = legacy || localOptions.timeoutMs === undefined ? solveMs + serverGraceMs : localOptions.timeoutMs;
+    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...localOptions, timeoutMs });
     return { clicks: solved.clicks, elapsedMs: solved.elapsed_ms };
+  }
+
+  async solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection> {
+    const {
+      apiKey, websiteUrl, websiteKey, captchaMode = 'anti_captcha_proxyless', captchaType = 'recaptcha_v2_enterprise',
+      enterprisePayload, apiDomain, callback, ...localOptions
+    } = options;
+    const params: MethodParams['page.solve_captcha'] = { pageId: this.id, apiKey, captchaMode, captchaType, websiteURL: websiteUrl, websiteKey };
+    if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
+    if (apiDomain !== undefined) params.apiDomain = apiDomain;
+    if (callback !== undefined) params.callback = callback;
+    const { injection } = await this.invoke('page.solve_captcha', params, callOptions(localOptions));
+    const result: CaptchaInjection = {
+      kind: injection.kind, updatedCount: injection.updated_count, created: injection.created, callbacks: injection.callbacks, errors: injection.errors,
+    };
+    if (injection.solverUserAgent != null) result.solverUserAgent = injection.solverUserAgent;
+    return result;
   }
 
   async captureState(options?: CallOptions): Promise<BrowserState> {
@@ -355,14 +439,14 @@ export class Page implements InvokeClient {
   async screenshot(options: ScreenshotOptions & CallOptions = {}): Promise<Buffer> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotOptions');
     const { signal, timeoutMs, operationId, ...capture } = options;
-    const shot = await this.invoke('screenshot', { ...captureParams(this.id, capture), inline: true }, localCallOptions(options)) as { dataBase64: string };
+    const shot = await this.invoke('screenshot', { ...captureParams(this.id, capture), inline: true }, callOptions(options)) as { dataBase64: string };
     return Buffer.from(shot.dataBase64, 'base64');
   }
 
   async screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotFile');
     const { signal, timeoutMs, operationId, path, ...capture } = options;
-    return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, localCallOptions(options)) as ScreenshotFile;
+    return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, callOptions(options)) as ScreenshotFile;
   }
 
   async record(options: RecordOptions): Promise<Recording> {
@@ -375,11 +459,7 @@ export class Page implements InvokeClient {
         throw new RecordingError('Configuration', 'recordingId must be a UUID.', id, undefined, { requestState: 'not_sent' }, path);
       }
       const { signal, timeoutMs, operationId, recordingId, path: outputPath, ...nativeOptions } = options;
-      const localOptions: CallOptions = {};
-      if (signal !== undefined) localOptions.signal = signal;
-      if (timeoutMs !== undefined) localOptions.timeoutMs = timeoutMs;
-      if (operationId !== undefined) localOptions.operationId = operationId;
-      const record = await this.invoke('recording.start', { ...nativeOptions, pageId: this.id, recordingId: id, path }, localOptions);
+      const record = await this.invoke('recording.start', { ...nativeOptions, pageId: this.id, recordingId: id, path }, callOptions(options));
       validateRecordingRecord(record, id, this.id, path);
       if (record.state === 'failed' || record.state === 'cancelled') {
         throw new RecordingError(record.failure?.code ?? 'RecordingInvalidState', record.failure?.message ?? `Recording ${id} is ${record.state}.`, id, record, { requestState: 'acknowledged' });

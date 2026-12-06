@@ -7,8 +7,8 @@ use tokio::io::AsyncReadExt;
 use eoka_sdk::EokaClient;
 use eoka_tack::{EokaToolFilter, EokaToolSet};
 
-use crate::launch_spec::LaunchSpec;
-use crate::protocol::Response;
+use eoka_protocol::LaunchSpec;
+use eoka_protocol::Response;
 
 pub async fn run_code_command(
     session_name: &str,

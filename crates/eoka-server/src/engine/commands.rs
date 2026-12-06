@@ -2,13 +2,12 @@ use super::*;
 
 impl Engine {
     pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Result<Response, EngineError> {
-        let requested_url = args.url.clone();
         let open_state = args
             .load_state
             .as_deref()
             .map(read_saved_state_file)
             .transpose()?;
-        let url = resolve_open_url_for_state(&requested_url, open_state.as_ref())?;
+        let url = resolve_open_url_for_state(&args.url, open_state.as_ref())?;
         let state_init_js = open_state
             .as_ref()
             .filter(|saved| state_should_prime_open(saved, &url))
@@ -24,13 +23,6 @@ impl Engine {
         let bypass_csp = args.bypass_csp;
         let inject_js = args.inject_js.as_deref();
         let script_enabled = self.script_enabled_for(&url);
-        let _has_extras = headers.is_some()
-            || user_agent.is_some()
-            || bypass_csp
-            || inject_js.is_some()
-            || open_state.is_some()
-            || state_init_js.is_some()
-            || script_enabled.is_some();
 
         let operations = self.operations.clone();
         let operation_id = args
@@ -91,23 +83,12 @@ impl Engine {
                     } else {
                         js.to_string()
                     };
-                    tab.page
-                        .session()
-                        .send::<_, serde_json::Value>(
-                            "Page.addScriptToEvaluateOnNewDocument",
-                            &serde_json::json!({ "source": source }),
-                        )
+                    add_init_script(&tab.page, &source)
                         .await
                         .map_err(|e| e.to_string())?;
                 }
                 let state_script_id = if let Some(source) = state_init_js.as_deref() {
-                    let response: Value = tab
-                        .page
-                        .session()
-                        .send(
-                            "Page.addScriptToEvaluateOnNewDocument",
-                            &json!({ "source": source }),
-                        )
+                    let response = add_init_script(&tab.page, source)
                         .await
                         .map_err(|e| e.to_string())?;
                     response
@@ -258,11 +239,11 @@ impl Engine {
         &mut self,
         args: RecordingStartArgs,
     ) -> Result<Response, EngineError> {
-        let state = self
-            .state
-            .as_ref()
-            .ok_or("No browser open. Use 'open' first.")?;
-        let page_id = state.current_tab_id.clone().ok_or("Open a tab first")?;
+        let page_id = self
+            .require_state()?
+            .current_tab_id
+            .clone()
+            .ok_or("Open a tab first")?;
         let page = self.require_tab()?.page.clone();
         let params = eoka_protocol::sidecar::RecordingStartParams {
             page_id,
@@ -342,35 +323,11 @@ impl Engine {
         let target_str = args.target.as_str();
         let tab = self.require_tab()?;
 
-        match target_str {
-            "up" => {
-                tab.page
-                    .eval("window.scrollBy(0, -window.innerHeight * 0.8)")
-                    .no_await()
-                    .discard()
-                    .await
-            }
-            "down" => {
-                tab.page
-                    .eval("window.scrollBy(0, window.innerHeight * 0.8)")
-                    .no_await()
-                    .discard()
-                    .await
-            }
-            "top" => {
-                tab.page
-                    .eval("window.scrollTo(0, 0)")
-                    .no_await()
-                    .discard()
-                    .await
-            }
-            "bottom" => {
-                tab.page
-                    .eval("window.scrollTo(0, document.body.scrollHeight)")
-                    .no_await()
-                    .discard()
-                    .await
-            }
+        let js = match target_str {
+            "up" => "window.scrollBy(0, -window.innerHeight * 0.8)",
+            "down" => "window.scrollBy(0, window.innerHeight * 0.8)",
+            "top" => "window.scrollTo(0, 0)",
+            "bottom" => "window.scrollTo(0, document.body.scrollHeight)",
             _ => {
                 let target = self
                     .agent
@@ -391,7 +348,8 @@ impl Engine {
                     self.operations.wait(&id, 30_000).await?,
                 ));
             }
-        }?;
+        };
+        tab.page.eval(js).no_await().discard().await?;
         Ok(Response::ok_text(format!("Scrolled {}", target_str)))
     }
 
@@ -406,18 +364,15 @@ impl Engine {
         let click_after = args.click_after.as_deref().map(str::to_string);
         let kind = parse_captcha_inject_kind(captcha_type).map_err(|error| error.to_string())?;
         let js = build_captcha_inject_js(token, kind, callback);
-        let result: String = {
-            let tab = self.require_tab()?;
-            tab.page.eval(&js).await?
-        };
+        let page = self.require_tab()?.page.clone();
+        let result: String = page.eval(&js).await?;
         let mut injected = eoka_protocol::CaptchaInjectResult {
             injection: serde_json::from_str(&result)?,
             click_after: None,
             next_action: None,
         };
         if let Some(target) = click_after {
-            let (tab, viewport_only) = self.tab_with_config()?;
-            let clicked = click_once(&tab, &target, viewport_only).await?;
+            let clicked = click_once(&page, &target).await?;
             injected.click_after = Some(eoka_protocol::ClickAfter { target, clicked });
         } else {
             injected.next_action = Some(
@@ -572,13 +527,7 @@ impl Engine {
         self.ensure_browser().await?;
         let tab = self.require_tab()?;
 
-        tab.page
-            .session()
-            .send::<_, Value>(
-                "Page.addScriptToEvaluateOnNewDocument",
-                &json!({ "source": js }),
-            )
-            .await?;
+        add_init_script(&tab.page, &js).await?;
         let _: String = tab.page.eval(&js).no_await().await.unwrap_or_default();
 
         let _ = tab
@@ -599,16 +548,7 @@ impl Engine {
     }
 
     pub(super) async fn cmd_close(&mut self) -> Result<Response, EngineError> {
-        self.downloads.stop().await;
-        if let Some(recorder) = self.network.take() {
-            let session = self
-                .state
-                .as_ref()
-                .and_then(|state| state.current_tab())
-                .map(|tab| tab.page.session().clone());
-            let _ = recorder.stop(session).await;
-        }
-        self.disable_all_fetch_sessions().await;
+        self.stop_session_services().await;
         if let Err(error) = self.recordings.shutdown().await {
             eprintln!("[eoka] recording cleanup failed: {}", error.message);
         }

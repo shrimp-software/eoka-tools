@@ -196,18 +196,26 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     pub fn blocker_detail_code(self) -> Option<&'static str> {
-        BLOCKER_ERROR_DETAIL_CODES
-            .iter()
-            .find(|(code, _)| *code == self)
-            .map(|(_, detail)| *detail)
+        detail_code_in(BLOCKER_ERROR_DETAIL_CODES, self)
     }
 
     pub fn for_blocker_detail(detail_code: &str) -> Option<Self> {
-        BLOCKER_ERROR_DETAIL_CODES
-            .iter()
-            .find(|(_, detail)| *detail == detail_code)
-            .map(|(code, _)| *code)
+        error_code_in(BLOCKER_ERROR_DETAIL_CODES, detail_code)
     }
+}
+
+fn detail_code_in(table: &[(ErrorCode, &'static str)], code: ErrorCode) -> Option<&'static str> {
+    table
+        .iter()
+        .find(|(candidate, _)| *candidate == code)
+        .map(|(_, detail)| *detail)
+}
+
+fn error_code_in(table: &[(ErrorCode, &str)], detail_code: &str) -> Option<ErrorCode> {
+    table
+        .iter()
+        .find(|(_, candidate)| *candidate == detail_code)
+        .map(|(code, _)| *code)
 }
 
 const BLOCKER_ERROR_DETAIL_CODES: &[(ErrorCode, &str)] = &[
@@ -339,17 +347,11 @@ const CORE_ERROR_DETAIL_CODES: &[(ErrorCode, &str)] = &[
 ];
 
 pub fn core_error_detail_code(code: ErrorCode) -> Option<&'static str> {
-    CORE_ERROR_DETAIL_CODES
-        .iter()
-        .find(|(candidate, _)| *candidate == code)
-        .map(|(_, detail)| *detail)
+    detail_code_in(CORE_ERROR_DETAIL_CODES, code)
 }
 
 pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
-    CORE_ERROR_DETAIL_CODES
-        .iter()
-        .find(|(_, candidate)| *candidate == detail_code)
-        .map(|(code, _)| *code)
+    error_code_in(CORE_ERROR_DETAIL_CODES, detail_code)
 }
 
 impl From<eoka::Error> for ServerError {

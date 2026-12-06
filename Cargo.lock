@@ -683,7 +683,6 @@ version = "0.28.6"
 dependencies = [
  "imap",
  "mailparse",
- "native-tls",
  "regex",
  "thiserror",
  "time",
@@ -730,6 +729,7 @@ dependencies = [
  "eoka-protocol",
  "eoka-server",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -765,7 +765,6 @@ dependencies = [
  "futures-util",
  "hmac",
  "libc",
- "parking_lot",
  "percent-encoding",
  "reqwest",
  "rusqlite",

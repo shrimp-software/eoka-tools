@@ -1,7 +1,6 @@
 import type { Action, Expectation, OperationRecord } from './generated/protocol.js';
-import { blockedPage, inspectBeforeContinuing, nodeNextStep } from './page-blockers.js';
-
-type Fields = Record<string, unknown>;
+import { fields, type Fields } from './object.js';
+import { blockedPage, inspectBeforeContinuing, nodeNextStep, sentence } from './page-blockers.js';
 
 const preparationReasons = ['target not found', 'target disconnected', 'target disabled', 'target hidden', 'target readonly or not editable', 'target moving', 'target covered'];
 const notRolledBack = `The action was not rolled back; ${inspectBeforeContinuing}.`;
@@ -10,10 +9,6 @@ const interruptions = {
   navigation: ['then a pending navigation blocked the page before the result could be verified', 'could not start because the page is waiting on a navigation'],
   unresponsive: ['then the page stopped answering before the result could be verified', 'could not start because the page is not answering'],
 } as const;
-
-function fields(value: unknown): Fields | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined;
-}
 
 function locatorLabel(target: unknown): string {
   const query = fields(fields(target)?.query);
@@ -76,8 +71,7 @@ export function actionFailureMessage(action: Action, expect: Expectation | null 
   const dispatched = dispatch === 'acknowledged' ? 'was dispatched' : 'may have been dispatched';
   const blocked = blockedPage(record.error_code, detail.code);
   if (blocked !== undefined) {
-    const told = detail.message.trimEnd();
-    const report = `${told}${/[.!?]$/.test(told) ? '' : '.'} ${nodeNextStep(blocked)}`;
+    const report = `${sentence(detail.message)} ${nodeNextStep(blocked)}`;
     if (blocked === 'navigation_timeout') {
       return dispatch === 'not_sent' ? `${what} did not complete. ${report}` : `${what} ${dispatched}, but the navigation got no response. ${report}`;
     }

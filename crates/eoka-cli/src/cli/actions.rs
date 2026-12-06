@@ -125,6 +125,18 @@ pub struct SolveArgs {
     pub click_after: Option<String>,
 }
 
+#[derive(Clone, Args)]
+pub struct MouseButtonPress {
+    #[command(flatten)]
+    pub position: eoka_protocol::MouseButtonArgs,
+    #[arg(
+        long,
+        default_value = "left",
+        help = "left, middle, right, back or forward"
+    )]
+    pub button: String,
+}
+
 #[derive(Clone, Subcommand)]
 pub enum WasmAction {
     #[command(about = "Read LEN bytes at ADDR as hex")]

@@ -1,9 +1,10 @@
+use crate::methods::{encode, parse_params};
 use crate::state::AppState;
 use eoka_protocol::sidecar::{
     validate_safe_numbers, ActionPerformParams, ErrorData, Method, ServerError,
 };
 use eoka_protocol::{ErrorDetail, OperationIdArgs, OperationListArgs, OperationWaitArgs};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +45,6 @@ pub(crate) async fn existing_control(
     })
 }
 
-fn parse<T: DeserializeOwned>(params: Value) -> Result<T, ServerError> {
-    serde_json::from_value(params).map_err(|error| ServerError::invalid_params(error.to_string()))
-}
-
 fn operation_error(error: anyhow::Error, id: Option<String>) -> ServerError {
     let mut error = ServerError::from_detail(
         ErrorDetail::new("operation_error", error.to_string()).retryable(false),
@@ -59,12 +56,8 @@ fn operation_error(error: anyhow::Error, id: Option<String>) -> ServerError {
     error
 }
 
-fn encode<T: Serialize>(value: T) -> Result<Value, ServerError> {
-    serde_json::to_value(value).map_err(|error| ServerError::internal(error.to_string()))
-}
-
 pub async fn perform(state: &AppState, params: Value) -> Result<Value, ServerError> {
-    let args: ActionPerformParams = parse(params)?;
+    let args: ActionPerformParams = parse_params(params)?;
     let page = state.page(&args.page_id)?;
     let id = args.operation_id;
     let record = state
@@ -75,11 +68,6 @@ pub async fn perform(state: &AppState, params: Value) -> Result<Value, ServerErr
     encode(record)
 }
 
-pub async fn wait(manager: &super::OperationManager, params: Value) -> Result<Value, ServerError> {
-    validate_safe_numbers(&params)?;
-    wait_inner(manager, params).await
-}
-
 pub(crate) async fn control(
     manager: &super::OperationManager,
     control: OperationControl,
@@ -88,7 +76,7 @@ pub(crate) async fn control(
     validate_safe_numbers(&params)?;
     match control {
         OperationControl::Get | OperationControl::Cancel => {
-            let args: OperationIdArgs = parse(params)?;
+            let args: OperationIdArgs = parse_params(params)?;
             let record = if control == OperationControl::Get {
                 manager.get(&args.id).await
             } else {
@@ -98,7 +86,7 @@ pub(crate) async fn control(
             encode(record)
         }
         OperationControl::List => {
-            let args: OperationListArgs = parse(params)?;
+            let args: OperationListArgs = parse_params(params)?;
             encode(
                 manager
                     .list(args)
@@ -106,15 +94,12 @@ pub(crate) async fn control(
                     .map_err(|error| operation_error(error, None))?,
             )
         }
-        OperationControl::Wait => wait_inner(manager, params).await,
+        OperationControl::Wait => wait(manager, params).await,
     }
 }
 
-async fn wait_inner(
-    manager: &super::OperationManager,
-    params: Value,
-) -> Result<Value, ServerError> {
-    let args: OperationWaitArgs = parse(params)?;
+async fn wait(manager: &super::OperationManager, params: Value) -> Result<Value, ServerError> {
+    let args: OperationWaitArgs = parse_params(params)?;
     if args.timeout_ms > 86_400_000 {
         return Err(ServerError::invalid_params("Wait timeout exceeds 24 hours"));
     }

@@ -1,5 +1,6 @@
 use mailparse::MailHeaderMap;
 use regex::Regex;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -111,8 +112,6 @@ pub struct EmailMessage {
 pub enum Error {
     #[error("IMAP error: {0}")]
     Imap(#[from] imap::Error),
-    #[error("TLS error: {0}")]
-    Tls(#[from] native_tls::Error),
     #[error("Parse error: {0}")]
     Parse(#[from] mailparse::MailParseError),
     #[error("Timeout waiting for email")]
@@ -138,16 +137,14 @@ impl Drop for ImapClient {
 
 impl ImapClient {
     pub fn connect(config: &ImapConfig) -> Result<Self> {
-        let mut builder = imap::ClientBuilder::new(&config.host, config.port);
-        if config.tls {
-            builder = builder.mode(imap::ConnectionMode::AutoTls);
+        let mode = if config.tls {
+            imap::ConnectionMode::AutoTls
         } else {
-            builder = builder.mode(imap::ConnectionMode::Plaintext);
-        }
-
-        let client = builder.connect()?;
-
-        let mut session = client
+            imap::ConnectionMode::Plaintext
+        };
+        let mut session = imap::ClientBuilder::new(&config.host, config.port)
+            .mode(mode)
+            .connect()?
             .login(&config.username, &config.password)
             .map_err(|e| e.0)?;
 
@@ -178,18 +175,17 @@ impl ImapClient {
 
     pub fn fetch_latest(&mut self, criteria: &SearchCriteria) -> Result<Option<EmailMessage>> {
         let query = build_search_query(criteria);
-        let uids = self.session.uid_search(query)?;
-        let uid = match uids.iter().max() {
-            Some(u) => *u,
-            None => return Ok(None),
+        let Some(uid) = self.session.uid_search(query)?.into_iter().max() else {
+            return Ok(None);
         };
+        let uid_set = uid.to_string();
 
-        let fetches = self.session.uid_fetch(uid.to_string(), "RFC822")?;
+        let fetches = self.session.uid_fetch(&uid_set, "RFC822")?;
         let fetch = fetches.iter().next().ok_or(Error::NotFound)?;
         let raw = fetch.body().ok_or(Error::NotFound)?.to_vec();
 
         if criteria.mark_seen {
-            let _ = self.session.uid_store(uid.to_string(), "+FLAGS (\\Seen)");
+            let _ = self.session.uid_store(&uid_set, "+FLAGS (\\Seen)");
         }
 
         Ok(Some(parse_message(uid, raw)?))
@@ -235,14 +231,14 @@ fn imap_date(now: OffsetDateTime, minutes_ago: i64) -> String {
 }
 
 fn escape_imap(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_control())
-        .flat_map(|c| match c {
-            '\\' => vec!['\\', '\\'],
-            '"' => vec!['\\', '"'],
-            other => vec![other],
-        })
-        .collect()
+    let mut escaped = String::with_capacity(s.len());
+    for c in s.chars().filter(|c| !c.is_control()) {
+        if matches!(c, '\\' | '"') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
 }
 
 fn parse_message(uid: u32, raw: Vec<u8>) -> Result<EmailMessage> {
@@ -294,15 +290,14 @@ pub struct LinkFilter {
 pub fn extract_first_link(msg: &EmailMessage, filter: &LinkFilter) -> Option<String> {
     let hay = msg.body_html.as_deref().or(msg.body_text.as_deref())?;
 
-    let re = Regex::new(r#"https?://[^\s"'<>)]+"#).ok()?;
-    for m in re.find_iter(hay) {
-        let link = m.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if link_allowed(link, filter) {
-            return Some(link.to_string());
-        }
-    }
-    None
+    LINK.find_iter(hay)
+        .map(|m| m.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?']))
+        .find(|link| link_allowed(link, filter))
+        .map(str::to_string)
 }
+
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"https?://[^\s"'<>)]+"#).expect("valid link pattern"));
 
 fn link_allowed(link: &str, filter: &LinkFilter) -> bool {
     let allow = match filter.allow_domains.as_ref() {

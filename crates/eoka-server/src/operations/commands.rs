@@ -61,7 +61,11 @@ pub fn live_locator(target: &str) -> Result<LocatorSpec> {
         },
         Target::Live(LivePattern::Text(text)) => LocatorQuery::Text { text, exact: false },
         Target::Live(LivePattern::Placeholder(text)) => LocatorQuery::Placeholder { text },
-        Target::Live(LivePattern::Role(role)) => LocatorQuery::Role { role },
+        Target::Live(LivePattern::Role(role)) => LocatorQuery::Role {
+            role,
+            name: None,
+            exact: false,
+        },
         _ => {
             return Err(anyhow!(
                 "Snapshot references and indices require the originating observation"

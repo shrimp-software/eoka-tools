@@ -11,3 +11,11 @@ export interface InvokeClient {
   supports?(method: string): boolean;
   hasCapability?(name: string): boolean;
 }
+
+export function callOptions(options: CallOptions): CallOptions {
+  const picked: CallOptions = {};
+  if (options.signal !== undefined) picked.signal = options.signal;
+  if (options.timeoutMs !== undefined) picked.timeoutMs = options.timeoutMs;
+  if (options.operationId !== undefined) picked.operationId = options.operationId;
+  return picked;
+}

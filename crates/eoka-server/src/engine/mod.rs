@@ -53,7 +53,7 @@ use persist::{capture_state, ensure_console_capture, restore_cookies, restore_st
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
 use state::BrowserState;
 use std::sync::Arc;
-use target::{click_once, json_str, title_nonblocking, wait_for_stable};
+use target::{add_init_script, click_once, json_str, title_nonblocking, wait_for_stable};
 
 #[doc(hidden)]
 pub mod test_support {
@@ -300,17 +300,16 @@ impl Engine {
     }
 
     pub async fn release(&mut self) {
+        self.stop_session_services().await;
+        self.state = None;
+    }
+
+    async fn stop_session_services(&mut self) {
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
-            let session = self
-                .state
-                .as_ref()
-                .and_then(|state| state.current_tab())
-                .map(|tab| tab.page.session().clone());
-            let _ = recorder.stop(session).await;
+            let _ = recorder.stop().await;
         }
         self.disable_all_fetch_sessions().await;
-        self.state = None;
     }
 
     pub fn is_recording(&self) -> bool {
@@ -410,18 +409,18 @@ impl Engine {
         })
     }
 
-    fn require_tab(&self) -> Result<Arc<Tab>, String> {
-        self.state
-            .as_ref()
-            .ok_or("No browser open. Use 'open' first.")?
-            .current_tab()
-            .ok_or_else(|| "No tab open. Use 'open' first.".to_string())
+    fn require_state(&self) -> Result<&BrowserState, String> {
+        self.state.as_ref().ok_or_else(|| NO_BROWSER.to_owned())
     }
 
     fn require_state_mut(&mut self) -> Result<&mut BrowserState, String> {
-        self.state
-            .as_mut()
-            .ok_or_else(|| "No browser open. Use 'open' first.".to_string())
+        self.state.as_mut().ok_or_else(|| NO_BROWSER.to_owned())
+    }
+
+    fn require_tab(&self) -> Result<Arc<Tab>, String> {
+        self.require_state()?
+            .current_tab()
+            .ok_or_else(|| "No tab open. Use 'open' first.".to_string())
     }
 
     pub fn hello(&self) -> SessionHello {
@@ -664,16 +663,15 @@ impl Engine {
     }
 
     fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), String> {
-        let state = self
-            .state
-            .as_ref()
-            .ok_or_else(|| "No browser open. Use 'open' first.".to_string())?;
-        let tab = state
-            .current_tab()
-            .ok_or("No tab open. Use 'open' first.")?;
-        Ok((tab, state.config.viewport_only))
+        Ok((
+            self.require_tab()?,
+            self.require_state()?.config.viewport_only,
+        ))
     }
 }
+
+const NO_BROWSER: &str = "No browser open. Use 'open' first.";
+
 async fn eval_json_or_string(page: &eoka::Page, js: &str) -> Result<Value, String> {
     let result: String = page.eval(js).no_await().await.map_err(|e| e.to_string())?;
     Ok(serde_json::from_str(&result).unwrap_or(Value::String(result)))

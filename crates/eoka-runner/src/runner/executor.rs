@@ -1,6 +1,6 @@
 use crate::config::actions::{
     EmailAction, EmailExtractAction, EmailFilterAction, ImapConfigAction, ScrollDirection,
-    TryClickAnyAction, WaitForEmailAction,
+    WaitForEmailAction,
 };
 use crate::config::{Action, Config, Params};
 use crate::{Error, Result};
@@ -69,10 +69,11 @@ impl ExecutionContext {
     }
 }
 
-impl Default for ExecutionContext {
-    fn default() -> Self {
-        Self::new(std::env::current_dir().unwrap_or_default())
+async fn execute_all(page: &Page, actions: &[Action], ctx: &ExecutionContext) -> Result<()> {
+    for action in actions {
+        Box::pin(execute_with_context(page, action, ctx)).await?;
     }
+    Ok(())
 }
 
 pub async fn execute_with_context(
@@ -95,8 +96,8 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let prepared = super::operations::prepare(action)?;
-            super::operations::run(page, ctx, prepared).await?;
+            let (request, optional) = super::operations::prepare(action)?;
+            super::operations::run(page, ctx, request, optional).await?;
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
@@ -131,7 +132,7 @@ pub async fn execute_with_context(
                 "try_click_any: {:?}",
                 a.texts.as_ref().or(a.selectors.as_ref())
             );
-            try_click_any(page, a, ctx).await?;
+            super::operations::try_click_any(page, a, ctx).await?;
         }
         Action::SetCookie(a) => {
             debug!("set_cookie: {}={}", a.name, a.value);
@@ -202,9 +203,7 @@ pub async fn execute_with_context(
             } else {
                 &a.else_actions
             };
-            for action in actions {
-                Box::pin(execute_with_context(page, action, ctx)).await?;
-            }
+            execute_all(page, actions, ctx).await?;
         }
         Action::IfSelectorExists(a) => {
             let exists = match page.find(&a.selector).await {
@@ -218,27 +217,23 @@ pub async fn execute_with_context(
             } else {
                 &a.else_actions
             };
-            for action in actions {
-                Box::pin(execute_with_context(page, action, ctx)).await?;
-            }
+            execute_all(page, actions, ctx).await?;
         }
         Action::Repeat(a) => {
             debug!("repeat: {} times", a.times);
             for i in 0..a.times {
                 debug!("repeat iteration {}/{}", i + 1, a.times);
-                for action in &a.actions {
-                    Box::pin(execute_with_context(page, action, ctx)).await?;
-                }
+                execute_all(page, &a.actions, ctx).await?;
             }
         }
         Action::Include(a) => {
             let path = ctx.resolve_path(&a.path);
             info!("include: {}", path.display());
 
-            let mut params = Params::new();
-            for (k, v) in &a.params {
-                params = params.set(k.clone(), v.clone());
-            }
+            let params = a
+                .params
+                .iter()
+                .fold(Params::new(), |params, (k, v)| params.set(k, v));
 
             let included_config = Config::load_with_params(&path, &params).map_err(|e| {
                 Error::Config(format!(
@@ -251,9 +246,7 @@ pub async fn execute_with_context(
             let child_base = path.parent().unwrap_or(Path::new("."));
             let child_ctx = ctx.child(child_base)?;
 
-            for action in &included_config.actions {
-                Box::pin(execute_with_context(page, action, &child_ctx)).await?;
-            }
+            execute_all(page, &included_config.actions, &child_ctx).await?;
         }
     }
     Ok(())
@@ -265,8 +258,8 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
     let criteria = build_email_criteria(&action.filter);
 
     let options = WaitOptions::new(
-        std::time::Duration::from_millis(action.timeout_ms),
-        std::time::Duration::from_millis(action.poll_interval_ms),
+        Duration::from_millis(action.timeout_ms),
+        Duration::from_millis(action.poll_interval_ms),
     );
 
     let mut client = AsyncImapClient::connect(&imap)
@@ -358,73 +351,5 @@ async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result
     page.eval(&format!("window.scrollBy({x}, {y})"))
         .discard()
         .await?;
-    Ok(())
-}
-
-async fn try_click_any(
-    page: &Page,
-    action: &TryClickAnyAction,
-    ctx: &ExecutionContext,
-) -> Result<()> {
-    let group = match &action.operation.operation_id {
-        Some(id) => uuid::Uuid::parse_str(id).map_err(|e| Error::Config(e.to_string()))?,
-        None => uuid::Uuid::new_v4(),
-    };
-    let targets = action
-        .selectors
-        .iter()
-        .flatten()
-        .map(eoka::LocatorSpec::css)
-        .chain(action.texts.iter().flatten().map(eoka::LocatorSpec::text));
-    let started = tokio::time::Instant::now();
-    let timeout = action.operation.timeout_ms.unwrap_or(30000);
-    for (index, target) in targets.enumerate() {
-        let remaining =
-            timeout.saturating_sub(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64);
-        if remaining == 0 {
-            return Err(Error::Config("try_click_any deadline exceeded".into()));
-        }
-        let id = uuid::Uuid::new_v5(&group, &index.to_be_bytes()).to_string();
-        tracing::info!(operation_id=%id,group_id=%group,"Trying durable click candidate");
-        let record = ctx
-            .operations
-            .submit(
-                page.clone(),
-                id.clone(),
-                eoka::Action::Click {
-                    target,
-                    human: false,
-                    double: false,
-                },
-                eoka::ActionOptions {
-                    timeout_ms: remaining,
-                    expect: action.operation.expect.clone(),
-                    wait_for_target: false,
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(|e| Error::Config(e.to_string()))?;
-        let record = if matches!(record.state, eoka_protocol::OperationState::Running) {
-            ctx.operations
-                .wait(&id, remaining.saturating_add(1000))
-                .await
-                .map_err(|e| Error::Config(e.to_string()))?
-        } else {
-            record
-        };
-        if record.outcome == eoka::ActionOutcome::VerifiedComplete {
-            return Ok(());
-        }
-        if record.outcome != eoka::ActionOutcome::NotDispatched
-            || record.error_code.as_deref() != Some("target_unavailable")
-        {
-            return Err(Error::Config(format!(
-                "Operation {id}: {:?} ({})",
-                record.outcome,
-                record.error_code.unwrap_or_default()
-            )));
-        }
-    }
     Ok(())
 }

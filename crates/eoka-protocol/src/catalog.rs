@@ -110,6 +110,88 @@ define_operations! {
     CaptchaInject { path: "captcha.inject", cmd: "captcha_inject", name: "captcha.inject", description: "Inject a solved CAPTCHA token", capability: Captcha, exposure: OptIn, read_only: false, destructive: true, input: CaptchaInjectArgs, result: CaptchaInjectResult },
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct OperationSpec {
+    pub id: OperationId,
+    pub path: &'static str,
+    pub cmd: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub capability: OperationCapability,
+    pub exposure: OperationExposure,
+    pub read_only: bool,
+    pub destructive: bool,
+    pub feature: Option<&'static str>,
+    pub needs: OperationNeeds,
+    pub auto_launch: bool,
+    pub reply: OperationReply,
+    pub lock_free: bool,
+}
+
+pub fn all_operations() -> &'static [OperationSpec] {
+    OPERATIONS
+}
+
+pub fn operation_by_path(path: &str) -> Option<&'static OperationSpec> {
+    OPERATIONS.iter().find(|operation| operation.path == path)
+}
+
+pub fn operation_by_cmd(cmd: &str) -> Option<&'static OperationSpec> {
+    OPERATIONS.iter().find(|operation| operation.cmd == cmd)
+}
+
+pub fn default_agent_operations() -> impl Iterator<Item = &'static OperationSpec> {
+    exposed_operations(false)
+}
+
+pub fn exposed_operations(include_opt_in: bool) -> impl Iterator<Item = &'static OperationSpec> {
+    OPERATIONS.iter().filter(move |operation| {
+        operation.exposure == OperationExposure::DefaultAgent
+            || (include_opt_in && operation.exposure == OperationExposure::OptIn)
+    })
+}
+
+pub fn request_from_operation_path(
+    path: &str,
+    input: serde_json::Value,
+) -> Result<Request, String> {
+    let operation =
+        operation_by_path(path).ok_or_else(|| format!("unknown eoka operation path: {path}"))?;
+    request_from_cmd(operation.cmd, input)
+}
+
+pub fn input_schema_for_operation(operation: &OperationSpec) -> serde_json::Value {
+    input_schema_for_cmd(operation.cmd)
+}
+
+pub fn tags_for_operation(operation: &OperationSpec) -> Vec<&'static str> {
+    vec!["eoka", operation.capability.as_str()]
+}
+
+pub fn manifest_entry_for_operation(
+    namespace: &str,
+    operation: &OperationSpec,
+) -> ToolManifestEntry {
+    ToolManifestEntry {
+        path: format!("{}.{}", namespace, operation.path),
+        cmd: operation.cmd,
+        name: operation.name,
+        description: operation.description,
+        capability: operation.capability.as_str(),
+        exposure: operation.exposure.as_str(),
+        read_only: operation.read_only,
+        destructive: operation.destructive,
+        input_schema: input_schema_for_operation(operation),
+        tags: tags_for_operation(operation),
+    }
+}
+
+pub fn manifest_for_operations(namespace: &str, include_opt_in: bool) -> Vec<ToolManifestEntry> {
+    exposed_operations(include_opt_in)
+        .map(|operation| manifest_entry_for_operation(namespace, operation))
+        .collect()
+}
+
 impl OperationSpec {
     pub fn cli_command(&self) -> String {
         match self.cli_override() {
@@ -134,6 +216,13 @@ impl Request {
                 | Request::HistoryGo(_)
                 | Request::Reload
         )
+    }
+
+    pub fn args_json(&self) -> serde_json::Value {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|value| value.get("args").cloned())
+            .unwrap_or_else(|| serde_json::json!({}))
     }
 
     pub fn spec(&self) -> &'static OperationSpec {
@@ -168,6 +257,10 @@ fn same_json(left: &serde_json::Value, right: &serde_json::Value) -> bool {
         }
         _ => left == right,
     }
+}
+
+fn closed_object_schema() -> serde_json::Value {
+    serde_json::json!({ "type": "object", "additionalProperties": false })
 }
 
 fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {

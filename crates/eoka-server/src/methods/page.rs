@@ -3,12 +3,8 @@ use eoka_protocol::sidecar::{CaptureStateResult, RestoreStateParams, ServerError
 use eoka_solvers::{build_captcha_inject_js, CaptchaInjectionKind};
 use serde_json::{json, Value};
 
-use super::{parse_params, PageIdParams};
+use super::{encode, parse_params, PageIdParams};
 use crate::state::AppState;
-
-fn encode(value: impl serde::Serialize) -> Result<Value, ServerError> {
-    serde_json::to_value(value).map_err(|error| ServerError::internal(error.to_string()))
-}
 
 pub async fn capture_state(state: &AppState, params: Value) -> Result<Value, ServerError> {
     let params: PageIdParams = parse_params(params)?;

@@ -128,23 +128,26 @@ func TestBrowserCloseTabReturnsCleanupErrorAfterClose(t *testing.T) {
 }
 
 func TestBrowserNewPageTabsCloseTab(t *testing.T) {
-	var lastNewPageURL any
-	haveURL := false
+	var newPageParams []string
+	var navigations []string
 
 	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		switch method {
 		case "browser.new_page":
+			newPageParams = append(newPageParams, string(params))
+			return map[string]any{"pageId": "PAGE1"}, nil
+		case "actions.perform":
 			var p struct {
-				URL *string `json:"url"`
+				PageID      string         `json:"pageId"`
+				OperationID string         `json:"operation_id"`
+				Action      map[string]any `json:"action"`
 			}
 			_ = json.Unmarshal(params, &p)
-			haveURL = true
-			if p.URL != nil {
-				lastNewPageURL = *p.URL
-			} else {
-				lastNewPageURL = nil
+			if p.PageID != "PAGE1" || p.Action["kind"] != "navigate" {
+				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
 			}
-			return map[string]any{"pageId": "PAGE1"}, nil
+			navigations = append(navigations, p.Action["url"].(string))
+			return verifiedRecord(p.OperationID, "PAGE1"), nil
 		case "browser.tabs":
 			return map[string]any{"tabs": []TabInfo{{ID: "PAGE1", Title: "Example", URL: "https://example.com/"}}}, nil
 		case "browser.close_tab":
@@ -169,15 +172,11 @@ func TestBrowserNewPageTabsCloseTab(t *testing.T) {
 	if page.ID() != "PAGE1" {
 		t.Fatalf("unexpected page id: %s", page.ID())
 	}
-	if !haveURL || lastNewPageURL != "https://example.com" {
-		t.Fatalf("expected url param %q, got %v", "https://example.com", lastNewPageURL)
-	}
-
 	if _, err := b.NewPage(ctx, ""); err != nil {
 		t.Fatalf("NewPage(empty): %v", err)
 	}
-	if lastNewPageURL != nil {
-		t.Fatalf("expected null url param for empty string, got %v", lastNewPageURL)
+	if strings.Join(newPageParams, " ") != `{} {}` || strings.Join(navigations, " ") != "https://example.com" {
+		t.Fatalf("NewPage must open an empty tab and navigate with a verified action: new_page=%v navigations=%v", newPageParams, navigations)
 	}
 
 	tabs, err := b.Tabs(ctx)

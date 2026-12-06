@@ -43,6 +43,13 @@ import type {
   RecordingRecord,
   RecordingFailure,
   RecordingState,
+  CaptchaInjection,
+  MouseButton,
+  MouseButtonOptions,
+  SolveCaptchaOptions,
+  SolveTurnstileOptions,
+  TextClickOptions,
+  TurnstileResult,
 } from "@cbxss/eoka";
 import type { ActionOptions as WireActionOptions, MethodName, MethodParams, ProtocolResponse, ServerError } from "@cbxss/eoka/protocol";
 import { protocolVersion as wireVersion } from "@cbxss/eoka/protocol";
@@ -133,6 +140,36 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
   void [retainedBytes, omission];
   return { receipt, record, evaluation };
 }
+export const textClickOptions: TextClickOptions = { exact: true, actionOptions: { expect: expectation }, timeoutMs: 5000 };
+export const mouseButton: MouseButton = "right";
+export const mouseButtonOptions: MouseButtonOptions = { button: mouseButton, ...callOptions };
+export const turnstileOptions: SolveTurnstileOptions = { solveTimeoutMs: 60000, timeoutMs: 75000 };
+export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: "https://example.com/", websiteKey: "site", enterprisePayload: { s: "token" }, timeoutMs: 180000 };
+
+export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
+  const receipts: ActionReceipt[] = [
+    await page.clickText("Sign in", textClickOptions),
+    await page.humanClick("#submit", performOptions),
+    await page.humanClick(locator, performOptions),
+    await page.humanClickText("Next", { actionOptions: { expect: expectation } }),
+    await page.humanFill("#name", "Ada"),
+    await page.humanFill(locator, "Ada", performOptions),
+  ];
+  await page.mouseMove(10, 20);
+  await page.mouseDown(10, 20, mouseButtonOptions);
+  await page.mouseUp(10, 20);
+  await page.keyDown("Shift", callOptions);
+  await page.keyUp("Shift");
+  await page.releaseAllInputs(callOptions);
+  const turnstile = await page.solveTurnstile(turnstileOptions);
+  await page.solveTurnstile({ timeoutMs: 5000 });
+  const injection = await page.solveCaptcha(captchaOptions);
+  const updated: number = injection.updatedCount;
+  const agent: string | undefined = injection.solverUserAgent;
+  void [updated, agent];
+  return { receipts, turnstile, injection };
+}
+
 export const screenshotOptions: ScreenshotOptions = { format: "jpeg", quality: 80, clip: { x: 0, y: 0, width: 640, height: 360 } };
 export const screenshotFileOptions: ScreenshotFileOptions = { path: "./captures/page.webp", format: "webp", fullPage: true, ...callOptions };
 export const recordOptions: RecordOptions = { path: "./captures/session.mp4", fps: 30, maxWidth: 1280, maxHeight: 720, ...callOptions };

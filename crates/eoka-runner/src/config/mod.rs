@@ -1,6 +1,9 @@
 pub mod actions;
+mod keys;
 pub mod params;
 pub mod schema;
+#[cfg(test)]
+mod tests;
 
 pub use actions::{Action, Target};
 pub use params::{ParamDef, Params};

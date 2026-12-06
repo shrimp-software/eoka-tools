@@ -14,15 +14,7 @@ import (
 
 func wireTransport(t *testing.T) (*transport, *bufio.Reader, *io.PipeWriter) {
 	t.Helper()
-	reqR, reqW := io.Pipe()
-	respR, respW := io.Pipe()
-	tr := newTransport(reqW, respR)
-	go tr.readLoop()
-	t.Cleanup(func() {
-		tr.shutdown()
-		_ = reqR.Close()
-		_ = respW.Close()
-	})
+	tr, reqR, respW := pipeTransport(t)
 	return tr, bufio.NewReader(reqR), respW
 }
 

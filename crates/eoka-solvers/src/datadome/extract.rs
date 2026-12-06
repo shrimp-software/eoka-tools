@@ -7,6 +7,9 @@ use crate::datadome::SolveError;
 
 type Result<T> = std::result::Result<T, SolveError>;
 
+const MAX_ENCODED_IMAGE: usize = 3 * 1024 * 1024;
+const MAX_ENCODED_TOTAL: usize = 6 * 1024 * 1024;
+
 #[derive(Clone, Copy, Deserialize)]
 pub struct Rect {
     pub x: f64,
@@ -129,27 +132,25 @@ pub async fn extract(page: &Page, frame_id: &str) -> Result<Option<ExtractedPuzz
         || payload
             .imgs
             .iter()
-            .any(|i| i.data_url.len() > 3 * 1024 * 1024)
-        || payload.imgs.iter().map(|i| i.data_url.len()).sum::<usize>() > 6 * 1024 * 1024
+            .any(|i| i.data_url.len() > MAX_ENCODED_IMAGE)
+        || payload.imgs.iter().map(|i| i.data_url.len()).sum::<usize>() > MAX_ENCODED_TOTAL
     {
         return Err(SolveError::Puzzle("image payload budget exceeded".into()));
     }
-    let mut pieces: Vec<&ImgInfo> = payload
-        .imgs
-        .iter()
-        .filter(|i| i.alpha_frac > 0.10 && i.alpha_frac < 0.95)
-        .collect();
-    let mut bgs: Vec<&ImgInfo> = payload
-        .imgs
-        .iter()
-        .filter(|i| i.alpha_frac <= 0.10)
-        .collect();
-    pieces.sort_by(|a, b| area(b).total_cmp(&area(a)));
-    bgs.sort_by(|a, b| area(b).total_cmp(&area(a)));
-    let (Some(piece), Some(bg)) = (pieces.first(), bgs.first()) else {
+    let largest = |accept: fn(f64) -> bool| {
+        payload
+            .imgs
+            .iter()
+            .filter(|i| accept(i.alpha_frac))
+            .min_by(|a, b| area(b).total_cmp(&area(a)))
+    };
+    let (Some(piece), Some(bg)) = (
+        largest(|alpha| alpha > 0.10 && alpha < 0.95),
+        largest(|alpha| alpha <= 0.10),
+    ) else {
         return Ok(None);
     };
-    for image in [*bg, *piece] {
+    for image in [bg, piece] {
         let quad = page
             .frame_element_content_quad(frame_id, "img", image.index)
             .await?;
@@ -181,7 +182,7 @@ fn area(i: &ImgInfo) -> f64 {
 }
 
 fn decode_image(info: &ImgInfo) -> Result<RgbaImage> {
-    if info.data_url.len() > 3 * 1024 * 1024 {
+    if info.data_url.len() > MAX_ENCODED_IMAGE {
         return Err(SolveError::Puzzle("encoded image limit exceeded".into()));
     }
     let b64 = info
@@ -224,7 +225,7 @@ mod tests {
 
     #[test]
     fn encoded_and_decoded_image_limits_are_enforced() {
-        assert!(decode_image(&info("x".repeat(3 * 1024 * 1024 + 1))).is_err());
+        assert!(decode_image(&info("x".repeat(MAX_ENCODED_IMAGE + 1))).is_err());
         for (width, height, accepted) in [(1024, 512, true), (1025, 1, false), (1, 513, false)] {
             let image = RgbaImage::new(width, height);
             let mut bytes = std::io::Cursor::new(Vec::new());

@@ -1,13 +1,14 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eoka::{Browser, Page};
-use parking_lot::Mutex;
 
 use eoka_protocol::sidecar::ServerError;
+
+use crate::sync::lock;
 
 pub fn catalog_result(
     response: eoka_protocol::Response,
@@ -77,27 +78,27 @@ impl AppState {
     }
 
     pub fn set_browser(&self, browser: Browser) {
-        *self.shared.browser.lock() = Some(Arc::new(browser));
+        *lock(&self.shared.browser) = Some(Arc::new(browser));
     }
 
     pub async fn take_browser(&self) -> Option<Arc<Browser>> {
         *self.shared.engine.lock().await = None;
-        self.shared.browser.lock().take()
+        lock(&self.shared.browser).take()
     }
 
     fn abandon_browser(&self) {
         if let Ok(mut engine) = self.shared.engine.try_lock() {
             *engine = None;
         }
-        self.shared.browser.lock().take();
+        lock(&self.shared.browser).take();
     }
 
     pub fn is_launched(&self) -> bool {
-        self.shared.browser.lock().is_some()
+        lock(&self.shared.browser).is_some()
     }
 
     pub fn browser(&self) -> Result<Arc<Browser>, ServerError> {
-        self.shared.browser.lock().clone().ok_or_else(|| {
+        lock(&self.shared.browser).clone().ok_or_else(|| {
             ServerError::internal(
                 "browser not connected; call browser.launch or browser.connect first",
             )
@@ -249,27 +250,16 @@ impl AppState {
         let mut cleanup_error = self.recordings.shutdown().await.err();
         for page in self.pages() {
             if let Err(error) = page.release_all_inputs().await {
-                let error = ServerError::from(error);
-                if let Some(existing) = &mut cleanup_error {
-                    existing.message.push_str("; input cleanup failed: ");
-                    existing.message.push_str(&error.message);
-                } else {
-                    cleanup_error = Some(error);
-                }
+                note_failure(&mut cleanup_error, "input cleanup failed", error);
             }
         }
         self.clear_pages();
         if let Some(browser) = self.take_browser().await {
             let browser = Arc::try_unwrap(browser).map_err(|_| {
-                let mut error = cleanup_error.take().unwrap_or_else(|| {
-                    ServerError::internal("browser is still in use during shutdown")
-                });
-                if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
-                    error
-                        .message
-                        .push_str("; browser is still in use during shutdown");
-                }
-                error
+                noted(
+                    cleanup_error.take(),
+                    "browser is still in use during shutdown",
+                )
             })?;
             let result = if browser.owns_process() {
                 browser.close().await
@@ -277,11 +267,7 @@ impl AppState {
                 browser.disconnect().await
             };
             if let Err(error) = result {
-                if let Some(existing) = &mut cleanup_error {
-                    let _ = write!(existing.message, "; browser cleanup failed: {error}");
-                } else {
-                    cleanup_error = Some(error.into());
-                }
+                note_failure(&mut cleanup_error, "browser cleanup failed", error);
             }
         }
         match cleanup_error {
@@ -323,16 +309,32 @@ impl AppState {
             Ok(result) => result,
             Err(_) => {
                 self.abandon_cleanup();
-                let mut error = self.recordings.shutdown_timeout_error().unwrap_or_else(|| {
-                    ServerError::internal("browser cleanup exceeded the 5 second deadline")
-                });
-                if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
-                    error
-                        .message
-                        .push_str("; browser cleanup exceeded the 5 second deadline");
-                }
-                Err(error)
+                Err(noted(
+                    self.recordings.shutdown_timeout_error(),
+                    "browser cleanup exceeded the 5 second deadline",
+                ))
             }
         }
+    }
+}
+
+fn note_failure(slot: &mut Option<ServerError>, context: &str, error: eoka::Error) {
+    match slot {
+        Some(existing) => {
+            let _ = write!(existing.message, "; {context}: {error}");
+        }
+        None => *slot = Some(error.into()),
+    }
+}
+
+fn noted(error: Option<ServerError>, note: &str) -> ServerError {
+    match error {
+        Some(mut error) => {
+            if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
+                let _ = write!(error.message, "; {note}");
+            }
+            error
+        }
+        None => ServerError::internal(note),
     }
 }

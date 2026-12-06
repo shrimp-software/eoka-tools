@@ -942,20 +942,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -2329,20 +2365,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -3420,20 +3492,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -4939,20 +5047,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -6174,20 +6318,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -9205,20 +9385,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -10108,20 +10324,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -11141,20 +11393,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -12519,20 +12807,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -16023,20 +16347,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -20486,20 +20846,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -21365,20 +21761,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -22609,20 +23041,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -23081,20 +23549,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -23955,20 +24459,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -26559,20 +27099,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -27111,20 +27687,56 @@
           "type": "object"
         },
         {
-          "description": "Match an explicit ARIA role.",
+          "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
           "properties": {
+            "exact": {
+              "default": false,
+              "description": "Require the whole accessible name, with case.",
+              "type": "boolean"
+            },
             "kind": {
               "const": "role",
               "type": "string"
             },
+            "name": {
+              "default": null,
+              "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "role": {
-              "description": "Explicit ARIA role to match.",
+              "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
               "type": "string"
             }
           },
           "required": [
             "kind",
             "role"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+          "properties": {
+            "exact": {
+              "default": false,
+              "description": "Require the whole label text, with case.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "label",
+              "type": "string"
+            },
+            "text": {
+              "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
           ],
           "type": "object"
         },
@@ -27238,20 +27850,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
