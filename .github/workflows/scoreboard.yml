@@ -1,0 +1,120 @@
+name: Scoreboard
+
+# Nightly real-world stealth scoreboard (eval/real-world). Never triggered by
+# pull requests, so it may run on the self-hosted runner: set the repository
+# variable SCOREBOARD_RUNNER to a JSON runs-on value such as
+# ["self-hosted","macOS","ARM64"]. Without it the run uses ubuntu-latest,
+# whose datacenter IP makes every site harder than a home connection.
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      drivers:
+        description: Space-separated drivers (eoka eoka-plain patchright nodriver)
+        default: eoka patchright nodriver
+      only:
+        description: Space-separated site ids (empty runs every site)
+        default: ""
+      record:
+        description: Append this run to the scoreboard branch history
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scoreboard
+  cancel-in-progress: false
+
+jobs:
+  stealth:
+    name: Stealth matrix
+    runs-on: ${{ fromJSON(vars.SCOREBOARD_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 240
+    env:
+      DRIVERS: ${{ inputs.drivers || 'eoka patchright nodriver' }}
+      ONLY: ${{ inputs.only || '' }}
+      RECORD: ${{ github.event_name == 'schedule' || inputs.record }}
+      PATCHRIGHT_VERSION: "1.64.4"
+      NODRIVER_VERSION: "0.50.99"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          cache-key: scoreboard
+      - name: Build the eoka CLI
+        run: cargo build --release --locked -p eoka-cli
+      - name: Find Chrome
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          else
+            chrome="$(command -v google-chrome || command -v google-chrome-stable)"
+            packages=(xvfb xauth)
+            if ! dpkg-query -W "${packages[@]}" >/dev/null 2>&1; then
+              sudo apt-get -o Acquire::Retries=3 update
+              sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"
+            fi
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          "$chrome" --version
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Install baselines
+        run: |
+          python3 -m venv "$RUNNER_TEMP/scoreboard-venv"
+          "$RUNNER_TEMP/scoreboard-venv/bin/pip" install --quiet \
+            "patchright==$PATCHRIGHT_VERSION" "nodriver==$NODRIVER_VERSION"
+          echo "PYTHON=$RUNNER_TEMP/scoreboard-venv/bin/python" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: $PYTHON -m unittest discover -s eval/real-world -p 'test_*.py'
+      - name: Fetch history
+        run: |
+          mkdir -p "$RUNNER_TEMP/history"
+          if git fetch --depth=1 origin scoreboard; then
+            git show FETCH_HEAD:history.jsonl > "$RUNNER_TEMP/history/history.jsonl" || true
+          fi
+      - name: Run
+        run: |
+          label="${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}"
+          args=(eval/real-world/stealth.py --eoka "$PWD/target/release/eoka" --chrome "$CHROME"
+            --drivers $DRIVERS --output "$RUNNER_TEMP/run" --runner-label "$label"
+            --history "$RUNNER_TEMP/history/history.jsonl")
+          if [ -n "$ONLY" ]; then args+=(--only $ONLY); fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" "$PYTHON" "${args[@]}"
+          else
+            "$PYTHON" "${args[@]}"
+          fi
+          cat "$RUNNER_TEMP/run/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: scoreboard-${{ github.run_id }}
+          path: ${{ runner.temp }}/run
+          retention-days: 90
+          if-no-files-found: ignore
+      - name: Record on the scoreboard branch
+        if: env.RECORD == 'true'
+        run: |
+          stamp="$(date -u +%Y-%m-%dT%H%M)"
+          tree="$RUNNER_TEMP/scoreboard-tree"
+          if git ls-remote --exit-code --heads origin scoreboard >/dev/null; then
+            git worktree add "$tree" FETCH_HEAD
+            git -C "$tree" checkout -B scoreboard
+          else
+            git worktree add --detach "$tree"
+            git -C "$tree" checkout --orphan scoreboard
+            git -C "$tree" rm -rf --quiet --ignore-unmatch .
+          fi
+          mkdir -p "$tree/runs/$stamp"
+          cp "$RUNNER_TEMP/run/results.json" "$RUNNER_TEMP/run/summary.md" "$tree/runs/$stamp/"
+          cp "$RUNNER_TEMP/history/history.jsonl" "$tree/history.jsonl"
+          python3 eval/real-world/summary.py "$tree/history.jsonl" > "$tree/README.md"
+          printf '\nLatest run: [runs/%s/summary.md](runs/%s/summary.md)\n' "$stamp" "$stamp" >> "$tree/README.md"
+          cd "$tree"
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "scoreboard: $stamp"
+          git push origin HEAD:scoreboard
