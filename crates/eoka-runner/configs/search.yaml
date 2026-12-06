@@ -28,7 +28,7 @@ actions:
   - fill:
       selector: "input[name=q], input[type=search], #search"
       value: "${query}"
-      human: true
+      input_mode: human
 
   - press_key:
       key: "Enter"

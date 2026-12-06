@@ -92,11 +92,8 @@ func NewOperationID() (string, error) {
 
 func (p *Page) Perform(ctx context.Context, id string, action map[string]any, options ActionOptions) (OperationRecord, error) {
 	var record OperationRecord
-	if err := p.b.t.requireCapability("durableActions"); err != nil {
-		return record, operationError(id, record, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return record, &OperationError{OperationID: id, Err: err}
+	if err := p.admitOperation(ctx, id); err != nil {
+		return record, err
 	}
 	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": options}, &record)
 	if err != nil {
@@ -106,28 +103,34 @@ func (p *Page) Perform(ctx context.Context, id string, action map[string]any, op
 }
 
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error) {
-	var record OperationRecord
-	if err := b.t.requireCapability("durableActions"); err != nil {
-		return record, err
-	}
-	err := b.t.call(ctx, "operations.get", map[string]any{"id": id}, &record)
-	return record, err
+	return b.operationCall(ctx, "durableActions", "operations.get", map[string]any{"id": id})
 }
+
 func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64) (OperationRecord, error) {
+	return b.operationCall(ctx, "durableActions", "operations.wait", map[string]any{"id": id, "timeout_ms": timeoutMS})
+}
+
+func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error) {
+	return b.operationCall(ctx, "operationCancellation", "operations.cancel", map[string]any{"id": id})
+}
+
+func (b *Browser) operationCall(ctx context.Context, capability, method string, params map[string]any) (OperationRecord, error) {
 	var record OperationRecord
-	if err := b.t.requireCapability("durableActions"); err != nil {
+	if err := b.t.requireCapability(capability); err != nil {
 		return record, err
 	}
-	err := b.t.call(ctx, "operations.wait", map[string]any{"id": id, "timeout_ms": timeoutMS}, &record)
+	err := b.t.call(ctx, method, params, &record)
 	return record, err
 }
-func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error) {
-	var record OperationRecord
-	if err := b.t.requireCapability("operationCancellation"); err != nil {
-		return record, err
+
+func (p *Page) admitOperation(ctx context.Context, id string) error {
+	if err := p.b.t.requireCapability("durableActions"); err != nil {
+		return operationError(id, OperationRecord{}, err)
 	}
-	err := b.t.call(ctx, "operations.cancel", map[string]any{"id": id}, &record)
-	return record, err
+	if err := ctx.Err(); err != nil {
+		return &OperationError{OperationID: id, Err: err}
+	}
+	return nil
 }
 
 func (p *Page) performAndWait(ctx context.Context, action map[string]any, options []ActionOptions) error {

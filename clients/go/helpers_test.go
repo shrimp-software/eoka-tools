@@ -12,22 +12,24 @@ import (
 
 type fakeHandler func(id int64, method string, params json.RawMessage) (result any, rpcErr *rpcError)
 
-func newFakeTransport(t *testing.T, handle fakeHandler) *transport {
+func pipeTransport(t *testing.T) (*transport, *io.PipeReader, *io.PipeWriter) {
 	t.Helper()
-
 	reqR, reqW := io.Pipe()
 	respR, respW := io.Pipe()
-
 	tr := newTransport(reqW, respR)
 	go tr.readLoop()
-	go runFakeServer(reqR, respW, handle)
-
 	t.Cleanup(func() {
 		tr.shutdown()
 		_ = reqR.Close()
 		_ = respW.Close()
 	})
+	return tr, reqR, respW
+}
 
+func newFakeTransport(t *testing.T, handle fakeHandler) *transport {
+	t.Helper()
+	tr, reqR, respW := pipeTransport(t)
+	go runFakeServer(reqR, respW, handle)
 	return tr
 }
 

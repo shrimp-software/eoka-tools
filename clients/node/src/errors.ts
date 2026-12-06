@@ -38,6 +38,18 @@ export class EokaError extends Error {
   }
 }
 
+export function inheritedDetails(error: unknown): ErrorDetails {
+  const details: ErrorDetails = { cause: error };
+  if (error instanceof EokaError) {
+    if (error.requestId !== undefined) details.requestId = error.requestId;
+    if (error.requestState !== undefined) details.requestState = error.requestState;
+    if (error.receipt !== undefined) details.receipt = error.receipt;
+    if (error.data !== undefined) details.data = error.data;
+    if (error.stderr !== undefined) details.stderr = error.stderr;
+  }
+  return details;
+}
+
 export class ConfigurationError extends EokaError {
   constructor(message: string, details: ErrorDetails = {}) {
     super('Configuration', message, details);

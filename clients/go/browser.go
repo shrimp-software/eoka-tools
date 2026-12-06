@@ -168,21 +168,25 @@ func WithAutoSolveCloudflare(interval, timeout time.Duration) Option {
 	}
 }
 
-func (o options) cloudflareParams() (map[string]any, error) {
-	params := map[string]any{}
+func (o options) addCloudflareParams(params map[string]any) error {
+	if !o.autoSolveCloudflare {
+		return nil
+	}
+	cloudflare := map[string]any{}
 	if o.cloudflareInterval != 0 {
 		if o.cloudflareInterval < 100*time.Millisecond || o.cloudflareInterval > time.Minute {
-			return nil, errors.New("eoka: Cloudflare poll interval must be between 100ms and 60s")
+			return errors.New("eoka: Cloudflare poll interval must be between 100ms and 60s")
 		}
-		params["intervalMs"] = o.cloudflareInterval.Milliseconds()
+		cloudflare["intervalMs"] = o.cloudflareInterval.Milliseconds()
 	}
 	if o.cloudflareTimeout != 0 {
 		if err := validateTurnstileTimeout(o.cloudflareTimeout); err != nil {
-			return nil, err
+			return err
 		}
-		params["timeoutMs"] = o.cloudflareTimeout.Milliseconds()
+		cloudflare["timeoutMs"] = o.cloudflareTimeout.Milliseconds()
 	}
-	return params, nil
+	params["autoSolveCloudflare"] = cloudflare
+	return nil
 }
 
 func validateTurnstileTimeout(timeout time.Duration) error {
@@ -245,12 +249,8 @@ func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, 
 		return nil, errors.New("eoka: Connect requires a ws:// browser DevTools endpoint; wss:// is not supported")
 	}
 	params := map[string]any{"wsEndpoint": wsEndpoint}
-	if o.autoSolveCloudflare {
-		cloudflare, err := o.cloudflareParams()
-		if err != nil {
-			return nil, err
-		}
-		params["autoSolveCloudflare"] = cloudflare
+	if err := o.addCloudflareParams(params); err != nil {
+		return nil, err
 	}
 	return startBrowser(ctx, o, "browser.connect", params)
 }
@@ -310,12 +310,8 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 
 func (o options) launchParams() (map[string]any, error) {
 	params := map[string]any{"headless": o.headless, "sandbox": o.sandbox}
-	if o.autoSolveCloudflare {
-		cloudflare, err := o.cloudflareParams()
-		if err != nil {
-			return nil, err
-		}
-		params["autoSolveCloudflare"] = cloudflare
+	if err := o.addCloudflareParams(params); err != nil {
+		return nil, err
 	}
 	if o.executablePathSet || o.executablePath != "" {
 		if !filepath.IsAbs(o.executablePath) {

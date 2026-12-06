@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromeArchive } from './fixtures/browser-install-archive.mjs';
+import { assertNoOwnedInstallState, localChromeRelease, pinServer, pinnedBuildId as buildId, readJsonLines, sidecarLauncher, writePlatformPackage } from './fixtures/release-support.mjs';
 
 const run = promisify(execFile);
 const supported = process.platform === 'linux' && process.arch === 'x64';
@@ -16,7 +16,6 @@ const nodeRoot = fileURLToPath(new URL('../', import.meta.url));
 const loader = fileURLToPath(new URL('./fixtures/browser-install-loader.mjs', import.meta.url));
 const runner = fileURLToPath(new URL('./fixtures/browser-managed-runner.mjs', import.meta.url));
 const platform = 'linux-x64-gnu';
-const buildId = JSON.parse(await readFile(new URL('../release-manifest.json', import.meta.url), 'utf8')).chrome.buildId;
 
 async function fixture(t, { delayMs = 0, chunks = false, packaged = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'eoka-bm-'));
@@ -35,23 +34,10 @@ async function fixture(t, { delayMs = 0, chunks = false, packaged = true } = {})
   await symlink(join(nodeRoot, 'node_modules', '@puppeteer', 'browsers'), join(sdk, 'node_modules', '@puppeteer', 'browsers'), 'dir');
   const manifestPath = join(sdk, 'dist', 'release-manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  const pin = manifest.server.platforms[platform];
-  const packageRoot = join(sdk, 'node_modules', ...pin.packageName.split('/'));
-  const serverBytes = Buffer.from(`#!${process.execPath}\nimport ${JSON.stringify(new URL('./fixtures/browser-sidecar.mjs', import.meta.url).href)};\n`);
-  pin.sha256 = createHash('sha256').update(serverBytes).digest('hex');
-  pin.size = serverBytes.length;
+  const serverBytes = Buffer.from(sidecarLauncher);
+  const pin = pinServer(manifest, platform, serverBytes);
   await writeFile(manifestPath, JSON.stringify(manifest));
-  if (packaged) {
-    await mkdir(join(packageRoot, 'bin'), { recursive: true });
-    await writeFile(join(packageRoot, 'bin', 'eoka-server'), serverBytes);
-    await chmod(join(packageRoot, 'bin', 'eoka-server'), 0o700);
-    await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name: pin.packageName, version: pin.packageVersion, os: ['linux'], cpu: ['x64'], libc: ['glibc'] }));
-    await writeFile(join(packageRoot, 'release-metadata.json'), JSON.stringify({
-      schemaVersion: 1, sdkVersion: manifest.sdkVersion, packageName: pin.packageName, packageVersion: pin.packageVersion,
-      platform, target: pin.target, serverVersion: manifest.server.version, protocolVersion: manifest.server.protocolVersion,
-      minimumGlibc: pin.minimumGlibc, development: pin.development, binary: { path: pin.executablePath, sha256: pin.sha256, size: pin.size },
-    }));
-  }
+  if (packaged) await writePlatformPackage(join(sdk, 'node_modules', ...pin.packageName.split('/')), manifest, platform, serverBytes);
   const { archive, sha256 } = chromeArchive({ executable: `#!/bin/sh\nprintf 'Chrome/${buildId}\\n'\n` });
   let requests = 0;
   const timers = new Set();
@@ -77,8 +63,8 @@ async function fixture(t, { delayMs = 0, chunks = false, packaged = true } = {})
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   });
-  const release = { platform, buildId, pin: { platform: 'linux', url: `http://127.0.0.1:${server.address().port}/${buildId}/linux64/chrome-linux64.zip`, sha256, executablePath: 'chrome-linux64/chrome' } };
-  const events = async () => (await readFile(logPath, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const release = localChromeRelease(`http://127.0.0.1:${server.address().port}/${buildId}/linux64/chrome-linux64.zip`, sha256);
+  const events = () => readJsonLines(logPath);
   let sequence = 0;
   const launch = async ({ env = {}, options = {}, connect = false, abortOnProgress = false } = {}) => {
     const configPath = join(directory, `configuration-${sequence++}.json`);
@@ -101,14 +87,7 @@ async function fixture(t, { delayMs = 0, chunks = false, packaged = true } = {})
 }
 
 async function assertNoOwnedStages(f) {
-  const stages = await readdir(join(f.cache, '.staging')).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
-  assert.deepEqual(stages, []);
-  const locksRoot = join(f.cache, '.locks');
-  const locks = await readdir(locksRoot).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
-  for (const lock of locks) {
-    assert.equal(lock.endsWith('.reclaim'), false);
-    assert.deepEqual(await readdir(join(locksRoot, lock)), []);
-  }
+  await assertNoOwnedInstallState(f.cache);
   assert.deepEqual(await readdir(f.runtime), []);
 }
 

@@ -1,28 +1,14 @@
 use crate::cli::{Cli, Command};
+use crate::skill::{shipped, FILES};
 use clap::{error::ErrorKind, Parser};
-use std::path::{Path, PathBuf};
 
 struct Example {
-    file: PathBuf,
+    file: &'static str,
     line: usize,
     argv: Vec<String>,
 }
 
-fn skill_docs() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("skill");
-    let mut references: Vec<PathBuf> = std::fs::read_dir(root.join("references"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .collect();
-    references.sort();
-    let mut docs = vec![root.join("SKILL.md")];
-    docs.extend(references);
-    docs
-}
-
-fn shell_examples(file: &Path) -> Vec<Example> {
-    let text = std::fs::read_to_string(file).unwrap();
+fn shell_examples(file: &'static str, text: &str) -> Vec<Example> {
     let mut examples = Vec::new();
     let mut in_shell = false;
     let mut continued: Option<(usize, String)> = None;
@@ -47,9 +33,9 @@ fn shell_examples(file: &Path) -> Vec<Example> {
             continue;
         }
         let argv = shlex::split(&command)
-            .unwrap_or_else(|| panic!("{}:{start}: unbalanced quotes", file.display()));
+            .unwrap_or_else(|| panic!("skill/{file}:{start}: unbalanced quotes"));
         examples.push(Example {
-            file: file.to_path_buf(),
+            file,
             line: start,
             argv,
         });
@@ -90,9 +76,9 @@ fn check(example: &Example) -> Result<(), String> {
 
 #[test]
 fn skill_examples_parse_with_the_real_cli() {
-    let examples: Vec<Example> = skill_docs()
+    let examples: Vec<Example> = FILES
         .iter()
-        .flat_map(|file| shell_examples(file))
+        .flat_map(|(file, text)| shell_examples(file, text))
         .collect();
     assert!(
         examples.len() >= 5,
@@ -104,8 +90,8 @@ fn skill_examples_parse_with_the_real_cli() {
         .filter_map(|example| {
             check(example).err().map(|error| {
                 format!(
-                    "{}:{}: {}\n{}",
-                    example.file.display(),
+                    "skill/{}:{}: {}\n{}",
+                    example.file,
                     example.line,
                     shlex::try_join(example.argv.iter().map(String::as_str)).unwrap(),
                     error.trim_end()
@@ -134,9 +120,7 @@ fn every_action_kind_is_documented() {
         "action kinds were not found in the schema"
     );
 
-    let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("skill/references/actions.md");
-    let text = std::fs::read_to_string(&reference).unwrap();
-    let rows: Vec<&str> = text
+    let rows: Vec<&str> = shipped("references/actions.md")
         .lines()
         .filter_map(|line| line.strip_prefix("| `"))
         .filter_map(|row| row.split('|').next())
@@ -147,7 +131,6 @@ fn every_action_kind_is_documented() {
         .collect();
     assert!(
         undocumented.is_empty(),
-        "describe these action kinds in {}: {undocumented:?}",
-        reference.display()
+        "describe these action kinds in crates/eoka-cli/skill/references/actions.md: {undocumented:?}"
     );
 }

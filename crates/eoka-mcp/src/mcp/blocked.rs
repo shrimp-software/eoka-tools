@@ -2,10 +2,10 @@ use std::time::{Duration, Instant};
 
 use eoka_server::engine::blockers::{self, Policy, Remedies, Stage, Surface};
 use eoka_server::eoka::Page;
-use rmcp::model::{CallToolResponse, CallToolResult, ContentBlock, ErrorData};
+use rmcp::model::{CallToolResponse, CallToolResult, ErrorData};
 use serde_json::Value;
 
-use super::{routes, EokaServer};
+use super::{reply, routes, EokaServer};
 
 pub(super) const BUSY_LIMIT: Duration = Duration::from_secs(60);
 
@@ -35,7 +35,7 @@ pub(super) fn blocked_detail(
 pub(super) fn refusal(detail: eoka_protocol::ErrorDetail) -> CallToolResult {
     let text = serde_json::to_string(&eoka_protocol::Response::err_detail(detail))
         .unwrap_or_else(|_| "The page is blocked".into());
-    CallToolResult::error(vec![ContentBlock::text(text)])
+    reply::tool_error(text)
 }
 
 fn failure_text(result: &Result<CallToolResponse, ErrorData>) -> Option<String> {

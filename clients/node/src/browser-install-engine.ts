@@ -4,6 +4,7 @@ import { hostname, homedir } from 'node:os';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { maximumTimer } from './duration.js';
 import { InstallationError } from './install-errors.js';
 import type { ChromePlatformRelease } from './release.js';
 import { processTree, type PlatformId } from './platform.js';
@@ -38,11 +39,15 @@ export function browserCacheDirectory(options: InstallBrowserOptions): string {
   return path.join(env.XDG_CACHE_HOME || path.join(homedir(), '.cache'), 'eoka');
 }
 
+async function processStat(pid: number): Promise<string[]> {
+  const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+}
+
 async function processStart(pid: number): Promise<string | null> {
   if (process.platform !== 'linux') return null;
   try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+    return (await processStat(pid))[19] ?? null;
   } catch { return null; }
 }
 
@@ -50,8 +55,7 @@ async function alive(pid: number, start: string | null): Promise<boolean> {
   if (!processTree.exists(pid)) return false;
   if (process.platform !== 'linux') return true;
   try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const fields = await processStat(pid);
     return fields[0] !== 'Z' && fields[0] !== 'X' && (start === null || fields[19] === start);
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== 'ENOENT';
@@ -70,8 +74,9 @@ async function stopWorker(child: ChildProcess): Promise<void> {
 
 async function runWorker(request: WorkerRequest, options: InstallBrowserOptions, signal: AbortSignal, onStarted?: (pid: number) => Promise<void>): Promise<boolean> {
   signal.throwIfAborted();
+  const env = options.env ?? process.env;
   const child = fork(new URL('./browser-install-worker.js', import.meta.url), [], {
-    env: { ...(options.env ?? process.env) },
+    env: { ...env },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     execArgv: [],
     detached: process.platform !== 'win32',
@@ -101,7 +106,7 @@ async function runWorker(request: WorkerRequest, options: InstallBrowserOptions,
         }
         catch (cause) { stop(new InstallationError('InstallationFailed', 'Browser installation progress callback failed', { cause })); }
       } else if (message.type === 'error') {
-        failure ??= new InstallationError(message.code, sanitizeInstallationDiagnostic(message.message, options.env ?? process.env), { stderr: sanitizeInstallationDiagnostic(stderr, options.env ?? process.env) });
+        failure ??= new InstallationError(message.code, sanitizeInstallationDiagnostic(message.message, env), { stderr: sanitizeInstallationDiagnostic(stderr, env) });
       } else if (message.type === 'result') result = message.verified;
     });
     child.once('error', cause => stop(new InstallationError('InstallationFailed', 'Could not start browser installation worker', { cause })));
@@ -113,7 +118,7 @@ async function runWorker(request: WorkerRequest, options: InstallBrowserOptions,
         try { await stopWorker(child); } catch (cause) { failure ??= cause; }
       }
       if (failure !== undefined) reject(failure);
-      else if (code !== 0 || result === undefined) reject(new InstallationError('InstallationFailed', `Browser installation worker exited unexpectedly (${code})`, { stderr: sanitizeInstallationDiagnostic(stderr, options.env ?? process.env) }));
+      else if (code !== 0 || result === undefined) reject(new InstallationError('InstallationFailed', `Browser installation worker exited unexpectedly (${code})`, { stderr: sanitizeInstallationDiagnostic(stderr, env) }));
       else resolve(result);
     });
     starting = (async () => {
@@ -183,7 +188,7 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
     if (!/^[0-9]+(?:\.[0-9]+){3}$/.test(release.buildId)) throw new InstallationError('ReleaseNotPrepared', 'Invalid managed Chrome build identifier');
     if (options.download !== undefined && options.download !== 'auto' && options.download !== 'never') throw new InstallationError('InstallationFailed', 'download must be auto or never');
     const timeoutMs = options.timeoutMs ?? 300_000;
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) throw new InstallationError('InstallationFailed', 'timeoutMs must be a positive finite duration no greater than 2147483647');
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > maximumTimer) throw new InstallationError('InstallationFailed', `timeoutMs must be a positive finite duration no greater than ${maximumTimer}`);
     const cacheDir = browserCacheDirectory(options);
     const controller = new AbortController();
     const abort = (): void => controller.abort(new InstallationError('InstallationAborted', 'Browser installation was aborted', { cause: options.signal?.reason }));
@@ -201,14 +206,15 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
     const stage = path.join(cacheDir, '.staging', `${key}-${token}`);
     let owner: Owner | undefined;
     let staged = false;
+    const installation = (source: BrowserInstallation['source']): BrowserInstallation => ({ executablePath: path.join(root, executablePath), cacheDir, buildId: release.buildId, platform: release.platform, source });
     try {
-      if (await runWorker(request, options, signal)) return { executablePath: path.join(root, executablePath), cacheDir, buildId: release.buildId, platform: release.platform, source: 'cache' };
+      if (await runWorker(request, options, signal)) return installation('cache');
       signal.throwIfAborted();
       if (options.download === 'never') throw new InstallationError('BrowserNotInstalled', `Pinned Chrome ${release.buildId} is not installed in ${cacheDir}; run installBrowser() with downloads enabled before using offline mode`);
       const lockOwner: Owner = { token, pid: process.pid, host: hostname(), processStart: await processStart(process.pid), workerPid: null, workerStart: null, ticket: null };
       owner = lockOwner;
       await acquireLock(lock, lockOwner, signal);
-      if (await runWorker(request, options, signal)) return { executablePath: path.join(root, executablePath), cacheDir, buildId: release.buildId, platform: release.platform, source: 'cache' };
+      if (await runWorker(request, options, signal)) return installation('cache');
       await mkdir(stage, { recursive: true, mode: 0o700 });
       staged = true;
       await runWorker({ ...request, action: 'install', root: stage }, options, signal, async pid => {
@@ -219,7 +225,7 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
       signal.throwIfAborted();
       await rename(stage, root);
       staged = false;
-      return { executablePath: path.join(root, executablePath), cacheDir, buildId: release.buildId, platform: release.platform, source: 'download' };
+      return installation('download');
     } catch (cause) {
       if (signal.aborted) throw signal.reason;
       if (cause instanceof InstallationError) throw cause;

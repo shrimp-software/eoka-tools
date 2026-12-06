@@ -2,15 +2,14 @@ use std::io::Read;
 
 use serde_json::{json, Value};
 
-use crate::client;
-use crate::launch_spec::LaunchSpec;
-use crate::protocol::{Request, Response};
+use eoka_protocol::LaunchSpec;
+use eoka_protocol::{Request, Response};
 
 pub(crate) async fn run_batch(
     session_name: &str,
     spec: LaunchSpec,
     input: Option<&str>,
-    file: Option<&std::path::PathBuf>,
+    file: Option<&std::path::Path>,
     bail: bool,
 ) -> Result<Response, String> {
     let source = read_batch_source(input, file)?;
@@ -21,7 +20,7 @@ pub(crate) async fn run_batch(
 
     for request in requests {
         let request_cmd = request.cmd().to_string();
-        let response = client::send_command(session_name, request, spec.clone())
+        let response = eoka_sdk::send_command(session_name, request, spec.clone())
             .await
             .map_err(|e| e.to_string())?;
         if !response.ok && first_error.is_none() {
@@ -36,7 +35,7 @@ pub(crate) async fn run_batch(
     }
 
     if shutdown_daemon {
-        let _ = client::kill_daemon(session_name);
+        let _ = eoka_sdk::kill_daemon(session_name);
     }
 
     let all_ok = first_error.is_none();
@@ -53,7 +52,7 @@ pub(crate) async fn run_batch(
 
 fn read_batch_source(
     input: Option<&str>,
-    file: Option<&std::path::PathBuf>,
+    file: Option<&std::path::Path>,
 ) -> Result<String, String> {
     if let Some(path) = file {
         return std::fs::read_to_string(path)
@@ -88,35 +87,32 @@ pub(crate) fn parse_batch_requests(source: &str) -> Result<Vec<Request>, String>
         .collect()
 }
 
-fn batch_step_to_request(idx: usize, step: Value) -> Result<Request, String> {
-    let mut obj = match step {
-        Value::Object(obj) => obj,
-        _ => return Err(format!("Batch step {} must be an object", idx + 1)),
-    };
-
-    if let Some(cmd) = obj.remove("cmd") {
-        let cmd = cmd
-            .as_str()
-            .ok_or_else(|| format!("Batch step {} field 'cmd' must be a string", idx + 1))?;
-        let args = obj.remove("args").unwrap_or_else(|| json!({}));
-        return batch_request(idx, cmd, normalize_batch_args(idx, cmd, args)?);
-    }
-
-    if obj.len() != 1 {
-        return Err(format!(
-            "Batch step {} must contain either {{\"cmd\":...}} or exactly one shorthand command",
-            idx + 1
-        ));
-    }
-
-    let (cmd, value) = obj.into_iter().next().expect("len checked");
-    let args = normalize_batch_args(idx, &cmd, value)?;
-    batch_request(idx, &cmd, args)
+fn step_error(idx: usize, problem: impl std::fmt::Display) -> String {
+    format!("Batch step {} {problem}", idx + 1)
 }
 
-fn batch_request(idx: usize, cmd: &str, args: Value) -> Result<Request, String> {
-    crate::protocol::request_from_cmd(cmd, args)
-        .map_err(|e| format!("Batch step {} invalid command '{}': {}", idx + 1, cmd, e))
+fn batch_step_to_request(idx: usize, step: Value) -> Result<Request, String> {
+    let Value::Object(mut obj) = step else {
+        return Err(step_error(idx, "must be an object"));
+    };
+
+    let (cmd, args) = if let Some(cmd) = obj.remove("cmd") {
+        let cmd = cmd
+            .as_str()
+            .ok_or_else(|| step_error(idx, "field 'cmd' must be a string"))?
+            .to_string();
+        (cmd, obj.remove("args").unwrap_or(Value::Null))
+    } else if obj.len() == 1 {
+        obj.into_iter().next().expect("len checked")
+    } else {
+        return Err(step_error(
+            idx,
+            "must contain either {\"cmd\":...} or exactly one shorthand command",
+        ));
+    };
+    let args = normalize_batch_args(idx, &cmd, args)?;
+    eoka_protocol::request_from_cmd(&cmd, args)
+        .map_err(|e| step_error(idx, format_args!("invalid command '{cmd}': {e}")))
 }
 
 fn normalize_batch_args(idx: usize, cmd: &str, value: Value) -> Result<Value, String> {
@@ -127,33 +123,29 @@ fn normalize_batch_args(idx: usize, cmd: &str, value: Value) -> Result<Value, St
         return Ok(value);
     }
 
-    match cmd {
-        "open" | "fetch" => string_arg(idx, cmd, value, "url"),
-        "eval" | "exec" => string_arg(idx, cmd, value, "code"),
-        "click" | "dblclick" | "hover" | "scroll" => string_arg(idx, cmd, value, "target"),
-        "key" => string_arg(idx, cmd, value, "key"),
-        "find" => string_arg(idx, cmd, value, "text"),
-        "captcha_inject" => string_arg(idx, cmd, value, "token"),
-        "spa_navigate" => string_arg(idx, cmd, value, "path"),
-        "tab_new" => string_arg(idx, cmd, value, "url"),
-        "tab_switch" | "tab_close" | "tab_attach" => string_arg(idx, cmd, value, "tab_id"),
-        "wait" => wait_arg(idx, value),
-        "fill" => pair_arg(idx, cmd, value, "target", "text"),
-        "select" => pair_arg(idx, cmd, value, "target", "value"),
-        _ => Err(format!(
-            "Batch step {} command '{}' requires object args",
-            idx + 1,
-            cmd
-        )),
-    }
-}
-
-fn string_arg(idx: usize, cmd: &str, value: Value, key: &str) -> Result<Value, String> {
+    let key = match cmd {
+        "wait" => return wait_arg(idx, value),
+        "fill" => return pair_arg(idx, cmd, value, "target", "text"),
+        "select" => return pair_arg(idx, cmd, value, "target", "value"),
+        "open" | "fetch" | "tab_new" => "url",
+        "eval" | "exec" => "code",
+        "click" | "dblclick" | "hover" | "scroll" => "target",
+        "key" => "key",
+        "find" => "text",
+        "captcha_inject" => "token",
+        "spa_navigate" => "path",
+        "tab_switch" | "tab_close" | "tab_attach" => "tab_id",
+        _ => {
+            return Err(step_error(
+                idx,
+                format_args!("command '{cmd}' requires object args"),
+            ))
+        }
+    };
     value.as_str().map(|v| json!({ key: v })).ok_or_else(|| {
-        format!(
-            "Batch step {} command '{}' requires string or object args",
-            idx + 1,
-            cmd
+        step_error(
+            idx,
+            format_args!("command '{cmd}' requires string or object args"),
         )
     })
 }
@@ -165,9 +157,9 @@ fn wait_arg(idx: usize, value: Value) -> Result<Value, String> {
     if let Some(text) = value.as_str() {
         return Ok(json!({ "text": text }));
     }
-    Err(format!(
-        "Batch step {} command 'wait' requires milliseconds, text, or object args",
-        idx + 1
+    Err(step_error(
+        idx,
+        "command 'wait' requires milliseconds, text, or object args",
     ))
 }
 
@@ -179,36 +171,28 @@ fn pair_arg(
     second_key: &str,
 ) -> Result<Value, String> {
     let values = value.as_array().ok_or_else(|| {
-        format!(
-            "Batch step {} command '{}' requires [\"{}\", \"{}\"] or object args",
-            idx + 1,
-            cmd,
-            first_key,
-            second_key
+        step_error(
+            idx,
+            format_args!(
+                "command '{cmd}' requires [\"{first_key}\", \"{second_key}\"] or object args"
+            ),
         )
     })?;
-    if values.len() != 2 {
-        return Err(format!(
-            "Batch step {} command '{}' requires exactly two array values",
-            idx + 1,
-            cmd
+    let [first, second] = values.as_slice() else {
+        return Err(step_error(
+            idx,
+            format_args!("command '{cmd}' requires exactly two array values"),
         ));
-    }
-    let first = values[0].as_str().ok_or_else(|| {
-        format!(
-            "Batch step {} command '{}' first array value must be a string",
-            idx + 1,
-            cmd
-        )
-    })?;
-    let second = values[1].as_str().ok_or_else(|| {
-        format!(
-            "Batch step {} command '{}' second array value must be a string",
-            idx + 1,
-            cmd
-        )
-    })?;
-    Ok(json!({ first_key: first, second_key: second }))
+    };
+    let string = |value: &Value, position: &str| {
+        value.as_str().map(str::to_owned).ok_or_else(|| {
+            step_error(
+                idx,
+                format_args!("command '{cmd}' {position} array value must be a string"),
+            )
+        })
+    };
+    Ok(json!({ first_key: string(first, "first")?, second_key: string(second, "second")? }))
 }
 
 struct BatchStepEffect {

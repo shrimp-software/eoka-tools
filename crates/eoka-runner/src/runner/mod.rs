@@ -108,41 +108,37 @@ impl Runner {
     }
 
     async fn handle_failure(&self, config: &Config) {
-        if let Some(ref on_failure) = config.on_failure {
-            if let Some(ref screenshot_path) = on_failure.screenshot {
-                let timestamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
-                info!("Saving failure screenshot to: {}", path);
-                if let Ok(data) = self.page.screenshot().await {
-                    if let Err(e) = tokio::fs::write(&path, data).await {
-                        warn!("Failed to save screenshot: {}", e);
-                    }
-                }
+        let Some(screenshot_path) = config
+            .on_failure
+            .as_ref()
+            .and_then(|on_failure| on_failure.screenshot.as_ref())
+        else {
+            return;
+        };
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
+        info!("Saving failure screenshot to: {}", path);
+        if let Ok(data) = self.page.screenshot().await {
+            if let Err(e) = tokio::fs::write(&path, data).await {
+                warn!("Failed to save screenshot: {}", e);
             }
         }
     }
 
     async fn run_once(&mut self, config: &Config, ctx: &ExecutionContext) -> Result<RunResult> {
         info!("Navigating to: {}", config.target.url);
-        operations::run(
-            &self.page,
-            ctx,
-            (
-                eoka_protocol::ActionPerformArgs {
-                    operation_id: uuid::Uuid::new_v4().to_string(),
-                    action: eoka::Action::Navigate {
-                        url: config.target.url.clone(),
-                        referrer: None,
-                    },
-                    options: Default::default(),
-                },
-                false,
-            ),
-        )
-        .await?;
+        let navigate = eoka_protocol::ActionPerformArgs {
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            action: eoka::Action::Navigate {
+                url: config.target.url.clone(),
+                referrer: None,
+            },
+            options: Default::default(),
+        };
+        operations::run(&self.page, ctx, navigate, false).await?;
 
         let mut actions_executed = 0;
         for (i, action) in config.actions.iter().enumerate() {

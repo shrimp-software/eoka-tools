@@ -31,12 +31,12 @@ actions:
   - fill:
       selector: "#email, input[type=email], input[name=email]"
       value: "${email}"
-      human: true
+      input_mode: human
 
   - fill:
       selector: "#password, input[type=password], input[name=password]"
       value: "${password}"
-      human: true
+      input_mode: human
 
   - click:
       text: "Sign In"

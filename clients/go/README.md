@@ -46,7 +46,7 @@ the resulting server.
 ## Action migration
 
 `Launch` and `Connect` send `server.hello` with protocol 4.0 before creating
-a browser session. The client requires major 3; server/core
+a browser session. The client requires major 4; server/core
 package versions are diagnostic information, not substitutes for protocol
 compatibility. `Browser.ServerInfo()` returns the negotiated versions, supported
 methods, capabilities and server limits. Missing required launch or connect support,

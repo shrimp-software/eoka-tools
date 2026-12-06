@@ -1,39 +1,27 @@
 use serde_json::Value;
 
-use crate::cli::{CaptchaAction, SolveArgs};
-use crate::launch_spec::LaunchSpec;
-use crate::{client, protocol};
+use crate::cli::SolveArgs;
+use eoka_protocol::LaunchSpec;
 
 pub(crate) async fn solve_captcha_command(
-    action: &CaptchaAction,
+    args: &SolveArgs,
     session_name: &str,
     spec: LaunchSpec,
-) -> Result<protocol::Response, String> {
-    let mut value = solve_captcha(action).await?;
-    let CaptchaAction::Solve(args) = action else {
-        unreachable!("only solve actions reach solve_captcha_command")
-    };
-    let SolveArgs {
-        captcha_type,
-        inject,
-        inject_callback,
-        click_after,
-        ..
-    } = args.as_ref();
-
-    if !inject {
-        return Ok(protocol::Response::ok(value));
+) -> Result<eoka_protocol::Response, String> {
+    let mut value = solve_captcha(args).await?;
+    if !args.inject {
+        return Ok(eoka_protocol::Response::ok(value));
     }
 
     let token = captcha_solution_token(&value)?.to_string();
-    let inject_type = captcha_inject_kind_from_solve(captcha_type)?;
-    let response = client::send_command(
+    let inject_type = captcha_inject_kind_from_solve(&args.captcha_type)?;
+    let response = eoka_sdk::send_command(
         session_name,
-        protocol::Request::CaptchaInject(protocol::CaptchaInjectArgs {
+        eoka_protocol::Request::CaptchaInject(eoka_protocol::CaptchaInjectArgs {
             token,
             captcha_type: inject_type.to_string(),
-            callback: inject_callback.clone(),
-            click_after: click_after.clone(),
+            callback: args.inject_callback.clone(),
+            click_after: args.click_after.clone(),
         }),
         spec,
     )
@@ -50,19 +38,16 @@ pub(crate) async fn solve_captcha_command(
     if let Value::Object(ref mut object) = value {
         object.insert("injected".into(), response.data.unwrap_or(Value::Null));
     }
-    Ok(protocol::Response::ok(value))
+    Ok(eoka_protocol::Response::ok(value))
 }
 
 #[cfg(not(feature = "anti-captcha"))]
-async fn solve_captcha(_action: &CaptchaAction) -> Result<serde_json::Value, String> {
+async fn solve_captcha(_args: &SolveArgs) -> Result<serde_json::Value, String> {
     Err(eoka_server::features::unavailable_message("anti-captcha"))
 }
 
 #[cfg(feature = "anti-captcha")]
-async fn solve_captcha(action: &CaptchaAction) -> Result<serde_json::Value, String> {
-    let CaptchaAction::Solve(args) = action else {
-        unreachable!("only solve actions reach solve_captcha")
-    };
+async fn solve_captcha(args: &SolveArgs) -> Result<serde_json::Value, String> {
     let SolveArgs {
         captcha_type,
         website_url,
@@ -79,7 +64,7 @@ async fn solve_captcha(action: &CaptchaAction) -> Result<serde_json::Value, Stri
         inject: _,
         inject_callback: _,
         click_after: _,
-    } = args.as_ref();
+    } = args;
     let api_key = api_key
         .as_deref()
         .ok_or("Anti-Captcha key required: use --api-key or ANTI_CAPTCHA_KEY")?;
@@ -138,7 +123,7 @@ fn captcha_inject_kind_from_solve(captcha_type: &str) -> Result<&'static str, St
 mod tests {
     use super::*;
     use crate::cli::test_support::parsed_command;
-    use crate::cli::Command;
+    use crate::cli::{CaptchaAction, Command};
     use serde_json::json;
 
     #[test]

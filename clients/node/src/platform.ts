@@ -24,9 +24,12 @@ export function selectPlatform(os: string, arch: string, glibcRuntimeVersion?: s
   throw new InstallationError('UnsupportedPlatform', `Managed Eoka does not support ${os}/${arch}. Supported platforms: ${platformIds.join(', ')}. Supply both binaries explicitly only as an expert override.`);
 }
 
+export function glibcRuntimeVersion(): string | undefined {
+  return (process.report.getReport() as { header: { glibcVersionRuntime?: string } }).header.glibcVersionRuntime;
+}
+
 export function detectPlatform(): PlatformId {
-  const report = process.platform === 'linux' ? process.report.getReport() as { header: { glibcVersionRuntime?: string } } : undefined;
-  return selectPlatform(process.platform, process.arch, report?.header.glibcVersionRuntime);
+  return selectPlatform(process.platform, process.arch, process.platform === 'linux' ? glibcRuntimeVersion() : undefined);
 }
 
 function missing(cause: unknown): boolean {

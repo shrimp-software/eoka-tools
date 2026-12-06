@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { protocolVersion } from './generated/protocol.js';
 import { InstallationError } from './install-errors.js';
+import { object } from './object.js';
 import { platformIds, type PlatformId } from './platform.js';
 
 export interface ServerPlatformRelease {
@@ -48,10 +49,6 @@ const mappings = {
   'darwin-arm64': ['aarch64-apple-darwin', 'eoka-server-darwin-arm64', 'mac_arm', 'mac-arm64'],
   'win32-x64': ['x86_64-pc-windows-msvc', 'eoka-server-windows-amd64.exe', 'win64', 'win64'],
 } as const;
-
-export function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function metadata(value: unknown): Record<string, unknown> {
   if (!object(value)) throw new Error('Expected release metadata object');

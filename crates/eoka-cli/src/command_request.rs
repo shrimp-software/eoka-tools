@@ -1,27 +1,39 @@
 mod network;
 
-use crate::cli::{CaptchaAction, Command, JsAction, RecordingAction, TabAction, WasmAction};
-use crate::protocol::{MouseButton, MouseButtonArgs, Request, ScriptArgs};
+use crate::cli::{
+    CaptchaAction, Command, JsAction, MouseButtonPress, RecordingAction, TabAction, WasmAction,
+};
+use eoka_protocol::{
+    ActionCommandArgs, ActionSettings, MouseButton, MouseButtonArgs, Request, ScriptArgs,
+};
 use network::network_action_to_request;
 
 const STEP_SHAPES: &str = r##"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
 expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":{"query":{"kind":"css","selector":"#id"}}}, {"kind":"text","target":{"query":{"kind":"css","selector":"#id"}},"value":"Saved"}, {"kind":"value","target":{"query":{"kind":"css","selector":"#id"}},"value":"x"}.
 fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."##;
 
-fn with_button(position: MouseButtonArgs, button: &str) -> MouseButtonArgs {
-    let button: MouseButton = serde_json::from_value(serde_json::Value::String(button.to_owned()))
-        .unwrap_or_else(|error| {
-            eprintln!("Error: invalid mouse button: {error}");
-            std::process::exit(2);
-        });
-    MouseButtonArgs { button, ..position }
+pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
+    eprintln!("{message}");
+    std::process::exit(2)
+}
+
+fn mouse_button(press: MouseButtonPress) -> MouseButtonArgs {
+    let button: MouseButton = serde_json::from_value(serde_json::Value::String(press.button))
+        .unwrap_or_else(|error| usage_error(format!("Error: invalid mouse button: {error}")));
+    MouseButtonArgs {
+        button,
+        ..press.position
+    }
 }
 
 fn parse_script_arguments(raw: &str) -> Vec<serde_json::Value> {
-    serde_json::from_str(raw).unwrap_or_else(|error| {
-        eprintln!("Invalid --args: {error}");
-        std::process::exit(2)
-    })
+    serde_json::from_str(raw)
+        .unwrap_or_else(|error| usage_error(format!("Invalid --args: {error}")))
+}
+
+fn parse_headers_json(raw: &str) -> serde_json::Value {
+    serde_json::from_str(raw)
+        .unwrap_or_else(|error| usage_error(format!("Error: invalid --headers JSON: {error}")))
 }
 
 fn absolute_path(path: String) -> String {
@@ -30,14 +42,48 @@ fn absolute_path(path: String) -> String {
         .unwrap_or(path)
 }
 
-fn parse_headers_json(raw: &str) -> serde_json::Value {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("Error: invalid --headers JSON: {}", e);
-            std::process::exit(2);
+pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -> Request {
+    let mut request = request;
+    match &mut request {
+        Request::AgentStep(args) => {
+            if settings.operation_id.is_some() {
+                args.operation_id = settings.operation_id;
+            }
+            if settings.expect.is_some() {
+                args.expect = settings.expect;
+            }
+            if let Some(timeout) = settings.timeout_ms {
+                args.action_timeout_ms = timeout;
+            }
         }
+        Request::Click(args) => args.element.operation = settings,
+        Request::DblClick(args) | Request::Hover(args) => args.operation = settings,
+        Request::Fill(args) => args.operation = settings,
+        Request::Open(args) => args.operation = settings,
+        Request::Wait(args) => args.expect = settings.expect,
+        Request::Select(args) => args.operation = settings,
+        Request::Key(args) => args.operation = settings,
+        Request::Back(_) | Request::Forward(_) | Request::Reload => {
+            return Request::ActionCommand(ActionCommandArgs {
+                operation_id: settings
+                    .operation_id
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                command: request.cmd().into(),
+                arguments: serde_json::json!({"expect":settings.expect,"timeout_ms":settings.timeout_ms}),
+            });
+        }
+        _ if settings.operation_id.is_some()
+            || settings.expect.is_some()
+            || settings.timeout_ms.is_some() =>
+        {
+            usage_error(format!(
+                "{} does not take --expect, --operation-id or --action-timeout-ms",
+                request.cmd()
+            ))
+        }
+        _ => {}
     }
+    request
 }
 
 pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
@@ -45,26 +91,22 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         Command::View(args) => Request::AgentObserve(args),
         Command::Step { request } => {
             Request::AgentStep(serde_json::from_str(&request).unwrap_or_else(|error| {
-                eprintln!("Invalid step request: {error}\n{STEP_SHAPES}");
-                std::process::exit(2)
+                usage_error(format!("Invalid step request: {error}\n{STEP_SHAPES}"))
             }))
         }
-        Command::Action { request } => {
-            Request::ActionPerform(serde_json::from_str(&request).unwrap_or_else(|e| {
-                eprintln!("Invalid action request: {e}");
-                std::process::exit(2)
-            }))
-        }
+        Command::Action { request } => Request::ActionPerform(
+            serde_json::from_str(&request)
+                .unwrap_or_else(|error| usage_error(format!("Invalid action request: {error}"))),
+        ),
         Command::Operations { command } => match command {
             crate::cli::OperationCommand::Get(args) => Request::OperationGet(args),
             crate::cli::OperationCommand::List(args) => Request::OperationList(args),
             crate::cli::OperationCommand::Wait(args) => Request::OperationWait(args),
             crate::cli::OperationCommand::Cancel(args) => Request::OperationCancel(args),
         },
-        Command::Download(args) => args.request().unwrap_or_else(|error| {
-            eprintln!("Error: {error}");
-            std::process::exit(2);
-        }),
+        Command::Download(args) => args
+            .request()
+            .unwrap_or_else(|error| usage_error(format!("Error: {error}"))),
         Command::Open { headers, mut args } => {
             args.headers = headers.as_deref().map(parse_headers_json);
             Request::Open(args)
@@ -112,11 +154,9 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         Command::Select(args) => Request::Select(args),
         Command::Hover(args) => Request::Hover(args),
         Command::Key(args) => Request::Key(args),
-        Command::MouseDown { position, button } => {
-            Request::MouseDown(with_button(position, &button))
-        }
+        Command::MouseDown(press) => Request::MouseDown(mouse_button(press)),
         Command::MouseMove(args) => Request::MouseMove(args),
-        Command::MouseUp { position, button } => Request::MouseUp(with_button(position, &button)),
+        Command::MouseUp(press) => Request::MouseUp(mouse_button(press)),
         Command::KeyDown(args) => Request::KeyDown(args),
         Command::KeyUp(args) => Request::KeyUp(args),
         Command::ReleaseAllInputs => Request::ReleaseAllInputs,
@@ -152,9 +192,6 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         }
         Command::Frames => Request::Frames,
         Command::FrameEval(args) => Request::FrameEval(args),
-        Command::Tack { .. } | Command::Tools { .. } => {
-            unreachable!("command should be handled before daemon request conversion")
-        }
         Command::Fetch { headers, mut args } => {
             args.headers = headers.as_deref().map(parse_headers_json);
             Request::Fetch(args)
@@ -189,7 +226,7 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
             WasmAction::Find(args) => Request::WasmFind(args),
         },
 
-        Command::Network { action } => network_action_to_request(&action),
+        Command::Network { action } => network_action_to_request(action),
         Command::Js { action } => match action {
             JsAction::Mode(args) => Request::JsMode(args),
             JsAction::Allow(args) => Request::JsAllow(args),
@@ -218,10 +255,10 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         | Command::Update(_)
         | Command::Skill { .. }
         | Command::CdpUrl { .. }
-        | Command::Batch { .. } => {
-            unreachable!(
-                "BUG: command should have been handled before command_to_request — see main()'s early-dispatch match"
-            )
+        | Command::Batch { .. }
+        | Command::Tack { .. }
+        | Command::Tools { .. } => {
+            unreachable!("main handles this command without a daemon request")
         }
     }
 }

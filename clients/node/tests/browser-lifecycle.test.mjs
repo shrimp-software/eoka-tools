@@ -5,6 +5,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { Browser, ConfigurationError, OperationError, ProtocolError } from '../dist/index.js';
+import { readJsonLines, sidecarLauncher } from './fixtures/release-support.mjs';
 
 const supported = process.platform !== 'win32';
 const endpoint = 'ws://127.0.0.1:9222/devtools/browser/lifecycle-fixture';
@@ -14,7 +15,7 @@ async function fixture(t, mode = 'normal') {
   const serverPath = join(directory, 'sidecar');
   const logPath = join(directory, 'events.jsonl');
   await writeFile(logPath, '');
-  await writeFile(serverPath, `#!${process.execPath}\nimport ${JSON.stringify(new URL('./fixtures/browser-sidecar.mjs', import.meta.url).href)};\n`);
+  await writeFile(serverPath, sidecarLauncher);
   await chmod(serverPath, 0o700);
   const browsers = [];
   t.after(async () => {
@@ -31,7 +32,7 @@ async function fixture(t, mode = 'normal') {
     runtimeDir: directory,
     serverEnv: { EOKA_BROWSER_FIXTURE_LOG: logPath, EOKA_BROWSER_FIXTURE_MODE: mode },
   };
-  const events = async () => (await readFile(logPath, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const events = () => readJsonLines(logPath);
   const waitFor = async predicate => {
     const deadline = performance.now() + 4000;
     while (performance.now() < deadline) {
