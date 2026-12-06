@@ -10,6 +10,8 @@ use eoka_protocol::sidecar::ServerError;
 
 use crate::sync::lock;
 
+const ENGINE_SESSION: &str = "sidecar";
+
 pub fn catalog_result(
     response: eoka_protocol::Response,
     page: Option<&Page>,
@@ -147,22 +149,39 @@ impl AppState {
             ))
             .await;
         }
-        let response = self.respond(page_id, request, spoken).await?;
+        let response = if crate::engine::PageScope::serves(&request) {
+            let tab = self
+                .shared
+                .tabs
+                .get(page_id)
+                .ok_or_else(|| ServerError::invalid_page(page_id))?;
+            let scope = crate::engine::PageScope::on_tab(
+                tab,
+                self.agent.clone(),
+                self.operations.clone(),
+                ENGINE_SESSION,
+                spoken,
+            );
+            Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
+        } else {
+            let begun = self.begin(page_id, request, spoken).await?;
+            Box::pin(begun.finish()).await
+        };
         catalog_result(response, Some(&page))
     }
 
-    pub async fn respond(
+    async fn begin(
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
         spoken: Option<&str>,
-    ) -> Result<eoka_protocol::Response, ServerError> {
+    ) -> Result<crate::engine::Begun, ServerError> {
         self.page(page_id)?;
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
         let engine = engine.get_or_insert_with(|| {
             crate::engine::Engine::adopt(
-                "sidecar",
+                ENGINE_SESSION,
                 browser,
                 self.shared.tabs.clone(),
                 self.operations.clone(),
@@ -170,7 +189,7 @@ impl AppState {
                 self.agent.clone(),
             )
         });
-        Ok(Box::pin(engine.handle_on(page_id, request, spoken)).await)
+        Ok(Box::pin(engine.begin_on(page_id, request, spoken)).await)
     }
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {

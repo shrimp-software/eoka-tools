@@ -11,7 +11,6 @@ use eoka_protocol::Response;
 pub(super) enum Script {
     Eval(eoka_protocol::ScriptArgs),
     Exec(eoka_protocol::ScriptArgs),
-    FrameEval(eoka_protocol::FrameEvalArgs),
 }
 
 pub(crate) const SIDECAR_EVALUATION_BYTES: usize = 16 * 1024 * 1024 - 4096;
@@ -24,59 +23,17 @@ impl Engine {
         command: &str,
         script: Script,
     ) -> Result<Response, EngineError> {
-        let page = self.current_page();
-        let session = self.session_name.clone();
-        let remedies = super::blockers::Remedies::new(Some(&session));
-        let name = self.named(&remedies, command, &Value::Null);
-        super::blockers::guard(
-            page.as_ref(),
-            remedies,
-            &name,
-            super::blockers::Policy::Script,
-            None,
-            async {
+        let guard = self.guard();
+        guard
+            .script(command, async {
+                let page = self.require_tab()?.page.clone();
                 match script {
-                    Script::Eval(args) => {
-                        let page = self.require_tab()?.page.clone();
-                        evaluate(&page, &args, ENGINE_EVALUATION_BYTES)
-                            .await
-                            .map_err(|error| error.message.into())
-                    }
-                    Script::Exec(args) => {
-                        let page = self.require_tab()?.page.clone();
-                        execute(&page, &args)
-                            .await
-                            .map_err(|error| error.message.into())
-                    }
-                    Script::FrameEval(args) => self.cmd_frame_eval(&args).await,
+                    Script::Eval(args) => evaluate(&page, &args, ENGINE_EVALUATION_BYTES).await,
+                    Script::Exec(args) => execute(&page, &args).await,
                 }
-            },
-        )
-        .await
-    }
-
-    async fn cmd_frame_eval(&mut self, args: &FrameEvalArgs) -> Result<Response, EngineError> {
-        let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
-        let frame = args.frame.as_str();
-        if frame.is_empty()
-            || frame.bytes().all(|byte| byte.is_ascii_digit())
-            || frame.starts_with("http://")
-            || frame.starts_with("https://")
-        {
-            return Err("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported".into());
-        }
-        let page = self.require_tab()?.page.clone();
-        let frame = match frame.strip_prefix("id:") {
-            Some("") => return Err("Missing frame ID after id:".into()),
-            Some(id) => eoka::Frame::Id(id.into()),
-            None => eoka::Frame::Selector(frame.into()),
-        };
-        let value: Value = page
-            .eval(&code)
-            .frame(frame)
+                .map_err(|error| error.message.into())
+            })
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(serde_json::to_string(&value).map(Response::ok_text)?)
     }
 }
 
@@ -392,6 +349,35 @@ fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, String> 
         Ok(code.to_string())
     } else {
         Err("Either 'code' or '--file' must be provided".into())
+    }
+}
+
+impl super::scope::PageScope {
+    pub(super) async fn cmd_frame_eval(
+        &self,
+        args: &FrameEvalArgs,
+    ) -> Result<Response, EngineError> {
+        let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
+        let frame = args.frame.as_str();
+        if frame.is_empty()
+            || frame.bytes().all(|byte| byte.is_ascii_digit())
+            || frame.starts_with("http://")
+            || frame.starts_with("https://")
+        {
+            return Err("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported".into());
+        }
+        let page = self.require_tab()?.page.clone();
+        let frame = match frame.strip_prefix("id:") {
+            Some("") => return Err("Missing frame ID after id:".into()),
+            Some(id) => eoka::Frame::Id(id.into()),
+            None => eoka::Frame::Selector(frame.into()),
+        };
+        let value: Value = page
+            .eval(&code)
+            .frame(frame)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::to_string(&value).map(Response::ok_text)?)
     }
 }
 

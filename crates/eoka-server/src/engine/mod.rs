@@ -16,6 +16,7 @@ pub mod page_ops;
 mod persist;
 pub mod profile;
 mod proxy_forward;
+mod scope;
 mod script_policy;
 mod state;
 mod storage;
@@ -24,6 +25,7 @@ mod target;
 mod wasm;
 
 use fetch_worker::*;
+pub use scope::{Begun, PageScope, Prepared};
 use storage::*;
 
 use eoka_protocol::{
@@ -271,17 +273,24 @@ impl Engine {
         request: Request,
         spoken: Option<&str>,
     ) -> Response {
+        if let Err(response) = self.select(tab_id).await {
+            return response;
+        }
+        self.handle_as(spoken, request).await
+    }
+
+    async fn select(&mut self, tab_id: &str) -> Result<(), Response> {
         let mut switched = false;
         if let Some(state) = self.state.as_mut() {
             switched = state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
         if switched {
-            if let Err(error) = self.sync_current_target_features().await {
-                return Response::err(error);
-            }
+            self.sync_current_target_features()
+                .await
+                .map_err(Response::err)?;
         }
-        self.handle_as(spoken, request).await
+        Ok(())
     }
 
     pub async fn handle_as(&mut self, spoken: Option<&str>, request: Request) -> Response {
@@ -442,11 +451,12 @@ impl Engine {
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
-        match self.refuse_blocked(cmd, args, policy).await {
+        match self.guard().refuse(cmd, args, policy).await {
             Some(refusal) => refusal,
             None => {
                 let mut response = Box::pin(self.handle_command(request, args)).await;
-                self.diagnose_blocked(cmd, args, policy, &mut response)
+                self.guard()
+                    .diagnose(cmd, args, policy, &mut response)
                     .await;
                 response
             }
@@ -532,16 +542,17 @@ impl Engine {
     async fn dispatch(&mut self, request: Request) -> Result<Response, EngineError> {
         match request {
             request @ (page_ops::page_request!()) => self.on_current_page(request).await,
+            request @ (scope::scoped_request!()) => {
+                if matches!(request, Request::Snapshot(_) | Request::Emulate(_)) {
+                    self.ensure_browser().await?;
+                }
+                self.scope().dispatch(request).await
+            }
             query @ (Request::DownloadList
             | Request::DownloadGet(_)
             | Request::DownloadWait(_)
             | Request::DownloadCancel(_)) => Ok(self.downloads.answer(&query).await),
             Request::Open(args) => self.cmd_open(&args).await,
-            Request::Snapshot(args) => self.cmd_snapshot(&args).await,
-            Request::Observe(args) => self.cmd_observe(&args).await,
-            Request::Screenshot(args) => self.cmd_screenshot(args).await,
-            Request::Emulate(args) => self.cmd_emulate(&args).await,
-            Request::Find(args) => self.cmd_find(&args).await,
             Request::RecordingStart(args) => self.cmd_recording_start(args).await,
             Request::RecordingGet(args) => {
                 self.cmd_recording_control(RecordingControl::Get, &args)
@@ -555,43 +566,20 @@ impl Engine {
                 self.cmd_recording_control(RecordingControl::Cancel, &args)
                     .await
             }
-            Request::Scroll(args) => self.cmd_scroll(&args).await,
             Request::Eval(args) => self.script("eval", eval::Script::Eval(args)).await,
             Request::Exec(args) => self.script("exec", eval::Script::Exec(args)).await,
-            Request::FrameEval(args) => {
-                self.script("frame_eval", eval::Script::FrameEval(args))
-                    .await
-            }
             Request::CaptchaInject(args) => self.cmd_captcha_inject(&args).await,
-            Request::CaptchaDetect => self.cmd_captcha_detect().await,
             Request::DialogAccept(args) => self.cmd_dialog(Some(args.prompt_text.as_deref())).await,
             Request::DialogDismiss => self.cmd_dialog(None).await,
             Request::Fetch(args) => self.cmd_fetch(args).await,
-            Request::Cookies => self.cmd_cookies().await,
-            Request::SetCookie(args) => self.cmd_set_cookie(&args).await,
-            Request::DeleteCookie(args) => self.cmd_delete_cookie(&args).await,
-            Request::ClearCookies => self.cmd_clear_cookies().await,
-            Request::Storage(args) => self.cmd_storage(&args).await,
-            Request::SetStorage(args) => self.cmd_set_storage(&args).await,
-            Request::DumpStorage => self.cmd_dump_storage().await,
-            Request::SaveState(args) => self.cmd_save_state(&args).await,
             Request::LoadState(args) => self.cmd_load_state(&args).await,
-            Request::Headers(args) => self.cmd_headers(&args).await,
-            Request::Console(args) => self.cmd_console(&args).await,
-            Request::Errors(args) => self.cmd_errors(&args).await,
             Request::TabList => self.cmd_tab_list().await,
             Request::TabNew(args) => self.cmd_tab_new(&args).await,
             Request::TabSwitch(args) => self.cmd_tab_switch(&args).await,
             Request::TabClose(args) => self.cmd_tab_close(&args).await,
             Request::TabAttach(args) => self.cmd_tab_attach(&args).await,
             Request::CloneFrom(args) => self.cmd_clone_from(&args).await,
-            Request::SpaInfo => self.cmd_spa_info().await,
-            Request::SpaNavigate(args) => self.cmd_spa_navigate(&args).await,
             Request::FakeCamera(args) => self.cmd_fake_camera(&args).await,
-            Request::WasmInfo => self.cmd_wasm_info().await,
-            Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
-            Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
-            Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
             Request::InterceptAdd(args) => self.cmd_intercept_add(&args).await,
             Request::InterceptList => self.cmd_intercept_list().await,
             Request::InterceptRemove(args) => self.cmd_intercept_remove(&args).await,
@@ -641,13 +629,6 @@ impl Engine {
     async fn on_current_page(&mut self, request: Request) -> Result<Response, EngineError> {
         let page = self.require_tab()?.page.clone();
         Ok(page_ops::execute(&page, request).await?)
-    }
-
-    fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), String> {
-        Ok((
-            self.require_tab()?,
-            self.require_state()?.config.viewport_only,
-        ))
     }
 }
 

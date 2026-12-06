@@ -151,22 +151,7 @@ impl Engine {
         &mut self,
         args: &NetworkWaitArgs,
     ) -> Result<Response, EngineError> {
-        let Some(recorder) = self.network.as_ref() else {
-            return Err("No network recorder has been started".into());
-        };
-        let timeout = args.timeout.unwrap_or(10_000);
-        let pattern = args.pattern.as_deref();
-        let method = args.method.as_deref();
-        let status = args.status;
-        let since = args.since;
-        let include_existing = args.include_existing;
-        recorder
-            .wait(pattern, method, status, since, include_existing, timeout)
-            .await
-            .map(typed)
-            .ok_or_else(|| {
-                format!("Timed out waiting {}ms for matching network entry", timeout).into()
-            })
+        wait(self.network.as_ref(), args).await
     }
 
     pub(super) async fn cmd_network_clear(&mut self) -> Result<Response, EngineError> {
@@ -281,4 +266,26 @@ impl Engine {
         }
         Ok(typed(result))
     }
+}
+
+pub(super) async fn wait(
+    recorder: Option<&NetworkRecorder>,
+    args: &NetworkWaitArgs,
+) -> Result<Response, EngineError> {
+    let Some(recorder) = recorder else {
+        return Err("No network recorder has been started".into());
+    };
+    let timeout = args.timeout.unwrap_or(10_000);
+    recorder
+        .wait(
+            args.pattern.as_deref(),
+            args.method.as_deref(),
+            args.status,
+            args.since,
+            args.include_existing,
+            timeout,
+        )
+        .await
+        .map(typed)
+        .ok_or_else(|| format!("Timed out waiting {}ms for matching network entry", timeout).into())
 }

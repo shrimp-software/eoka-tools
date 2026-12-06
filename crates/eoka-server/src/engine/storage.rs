@@ -1,160 +1,6 @@
 use super::*;
 
 impl Engine {
-    pub(super) async fn cmd_cookies(&mut self) -> Result<Response, EngineError> {
-        let tab = self.require_tab()?;
-        let cookies = tab.page.cookies().await?;
-        let cookies: Vec<eoka_protocol::Cookie> = cookies
-            .into_iter()
-            .map(|c| eoka_protocol::Cookie {
-                name: c.name,
-                value: c.value,
-                domain: c.domain,
-                path: c.path,
-                http_only: c.http_only,
-                secure: c.secure,
-                same_site: c.same_site,
-                expires: c.expires,
-                partition_key: c.partition_key.map(|key| eoka_protocol::CookiePartition {
-                    top_level_site: key.top_level_site,
-                    has_cross_site_ancestor: key.has_cross_site_ancestor,
-                }),
-            })
-            .collect();
-        Ok(typed(cookies))
-    }
-
-    pub(super) async fn cmd_set_cookie(
-        &mut self,
-        args: &SetCookieArgs,
-    ) -> Result<Response, EngineError> {
-        let name = args.name.as_str();
-        let value = args.value.as_str();
-        let path = args.path.as_deref().unwrap_or("/");
-
-        let tab = self.require_tab()?;
-        let domain = match args.domain.as_deref() {
-            Some(d) => d.to_string(),
-            None => tab.page.eval("location.hostname").no_await().await?,
-        };
-
-        let cookie = eoka::SessionCookie {
-            name: name.to_string(),
-            value: value.to_string(),
-            domain,
-            path: path.to_string(),
-            secure: false,
-            http_only: false,
-            same_site: None,
-            expires: None,
-            ..Default::default()
-        };
-        tab.page.set_cookies_bulk(vec![cookie]).await?;
-        Ok(Response::ok_text(format!("Set cookie: {}={}", name, value)))
-    }
-
-    pub(super) async fn cmd_delete_cookie(
-        &mut self,
-        args: &DeleteCookieArgs,
-    ) -> Result<Response, EngineError> {
-        let name = args.name.as_str();
-        let tab = self.require_tab()?;
-        let domain = match args.domain.as_deref() {
-            Some(d) => d.to_string(),
-            None => {
-                tab.page
-                    .eval::<String>("location.hostname")
-                    .no_await()
-                    .await?
-            }
-        };
-        tab.page
-            .session()
-            .send::<_, Value>(
-                "Network.deleteCookies",
-                &json!({ "name": name, "domain": domain }),
-            )
-            .await?;
-        Ok(Response::ok_text(format!("Deleted cookie: {}", name)))
-    }
-
-    pub(super) async fn cmd_clear_cookies(&mut self) -> Result<Response, EngineError> {
-        let tab = self.require_tab()?;
-        tab.page.clear_all_cookies().await?;
-        Ok(Response::ok_text("Cleared all cookies"))
-    }
-
-    pub(super) async fn cmd_storage(
-        &mut self,
-        args: &StorageArgs,
-    ) -> Result<Response, EngineError> {
-        let key = args.key.as_deref();
-        let session = args.session_storage;
-        let s = if session {
-            "sessionStorage"
-        } else {
-            "localStorage"
-        };
-        let tab = self.require_tab()?;
-
-        if let Some(k) = key {
-            let js = format!("{}.getItem({})", s, json_str(k));
-            let val: Value = tab.page.eval(&js).await?;
-            Ok(Response::ok(val))
-        } else {
-            let js = format!("JSON.stringify(Object.fromEntries(Object.entries({})))", s);
-            Ok(Response::ok(eval_json_or_string(&tab.page, &js).await?))
-        }
-    }
-
-    pub(super) async fn cmd_set_storage(
-        &mut self,
-        args: &SetStorageArgs,
-    ) -> Result<Response, EngineError> {
-        let key = args.key.as_str();
-        let value = args.value.as_str();
-        let session = args.session_storage;
-        let s = if session {
-            "sessionStorage"
-        } else {
-            "localStorage"
-        };
-        let tab = self.require_tab()?;
-        let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
-        tab.page.eval(&js).no_await().discard().await?;
-        Ok(Response::ok_text(format!(
-            "Set {}.{} = \"{}\"",
-            s, key, value
-        )))
-    }
-
-    pub(super) async fn cmd_dump_storage(&mut self) -> Result<Response, EngineError> {
-        let tab = self.require_tab()?;
-        let js = "JSON.stringify({\
-                    localStorage: Object.fromEntries(Object.entries(localStorage)),\
-                    sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
-                })";
-        Ok(Response::ok(eval_json_or_string(&tab.page, js).await?))
-    }
-
-    pub(super) async fn cmd_save_state(
-        &mut self,
-        args: &PathArgs,
-    ) -> Result<Response, EngineError> {
-        let path = args.path.as_str();
-        let tab = self.require_tab()?;
-        let state = capture_state(&tab.page).await?;
-        let json = serde_json::to_string_pretty(&state)?;
-        crate::saved_state::write_state_file(std::path::Path::new(path), json.as_bytes())?;
-        Ok(Response::ok_text(format!(
-            "Saved state to {} ({} cookies, {} localStorage, {} sessionStorage)",
-            path,
-            state.cookies.len(),
-            state.local_storage.len(),
-            state.session_storage.len()
-        )))
-    }
-
     pub(super) async fn cmd_load_state(
         &mut self,
         args: &LoadStateArgs,
@@ -291,6 +137,156 @@ pub(super) fn build_storage_seed_js(saved: &SavedState) -> Option<String> {
         }})();",
         origin = json_str(&origin)
     ))
+}
+
+impl super::scope::PageScope {
+    pub(super) async fn cmd_cookies(&self) -> Result<Response, EngineError> {
+        let tab = self.require_tab()?;
+        let cookies = tab.page.cookies().await?;
+        let cookies: Vec<eoka_protocol::Cookie> = cookies
+            .into_iter()
+            .map(|c| eoka_protocol::Cookie {
+                name: c.name,
+                value: c.value,
+                domain: c.domain,
+                path: c.path,
+                http_only: c.http_only,
+                secure: c.secure,
+                same_site: c.same_site,
+                expires: c.expires,
+                partition_key: c.partition_key.map(|key| eoka_protocol::CookiePartition {
+                    top_level_site: key.top_level_site,
+                    has_cross_site_ancestor: key.has_cross_site_ancestor,
+                }),
+            })
+            .collect();
+        Ok(typed(cookies))
+    }
+
+    pub(super) async fn cmd_set_cookie(
+        &self,
+        args: &SetCookieArgs,
+    ) -> Result<Response, EngineError> {
+        let name = args.name.as_str();
+        let value = args.value.as_str();
+        let path = args.path.as_deref().unwrap_or("/");
+
+        let tab = self.require_tab()?;
+        let domain = match args.domain.as_deref() {
+            Some(d) => d.to_string(),
+            None => tab.page.eval("location.hostname").no_await().await?,
+        };
+
+        let cookie = eoka::SessionCookie {
+            name: name.to_string(),
+            value: value.to_string(),
+            domain,
+            path: path.to_string(),
+            secure: false,
+            http_only: false,
+            same_site: None,
+            expires: None,
+            ..Default::default()
+        };
+        tab.page.set_cookies_bulk(vec![cookie]).await?;
+        Ok(Response::ok_text(format!("Set cookie: {}={}", name, value)))
+    }
+
+    pub(super) async fn cmd_delete_cookie(
+        &self,
+        args: &DeleteCookieArgs,
+    ) -> Result<Response, EngineError> {
+        let name = args.name.as_str();
+        let tab = self.require_tab()?;
+        let domain = match args.domain.as_deref() {
+            Some(d) => d.to_string(),
+            None => {
+                tab.page
+                    .eval::<String>("location.hostname")
+                    .no_await()
+                    .await?
+            }
+        };
+        tab.page
+            .session()
+            .send::<_, Value>(
+                "Network.deleteCookies",
+                &json!({ "name": name, "domain": domain }),
+            )
+            .await?;
+        Ok(Response::ok_text(format!("Deleted cookie: {}", name)))
+    }
+
+    pub(super) async fn cmd_clear_cookies(&self) -> Result<Response, EngineError> {
+        let tab = self.require_tab()?;
+        tab.page.clear_all_cookies().await?;
+        Ok(Response::ok_text("Cleared all cookies"))
+    }
+
+    pub(super) async fn cmd_storage(&self, args: &StorageArgs) -> Result<Response, EngineError> {
+        let key = args.key.as_deref();
+        let session = args.session_storage;
+        let s = if session {
+            "sessionStorage"
+        } else {
+            "localStorage"
+        };
+        let tab = self.require_tab()?;
+
+        if let Some(k) = key {
+            let js = format!("{}.getItem({})", s, json_str(k));
+            let val: Value = tab.page.eval(&js).await?;
+            Ok(Response::ok(val))
+        } else {
+            let js = format!("JSON.stringify(Object.fromEntries(Object.entries({})))", s);
+            Ok(Response::ok(eval_json_or_string(&tab.page, &js).await?))
+        }
+    }
+
+    pub(super) async fn cmd_set_storage(
+        &self,
+        args: &SetStorageArgs,
+    ) -> Result<Response, EngineError> {
+        let key = args.key.as_str();
+        let value = args.value.as_str();
+        let session = args.session_storage;
+        let s = if session {
+            "sessionStorage"
+        } else {
+            "localStorage"
+        };
+        let tab = self.require_tab()?;
+        let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
+        tab.page.eval(&js).no_await().discard().await?;
+        Ok(Response::ok_text(format!(
+            "Set {}.{} = \"{}\"",
+            s, key, value
+        )))
+    }
+
+    pub(super) async fn cmd_dump_storage(&self) -> Result<Response, EngineError> {
+        let tab = self.require_tab()?;
+        let js = "JSON.stringify({\
+                    localStorage: Object.fromEntries(Object.entries(localStorage)),\
+                    sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
+                })";
+        Ok(Response::ok(eval_json_or_string(&tab.page, js).await?))
+    }
+
+    pub(super) async fn cmd_save_state(&self, args: &PathArgs) -> Result<Response, EngineError> {
+        let path = args.path.as_str();
+        let tab = self.require_tab()?;
+        let state = capture_state(&tab.page).await?;
+        let json = serde_json::to_string_pretty(&state)?;
+        crate::saved_state::write_state_file(std::path::Path::new(path), json.as_bytes())?;
+        Ok(Response::ok_text(format!(
+            "Saved state to {} ({} cookies, {} localStorage, {} sessionStorage)",
+            path,
+            state.cookies.len(),
+            state.local_storage.len(),
+            state.session_storage.len()
+        )))
+    }
 }
 
 #[cfg(test)]

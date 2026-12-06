@@ -5,8 +5,37 @@ use super::Engine;
 use super::EngineError;
 use eoka_protocol::Response;
 
-impl Engine {
-    pub(super) async fn cmd_wasm_info(&mut self) -> Result<Response, EngineError> {
+impl Engine {}
+
+fn parse_addr(s: &str) -> Result<usize, String> {
+    let s = s.trim();
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        usize::from_str_radix(hex, 16).map_err(|e| format!("Invalid hex address '{}': {}", s, e))
+    } else {
+        s.parse()
+            .map_err(|e| format!("Invalid address '{}': {}", s, e))
+    }
+}
+
+fn wasm_memory_expr(memory: Option<&str>) -> String {
+    match memory {
+        Some(expr) => expr.to_string(),
+        None => {
+            r#"(window.__ft?.mem || window.Module?.wasmMemory || window.Module?.HEAPU8?.buffer && {buffer: window.Module.HEAPU8.buffer} || (() => { for (const k of Object.keys(window)) { try { if (window[k] instanceof WebAssembly.Memory) return window[k]; } catch(e){} } return null; })())"#.to_string()
+        }
+    }
+}
+
+fn hex_to_byte_array(hex: &str) -> String {
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| format!("0x{}{}", pair[0] as char, pair[1] as char))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+impl super::scope::PageScope {
+    pub(super) async fn cmd_wasm_info(&self) -> Result<Response, EngineError> {
         let tab = self.require_tab()?;
         let js = include_str!("js/wasm_info.js");
         let result: String = tab
@@ -19,10 +48,7 @@ impl Engine {
         Ok(Response::ok(parsed))
     }
 
-    pub(super) async fn cmd_wasm_read(
-        &mut self,
-        args: &WasmReadArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_read(&self, args: &WasmReadArgs) -> Result<Response, EngineError> {
         let addr = parse_addr(args.addr.as_str())?;
         let len = args.len;
         let memory = args.memory.as_deref();
@@ -88,7 +114,7 @@ impl Engine {
     }
 
     pub(super) async fn cmd_wasm_write(
-        &mut self,
+        &self,
         args: &WasmWriteArgs,
     ) -> Result<Response, EngineError> {
         let addr = parse_addr(args.addr.as_str())?;
@@ -132,10 +158,7 @@ impl Engine {
         )))
     }
 
-    pub(super) async fn cmd_wasm_find(
-        &mut self,
-        args: &WasmFindArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_find(&self, args: &WasmFindArgs) -> Result<Response, EngineError> {
         let pattern = args.pattern.as_str();
         let memory = args.memory.as_deref();
         let max = args.max;
@@ -222,31 +245,4 @@ impl Engine {
             ))),
         }
     }
-}
-
-fn parse_addr(s: &str) -> Result<usize, String> {
-    let s = s.trim();
-    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        usize::from_str_radix(hex, 16).map_err(|e| format!("Invalid hex address '{}': {}", s, e))
-    } else {
-        s.parse()
-            .map_err(|e| format!("Invalid address '{}': {}", s, e))
-    }
-}
-
-fn wasm_memory_expr(memory: Option<&str>) -> String {
-    match memory {
-        Some(expr) => expr.to_string(),
-        None => {
-            r#"(window.__ft?.mem || window.Module?.wasmMemory || window.Module?.HEAPU8?.buffer && {buffer: window.Module.HEAPU8.buffer} || (() => { for (const k of Object.keys(window)) { try { if (window[k] instanceof WebAssembly.Memory) return window[k]; } catch(e){} } return null; })())"#.to_string()
-        }
-    }
-}
-
-fn hex_to_byte_array(hex: &str) -> String {
-    hex.as_bytes()
-        .chunks(2)
-        .map(|pair| format!("0x{}{}", pair[0] as char, pair[1] as char))
-        .collect::<Vec<_>>()
-        .join(",")
 }
