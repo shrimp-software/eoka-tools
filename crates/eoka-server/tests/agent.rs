@@ -341,9 +341,9 @@ async fn framed_site() -> FramedSite {
                 let read = socket.read(&mut data).await.unwrap_or(0);
                 let request = String::from_utf8_lossy(&data[..read]);
                 let html = if request.starts_with("GET /pay ") {
-                    "<label>Card number<input id=card></label><button onclick=\"document.body.dataset.paid='yes'\">Pay now</button><div id=badge></div><script>document.getElementById('badge').attachShadow({mode:'closed'}).innerHTML='<button onclick=\"document.body.dataset.badge=1\">Badge help</button>'</script>".to_string()
+                    "<h2>Secure payment</h2><label>Card number<input id=card></label><button onclick=\"document.body.dataset.paid='yes'\">Pay now</button><div id=badge></div><script>document.getElementById('badge').attachShadow({mode:'closed'}).innerHTML='<button onclick=\"document.body.dataset.badge=1\">Badge help</button>'</script>".to_string()
                 } else {
-                    format!("<h1>Checkout</h1><button onclick=\"document.body.dataset.top='yes'\">Top action</button><iframe id=consent srcdoc=\"<button onclick=&quot;document.body.dataset.accepted='yes'&quot;>Accept cookies</button>\"></iframe><iframe id=pay src=\"http://localhost:{port}/pay\"></iframe><div id=open></div><div id=closed></div><script>document.getElementById('open').attachShadow({{mode:'open'}}).innerHTML='<button onclick=\"document.body.dataset.open=1\">Open shadow</button>';document.getElementById('closed').attachShadow({{mode:'closed'}}).innerHTML='<button onclick=\"document.body.dataset.closed=1\">Closed shadow</button>'</script>")
+                    format!("<h1>Checkout</h1><button onclick=\"document.body.dataset.top='yes'\">Top action</button><iframe id=consent srcdoc=\"<p>We use cookies</p><button onclick=&quot;document.body.dataset.accepted='yes'&quot;>Accept cookies</button>\"></iframe><iframe id=pay src=\"http://localhost:{port}/pay\"></iframe><div id=open></div><div id=closed></div><script>document.getElementById('open').attachShadow({{mode:'open'}}).innerHTML='<p>Shadow banner</p><button onclick=\"document.body.dataset.open=1\">Open shadow</button>';document.getElementById('closed').attachShadow({{mode:'closed'}}).innerHTML='<button onclick=\"document.body.dataset.closed=1\">Closed shadow</button>'</script>")
                 };
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len());
                 let _ = socket.write_all(response.as_bytes()).await;
@@ -387,9 +387,14 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
                 .observe(&browser, &page, AgentObserveArgs::default())
                 .await
                 .unwrap();
-            if wanted
-                .iter()
-                .all(|name| view.controls.iter().any(|c| c.name == *name))
+            let frames_read = view
+                .page
+                .as_ref()
+                .is_some_and(|page| page.frames.len() == 2);
+            if frames_read
+                && wanted
+                    .iter()
+                    .all(|name| view.controls.iter().any(|c| c.name == *name))
             {
                 break view;
             }
@@ -422,6 +427,23 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         view.controls.iter().map(|c| c.target.clone()).collect();
     assert_eq!(targets.len(), view.controls.len());
     assert!(!view.warnings.iter().any(|w| w.contains("unreadable")));
+    let context = view.page.as_ref().unwrap();
+    assert!(context.text_excerpt.contains("Shadow banner"));
+    let consent_text = context
+        .frames
+        .iter()
+        .find(|frame| frame.url == "about:srcdoc")
+        .unwrap();
+    assert!(consent_text.text_excerpt.contains("We use cookies"));
+    let pay_text = context
+        .frames
+        .iter()
+        .find(|frame| frame.url.ends_with("/pay"))
+        .unwrap();
+    assert_eq!(pay_text.headings, ["Secure payment"]);
+    let rendered = eoka_server::page_context::format(context);
+    assert!(rendered.contains("Frame: about:srcdoc"));
+    assert!(rendered.contains("  Heading: Secure payment"));
 
     let frames = page.frames().await.unwrap();
     let consent = frames
