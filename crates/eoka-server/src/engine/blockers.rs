@@ -9,6 +9,8 @@ use eoka_protocol::{ActionStatus, ErrorContext, ErrorDetail, Response};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, watch};
 
+use crate::sync::lock;
+
 pub const NAVIGATION_GRACE: Duration = Duration::from_secs(5);
 pub const READ_LIMIT: Duration = Duration::from_secs(15);
 const PROBE_LIMIT: Duration = Duration::from_millis(400);
@@ -335,9 +337,7 @@ struct Watcher {
 
 impl Watcher {
     fn sessions(&self) -> std::sync::MutexGuard<'_, Sessions> {
-        self.sessions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.sessions)
     }
 
     fn bump(&self) {
@@ -354,9 +354,7 @@ fn registry() -> &'static Mutex<HashMap<usize, Arc<Watcher>>> {
 fn watcher(page: &Page) -> Arc<Watcher> {
     let transport = page.session().transport();
     let key = Arc::as_ptr(transport) as usize;
-    let mut registry = registry()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut registry = lock(registry());
     if let Some(existing) = registry.get(&key) {
         if existing
             .transport
@@ -404,9 +402,7 @@ async fn follow(
             Err(broadcast::error::RecvError::Closed) => break,
         }
     }
-    let mut registry = registry()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut registry = lock(registry());
     if registry
         .get(&key)
         .is_some_and(|current| Arc::ptr_eq(current, &watcher))

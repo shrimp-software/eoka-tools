@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use crate::proxy::ProxyConfig;
 use eoka::Browser;
 
-use super::{parse_params, PageIdParams};
+use super::{encode, parse_params, PageIdParams};
 use crate::state::AppState;
 use eoka_protocol::sidecar::{
     BrowserOwnership, BrowserSessionResult, CloseTabResult, CloudflareAutoSolve, ConnectParams,
@@ -100,11 +100,10 @@ async fn initialize_browser(
     let initialization = async {
         let browser_version = state.browser()?.version().await?;
         state.reconcile_pages().await?;
-        serde_json::to_value(BrowserSessionResult {
+        encode(BrowserSessionResult {
             ownership,
             browser_version,
         })
-        .map_err(|error| ServerError::internal(error.to_string()))
     }
     .await;
     match initialization {
@@ -159,10 +158,9 @@ pub async fn new_page(state: &AppState, params: Value) -> Result<Value, ServerEr
     if let Some(url) = params.url {
         navigate_opened_page(&page, &url).await?;
     }
-    serde_json::to_value(NewPageResult {
+    encode(NewPageResult {
         page_id: page.target_id().to_string(),
     })
-    .map_err(|error| ServerError::internal(error.to_string()))
 }
 
 const OPENED_PAGE_SETTLE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -197,8 +195,7 @@ pub async fn tabs(state: &AppState, _params: Value) -> Result<Value, ServerError
             url: tab.url,
         })
         .collect();
-    serde_json::to_value(TabsResult { tabs })
-        .map_err(|error| ServerError::internal(error.to_string()))
+    encode(TabsResult { tabs })
 }
 
 const CLOSING_INPUT_RELEASE: std::time::Duration = std::time::Duration::from_secs(3);

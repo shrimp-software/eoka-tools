@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use crate::saved_state::StorageRestoreReport;
 use eoka::Page;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use crate::tabs::Tab;
 
@@ -192,12 +191,7 @@ pub async fn ensure_console_capture(tab: &Tab) -> Result<(), String> {
     if tab.console_injected() {
         return Ok(());
     }
-    tab.page
-        .session()
-        .send::<_, serde_json::Value>(
-            "Page.addScriptToEvaluateOnNewDocument",
-            &json!({ "source": CONSOLE_CAPTURE_JS }),
-        )
+    super::target::add_init_script(&tab.page, CONSOLE_CAPTURE_JS)
         .await
         .map_err(|e| e.to_string())?;
     let _: String = tab

@@ -42,12 +42,7 @@ impl Engine {
         args: &NetworkRecordStartArgs,
     ) -> Result<Response, EngineError> {
         self.ensure_browser().await?;
-        if self
-            .state
-            .as_ref()
-            .and_then(|state| state.current_tab())
-            .is_none()
-        {
+        if self.current_page().is_none() {
             self.require_state_mut()?.ensure_blank_tab().await?;
         }
         let patterns = Some(args.patterns.clone())
@@ -73,12 +68,7 @@ impl Engine {
         let Some(recorder) = self.network.clone() else {
             return Ok(typed(self.network_idle()));
         };
-        let session = self
-            .state
-            .as_ref()
-            .and_then(|state| state.current_tab())
-            .map(|tab| tab.page.session().clone());
-        Ok(typed(recorder.stop(session).await?))
+        Ok(typed(recorder.stop().await?))
     }
 
     pub(super) async fn cmd_network_record_status(&mut self) -> Result<Response, EngineError> {

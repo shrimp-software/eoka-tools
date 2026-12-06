@@ -41,12 +41,7 @@ pub async fn admit(
     if policy == Policy::Free {
         return None;
     }
-    let grace = if policy == Policy::Navigate {
-        Duration::ZERO
-    } else {
-        NAVIGATION_GRACE
-    };
-    match confirmed(page, grace).await? {
+    match confirmed(page, grace(policy == Policy::Navigate)).await? {
         Blocker::Navigation(_) if policy == Policy::Navigate => {
             supersede_navigation(operations, page).await;
             None
@@ -163,12 +158,7 @@ pub fn release_when_finished(
             .await
             .is_ok_and(|record| !matches!(record.state, eoka_protocol::OperationState::Running));
         if finished {
-            let grace = if navigation_action {
-                Duration::ZERO
-            } else {
-                NAVIGATION_GRACE
-            };
-            abandon_navigation(&page, grace).await;
+            abandon_navigation(&page, grace(navigation_action)).await;
         }
     });
 }
@@ -187,7 +177,15 @@ pub async fn wait_unless_dialog(
     }
 }
 
-fn navigates(action: &str) -> bool {
+fn grace(navigation_action: bool) -> Duration {
+    if navigation_action {
+        Duration::ZERO
+    } else {
+        NAVIGATION_GRACE
+    }
+}
+
+pub(super) fn navigates(action: &str) -> bool {
     matches!(
         action,
         "navigate" | "navigate_with_headers" | "reload" | "back" | "forward" | "history"
@@ -302,12 +300,7 @@ pub async fn finish_navigation(
         }
         return None;
     }
-    let grace = if navigation_action {
-        Duration::ZERO
-    } else {
-        NAVIGATION_GRACE
-    };
-    abandon_navigation(page, grace).await
+    abandon_navigation(page, grace(navigation_action)).await
 }
 
 fn operation_id(response: &Response) -> Option<String> {
@@ -491,14 +484,9 @@ impl crate::engine::Engine {
                     navigation_action,
                 );
             }
-            let grace = if navigation_action {
-                Duration::ZERO
-            } else {
-                NAVIGATION_GRACE
-            };
             let stopped = match running {
                 true => None,
-                false => match abandon_navigation(&page, grace).await {
+                false => match abandon_navigation(&page, grace(navigation_action)).await {
                     Some(navigation) => Some(navigation),
                     None if navigation_action && timed_out(response) => {
                         stopped_recently(&page, RECENTLY_STOPPED)

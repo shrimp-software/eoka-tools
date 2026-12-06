@@ -49,7 +49,7 @@ pub(super) async fn run_recorder(
                     Ok(message) => {
                         if let CdpMessage::Event { method, params, session_id } = &*message {
                             if method.starts_with("Network.") {
-                                handle_network_event(&store, transport.clone(), body_permits.clone(), notify.clone(), method.clone(), params.clone(), session_id.clone()).await;
+                                handle_network_event(&store, &transport, &body_permits, &notify, method, params, session_id.as_deref()).await;
                             }
                         }
                     }
@@ -101,48 +101,54 @@ async fn apply_control(store: &Arc<Mutex<NetworkStore>>, command: NetworkControl
 
 async fn handle_network_event(
     store: &Arc<Mutex<NetworkStore>>,
-    transport: Arc<Transport>,
-    body_permits: Arc<Semaphore>,
-    notify: Arc<Notify>,
-    method: String,
-    params: Value,
-    session_id: Option<String>,
+    transport: &Arc<Transport>,
+    body_permits: &Arc<Semaphore>,
+    notify: &Arc<Notify>,
+    method: &str,
+    params: &Value,
+    session_id: Option<&str>,
 ) {
     let Some(session_id) = session_id else {
         return;
     };
-    match method.as_str() {
+    match method {
         "Network.requestWillBeSent" => {
-            request_will_be_sent(store, params, session_id, notify.as_ref()).await
+            request_will_be_sent(store, params, session_id, notify).await
         }
-        "Network.responseReceived" => {
-            response_received(store, params, session_id, notify.as_ref()).await
-        }
+        "Network.responseReceived" => response_received(store, params, session_id, notify).await,
         "Network.requestWillBeSentExtraInfo" => {
-            request_extra_info(store, params, session_id, notify.as_ref()).await
+            request_extra_info(store, params, session_id, notify).await
         }
         "Network.responseReceivedExtraInfo" => {
-            response_extra_info(store, params, session_id, notify.as_ref()).await
+            response_extra_info(store, params, session_id, notify).await
         }
         "Network.loadingFinished" => {
-            loading_finished(store, transport, body_permits, notify, params, session_id).await
+            loading_finished(
+                store,
+                transport.clone(),
+                body_permits.clone(),
+                notify.clone(),
+                params,
+                session_id,
+            )
+            .await
         }
-        "Network.loadingFailed" => loading_failed(store, params, session_id, notify.as_ref()).await,
+        "Network.loadingFailed" => loading_failed(store, params, session_id, notify).await,
         _ => {}
     }
 }
 
 async fn request_will_be_sent(
     store: &Arc<Mutex<NetworkStore>>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
     notify: &Notify,
 ) {
     let request_id = match params.get("requestId").and_then(Value::as_str) {
         Some(id) => id.to_string(),
         None => return,
     };
-    let request = params.get("request").cloned().unwrap_or_else(|| json!({}));
+    let request = params.get("request").unwrap_or(&Value::Null);
     let url = request
         .get("url")
         .and_then(Value::as_str)
@@ -154,7 +160,7 @@ async fn request_will_be_sent(
         .unwrap_or("GET")
         .to_string();
     let mut store = store.lock().await;
-    if !store.active || store.session_id.as_deref() != Some(session_id.as_str()) {
+    if !store.active || store.session_id.as_deref() != Some(session_id) {
         return;
     }
     if !store
@@ -165,7 +171,7 @@ async fn request_will_be_sent(
     {
         return;
     }
-    if let Some(previous) = store.current_entry_mut(&session_id, &request_id) {
+    if let Some(previous) = store.current_entry_mut(session_id, &request_id) {
         previous.complete = true;
         previous.finished_at = params.get("timestamp").and_then(Value::as_f64);
     }
@@ -185,7 +191,7 @@ async fn request_will_be_sent(
         .count() as u32;
     let entry = NetworkEntry {
         id: 0,
-        session_id: session_id.clone(),
+        session_id: session_id.to_owned(),
         target_id: store.target_id.clone().unwrap_or_default(),
         request_id: request_id.clone(),
         hop,
@@ -228,15 +234,15 @@ async fn request_will_be_sent(
 
 async fn request_extra_info(
     store: &Arc<Mutex<NetworkStore>>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
     notify: &Notify,
 ) {
     let Some(request_id) = params.get("requestId").and_then(Value::as_str) else {
         return;
     };
     let mut store = store.lock().await;
-    if let Some(entry) = store.current_entry_mut(&session_id, request_id) {
+    if let Some(entry) = store.current_entry_mut(session_id, request_id) {
         entry.request_headers = value_object(params.get("headers"));
         entry.request_headers_text = params
             .get("headersText")
@@ -248,17 +254,17 @@ async fn request_extra_info(
 
 async fn response_received(
     store: &Arc<Mutex<NetworkStore>>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
     notify: &Notify,
 ) {
     let Some(request_id) = params.get("requestId").and_then(Value::as_str) else {
         return;
     };
-    let response = params.get("response").cloned().unwrap_or_else(|| json!({}));
+    let response = params.get("response").unwrap_or(&Value::Null);
     let mut store = store.lock().await;
     let entry_id = store
-        .current_entry_mut(&session_id, request_id)
+        .current_entry_mut(session_id, request_id)
         .map(|entry| entry.id);
     if let Some(entry_id) = entry_id {
         let status = response
@@ -286,11 +292,7 @@ async fn response_received(
                 .map(str::to_string);
             entry.remote_port = response.get("remotePort").and_then(Value::as_u64);
             entry.response_timing = response.get("timing").cloned();
-            entry.redirect_url = response
-                .get("headers")
-                .and_then(|headers| headers.get("location").or_else(|| headers.get("Location")))
-                .and_then(Value::as_str)
-                .map(str::to_string);
+            entry.redirect_url = location(response.get("headers"));
         }
         notify.notify_waiters();
     }
@@ -298,8 +300,8 @@ async fn response_received(
 
 async fn response_extra_info(
     store: &Arc<Mutex<NetworkStore>>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
     notify: &Notify,
 ) {
     let Some(request_id) = params.get("requestId").and_then(Value::as_str) else {
@@ -307,7 +309,7 @@ async fn response_extra_info(
     };
     let mut store = store.lock().await;
     let entry_id = store
-        .current_entry_mut(&session_id, request_id)
+        .current_entry_mut(session_id, request_id)
         .map(|entry| entry.id);
     if let Some(entry_id) = entry_id {
         if store
@@ -327,12 +329,9 @@ async fn response_extra_info(
                 .get("headersText")
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            entry.redirect_url = params
-                .get("headers")
-                .and_then(|headers| headers.get("location").or_else(|| headers.get("Location")))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| entry.redirect_url.clone());
+            if let Some(redirect) = location(params.get("headers")) {
+                entry.redirect_url = Some(redirect);
+            }
         }
         notify.notify_waiters();
     }
@@ -343,31 +342,30 @@ async fn loading_finished(
     transport: Arc<Transport>,
     body_permits: Arc<Semaphore>,
     notify: Arc<Notify>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
 ) {
-    let Some(request_id) = params
-        .get("requestId")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-    else {
+    let Some(request_id) = params.get("requestId").and_then(Value::as_str) else {
         return;
     };
     let entry_id = {
         let mut store = store.lock().await;
-        let Some(entry) = store.current_entry_mut(&session_id, &request_id) else {
+        let Some(entry) = store.current_entry_mut(session_id, request_id) else {
             return;
         };
         entry.finished_at = params.get("timestamp").and_then(Value::as_f64);
         entry.encoded_data_length = params.get("encodedDataLength").and_then(Value::as_f64);
         entry.complete = true;
         let entry_id = entry.id;
-        store.finalize_key(&session_id, &request_id);
+        store.finalize_key(session_id, request_id);
         entry_id
     };
     notify.notify_waiters();
-    let capture = { store.lock().await.config.clone() };
-    if !capture.capture_bodies {
+    let (capture_bodies, max_body_bytes) = {
+        let store = store.lock().await;
+        (store.config.capture_bodies, store.config.max_body_bytes)
+    };
+    if !capture_bodies {
         return;
     }
     {
@@ -375,6 +373,8 @@ async fn loading_finished(
         store.body_pending += 1;
     }
     let store = store.clone();
+    let session_id = session_id.to_owned();
+    let request_id = request_id.to_owned();
     tokio::spawn(async move {
         let Ok(_permit) = body_permits.acquire_owned().await else {
             let mut store = store.lock().await;
@@ -390,7 +390,7 @@ async fn loading_finished(
             session_id,
             request_id,
             entry_id,
-            capture.max_body_bytes,
+            max_body_bytes,
         )
         .await;
     });
@@ -398,15 +398,15 @@ async fn loading_finished(
 
 async fn loading_failed(
     store: &Arc<Mutex<NetworkStore>>,
-    params: Value,
-    session_id: String,
+    params: &Value,
+    session_id: &str,
     notify: &Notify,
 ) {
     let Some(request_id) = params.get("requestId").and_then(Value::as_str) else {
         return;
     };
     let mut store = store.lock().await;
-    if let Some(entry) = store.current_entry_mut(&session_id, request_id) {
+    if let Some(entry) = store.current_entry_mut(session_id, request_id) {
         entry.failed_at = params.get("timestamp").and_then(Value::as_f64);
         entry.failure_text = params
             .get("errorText")
@@ -417,7 +417,7 @@ async fn loading_failed(
             .and_then(Value::as_bool)
             .unwrap_or(false);
         entry.complete = true;
-        store.finalize_key(&session_id, request_id);
+        store.finalize_key(session_id, request_id);
         notify.notify_waiters();
     }
 }
@@ -477,6 +477,13 @@ pub(super) async fn network_enable(
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn location(headers: Option<&Value>) -> Option<String> {
+    headers
+        .and_then(|headers| headers.get("location").or_else(|| headers.get("Location")))
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 fn value_object(value: Option<&Value>) -> Map<String, Value> {

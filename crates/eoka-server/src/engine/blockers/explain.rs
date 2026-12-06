@@ -168,19 +168,15 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
     let Some(operation) = eoka_protocol::operation_by_cmd(command) else {
         return Policy::Free;
     };
-    let navigates = |kind: Option<&str>| {
-        matches!(
-            kind,
-            Some("navigate" | "navigate_with_headers" | "reload" | "back" | "forward" | "history")
-        )
-    };
     match operation.id {
         Id::Open | Id::Back | Id::Forward | Id::HistoryGo | Id::Reload => Policy::Navigate,
         Id::ActionCommand => match arguments["command"].as_str() {
             Some("back" | "forward" | "history_go" | "reload") => Policy::Navigate,
             _ => Policy::Gate,
         },
-        Id::ActionPerform | Id::AgentStep if navigates(arguments["action"]["kind"].as_str()) => {
+        Id::ActionPerform | Id::AgentStep
+            if arguments["action"]["kind"].as_str().is_some_and(navigates) =>
+        {
             Policy::Navigate
         }
         Id::Wait if arguments["ms"].is_u64() => Policy::Free,

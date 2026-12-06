@@ -198,24 +198,20 @@ async fn format_runtime_eval_result(
     session: &CdpSession,
     result: &Value,
 ) -> Result<String, String> {
+    format_runtime_remote_object(session, runtime_eval_remote(result)?).await
+}
+
+fn runtime_eval_remote(result: &Value) -> Result<&Value, String> {
     if let Some(exception) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
         return Err(format_runtime_exception(exception));
     }
-
-    let remote = result
+    result
         .get("result")
-        .ok_or_else(|| "Runtime.evaluate response missing result".to_string())?;
-    format_runtime_remote_object(session, remote).await
+        .ok_or_else(|| "Runtime.evaluate response missing result".to_string())
 }
 
 fn runtime_eval_string_value(result: &Value) -> Result<String, String> {
-    if let Some(exception) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
-        return Err(format_runtime_exception(exception));
-    }
-
-    let remote = result
-        .get("result")
-        .ok_or_else(|| "Runtime.evaluate response missing result".to_string())?;
+    let remote = runtime_eval_remote(result)?;
     if remote.get("type").and_then(Value::as_str) == Some("undefined") {
         return Ok("undefined".into());
     }

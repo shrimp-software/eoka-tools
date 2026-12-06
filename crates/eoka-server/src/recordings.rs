@@ -1,8 +1,7 @@
-use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eoka::{NativeRecording, NativeRecordingOptions, Page, RecordingError};
@@ -15,6 +14,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 
 use crate::artifacts::{FileFailure, StagedArtifact};
+use crate::sync::lock;
 
 mod mp4;
 
@@ -54,7 +54,7 @@ fn terminal(state: RecordingState) -> bool {
 
 impl Entry {
     fn update(&self, apply: impl FnOnce(&mut EntryState)) {
-        let mut state = self.state.lock();
+        let mut state = lock(&self.state);
         apply(&mut state);
         drop(state);
         self.changed
@@ -62,13 +62,13 @@ impl Entry {
     }
 
     fn snapshot(&self) -> RecordingRecord {
-        self.state.lock().record.clone()
+        lock(&self.state).record.clone()
     }
     fn is_terminal(&self) -> bool {
-        terminal(self.state.lock().record.state)
+        terminal(lock(&self.state).record.state)
     }
     fn partial_path(&self) -> Option<String> {
-        self.state.lock().partial_path.clone()
+        lock(&self.state).partial_path.clone()
     }
 
     fn retain_partial_path(&self, path: String) {
@@ -81,7 +81,7 @@ impl Entry {
     }
 
     fn deadline_failure(&self, message: &str) -> RecordingFailure {
-        let state = self.state.lock();
+        let state = lock(&self.state);
         RecordingFailure {
             stage: if state.publishing {
                 RecordingFailureStage::Publish
@@ -103,7 +103,7 @@ impl Entry {
     }
 
     fn begin_publication(&self) -> bool {
-        let mut state = self.state.lock();
+        let mut state = lock(&self.state);
         if state.publishing || state.cancelled || terminal(state.record.state) {
             return false;
         }
@@ -154,7 +154,7 @@ impl Entry {
         let mut changed = self.changed.subscribe();
         loop {
             {
-                let state = self.state.lock();
+                let state = lock(&self.state);
                 if (admission && state.admitted) || terminal(state.record.state) {
                     return state.record.clone();
                 }
@@ -177,13 +177,12 @@ impl Entry {
                 self.control.send_replace(Control::Cancel);
                 if !state.started {
                     state.record.state = RecordingState::Cancelled;
-                    state.record.failure = Some(RecordingFailure {
-                        stage: RecordingFailureStage::Cancel,
-                        code: ErrorCode::Cancelled,
-                        message: "recording cancelled before native admission".to_owned(),
-                        partial_path: None,
-                        cleanup_uncertain: None,
-                    });
+                    state.record.failure = Some(recording_failure(
+                        RecordingFailureStage::Cancel,
+                        ErrorCode::Cancelled,
+                        "recording cancelled before native admission",
+                        None,
+                    ));
                 }
             } else if !state.cancelled {
                 self.control.send_replace(Control::Stop);
@@ -231,7 +230,7 @@ pub struct RecordingManager {
 
 impl RecordingManager {
     fn entry(&self, id: &str) -> Result<Arc<Entry>, ServerError> {
-        let entry = self.history.lock().entries.get(id).cloned();
+        let entry = lock(&self.history).entries.get(id).cloned();
         entry.ok_or_else(|| {
             let mut error = ServerError::new(
                 ErrorCode::RecordingNotFound,
@@ -243,7 +242,7 @@ impl RecordingManager {
     }
 
     fn reserve(&self, params: RecordingStartParams) -> Result<Arc<Entry>, ServerError> {
-        let mut history = self.history.lock();
+        let mut history = lock(&self.history);
         if let Some(entry) = history.entries.get(&params.recording_id).cloned() {
             drop(history);
             if entry.params != params {
@@ -331,7 +330,7 @@ impl RecordingManager {
         params.validate()?;
         let entry = self.reserve(params)?;
         let fresh = {
-            let mut state = entry.state.lock();
+            let mut state = lock(&entry.state);
             if state.started || terminal(state.record.state) {
                 false
             } else {
@@ -374,17 +373,14 @@ impl RecordingManager {
     }
 
     pub fn is_active(&self) -> bool {
-        self.history
-            .lock()
+        lock(&self.history)
             .entries
             .values()
             .any(|entry| !entry.is_terminal())
     }
 
     pub async fn cancel_page(&self, page_id: &str) -> Result<(), ServerError> {
-        let entries: Vec<_> = self
-            .history
-            .lock()
+        let entries: Vec<_> = lock(&self.history)
             .entries
             .values()
             .filter(|entry| entry.params.page_id == page_id && !entry.is_terminal())
@@ -394,13 +390,13 @@ impl RecordingManager {
     }
 
     pub fn request_shutdown(&self) {
-        for entry in self.history.lock().entries.values() {
+        for entry in lock(&self.history).entries.values() {
             entry.request(true);
         }
     }
 
     pub fn shutdown_timeout_error(&self) -> Option<ServerError> {
-        let entries: Vec<_> = self.history.lock().entries.values().cloned().collect();
+        let entries: Vec<_> = lock(&self.history).entries.values().cloned().collect();
         let mut failure = None;
         for entry in entries {
             entry.request(true);
@@ -411,7 +407,7 @@ impl RecordingManager {
             }
             if failure.is_none() {
                 let detail = {
-                    let state = entry.state.lock();
+                    let state = lock(&entry.state);
                     state
                         .record
                         .failure
@@ -428,9 +424,7 @@ impl RecordingManager {
     }
 
     pub async fn shutdown(&self) -> Result<(), ServerError> {
-        let entries: Vec<_> = self
-            .history
-            .lock()
+        let entries: Vec<_> = lock(&self.history)
             .entries
             .values()
             .filter(|entry| !entry.is_terminal())
@@ -503,7 +497,7 @@ pub async fn control(
         RecordingControl::Stop => manager.stop(&params.recording_id).await?,
         RecordingControl::Cancel => manager.cancel(&params.recording_id).await?,
     };
-    serde_json::to_value(record).map_err(|error| ServerError::internal(error.to_string()))
+    crate::methods::encode(record)
 }
 
 fn native_failure(
@@ -530,14 +524,28 @@ fn native_failure(
     }
 }
 
-fn file_failure(error: FileFailure) -> RecordingFailure {
+fn recording_failure(
+    stage: RecordingFailureStage,
+    code: ErrorCode,
+    message: impl Into<String>,
+    partial_path: Option<String>,
+) -> RecordingFailure {
     RecordingFailure {
-        stage: error.stage,
-        code: ErrorCode::FileOutput,
-        message: error.message,
-        partial_path: error.partial_path,
+        stage,
+        code,
+        message: message.into(),
+        partial_path,
         cleanup_uncertain: None,
     }
+}
+
+fn file_failure(error: FileFailure) -> RecordingFailure {
+    recording_failure(
+        error.stage,
+        ErrorCode::FileOutput,
+        error.message,
+        error.partial_path,
+    )
 }
 
 async fn cancellation(control: &mut watch::Receiver<Control>) {
@@ -557,50 +565,58 @@ async fn cleanup(
     mut failure: Option<RecordingFailure>,
 ) -> Option<RecordingFailure> {
     if let Some(native) = native {
-        let result = tokio::time::timeout(Duration::from_secs(3), native.cancel()).await;
-        let message = match result {
+        let message = match tokio::time::timeout(Duration::from_secs(3), native.cancel()).await {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(error.to_string()),
             Err(_) => Some("native recorder cleanup exceeded its deadline".to_owned()),
         };
         if let Some(message) = message {
-            let detail = failure.get_or_insert_with(|| RecordingFailure {
-                stage: RecordingFailureStage::Cancel,
-                code: ErrorCode::RecordingFailed,
-                message: String::new(),
-                partial_path: Some(stage.partial.to_string_lossy().into_owned()),
-                cleanup_uncertain: None,
-            });
-            if !detail.message.is_empty() {
-                detail.message.push_str("; ");
-            }
-            detail.message.push_str("cleanup failed: ");
-            detail.message.push_str(&message);
-            detail.cleanup_uncertain = Some(true);
+            note_uncertain_cleanup(
+                &mut failure,
+                RecordingFailureStage::Cancel,
+                ErrorCode::RecordingFailed,
+                stage,
+                &format!("cleanup failed: {message}"),
+            );
         }
     }
-    match tokio::time::timeout(Duration::from_secs(2), stage.abandon()).await {
-        Ok(Ok(())) => {}
-        result => {
-            let message = match result {
-                Ok(Err(error)) => error.message,
-                _ => "local file cleanup exceeded its deadline".to_owned(),
-            };
-            let detail = failure.get_or_insert_with(|| RecordingFailure {
-                stage: RecordingFailureStage::Close,
-                code: ErrorCode::FileOutput,
-                message: String::new(),
-                partial_path: Some(stage.partial.to_string_lossy().into_owned()),
-                cleanup_uncertain: None,
-            });
-            if !detail.message.is_empty() {
-                detail.message.push_str("; ");
-            }
-            detail.message.push_str(&message);
-            detail.cleanup_uncertain = Some(true);
-        }
+    let message = match tokio::time::timeout(Duration::from_secs(2), stage.abandon()).await {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(error.message),
+        Err(_) => Some("local file cleanup exceeded its deadline".to_owned()),
+    };
+    if let Some(message) = message {
+        note_uncertain_cleanup(
+            &mut failure,
+            RecordingFailureStage::Close,
+            ErrorCode::FileOutput,
+            stage,
+            &message,
+        );
     }
     failure
+}
+
+fn note_uncertain_cleanup(
+    failure: &mut Option<RecordingFailure>,
+    fallback_stage: RecordingFailureStage,
+    fallback_code: ErrorCode,
+    stage: &StagedArtifact,
+    message: &str,
+) {
+    let detail = failure.get_or_insert_with(|| {
+        recording_failure(
+            fallback_stage,
+            fallback_code,
+            String::new(),
+            Some(stage.partial_path()),
+        )
+    });
+    if !detail.message.is_empty() {
+        detail.message.push_str("; ");
+    }
+    detail.message.push_str(message);
+    detail.cleanup_uncertain = Some(true);
 }
 
 async fn finish_cancel(
@@ -617,13 +633,12 @@ async fn finish_cancel(
             }
             state.admitted = true;
             state.record.state = RecordingState::Cancelled;
-            state.record.failure = Some(RecordingFailure {
-                stage: RecordingFailureStage::Cancel,
-                code: ErrorCode::Cancelled,
-                message: "recording cancelled; partial file was not published".to_owned(),
-                partial_path: Some(stage.partial.to_string_lossy().into_owned()),
-                cleanup_uncertain: None,
-            });
+            state.record.failure = Some(recording_failure(
+                RecordingFailureStage::Cancel,
+                ErrorCode::Cancelled,
+                "recording cancelled; partial file was not published",
+                Some(stage.partial_path()),
+            ));
         }),
     }
 }
@@ -632,13 +647,12 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
     let page = match page {
         Ok(page) => page,
         Err(error) => {
-            entry.fail(RecordingFailure {
-                stage: RecordingFailureStage::Start,
-                code: error.code,
-                message: error.message,
-                partial_path: None,
-                cleanup_uncertain: None,
-            });
+            entry.fail(recording_failure(
+                RecordingFailureStage::Start,
+                error.code,
+                error.message,
+                None,
+            ));
             return;
         }
     };
@@ -649,7 +663,7 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
             return;
         }
     };
-    entry.retain_partial_path(stage.partial.to_string_lossy().into_owned());
+    entry.retain_partial_path(stage.partial_path());
     let mut control = entry.control.subscribe();
     if *control.borrow() == Control::Cancel {
         finish_cancel(&entry, None, &mut stage, None).await;
@@ -668,7 +682,7 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
             let failure = native_failure(
                 RecordingFailureStage::Start,
                 error,
-                Some(stage.partial.to_string_lossy().into_owned()),
+                Some(stage.partial_path()),
             );
             finish_cancel(&entry, None, &mut stage, Some(failure)).await;
             return;
@@ -679,7 +693,7 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
                 code: ErrorCode::RecordingFailed,
                 message: "native recording start exceeded its deadline; cleanup is uncertain"
                     .to_owned(),
-                partial_path: Some(stage.partial.to_string_lossy().into_owned()),
+                partial_path: Some(stage.partial_path()),
                 cleanup_uncertain: Some(true),
             };
             finish_cancel(&entry, None, &mut stage, Some(failure)).await;
@@ -703,7 +717,7 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
             biased;
             _ = control.changed() => {},
             error = native.wait_for_failure() => {
-                let failure = native_failure(RecordingFailureStage::Disconnect, error, Some(stage.partial.to_string_lossy().into_owned()));
+                let failure = native_failure(RecordingFailureStage::Disconnect, error, Some(stage.partial_path()));
                 finish_cancel(&entry, Some(&native), &mut stage, Some(failure)).await;
                 return;
             },
@@ -733,13 +747,12 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
     .await;
     match published {
         Ok((mut stage, false)) => finish_cancel(&entry, Some(&native), &mut stage, None).await,
-        Err(error) => entry.fail(RecordingFailure {
-            stage: RecordingFailureStage::Publish,
-            code: ErrorCode::FileOutput,
-            message: error.to_string(),
-            partial_path: entry.partial_path(),
-            cleanup_uncertain: None,
-        }),
+        Err(error) => entry.fail(recording_failure(
+            RecordingFailureStage::Publish,
+            ErrorCode::FileOutput,
+            error.to_string(),
+            entry.partial_path(),
+        )),
         _ => {}
     }
 }
@@ -785,34 +798,35 @@ impl RecordingSource for NativeRecording {
 }
 
 async fn repair_stage(stage: &mut StagedArtifact) -> Result<mp4::MediaSummary, RecordingFailure> {
-    let partial_path = Some(stage.partial.to_string_lossy().into_owned());
+    let partial_path = Some(stage.partial_path());
     let file = stage.recording_file().map_err(file_failure)?;
     let result = tokio::time::timeout(Duration::from_secs(5), async {
-        file.flush().await.map_err(|error| RecordingFailure {
-            stage: RecordingFailureStage::Flush,
-            code: ErrorCode::FileOutput,
-            message: error.to_string(),
-            partial_path: partial_path.clone(),
-            cleanup_uncertain: None,
+        file.flush().await.map_err(|error| {
+            recording_failure(
+                RecordingFailureStage::Flush,
+                ErrorCode::FileOutput,
+                error.to_string(),
+                partial_path.clone(),
+            )
         })?;
-        mp4::repair(file).await.map_err(|error| RecordingFailure {
-            stage: RecordingFailureStage::Close,
-            code: ErrorCode::RecordingFailed,
-            message: format!("MP4 timing validation and repair failed: {error}"),
-            partial_path: partial_path.clone(),
-            cleanup_uncertain: None,
+        mp4::repair(file).await.map_err(|error| {
+            recording_failure(
+                RecordingFailureStage::Close,
+                ErrorCode::RecordingFailed,
+                format!("MP4 timing validation and repair failed: {error}"),
+                partial_path.clone(),
+            )
         })
     })
     .await;
     match result {
         Ok(result) => result,
-        Err(_) => Err(RecordingFailure {
-            stage: RecordingFailureStage::Close,
-            code: ErrorCode::RecordingFailed,
-            message: "MP4 timing validation and repair exceeded its deadline; the retained partial may contain an incomplete timing correction".to_owned(),
+        Err(_) => Err(recording_failure(
+            RecordingFailureStage::Close,
+            ErrorCode::RecordingFailed,
+            "MP4 timing validation and repair exceeded its deadline; the retained partial may contain an incomplete timing correction",
             partial_path,
-            cleanup_uncertain: None,
-        }),
+        )),
     }
 }
 
@@ -820,7 +834,7 @@ async fn drain(
     native: &impl RecordingSource,
     stage: &mut StagedArtifact,
 ) -> Result<mp4::MediaSummary, RecordingFailure> {
-    let partial = || Some(stage.partial.to_string_lossy().into_owned());
+    let partial = || Some(stage.partial_path());
     match tokio::time::timeout(Duration::from_secs(15), native.stop()).await {
         Ok(result) => {
             result.map_err(|error| native_failure(RecordingFailureStage::Stop, error, partial()))?
@@ -841,27 +855,25 @@ async fn drain(
                 native_failure(
                     RecordingFailureStage::Read,
                     error,
-                    Some(stage.partial.to_string_lossy().into_owned()),
+                    Some(stage.partial_path()),
                 )
             })?,
             Err(_) => {
-                return Err(RecordingFailure {
-                    stage: RecordingFailureStage::Read,
-                    code: ErrorCode::RecordingFailed,
-                    message: "native stream read exceeded its deadline".to_owned(),
-                    partial_path: Some(stage.partial.to_string_lossy().into_owned()),
-                    cleanup_uncertain: None,
-                })
+                return Err(recording_failure(
+                    RecordingFailureStage::Read,
+                    ErrorCode::RecordingFailed,
+                    "native stream read exceeded its deadline",
+                    Some(stage.partial_path()),
+                ))
             }
         };
         if chunk.data.len() > 65_536 {
-            return Err(RecordingFailure {
-                stage: RecordingFailureStage::Read,
-                code: ErrorCode::RecordingFailed,
-                message: "native stream exceeded its bounded chunk contract".to_owned(),
-                partial_path: Some(stage.partial.to_string_lossy().into_owned()),
-                cleanup_uncertain: None,
-            });
+            return Err(recording_failure(
+                RecordingFailureStage::Read,
+                ErrorCode::RecordingFailed,
+                "native stream exceeded its bounded chunk contract",
+                Some(stage.partial_path()),
+            ));
         }
         stage.write(&chunk.data).await.map_err(file_failure)?;
         if chunk.eof {
@@ -872,7 +884,7 @@ async fn drain(
         native_failure(
             RecordingFailureStage::Close,
             error,
-            Some(stage.partial.to_string_lossy().into_owned()),
+            Some(stage.partial_path()),
         )
     })?;
     let media = repair_stage(stage).await?;

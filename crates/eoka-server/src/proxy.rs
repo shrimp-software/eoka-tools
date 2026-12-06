@@ -58,16 +58,12 @@ impl fmt::Display for ProxyError {
 
 impl std::error::Error for ProxyError {}
 
-pub fn parse(value: &str) -> Result<ProxyConfig, ProxyError> {
-    parse_url(value)
-}
-
 pub fn parse_server(
     server: &str,
     username: Option<String>,
     password: Option<String>,
 ) -> Result<ProxyConfig, ProxyError> {
-    let parsed = parse_url(server)?;
+    let parsed = parse(server)?;
     if parsed.username.is_some() || parsed.password.is_some() {
         return Err(ProxyError::InvalidCredentials);
     }
@@ -81,7 +77,7 @@ pub fn parse_server(
     })
 }
 
-fn parse_url(value: &str) -> Result<ProxyConfig, ProxyError> {
+pub fn parse(value: &str) -> Result<ProxyConfig, ProxyError> {
     let parsed = Url::parse(value).map_err(|_| ProxyError::InvalidUrl)?;
     let scheme = parsed.scheme();
     if scheme != "socks5" && scheme != "http" {

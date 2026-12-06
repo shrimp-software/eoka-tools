@@ -130,19 +130,16 @@ impl CloudflareAutoSolve {
                 "autoSolveCloudflare.intervalMs must be between 100 and 60000",
             ));
         }
-        validate_turnstile_timeout(self.timeout_ms)
+        if !(1..=crate::TURNSTILE_MAX_TIMEOUT_MS).contains(&self.timeout_ms) {
+            return Err(ServerError::invalid_params(
+                "timeoutMs must be between 1 and 120000",
+            ));
+        }
+        Ok(())
     }
-}
-fn validate_turnstile_timeout(timeout_ms: u64) -> Result<(), ServerError> {
-    if timeout_ms == 0 || timeout_ms > 120_000 {
-        return Err(ServerError::invalid_params(
-            "timeoutMs must be between 1 and 120000",
-        ));
-    }
-    Ok(())
 }
 fn default_turnstile_timeout_ms() -> u64 {
-    30_000
+    crate::TURNSTILE_DEFAULT_TIMEOUT_MS
 }
 fn default_cloudflare_interval_ms() -> u64 {
     500
@@ -283,17 +280,12 @@ dto!(SolveCaptchaResult {
     injection: CaptchaInjection
 });
 
-macro_rules! action_params {
-    ($name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* }) => {
-        dto!($name {
-            page_id: String,
-            #[serde(rename = "operation_id")] operation_id: String,
-            #[serde(default)] options: crate::ActionOptions,
-            $($(#[$attr])* $field: $ty),*
-        });
-    };
-}
-action_params!(ActionPerformParams {
+dto!(ActionPerformParams {
+    page_id: String,
+    #[serde(rename = "operation_id")]
+    operation_id: String,
+    #[serde(default)]
+    options: crate::ActionOptions,
     action: crate::Action
 });
 dto!(AgentObserveParams {

@@ -48,7 +48,7 @@ impl DownloadJob {
         if !self.owned {
             return self.snapshot();
         }
-        let mut gate = self.publication.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gate = crate::sync::lock(&self.publication);
         if *gate == Publication::Open && !self.record.borrow().state.is_terminal() {
             *gate = Publication::Canceled;
             self.cancel.send_replace(true);
@@ -234,7 +234,7 @@ impl DownloadManager {
                     "Could not restore download history",
                 )
             })?;
-        let mut jobs = self.inner.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = crate::sync::lock(&self.inner.jobs);
         for record in records {
             if let Some(job) = jobs.iter().find(|j| j.snapshot().id == record.id) {
                 if !job.owned {
@@ -282,10 +282,7 @@ impl DownloadManager {
     }
 
     pub fn list(&self) -> Vec<DownloadRecord> {
-        self.inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::sync::lock(&self.inner.jobs)
             .iter()
             .rev()
             .map(DownloadJob::snapshot)
@@ -293,10 +290,7 @@ impl DownloadManager {
     }
 
     pub fn get(&self, id: &str) -> Result<DownloadJob, ErrorDetail> {
-        self.inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::sync::lock(&self.inner.jobs)
             .iter()
             .find(|job| job.record.borrow().id == id)
             .cloned()
@@ -362,11 +356,7 @@ impl DownloadManager {
     }
 
     pub async fn stop(&self) {
-        let jobs: Vec<_> = self
-            .inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let jobs: Vec<_> = crate::sync::lock(&self.inner.jobs)
             .iter()
             .filter(|job| job.owned)
             .cloned()
@@ -556,7 +546,7 @@ impl DownloadManager {
                 publication: Arc::new(Mutex::new(Publication::Open)),
             };
             {
-                let mut jobs = self.inner.jobs.lock().unwrap_or_else(|e| e.into_inner());
+                let mut jobs = crate::sync::lock(&self.inner.jobs);
                 jobs.push_back(job.clone());
             }
             let (dispatched, _dispatched_rx) = tokio::sync::oneshot::channel();

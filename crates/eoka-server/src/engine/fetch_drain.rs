@@ -192,6 +192,13 @@ pub(super) struct FetchDrainConfig {
     pub(super) rules: Vec<InterceptRule>,
 }
 
+impl FetchDrainConfig {
+    fn count_failure(&self) {
+        self.failures
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub(super) struct FetchQueue {
     pub(super) receiver: tokio::sync::mpsc::Receiver<RequestPause>,
     pub(super) transport: std::sync::Arc<eoka::cdp::Transport>,
@@ -235,9 +242,7 @@ impl Drop for FetchPauseOwner {
     fn drop(&mut self) {
         if let Some(event) = self.event.take() {
             if self.dispatch.may_have_been_sent() {
-                self.config
-                    .failures
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.config.count_failure();
                 return;
             }
             hand_off_fetch_pause(
@@ -264,10 +269,7 @@ pub(super) async fn process_owned_fetch_pause(
     {
         Ok(log) => log,
         Err(_) => {
-            owner
-                .config
-                .failures
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            owner.config.count_failure();
             None
         }
     };
@@ -322,7 +324,7 @@ pub(super) async fn drain_fetch_receiver(
     rx: &mut FetchQueue,
     config: &FetchDrainConfig,
     logs: &mut InterceptLog,
-) -> bool {
+) {
     let mut batch = tokio::task::JoinSet::new();
     for _ in 0..rx.receiver.len() {
         let Ok(event) = rx.receiver.try_recv() else {
@@ -340,13 +342,10 @@ pub(super) async fn drain_fetch_receiver(
             Ok(Some(log)) => logs.push(log),
             Ok(None) => {}
             Err(_) => {
-                config
-                    .failures
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                config.count_failure();
             }
         }
     }
-    rx.receiver.is_closed() && rx.receiver.is_empty()
 }
 
 pub(super) async fn process_fetch_paused_event(
@@ -386,9 +385,7 @@ pub(super) async fn process_fetch_paused_event(
             "headers": params.get("request").and_then(|r| r.get("headers")),
         });
         if intercept_files::capture(path, body).await.is_err() {
-            config
-                .failures
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            config.count_failure();
             capture_failed = true;
             eprintln!("[eoka] interception capture failed");
         }
@@ -411,17 +408,13 @@ pub(super) async fn process_fetch_paused_event(
                 )
                 .await;
             if fulfilled.is_err() {
-                config
-                    .failures
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                config.count_failure();
                 "response unconfirmed"
             } else {
                 "responded"
             }
         } else {
-            config
-                .failures
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            config.count_failure();
             if continue_fetch_pause(config, event, dispatch).await {
                 "continued (response read failed)"
             } else {
@@ -466,9 +459,7 @@ pub(super) async fn continue_fetch_pause(
         Ok(Ok(()))
     );
     if !confirmed {
-        config
-            .failures
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        config.count_failure();
     }
     confirmed
 }
