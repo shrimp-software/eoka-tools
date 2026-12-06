@@ -1,4 +1,6 @@
-use std::{collections::VecDeque, path::PathBuf};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use eoka_protocol::{InterceptLogRecord, InterceptRuleSummary};
 use serde_json::{json, Value};
@@ -35,31 +37,63 @@ pub struct InterceptLogEntry {
 const MAX_LOG_ENTRIES: usize = 1000;
 
 #[derive(Default)]
-pub(super) struct InterceptLog {
+struct InterceptLog {
     entries: VecDeque<InterceptLogEntry>,
+    evicted: usize,
 }
 
 impl InterceptLog {
-    pub(super) fn push(&mut self, entry: InterceptLogEntry) {
+    fn push(&mut self, entry: InterceptLogEntry) {
         if self.entries.len() == MAX_LOG_ENTRIES {
             self.entries.pop_front();
+            self.evicted += 1;
         }
         self.entries.push_back(entry);
     }
+
+    fn clear(&mut self) {
+        self.evicted += self.entries.len();
+        self.entries.clear();
+    }
+
+    fn get_mut(&mut self, position: usize) -> Option<&mut InterceptLogEntry> {
+        self.entries.get_mut(position.checked_sub(self.evicted)?)
+    }
 }
 
-impl IntoIterator for InterceptLog {
-    type Item = InterceptLogEntry;
-    type IntoIter = std::collections::vec_deque::IntoIter<InterceptLogEntry>;
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
-    fn into_iter(self) -> Self::IntoIter {
-        self.entries.into_iter()
+#[derive(Clone, Default)]
+pub(super) struct SharedIntercept {
+    rules: Arc<RwLock<Vec<InterceptRule>>>,
+    log: Arc<Mutex<InterceptLog>>,
+}
+
+impl SharedIntercept {
+    fn rules(&self) -> RwLockReadGuard<'_, Vec<InterceptRule>> {
+        self.rules.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn rules_mut(&self) -> RwLockWriteGuard<'_, Vec<InterceptRule>> {
+        self.rules.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn matching_rule(&self, url: &str) -> Option<InterceptRule> {
+        self.rules()
+            .iter()
+            .find(|rule| rule.matches_url(url))
+            .cloned()
+    }
+
+    pub(super) fn record(&self, entry: InterceptLogEntry) {
+        locked(&self.log).push(entry);
     }
 }
 
 pub struct InterceptState {
-    rules: Vec<InterceptRule>,
-    log: InterceptLog,
+    shared: SharedIntercept,
     next_id: usize,
     pub enabled: bool,
 }
@@ -67,11 +101,14 @@ pub struct InterceptState {
 impl InterceptState {
     pub fn new() -> Self {
         Self {
-            rules: Vec::new(),
-            log: InterceptLog::default(),
+            shared: SharedIntercept::default(),
             next_id: 1,
             enabled: false,
         }
+    }
+
+    pub(super) fn shared(&self) -> SharedIntercept {
+        self.shared.clone()
     }
 
     pub fn add_rule(
@@ -83,7 +120,7 @@ impl InterceptState {
     ) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        self.rules.push(InterceptRule {
+        self.shared.rules_mut().push(InterceptRule {
             id,
             url_pattern,
             capture_path,
@@ -94,22 +131,24 @@ impl InterceptState {
     }
 
     pub fn remove_rule(&mut self, id: usize) -> bool {
-        let len = self.rules.len();
-        self.rules.retain(|r| r.id != id);
-        self.rules.len() < len
+        let mut rules = self.shared.rules_mut();
+        let len = rules.len();
+        rules.retain(|r| r.id != id);
+        rules.len() < len
     }
 
     pub fn remove_all(&mut self) {
-        self.rules.clear();
+        self.shared.rules_mut().clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rules.is_empty()
+        self.shared.rules().is_empty()
     }
 
     pub fn fetch_patterns_json(&self) -> Value {
         Value::Array(
-            self.rules
+            self.shared
+                .rules()
                 .iter()
                 .map(|r| {
                     json!({
@@ -121,16 +160,8 @@ impl InterceptState {
         )
     }
 
-    pub fn rules_snapshot(&self) -> Vec<InterceptRule> {
-        self.rules.clone()
-    }
-
-    pub fn add_log(&mut self, entry: InterceptLogEntry) {
-        self.log.push(entry);
-    }
-
     pub fn clear_log(&mut self) {
-        self.log.entries.clear();
+        locked(&self.shared.log).clear();
     }
 
     pub async fn resolve_network_links<F, Fut>(&mut self, mut resolve: F)
@@ -138,22 +169,35 @@ impl InterceptState {
         F: FnMut(Option<&str>, Option<&str>, &str, &str) -> Fut,
         Fut: std::future::Future<Output = Option<u64>>,
     {
-        for entry in &mut self.log.entries {
-            if entry.network_entry_id.is_some() {
-                continue;
-            }
-            entry.network_entry_id = resolve(
+        let unresolved: Vec<(usize, InterceptLogEntry)> = {
+            let log = locked(&self.shared.log);
+            log.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.network_entry_id.is_none())
+                .map(|(index, entry)| (log.evicted + index, entry.clone()))
+                .collect()
+        };
+        for (position, entry) in unresolved {
+            let Some(network_entry_id) = resolve(
                 entry.session_id.as_deref(),
                 entry.network_id.as_deref(),
                 &entry.url,
                 &entry.method,
             )
-            .await;
+            .await
+            else {
+                continue;
+            };
+            if let Some(entry) = locked(&self.shared.log).get_mut(position) {
+                entry.network_entry_id = Some(network_entry_id);
+            }
         }
     }
 
     pub fn list(&self) -> Vec<InterceptRuleSummary> {
-        self.rules
+        self.shared
+            .rules()
             .iter()
             .map(|r| InterceptRuleSummary {
                 id: r.id,
@@ -172,7 +216,7 @@ impl InterceptState {
     }
 
     pub fn log(&self) -> Vec<InterceptLogRecord> {
-        self.log
+        locked(&self.shared.log)
             .entries
             .iter()
             .map(|e| InterceptLogRecord {
@@ -193,40 +237,83 @@ impl InterceptState {
 mod tests {
     use super::*;
 
-    #[test]
-    fn worker_and_state_logs_retain_only_the_latest_entries() {
-        let mut pending = InterceptLog::default();
-        for id in 0..MAX_LOG_ENTRIES * 3 {
-            pending.push(InterceptLogEntry {
-                rule_id: id,
-                url: format!("https://fixture.invalid/{id}"),
-                method: "GET".into(),
-                has_body: false,
-                action: "continue".into(),
-                session_id: None,
-                network_id: None,
-                network_entry_id: None,
-            });
-            assert!(pending.entries.len() <= MAX_LOG_ENTRIES);
+    fn entry(rule_id: usize) -> InterceptLogEntry {
+        InterceptLogEntry {
+            rule_id,
+            url: format!("https://fixture.invalid/{rule_id}"),
+            method: "GET".into(),
+            has_body: false,
+            action: "continue".into(),
+            session_id: Some("session".into()),
+            network_id: Some(format!("network-{rule_id}")),
+            network_entry_id: None,
         }
-        assert_eq!(pending.entries.len(), MAX_LOG_ENTRIES);
+    }
+
+    #[test]
+    fn the_shared_log_retains_only_the_latest_entries() {
         let mut state = InterceptState::new();
-        for entry in pending {
-            state.add_log(entry.clone());
-            state.add_log(entry);
+        let worker = state.shared();
+        for id in 0..MAX_LOG_ENTRIES * 3 {
+            worker.record(entry(id));
         }
         let logs = state.log();
         assert_eq!(logs.len(), MAX_LOG_ENTRIES);
-        assert_eq!(logs[0].rule_id, MAX_LOG_ENTRIES * 5 / 2);
+        assert_eq!(logs[0].rule_id, MAX_LOG_ENTRIES * 2);
         assert_eq!(logs[MAX_LOG_ENTRIES - 1].rule_id, MAX_LOG_ENTRIES * 3 - 1);
         state.clear_log();
         assert!(state.log().is_empty());
     }
 
+    #[test]
+    fn rule_changes_reach_the_worker_without_a_restart() {
+        let mut state = InterceptState::new();
+        let worker = state.shared();
+        assert!(worker
+            .matching_rule("https://fixture.invalid/api/x")
+            .is_none());
+        let id = state.add_rule("*/api/x".into(), None, None, 200);
+        assert_eq!(
+            worker
+                .matching_rule("https://fixture.invalid/api/x")
+                .map(|rule| rule.id),
+            Some(id)
+        );
+        assert!(state.remove_rule(id));
+        assert!(worker
+            .matching_rule("https://fixture.invalid/api/x")
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn links_resolved_while_the_worker_appends_land_on_their_own_entries() {
+        let mut state = InterceptState::new();
+        let worker = state.shared();
+        for id in 0..MAX_LOG_ENTRIES {
+            worker.record(entry(id));
+        }
+        state
+            .resolve_network_links(|_, network, _, _| {
+                worker.record(entry(MAX_LOG_ENTRIES + 1));
+                let resolved = network
+                    .and_then(|network| network.strip_prefix("network-"))
+                    .and_then(|id| id.parse().ok());
+                std::future::ready(resolved)
+            })
+            .await;
+        for record in state.log() {
+            if record.rule_id < MAX_LOG_ENTRIES {
+                assert_eq!(record.network_entry_id, Some(record.rule_id as u64));
+            } else {
+                assert_eq!(record.network_entry_id, None);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn retained_logs_can_still_resolve_network_links() {
         let mut state = InterceptState::new();
-        state.add_log(InterceptLogEntry {
+        state.shared().record(InterceptLogEntry {
             rule_id: 1,
             url: "https://fixture.invalid/".into(),
             method: "GET".into(),

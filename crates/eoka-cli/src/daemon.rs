@@ -119,7 +119,6 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                 drop(turn);
             }
             _ = maintenance.tick() => {
-                handler.service_idle_fetch();
                 last_activity = last_activity.max(board.last_request());
                 if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() { last_activity = Instant::now(); }
                 if last_activity.elapsed() > timeout && !handler.is_network_recording().await {

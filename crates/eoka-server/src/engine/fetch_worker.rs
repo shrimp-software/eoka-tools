@@ -1,19 +1,19 @@
 use super::*;
 
+const WORKER_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Engine {
     pub(super) async fn disable_fetch_session(&mut self, session: &CdpSession) {
         let session_id = session.session_id().to_string();
         session.transport().remove_request_route(&session_id);
-        self.drain_fetch_events().await;
+        self.settle_fetch_worker().await;
         let _ = session
             .transport()
             .set_request_interception(&session_id, None)
             .await;
         self.fetch_sessions.remove(&session_id);
         if self.fetch_sessions.is_empty() {
-            self.intercept.enabled = false;
-            self.fetch_events = None;
-            self.fetch_sender = None;
+            self.stop_fetch_worker().await;
         }
     }
 
@@ -33,83 +33,20 @@ impl Engine {
     pub(super) async fn disable_all_fetch_sessions(&mut self) {
         self.disable_stale_fetch_sessions(None).await;
         self.fetch_sessions.clear();
+        self.stop_fetch_worker().await;
+    }
+
+    async fn stop_fetch_worker(&mut self) {
         self.intercept.enabled = false;
-        self.fetch_events = None;
-        self.fetch_sender = None;
-    }
-
-    pub(super) fn fetch_command_transport(&self) -> Option<std::sync::Arc<eoka::cdp::Transport>> {
-        self.fetch_sessions
-            .values()
-            .next()
-            .map(|session| session.transport().clone())
-            .or_else(|| {
-                self.state
-                    .as_ref()
-                    .and_then(|state| state.current_tab())
-                    .map(|tab| tab.page.session().transport().clone())
-            })
-    }
-
-    pub(super) fn fetch_drain_config(&self) -> Option<FetchDrainConfig> {
-        Some(FetchDrainConfig {
-            transport: self.fetch_command_transport()?,
-            failures: self.fetch_dropped.clone(),
-            rules: self.intercept.rules_snapshot(),
-        })
-    }
-
-    pub(super) fn start_fetch_drain(&mut self) -> Option<FetchDrainHandle> {
-        if !self.intercept.enabled {
-            return None;
+        if let Some(worker) = self.fetch_worker.take() {
+            worker.stop().await;
         }
-        let config = self.fetch_drain_config()?;
-        let rx = self.fetch_events.take()?;
-        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
-        let join = tokio::spawn(fetch_drain_until_stopped(rx, config, stop_rx));
-        Some(FetchDrainHandle {
-            stop: stop_tx,
-            join,
-        })
     }
 
-    pub(super) async fn stop_fetch_drain(&mut self, handle: Option<FetchDrainHandle>) -> bool {
-        let Some(mut handle) = handle else {
-            return true;
-        };
-        let _ = handle.stop.send(());
-        match tokio::time::timeout(std::time::Duration::from_secs(5), &mut handle.join).await {
-            Ok(Ok((rx, logs))) => {
-                if self.fetch_events.is_none() && self.intercept.enabled {
-                    self.fetch_events = Some(rx);
-                }
-                for log in logs {
-                    self.intercept.add_log(log);
-                }
-                true
-            }
-            failed => {
-                self.fetch_dropped
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                for session in self.fetch_sessions.values() {
-                    session
-                        .transport()
-                        .remove_request_route(session.session_id());
-                }
-                self.fetch_events = None;
-                self.fetch_sender = None;
-                if failed.is_err() {
-                    if let Some(config) = self.fetch_drain_config() {
-                        tokio::spawn(async move {
-                            if let Ok((mut rx, mut logs)) = handle.join.await {
-                                rx.receiver.close();
-                                drain_fetch_receiver(&mut rx, &config, &mut logs).await;
-                            }
-                        });
-                    }
-                }
-                false
-            }
+    pub(super) async fn settle_fetch_worker(&self) -> bool {
+        match &self.fetch_worker {
+            Some(worker) => worker.settle().await,
+            None => true,
         }
     }
 
@@ -127,27 +64,26 @@ impl Engine {
         };
         let session_id = session.session_id().to_string();
         self.disable_stale_fetch_sessions(Some(&session_id)).await;
-        if self.fetch_sender.is_none() {
-            let (sender, receiver) = tokio::sync::mpsc::channel(256);
-            self.fetch_sender = Some(sender);
-            self.fetch_events = Some(FetchQueue {
-                receiver,
-                transport: session.transport().clone(),
-                failures: self.fetch_dropped.clone(),
-            });
+        if self.fetch_worker.is_none() {
             for existing in self.fetch_sessions.values() {
                 existing
                     .transport()
                     .remove_request_route(existing.session_id());
             }
             self.fetch_sessions.clear();
+            self.fetch_worker = Some(FetchWorker::spawn(FetchContext {
+                transport: session.transport().clone(),
+                failures: self.fetch_dropped.clone(),
+                intercept: self.intercept.shared(),
+            }));
         }
+        let worker = self.fetch_worker.as_ref().unwrap();
         if !self.fetch_sessions.contains_key(&session_id) {
             session
                 .transport()
                 .install_request_route(
                     &session_id,
-                    self.fetch_sender.as_ref().unwrap().clone(),
+                    worker.sender.clone(),
                     self.fetch_dropped.clone(),
                 )
                 .map_err(|error| error.to_string())?;
@@ -170,33 +106,116 @@ impl Engine {
         Ok(())
     }
 
-    pub fn service_idle_fetch(&mut self) {
-        if self.idle_fetch_drain.is_none() {
-            self.idle_fetch_drain = self.start_fetch_drain();
-        }
-    }
-
-    pub(crate) async fn drain_fetch_events(&mut self) {
-        let drain = self
-            .idle_fetch_drain
-            .take()
-            .or_else(|| self.start_fetch_drain());
-        self.stop_fetch_drain(drain).await;
+    pub(super) fn fetch_interception_healthy(&self) -> bool {
+        self.intercept.is_empty()
+            || (self.intercept.enabled
+                && self.fetch_worker.is_some()
+                && !self.fetch_sessions.is_empty())
     }
 }
 
 #[derive(Clone)]
-pub(super) struct FetchDrainConfig {
+pub(super) struct FetchContext {
     pub(super) transport: std::sync::Arc<eoka::cdp::Transport>,
     pub(super) failures: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    pub(super) rules: Vec<InterceptRule>,
+    pub(super) intercept: SharedIntercept,
 }
 
-impl FetchDrainConfig {
+impl FetchContext {
     fn count_failure(&self) {
         self.failures
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+type SettleRequest = tokio::sync::oneshot::Sender<()>;
+
+pub(super) struct FetchWorker {
+    pub(super) sender: tokio::sync::mpsc::Sender<RequestPause>,
+    control: tokio::sync::mpsc::UnboundedSender<SettleRequest>,
+    join: tokio::task::JoinHandle<FetchQueue>,
+    context: FetchContext,
+}
+
+impl FetchWorker {
+    pub(super) fn spawn(context: FetchContext) -> Self {
+        let (sender, receiver) = tokio::sync::mpsc::channel(256);
+        let (control, settles) = tokio::sync::mpsc::unbounded_channel();
+        let queue = FetchQueue {
+            receiver,
+            transport: context.transport.clone(),
+            failures: context.failures.clone(),
+        };
+        let join = tokio::spawn(run_fetch_worker(queue, context.clone(), settles));
+        Self {
+            sender,
+            control,
+            join,
+            context,
+        }
+    }
+
+    pub(super) async fn settle(&self) -> bool {
+        let (ack, settled) = tokio::sync::oneshot::channel();
+        let confirmed = self.control.send(ack).is_ok()
+            && matches!(
+                tokio::time::timeout(WORKER_SETTLE, settled).await,
+                Ok(Ok(()))
+            );
+        if !confirmed {
+            self.context.count_failure();
+        }
+        confirmed
+    }
+
+    pub(super) async fn stop(self) {
+        let Self {
+            sender,
+            control,
+            mut join,
+            context,
+        } = self;
+        drop(sender);
+        drop(control);
+        if !matches!(
+            tokio::time::timeout(WORKER_SETTLE, &mut join).await,
+            Ok(Ok(_))
+        ) {
+            context.count_failure();
+        }
+    }
+}
+
+pub(super) async fn run_fetch_worker(
+    mut queue: FetchQueue,
+    context: FetchContext,
+    mut settles: tokio::sync::mpsc::UnboundedReceiver<SettleRequest>,
+) -> FetchQueue {
+    loop {
+        tokio::select! {
+            biased;
+            settle = settles.recv() => match settle {
+                Some(ack) => {
+                    drain_fetch_receiver(&mut queue, &context).await;
+                    let _ = ack.send(());
+                }
+                None => break,
+            },
+            event = queue.receiver.recv() => match event {
+                Some(event) => {
+                    process_owned_fetch_pause(FetchPauseOwner {
+                        event: Some(event),
+                        context: context.clone(),
+                        dispatch: CommandDispatch::new(),
+                    })
+                    .await;
+                }
+                None => break,
+            },
+        }
+    }
+    drain_fetch_receiver(&mut queue, &context).await;
+    queue
 }
 
 pub(super) struct FetchQueue {
@@ -213,12 +232,12 @@ pub(super) fn hand_off_fetch_pause(
     failures.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(async move {
-            let config = FetchDrainConfig {
+            let context = FetchContext {
                 transport,
                 failures,
-                rules: Vec::new(),
+                intercept: SharedIntercept::default(),
             };
-            continue_fetch_pause(&config, &event, &CommandDispatch::new()).await;
+            continue_fetch_pause(&context, &event, &CommandDispatch::new()).await;
         });
     }
 }
@@ -234,7 +253,7 @@ impl Drop for FetchQueue {
 
 pub(super) struct FetchPauseOwner {
     pub(super) event: Option<RequestPause>,
-    pub(super) config: FetchDrainConfig,
+    pub(super) context: FetchContext,
     pub(super) dispatch: CommandDispatch,
 }
 
@@ -242,25 +261,23 @@ impl Drop for FetchPauseOwner {
     fn drop(&mut self) {
         if let Some(event) = self.event.take() {
             if self.dispatch.may_have_been_sent() {
-                self.config.count_failure();
+                self.context.count_failure();
                 return;
             }
             hand_off_fetch_pause(
                 event,
-                self.config.transport.clone(),
-                self.config.failures.clone(),
+                self.context.transport.clone(),
+                self.context.failures.clone(),
             );
         }
     }
 }
 
-pub(super) async fn process_owned_fetch_pause(
-    mut owner: FetchPauseOwner,
-) -> Option<InterceptLogEntry> {
-    let result = match tokio::time::timeout(
+pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
+    let log = match tokio::time::timeout(
         std::time::Duration::from_secs(1),
         process_fetch_paused_event(
-            &owner.config,
+            &owner.context,
             owner.event.as_ref().unwrap(),
             &owner.dispatch,
         ),
@@ -269,87 +286,46 @@ pub(super) async fn process_owned_fetch_pause(
     {
         Ok(log) => log,
         Err(_) => {
-            owner.config.count_failure();
+            owner.context.count_failure();
             None
         }
     };
     if !owner.dispatch.may_have_been_sent() {
         owner.dispatch = CommandDispatch::new();
         continue_fetch_pause(
-            &owner.config,
+            &owner.context,
             owner.event.as_ref().unwrap(),
             &owner.dispatch,
         )
         .await;
     }
     owner.event.take();
-    result
-}
-
-pub(super) struct FetchDrainHandle {
-    pub(super) stop: tokio::sync::oneshot::Sender<()>,
-    pub(super) join: tokio::task::JoinHandle<(FetchQueue, InterceptLog)>,
-}
-
-pub(super) async fn fetch_drain_until_stopped(
-    mut rx: FetchQueue,
-    config: FetchDrainConfig,
-    mut stop_rx: tokio::sync::oneshot::Receiver<()>,
-) -> (FetchQueue, InterceptLog) {
-    let mut logs = InterceptLog::default();
-    loop {
-        let event = tokio::select! {
-            biased;
-            _ = &mut stop_rx => break,
-            event = rx.receiver.recv() => match event {
-                Some(event) => event,
-                None => break,
-            },
-        };
-        if let Some(log) = process_owned_fetch_pause(FetchPauseOwner {
-            event: Some(event),
-            config: config.clone(),
-            dispatch: CommandDispatch::new(),
-        })
-        .await
-        {
-            logs.push(log);
-        }
+    if let Some(log) = log {
+        owner.context.intercept.record(log);
     }
-    drain_fetch_receiver(&mut rx, &config, &mut logs).await;
-    (rx, logs)
 }
 
-pub(super) async fn drain_fetch_receiver(
-    rx: &mut FetchQueue,
-    config: &FetchDrainConfig,
-    logs: &mut InterceptLog,
-) {
+pub(super) async fn drain_fetch_receiver(queue: &mut FetchQueue, context: &FetchContext) {
     let mut batch = tokio::task::JoinSet::new();
-    for _ in 0..rx.receiver.len() {
-        let Ok(event) = rx.receiver.try_recv() else {
+    for _ in 0..queue.receiver.len() {
+        let Ok(event) = queue.receiver.try_recv() else {
             break;
         };
-        let owner = FetchPauseOwner {
+        batch.spawn(process_owned_fetch_pause(FetchPauseOwner {
             event: Some(event),
-            config: config.clone(),
+            context: context.clone(),
             dispatch: CommandDispatch::new(),
-        };
-        batch.spawn(process_owned_fetch_pause(owner));
+        }));
     }
     while let Some(result) = batch.join_next().await {
-        match result {
-            Ok(Some(log)) => logs.push(log),
-            Ok(None) => {}
-            Err(_) => {
-                config.count_failure();
-            }
+        if result.is_err() {
+            context.count_failure();
         }
     }
 }
 
 pub(super) async fn process_fetch_paused_event(
-    config: &FetchDrainConfig,
+    context: &FetchContext,
     event: &RequestPause,
     dispatch: &CommandDispatch,
 ) -> Option<InterceptLogEntry> {
@@ -370,9 +346,8 @@ pub(super) async fn process_fetch_paused_event(
         .map(str::to_string);
     let session_id = event.session_id.clone();
 
-    let matched = config.rules.iter().find(|rule| rule.matches_url(&url));
-    let Some(rule) = matched else {
-        continue_fetch_pause(config, event, dispatch).await;
+    let Some(rule) = context.intercept.matching_rule(&url) else {
+        continue_fetch_pause(context, event, dispatch).await;
         return None;
     };
 
@@ -385,7 +360,7 @@ pub(super) async fn process_fetch_paused_event(
             "headers": params.get("request").and_then(|r| r.get("headers")),
         });
         if intercept_files::capture(path, body).await.is_err() {
-            config.count_failure();
+            context.count_failure();
             capture_failed = true;
             eprintln!("[eoka] interception capture failed");
         }
@@ -393,7 +368,7 @@ pub(super) async fn process_fetch_paused_event(
 
     let action = if let Some(ref path) = rule.respond_path {
         if let Ok(body) = intercept_files::read(path).await {
-            let fulfilled = config
+            let fulfilled = context
                 .transport
                 .send_to_session_with_dispatch::<_, serde_json::Value>(
                     &session_id,
@@ -408,21 +383,21 @@ pub(super) async fn process_fetch_paused_event(
                 )
                 .await;
             if fulfilled.is_err() {
-                config.count_failure();
+                context.count_failure();
                 "response unconfirmed"
             } else {
                 "responded"
             }
         } else {
-            config.count_failure();
-            if continue_fetch_pause(config, event, dispatch).await {
+            context.count_failure();
+            if continue_fetch_pause(context, event, dispatch).await {
                 "continued (response read failed)"
             } else {
                 "continuation and response read failed"
             }
         }
     } else {
-        if continue_fetch_pause(config, event, dispatch).await {
+        if continue_fetch_pause(context, event, dispatch).await {
             "continued"
         } else {
             "continuation failed"
@@ -446,20 +421,20 @@ pub(super) async fn process_fetch_paused_event(
 }
 
 pub(super) async fn continue_fetch_pause(
-    config: &FetchDrainConfig,
+    context: &FetchContext,
     event: &RequestPause,
     dispatch: &CommandDispatch,
 ) -> bool {
     let confirmed = matches!(
         tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            event.continue_request_with_dispatch(&config.transport, dispatch)
+            event.continue_request_with_dispatch(&context.transport, dispatch)
         )
         .await,
         Ok(Ok(()))
     );
     if !confirmed {
-        config.count_failure();
+        context.count_failure();
     }
     confirmed
 }
