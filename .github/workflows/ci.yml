@@ -164,11 +164,14 @@ jobs:
         run: mise exec -- node clients/node/scripts/typecheck.mjs
 
   # Builds once for every browser job: the server and CLI, the Node SDK, and
-  # a nextest archive of all Rust test binaries.
+  # a nextest archive of all Rust test binaries. Pull requests into main skip
+  # the browser suites; the merge queue runs them before anything lands.
   browser-build:
     name: Browser build
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.node == 'true'
+    if: >-
+      !(github.event_name == 'pull_request' && github.base_ref == 'main') &&
+      (needs.changes.outputs.rust == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.node == 'true')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
