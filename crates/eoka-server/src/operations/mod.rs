@@ -495,8 +495,6 @@ fn diagnostic(
         })
 }
 
-/// Finishes a record whose action produced no receipt: failed before one
-/// existed, or was canceled.
 fn unconfirmed(record: &mut OperationRecord, code: &str) {
     record.outcome = if record.dispatch_intent {
         ActionOutcome::OutcomeUnknown

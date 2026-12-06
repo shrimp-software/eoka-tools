@@ -47,7 +47,6 @@ pub(super) async fn run_recorder(
             message = rx.recv() => {
                 match message {
                     Ok(message) => {
-                        // Only Network.* events are handled; skip cloning the rest.
                         if let CdpMessage::Event { method, params, session_id } = &*message {
                             if method.starts_with("Network.") {
                                 handle_network_event(&store, transport.clone(), body_permits.clone(), notify.clone(), method.clone(), params.clone(), session_id.clone()).await;

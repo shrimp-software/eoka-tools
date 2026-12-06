@@ -252,9 +252,6 @@ fn a_hidden_tab_is_given_frames_only_while_its_action_runs() {
 #[test]
 #[ignore = "requires Chrome"]
 fn a_pointer_action_lands_on_a_hidden_tab_and_ignores_a_replaced_animation_frame() {
-    // eoka runs its stability check in an isolated world, so the page's own
-    // requestAnimationFrame stub cannot stall it, and the frame driver paints
-    // the hidden tab without bringing it to the front.
     let mut tabs = Blocked::serving(pointer_fixture());
     let (behind, front) = behind_and_front(&mut tabs, "/still");
     let click = json!({"kind":"click","target":css("#go")});

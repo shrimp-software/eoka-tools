@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Exact 40-character commit currently at main and tagged v<version>; releases the workspace version
+        description: Exact 40-character main commit tagged v<version>; releases that commit's workspace version
         required: true
         type: string
 
@@ -29,13 +29,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
-      - name: Publish only the dispatched main commit with consistent versions
+      - name: Publish only a main commit with consistent versions
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_SHA" = "$SOURCE_SHA"
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" origin/main
           if grep -q '^\[patch.crates-io\]' Cargo.toml; then echo "Remove [patch.crates-io] before publishing"; exit 1; fi
           mise exec -- node scripts/bump-release.mjs --check
       - name: Tag v<version> points at the source commit
@@ -112,7 +116,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/qualify-node-release.yml
     with:
-      source_ref: ${{ github.sha }}
+      source_ref: ${{ inputs.source_sha }}
       publication: true
 
   github-release:
@@ -186,6 +190,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -202,6 +207,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
       - name: Install Chrome runtime dependencies

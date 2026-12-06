@@ -33,7 +33,6 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
         config.chrome_path = params.executable_path;
         config.runtime_dir = params.runtime_dir;
         config.sandbox = params.sandbox;
-        // eoka 0.11 removed aggressive CDP evasion; the wire field is accepted and ignored.
         let _ = params.aggressive_cdp_evasion;
         config.geo_align = params.geo_align;
         if !params.extra_args.is_empty() {
