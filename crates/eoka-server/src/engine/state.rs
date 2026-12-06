@@ -45,6 +45,16 @@ pub struct LaunchFlags {
     pub patch_binary: Option<bool>,
 }
 
+impl crate::agent::AttachTab for BrowserState {
+    async fn attach_tab(&self, id: &str) -> anyhow::Result<Page> {
+        if let Some(tab) = self.tabs.get(id) {
+            return Ok(tab.page.clone());
+        }
+        let page = self.browser.attach_page(id).await?;
+        Ok(self.tabs.insert_missing(id, page).page.clone())
+    }
+}
+
 impl BrowserState {
     pub async fn launched(
         flags: LaunchFlags,

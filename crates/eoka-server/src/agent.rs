@@ -18,6 +18,16 @@ use crate::{
 
 pub type SharedAgentSession = std::sync::Arc<tokio::sync::Mutex<AgentSession>>;
 
+pub trait AttachTab {
+    fn attach_tab(&self, id: &str) -> impl std::future::Future<Output = Result<Page>> + Send;
+}
+
+impl AttachTab for Browser {
+    async fn attach_tab(&self, id: &str) -> Result<Page> {
+        Ok(self.attach_page(id).await?)
+    }
+}
+
 #[derive(Default)]
 pub struct AgentSession {
     views: HashMap<String, View>,
@@ -195,12 +205,12 @@ impl AgentSession {
         args: &AgentObserveArgs,
     ) -> Result<AgentObservation> {
         let document = document_identity(page).await?;
-        let (snapshot, context, tabs) = tokio::join!(
-            snapshot::snapshot(page, false),
+        let (refs, context, tabs) = tokio::join!(
+            snapshot::refs(page),
             page_context::capture(page),
             browser.tabs()
         );
-        let snapshot = snapshot?;
+        let refs = refs?;
         if document != document_identity(page).await? {
             bail!("document_changed: observe again after navigation");
         }
@@ -213,11 +223,7 @@ impl AgentSession {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let mut targets = HashMap::new();
         let mut controls = Vec::new();
-        for node in snapshot
-            .refs
-            .into_iter()
-            .filter(|node| control_role(&node.role))
-        {
+        for node in refs.into_iter().filter(|node| control_role(&node.role)) {
             let target = format!("@{}:{}", namespace, node.backend_node_id);
             targets.insert(target.clone(), node.backend_node_id);
             if args.role.as_ref().is_some_and(|role| &node.role != role)
@@ -368,8 +374,8 @@ impl AgentSession {
     ) -> Result<LocatorSpec> {
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
-                if let Ok(snapshot) = snapshot::snapshot(page, false).await {
-                    if let Some(id) = named_field(&snapshot.refs, command, &text)? {
+                if let Ok(refs) = snapshot::refs(page).await {
+                    if let Some(id) = named_field(&refs, command, &text)? {
                         return Ok(LocatorSpec {
                             query: LocatorQuery::BackendNode { id },
                             frame_id: None,
@@ -482,28 +488,31 @@ impl AgentSession {
     pub async fn step(
         &mut self,
         browser: &Browser,
+        tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
         args: AgentStepArgs,
     ) -> Result<AgentStepResult> {
-        self.step_with_origin(browser, page, operations, args, StepOrigin::Explicit)
+        self.step_with_origin(browser, tabs, page, operations, args, StepOrigin::Explicit)
             .await
     }
 
     pub async fn step_selected(
         &mut self,
         browser: &Browser,
+        tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
         args: AgentStepArgs,
     ) -> Result<AgentStepResult> {
-        self.step_with_origin(browser, page, operations, args, StepOrigin::Selected)
+        self.step_with_origin(browser, tabs, page, operations, args, StepOrigin::Selected)
             .await
     }
 
     async fn step_with_origin(
         &mut self,
         browser: &Browser,
+        tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
         args: AgentStepArgs,
@@ -630,7 +639,7 @@ impl AgentSession {
             .and_then(|receipt| receipt.destination_target_id.as_deref());
         let observation_page = if status == OperationStatus::VerifiedComplete {
             if let Some(id) = destination_id.filter(|id| *id != page.target_id()) {
-                timeout_at(deadline, browser.attach_page(id))
+                timeout_at(deadline, tabs.attach_tab(id))
                     .await
                     .ok()
                     .and_then(Result::ok)
@@ -648,7 +657,7 @@ impl AgentSession {
             let page = observation_page.as_ref().ok_or_else(|| {
                 anyhow!("Verified destination could not be attached; select its tab explicitly")
             })?;
-            if let Some(blocker @ Blocker::Dialog(_)) = blockers::current(page) {
+            if let Some(blocker) = blockers::dialog(page).await.map(Blocker::Dialog) {
                 bail!(
                     "{}: {}; handle the dialog, then observe again",
                     blocker.code(),

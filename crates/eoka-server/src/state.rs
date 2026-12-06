@@ -72,6 +72,14 @@ struct Shared {
     shutdown: AtomicBool,
 }
 
+impl crate::agent::AttachTab for AppState {
+    async fn attach_tab(&self, id: &str) -> anyhow::Result<Page> {
+        self.attach_page(id)
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))
+    }
+}
+
 impl AppState {
     pub fn new() -> Self {
         Self::default()

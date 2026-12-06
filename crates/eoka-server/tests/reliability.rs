@@ -78,7 +78,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
     let args: AgentStepArgs =
         serde_json::from_value(json!({"action":{"kind":"hover","target":target}})).unwrap();
     let result = agent
-        .step(&browser, &page, &operations, args.clone())
+        .step(&browser, &browser, &page, &operations, args.clone())
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::VerifiedComplete);
@@ -89,7 +89,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
     let mut args = args;
     args.action_timeout_ms = 100;
     let result = agent
-        .step(&browser, &page, &operations, args)
+        .step(&browser, &browser, &page, &operations, args)
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::NotDispatched);
@@ -129,14 +129,14 @@ async fn verify_is_default_and_timeout_preserves_diagnostics_without_input_value
     let operations = OperationManager::in_directory(directory.path().into());
     let click = serde_json::from_value(json!({"action":{"kind":"click","target":button}})).unwrap();
     let result = agent
-        .step(&browser, &page, &operations, click)
+        .step(&browser, &browser, &page, &operations, click)
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::NotDispatched);
     assert_eq!(page.eval::<u32>("hits").await.unwrap(), 0);
     let fill = serde_json::from_value(json!({"action":{"kind":"fill","target":field,"text":"sensitive-fixture"},"action_timeout_ms":150})).unwrap();
     let result = agent
-        .step(&browser, &page, &operations, fill)
+        .step(&browser, &browser, &page, &operations, fill)
         .await
         .unwrap();
     assert_eq!(result.status, OperationStatus::NotDispatched);

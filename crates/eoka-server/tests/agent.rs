@@ -1,6 +1,6 @@
 use eoka_protocol::{ActionOutcome, AgentAction, AgentMode, AgentObserveArgs, AgentStepArgs};
 use eoka_server::{
-    agent::AgentSession,
+    agent::{AgentSession, AttachTab},
     eoka::{Browser, StealthConfig},
     operations::OperationManager,
 };
@@ -57,7 +57,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
     request.mode = AgentMode::Explore;
     request.operation_id = Some(uuid::Uuid::new_v4().to_string());
     let result = agent
-        .step(&browser, &page, &operations, request.clone())
+        .step(&browser, &browser, &page, &operations, request.clone())
         .await
         .unwrap();
     assert!(
@@ -81,7 +81,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .await
         .unwrap();
     let result = agent
-        .step(&browser, &page, &operations, request.clone())
+        .step(&browser, &browser, &page, &operations, request.clone())
         .await
         .unwrap();
     assert!(result.operation_error.is_none());
@@ -90,7 +90,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         key: "Enter".into(),
     };
     let result = agent
-        .step(&browser, &page, &operations, request)
+        .step(&browser, &browser, &page, &operations, request)
         .await
         .unwrap();
     assert!(result
@@ -112,6 +112,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .clone();
     let result = agent
         .step(
+            &browser,
             &browser,
             &page,
             &operations,
@@ -193,6 +194,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     let result = agent
         .step(
             &browser,
+            &browser,
             &page,
             &operations,
             step(AgentAction::Click { target: old }),
@@ -208,6 +210,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     let other = browser.new_blank_page().await.unwrap();
     let result = agent
         .step(
+            &browser,
             &browser,
             &other,
             &operations,
@@ -231,6 +234,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     let result = agent
         .step(
             &browser,
+            &browser,
             &page,
             &operations,
             step(AgentAction::Click { target: current }),
@@ -246,7 +250,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     let mut request = step(AgentAction::Click { target });
     request.mode = AgentMode::Verify;
     let result = agent
-        .step(&browser, &page, &operations, request)
+        .step(&browser, &browser, &page, &operations, request)
         .await
         .unwrap();
     assert_eq!(
@@ -262,6 +266,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         .unwrap();
     let result = agent
         .step(
+            &browser,
             &browser,
             &page,
             &operations,
@@ -303,7 +308,7 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     operations.list(Default::default()).await.unwrap();
     let started = std::time::Instant::now();
     let result = agent
-        .step(&browser, &page, &operations, request)
+        .step(&browser, &browser, &page, &operations, request)
         .await
         .unwrap();
     assert!(started.elapsed() < std::time::Duration::from_millis(1000));
@@ -315,5 +320,139 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     assert_eq!(operation.outcome, ActionOutcome::OutcomeUnknown);
     assert!(operation.receipt.is_some());
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
+    browser.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn shadow_controls_are_observed_and_clicked_by_reference() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("window.hits=0;const host=document.createElement('div');document.body.append(host);host.attachShadow({mode:'open'}).innerHTML='<button>Shadow go</button>';host.addEventListener('click',()=>window.hits++);const closed=document.createElement('div');document.body.append(closed);closed.attachShadow({mode:'closed'}).innerHTML='<button>Closed go</button>'").discard().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let mut agent = AgentSession::default();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let target = view
+        .controls
+        .iter()
+        .find(|control| control.name == "Shadow go")
+        .unwrap()
+        .target
+        .clone();
+    assert!(view
+        .controls
+        .iter()
+        .any(|control| control.name == "Closed go"));
+    let mut request = step(AgentAction::Click { target });
+    request.mode = AgentMode::Explore;
+    let result = agent
+        .step(&browser, &browser, &page, &operations, request)
+        .await
+        .unwrap();
+    assert!(
+        result.operation_error.is_none(),
+        "{:?}",
+        result.operation_error
+    );
+    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
+    browser.close().await.unwrap();
+}
+
+struct CountingTabs<'a> {
+    browser: &'a Browser,
+    attached: std::sync::Mutex<Vec<String>>,
+}
+
+impl AttachTab for CountingTabs<'_> {
+    async fn attach_tab(&self, id: &str) -> anyhow::Result<eoka_server::eoka::Page> {
+        self.attached.lock().unwrap().push(id.to_owned());
+        Ok(self.browser.attach_page(id).await?)
+    }
+}
+
+async fn serve_pages() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let body = if request.starts_with("GET /opened") {
+                    "<title>Opened</title><button>Inside</button>"
+                } else {
+                    "<a href=/opened target=_blank>Open report</a>"
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    origin
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
+    let origin = serve_pages().await;
+    let browser = browser().await;
+    let page = browser.new_page(&format!("{origin}/")).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let mut agent = AgentSession::default();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let target = view
+        .controls
+        .iter()
+        .find(|control| control.name == "Open report")
+        .unwrap()
+        .target
+        .clone();
+    let mut request = step(AgentAction::Click { target });
+    request.expect = Some(
+        serde_json::from_value(serde_json::json!({"kind":"url","value":"/opened","contains":true}))
+            .unwrap(),
+    );
+    request.action_timeout_ms = 5000;
+    request.timeout_ms = 10000;
+    let tabs = CountingTabs {
+        browser: &browser,
+        attached: Default::default(),
+    };
+    let result = agent
+        .step(&browser, &tabs, &page, &operations, request)
+        .await
+        .unwrap();
+    assert_eq!(
+        result.operation.as_ref().unwrap().outcome,
+        ActionOutcome::VerifiedComplete,
+        "{:?}",
+        result.operation_error
+    );
+    let observation = result.observation.unwrap();
+    assert_ne!(observation.tab_id, page.target_id());
+    assert!(observation
+        .controls
+        .iter()
+        .any(|control| control.name == "Inside"));
+    assert_eq!(
+        *tabs.attached.lock().unwrap(),
+        vec![observation.tab_id.clone()]
+    );
     browser.close().await.unwrap();
 }

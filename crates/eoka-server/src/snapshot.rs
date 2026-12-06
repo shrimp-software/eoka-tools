@@ -153,6 +153,7 @@ struct Walker<'a> {
     nodes_by_id: HashMap<&'a str, &'a AXNode>,
     children_of: HashMap<&'a str, Vec<&'a str>>,
     include_all: bool,
+    text: bool,
     ref_counter: usize,
     refs: Vec<SnapshotRef>,
     output: String,
@@ -237,6 +238,9 @@ impl<'a> Walker<'a> {
             _ => None,
         };
 
+        if !self.text {
+            return;
+        }
         for _ in 0..depth {
             self.output.push_str("  ");
         }
@@ -253,18 +257,14 @@ impl<'a> Walker<'a> {
 }
 
 pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> {
-    let _ = page
-        .session()
-        .send::<_, serde_json::Value>("DOM.enable", &serde_json::json!({}))
-        .await;
-    let _ = page
-        .session()
-        .send::<_, serde_json::Value>(
-            "DOM.getDocument",
-            &serde_json::json!({"depth": -1, "pierce": true}),
-        )
-        .await;
+    collect(page, include_all, true).await
+}
 
+pub async fn refs(page: &Page) -> Result<Vec<SnapshotRef>> {
+    Ok(collect(page, false, false).await?.refs)
+}
+
+async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotResult> {
     let result: AXTreeResult = page
         .session()
         .send("Accessibility.getFullAXTree", &GetFullAXTreeParams {})
@@ -284,9 +284,10 @@ pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> 
         nodes_by_id,
         children_of,
         include_all,
+        text,
         ref_counter: 0,
         refs: Vec::new(),
-        output: String::with_capacity(4096),
+        output: String::with_capacity(if text { 4096 } else { 0 }),
     };
 
     for root in roots {
