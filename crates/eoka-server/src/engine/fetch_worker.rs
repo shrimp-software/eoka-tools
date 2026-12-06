@@ -106,6 +106,7 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(feature = "datadome")]
     pub(super) fn fetch_interception_healthy(&self) -> bool {
         self.intercept.is_empty()
             || (self.intercept.enabled
