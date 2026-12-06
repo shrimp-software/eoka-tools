@@ -3,7 +3,6 @@
     {"id": "sannysoft", "url": "https://bot.sannysoft.com/", "detector": "sannysoft"},
     {"id": "creepjs", "url": "https://abrahamjuliot.github.io/creepjs/", "detector": "creepjs", "settle_s": 25},
     {"id": "rebrowser", "url": "https://bot-detector.rebrowser.net/", "detector": "rebrowser"},
-    {"id": "areyouheadless", "url": "https://arh.antoinevastel.com/bots/areyouheadless", "detector": "areyouheadless"},
     {"id": "deviceandbrowserinfo", "url": "https://deviceandbrowserinfo.com/are_you_a_bot", "detector": "deviceandbrowserinfo"},
     {"id": "browserscan", "url": "https://www.browserscan.net/bot-detection", "detector": "browserscan", "settle_s": 20},
     {"id": "fingerprint-bot", "url": "https://fingerprint.com/products/bot-detection/", "detector": "fingerprint", "settle_s": 20}
@@ -32,7 +31,7 @@
     {"id": "stockx", "url": "https://stockx.com/sneakers", "vendor": "perimeterx"},
     {"id": "wayfair", "url": "https://www.wayfair.com/keyword.php?keyword=desk", "vendor": "perimeterx"},
     {"id": "ssense", "url": "https://www.ssense.com/en-us/men", "vendor": "perimeterx"},
-    {"id": "canadagoose", "url": "https://www.canadagoose.com/us/en/", "vendor": "kasada"},
+    {"id": "canadagoose", "url": "https://www.canadagoose.com/", "vendor": "kasada"},
     {"id": "hyatt", "url": "https://www.hyatt.com/", "vendor": "kasada"},
     {"id": "realestate-au", "url": "https://www.realestate.com.au/buy", "vendor": "kasada"},
     {"id": "whoscored", "url": "https://www.whoscored.com/", "vendor": "imperva"},
