@@ -118,8 +118,38 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
+## Only mail that arrives after a point
+
+`wait_for_message` returns the newest matching message, including one that was
+already in the mailbox. For OTP and verification flows, take a mark before the
+step that sends the email and wait for mail after it, so an older code that
+still matches is never used:
+
+```rust
+let mut client = ImapClient::connect(&config)?;
+let mark = client.mark()?;
+
+// ... submit the form that sends the email ...
+
+let msg = client.wait_for_message_after(&criteria, &options, mark)?;
+```
+
+The mark is the mailbox's next UID; only messages with a UID at or above it
+count. `AsyncImapClient` has the same `mark` and `wait_for_message_after`.
+
+## Timeouts
+
+`connect` gives up after `DEFAULT_IO_TIMEOUT` (30s) covering TCP connect, TLS,
+greeting, login and mailbox selection; `connect_with_timeout` sets a different
+limit, which also bounds each later IMAP exchange. A wait never blocks past its
+`WaitOptions::timeout`: socket reads and writes are limited to the time left,
+and a stalled server yields `Error::Timeout`. After a timeout or I/O failure the
+client refuses further commands; connect again.
+
 ## Notes
 
 - Use app passwords when IMAP access is required (Gmail/Outlook).
 - `SearchCriteria::mark_seen(true)` will set `\\Seen` after fetching.
-- Filtering by `since_minutes` is recommended to avoid picking older emails.
+- `since_minutes` is exact: the server's `SINCE` only narrows by date, and
+  messages whose IMAP internal date is older than the window are dropped
+  client-side.
