@@ -167,6 +167,8 @@ pub struct AgentControl {
     pub required: bool,
     pub invalid: bool,
     pub validation_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

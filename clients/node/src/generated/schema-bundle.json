@@ -853,7 +853,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -1475,6 +1475,12 @@
               },
               "focused": {
                 "type": "boolean"
+              },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "invalid": {
                 "type": "boolean"
@@ -2148,7 +2154,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -2516,6 +2522,12 @@
               },
               "focused": {
                 "type": "boolean"
+              },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "invalid": {
                 "type": "boolean"
@@ -8631,7 +8643,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -21948,7 +21960,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
               "type": "string"
             }
           ]
@@ -23193,7 +23205,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
               "type": "string"
             }
           ]
@@ -23436,6 +23448,12 @@
             },
             "focused": {
               "type": "boolean"
+            },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "invalid": {
               "type": "boolean"
@@ -23748,6 +23766,12 @@
             },
             "focused": {
               "type": "boolean"
+            },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "invalid": {
               "type": "boolean"
@@ -25792,7 +25816,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
           "type": "string"
         }
       ],
