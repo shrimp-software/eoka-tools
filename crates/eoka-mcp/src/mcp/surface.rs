@@ -194,8 +194,6 @@ fn without_identifiers(text: &str) -> String {
         if is_uuid(&window) {
             out.push_str("<uuid>");
             index += 36;
-            // An element ref is `@<observation>:<backend node id>`; Chrome numbers
-            // DOM nodes differently from run to run.
             let digits = characters[index..]
                 .iter()
                 .skip(1)

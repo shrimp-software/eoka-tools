@@ -3,7 +3,6 @@ use std::time::Duration;
 use eoka::{Page, Result};
 use url::Url;
 
-/// Longest wait for the page to finish loading before its frames are read.
 const LOAD_WAIT: Duration = Duration::from_secs(5);
 const LOAD_POLL: Duration = Duration::from_millis(50);
 
@@ -27,9 +26,6 @@ pub async fn detect(page: &Page) -> Result<Detection> {
     ))
 }
 
-/// A challenge iframe is part of the page load, but navigation returns once
-/// the top document is interactive: a nested challenge frame can still be
-/// blank then. Wait (bounded) until the document and its frames have loaded.
 async fn wait_for_load(page: &Page) {
     let deadline = tokio::time::Instant::now() + LOAD_WAIT;
     loop {
