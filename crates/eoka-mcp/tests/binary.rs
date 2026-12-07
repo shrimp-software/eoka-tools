@@ -78,6 +78,11 @@ fn eoka_mcp_answers_the_mcp_handshake_on_stdio() {
     assert!(tools.iter().any(|tool| tool["name"] == "navigate"));
 }
 
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helper: a broken server should fail the test"
+)]
 fn session(command: &mut Command, calls: &[serde_json::Value]) -> Vec<serde_json::Value> {
     let mut child = command
         .stdin(Stdio::piped())
@@ -116,6 +121,10 @@ fn session(command: &mut Command, calls: &[serde_json::Value]) -> Vec<serde_json
     replies
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper: a missing text should fail the test"
+)]
 fn refusal_text(reply: &serde_json::Value) -> String {
     assert_eq!(reply["result"]["isError"], true, "{reply}");
     reply["result"]["content"][0]["text"]
