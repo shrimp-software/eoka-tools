@@ -25,7 +25,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
     const first = await page.observe();
     const field = first.controls.find(control => control.name === 'Name').target;
     const link = first.controls.find(control => control.name === 'Continue').target;
-    const filled = await page.step({ kind: 'fill', target: field, text: 'aé😀' });
+    const filled = await page.step({ kind: 'fill', target: field, value: 'aé😀' });
     assert.equal(filled.status, 'verified_complete');
     assert.equal(await page.evaluate('()=>window.events'), 3);
     await page.pressKey('Tab', { actionOptions: { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } } });

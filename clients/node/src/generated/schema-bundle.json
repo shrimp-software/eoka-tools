@@ -1836,14 +1836,14 @@
                   "target": {
                     "type": "string"
                   },
-                  "text": {
+                  "value": {
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "target",
-                  "text"
+                  "value"
                 ],
                 "type": "object"
               },
@@ -9644,10 +9644,6 @@
             "description": "Target input. Supports scoped refs from view, text:Email, label:Email, placeholder:Enter code, role:textbox:Email, css:input.search, id:email-field, or plain text search.",
             "type": "string"
           },
-          "text": {
-            "description": "Text to type into the element.",
-            "type": "string"
-          },
           "timeout_ms": {
             "format": "uint64",
             "maximum": 9007199254740991,
@@ -9656,11 +9652,15 @@
               "integer",
               "null"
             ]
+          },
+          "value": {
+            "description": "Value to enter into the element (`text` is accepted too).",
+            "type": "string"
           }
         },
         "required": [
           "target",
-          "text",
+          "value",
           "pageId"
         ],
         "title": "FillArgs",
@@ -25988,14 +25988,14 @@
             "target": {
               "type": "string"
             },
-            "text": {
+            "value": {
               "type": "string"
             }
           },
           "required": [
             "kind",
             "target",
-            "text"
+            "value"
           ],
           "type": "object"
         },

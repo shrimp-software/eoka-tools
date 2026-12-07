@@ -292,13 +292,17 @@ impl Route {
             .unwrap_or(self.operation.description)
     }
 
+    fn renamed(&self, key: &str) -> bool {
+        eoka_protocol::renamed_argument(self.operation, key)
+    }
+
     pub(super) fn unknown_argument(&self, given: &Value) -> Option<String> {
         let schema = self.schema();
         let known = schema["properties"].as_object()?;
         given
             .as_object()?
             .keys()
-            .find(|key| !known.contains_key(*key))
+            .find(|key| !known.contains_key(*key) && !self.renamed(key))
             .map(|key| {
                 let mut accepted: Vec<&str> = known.keys().map(String::as_str).collect();
                 accepted.sort_unstable();
@@ -412,6 +416,12 @@ mod tests {
         assert!(load_state
             .unknown_argument(&serde_json::json!({"path": "state.json", "no_navigate": true}))
             .is_none());
+        let fill = route("fill").unwrap();
+        for value in ["value", "text"] {
+            assert!(fill
+                .unknown_argument(&serde_json::json!({"target": "Name", value: "Ada"}))
+                .is_none());
+        }
         let wait = route("wait_for_text").unwrap();
         assert!(wait
             .unknown_argument(&serde_json::json!({"text": "x", "timeout_ms": 1}))

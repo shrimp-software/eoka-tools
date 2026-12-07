@@ -201,7 +201,10 @@ pub fn catalog_request(
         .ok_or_else(|| ServerError::invalid_params("missing string field `pageId`"))?;
     let schema = crate::input_schema_for_operation(operation);
     if let (Some(known), Some(given)) = (schema["properties"].as_object(), input.as_object()) {
-        if let Some(unknown) = given.keys().find(|key| !known.contains_key(*key)) {
+        if let Some(unknown) = given
+            .keys()
+            .find(|key| !known.contains_key(*key) && !crate::renamed_argument(operation, key))
+        {
             return Err(ServerError::invalid_params(format!(
                 "unknown field `{unknown}` for {}",
                 operation.path

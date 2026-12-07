@@ -122,7 +122,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
             step(AgentAction::Fill {
                 input_mode: Default::default(),
                 target,
-                text: "Ada".into(),
+                value: "Ada".into(),
             }),
         )
         .await
@@ -559,7 +559,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             step(AgentAction::Fill {
                 input_mode: Default::default(),
                 target: "Card number".into(),
-                text: "4242".into(),
+                value: "4242".into(),
             }),
         )
         .await

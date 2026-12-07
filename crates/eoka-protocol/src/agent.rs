@@ -106,7 +106,8 @@ pub enum AgentAction {
     },
     Fill {
         target: String,
-        text: String,
+        #[serde(alias = "text")]
+        value: String,
         #[serde(default)]
         input_mode: InputMode,
     },

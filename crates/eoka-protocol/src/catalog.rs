@@ -164,6 +164,14 @@ pub fn request_from_operation_path(
     request_from_cmd(operation.cmd, input)
 }
 
+pub const RENAMED_ARGUMENTS: &[(&str, &str)] = &[("fill", "text")];
+
+pub fn renamed_argument(operation: &OperationSpec, key: &str) -> bool {
+    RENAMED_ARGUMENTS
+        .iter()
+        .any(|(cmd, old)| *cmd == operation.cmd && *old == key)
+}
+
 pub fn input_schema_for_operation(operation: &OperationSpec) -> serde_json::Value {
     input_schema_for_cmd(operation.cmd)
 }

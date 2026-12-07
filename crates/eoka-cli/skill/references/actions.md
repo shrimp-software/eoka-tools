@@ -25,7 +25,7 @@ eoka --agent --session work view
 eoka --agent --session work step '{"operation_id":"29002b83-2093-481b-a4f2-df5c8874a26f","action":{"kind":"click","target":"SAVE_TARGET_FROM_VIEW"},"expect":{"kind":"text","target":"css:#status","value":"Saved"}}'
 ```
 
-Fill verifies the value, not application acceptance. `step` fill/type use `text`;
+Fill verifies the value, not application acceptance. `step` fill takes `value` (like `action`) and type takes `text`;
 `input_mode: "bulk"` opts into one native insertion instead of per-character input.
 Focus changes or target replacement stop sequential input; already-sent characters
 can leave an uncertain partial action. `step` also supports `focus` when needed.
@@ -58,8 +58,8 @@ dispatch, including in a focused frame.
 `eoka action` (`actions.perform`) accepts every kind below. `step` accepts the
 subset marked *step*. Kinds marked *expect* are rejected without an expectation,
 because dispatch alone proves nothing about their result. The fields are those of
-`action`; `step` names two of them differently: `fill` takes `text` and `select`
-takes a single `value`.
+`action`; `step` names one of them differently: `select` takes a single `value`.
+(`fill` also still accepts `text`.)
 
 | Kind | Fields | Notes |
 | --- | --- | --- |

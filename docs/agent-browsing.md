@@ -48,7 +48,7 @@ of leaving a running operation. Pass `action_timeout_ms` larger than
 action keeps running.
 
 Actions are `click`, `fill`, `type`, `focus`, `select`, `hover`, `scroll_into_view`,
-`press_key`, `navigate`, `back`, and `forward`. Fill/type use `text`, select uses
+`press_key`, `navigate`, `back`, and `forward`. Fill uses `value` (`text` is still accepted), type uses `text`, select uses
 `value`, press_key uses `key`, and navigate uses `url`. Tabs, viewport scrolling,
 screenshots and downloads retain their existing tools. Compact references also
 work with CLI/MCP download triggers after observing the page.

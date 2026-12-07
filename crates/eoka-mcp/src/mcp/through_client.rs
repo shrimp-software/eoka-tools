@@ -58,7 +58,7 @@ async fn actions_work_without_ids_and_find_fields_by_label() {
     )
     .await;
 
-    let fill = data(&done(&client, "fill", json!({"target": "Name", "text": "Ada"})).await);
+    let fill = data(&done(&client, "fill", json!({"target": "Name", "value": "Ada"})).await);
     assert_eq!(fill["outcome"], "verified_complete", "{fill}");
     assert!(uuid::Uuid::parse_str(fill["id"].as_str().unwrap()).is_ok());
     assert_eq!(
