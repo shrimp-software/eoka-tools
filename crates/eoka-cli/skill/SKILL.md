@@ -110,7 +110,8 @@ eoka --agent --session work script show
 
 The session records only verified navigations and verified actions; `eval`,
 coordinate input and unverified steps are never saved. View references are saved
-as `role:<role>:<name>` locators, and filled or typed text as required
+as `role:<role>:<name>` locators (inside an iframe too: the step keeps the
+iframe's URL and replay finds it again), and filled or typed text as required
 `--param` values, so passwords stay out of the file unless you pass
 `--inline-values`. `save` refuses steps it cannot replay and names them; act on
 them again with a live target and save again. `--from-step N` saves from a later

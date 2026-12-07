@@ -2,7 +2,8 @@ mod config;
 mod runner;
 
 pub use config::{
-    Action, BrowserConfig, Config, ParamDef, Params, SuccessCondition, Target, TargetUrl,
+    Action, BrowserConfig, Config, ParamDef, Params, PerformAction, SuccessCondition, Target,
+    TargetUrl,
 };
 pub use runner::{RunResult, Runner};
 

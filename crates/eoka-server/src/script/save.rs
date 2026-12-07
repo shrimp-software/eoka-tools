@@ -1,12 +1,13 @@
 use serde_json::{json, Value};
 use serde_yaml::{Mapping, Value as Yaml};
 
-use eoka_protocol::{ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
+use eoka_protocol::{ScriptFrame, ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
 
 use super::locator;
 use crate::engine::blockers::Remedies;
 
 pub const DEFAULT_NAME: &str = "Recorded flow";
+const LEADING_KEYS: &[&str] = &["kind", "frame", "query", "url"];
 
 struct Param {
     name: String,
@@ -101,10 +102,14 @@ fn yaml(value: &Value) -> Yaml {
     match value {
         Value::Object(map) => {
             let mut mapping = Mapping::new();
-            let ordered = map
-                .iter()
-                .filter(|(key, _)| *key == "kind")
-                .chain(map.iter().filter(|(key, _)| *key != "kind"));
+            let rank = |key: &str| {
+                LEADING_KEYS
+                    .iter()
+                    .position(|leading| *leading == key)
+                    .unwrap_or(LEADING_KEYS.len())
+            };
+            let mut ordered: Vec<_> = map.iter().collect();
+            ordered.sort_by_key(|(key, _)| rank(key));
             for (key, child) in ordered {
                 mapping.insert(key.clone().into(), yaml(child));
             }
@@ -115,7 +120,13 @@ fn yaml(value: &Value) -> Yaml {
     }
 }
 
-fn perform(mut action: Value, mut options: Value, params: &mut Params, inline: bool) -> Value {
+fn perform(
+    mut action: Value,
+    mut options: Value,
+    frame: Option<&ScriptFrame>,
+    params: &mut Params,
+    inline: bool,
+) -> Value {
     if let Some(key) = super::trace::typed_key(&action).filter(|_| !inline) {
         if let Some(literal) = action[key].as_str().map(str::to_owned) {
             let target = action.get("target").cloned().unwrap_or_default();
@@ -135,6 +146,9 @@ fn perform(mut action: Value, mut options: Value, params: &mut Params, inline: b
     tidy(&mut action);
     tidy(&mut options);
     let mut perform = json!({ "action": action });
+    if let Some(frame) = frame {
+        perform["frame"] = serde_json::to_value(frame).unwrap_or_default();
+    }
     if options
         .as_object()
         .is_some_and(|options| !options.is_empty())
@@ -212,9 +226,11 @@ pub fn build(
             ScriptStepKind::Perform {
                 action,
                 options: step_options,
+                frame,
             } => perform(
                 action.clone(),
                 step_options.clone(),
+                frame.as_ref(),
                 &mut params,
                 options.inline_values,
             ),

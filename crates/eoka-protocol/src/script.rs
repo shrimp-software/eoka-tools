@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentObservation, ErrorDetail, OperationStatus};
+use crate::{AgentObservation, ErrorDetail, FrameSummary, OperationStatus};
 
 pub const SCRIPT_MAX_STEPS: usize = 500;
+pub const SCRIPT_FRAME_MARKER: &str = "@frame";
 pub const SCRIPT_RUN_MAX_TIMEOUT_MS: u64 = 3_600_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -95,7 +96,176 @@ pub enum ScriptStepKind {
         action: serde_json::Value,
         #[serde(default)]
         options: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame: Option<ScriptFrame>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Stable address of the iframe a step acts in. Locators in the step that name frame_id \"@frame\" run in the first frame, in page order, whose URL without query or fragment equals url and whose name equals name; index picks a later match."
+)]
+pub struct ScriptFrame {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Frame URL without query or fragment, matched exactly.")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The iframe's name attribute, matched exactly.")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Zero-based position among the frames that match url and name.")]
+    pub index: Option<usize>,
+}
+
+pub fn frame_url(url: &str) -> Option<String> {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    let stable = &url[..end];
+    let scheme = stable
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase());
+    match scheme.as_deref() {
+        Some("http" | "https" | "file") => Some(stable.to_owned()),
+        Some("about") if stable != "about:blank" => Some(stable.to_owned()),
+        _ => None,
+    }
+}
+
+impl ScriptFrame {
+    pub fn of(frame_id: &str, frames: &[FrameSummary]) -> Option<Self> {
+        let children = frames.get(1..).unwrap_or_default();
+        let frame = children.iter().find(|frame| frame.id == frame_id)?;
+        let name = frame.name.clone().filter(|name| !name.is_empty());
+        let mut address = Self {
+            url: frame_url(&frame.url),
+            name: None,
+            index: None,
+        };
+        if address.url.is_none() {
+            address.name = Some(name.clone()?);
+        } else if address.matching(children).len() > 1 {
+            let named = Self {
+                name: name.clone(),
+                ..address.clone()
+            };
+            if name.is_some() && named.matching(children).len() == 1 {
+                address = named;
+            }
+        }
+        let matching = address.matching(children);
+        if matching.len() > 1 {
+            address.index = matching.iter().position(|peer| peer.id == frame_id);
+        }
+        Some(address)
+    }
+
+    fn matches(&self, frame: &FrameSummary) -> bool {
+        self.url
+            .as_ref()
+            .is_none_or(|url| frame_url(&frame.url).as_ref() == Some(url))
+            && self
+                .name
+                .as_ref()
+                .is_none_or(|name| frame.name.as_ref() == Some(name))
+    }
+
+    fn matching<'a>(&self, frames: &'a [FrameSummary]) -> Vec<&'a FrameSummary> {
+        frames.iter().filter(|frame| self.matches(frame)).collect()
+    }
+
+    pub fn find<'a>(&self, frames: &'a [FrameSummary]) -> Option<&'a FrameSummary> {
+        if self.url.is_none() && self.name.is_none() {
+            return None;
+        }
+        self.matching(frames.get(1..).unwrap_or_default())
+            .get(self.index.unwrap_or(0))
+            .copied()
+    }
+
+    pub fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(url) = &self.url {
+            parts.push(format!("url {url}"));
+        }
+        if let Some(name) = &self.name {
+            parts.push(format!("name {name:?}"));
+        }
+        if let Some(index) = self.index {
+            parts.push(format!("match {}", index + 1));
+        }
+        format!("iframe ({})", parts.join(", "))
+    }
+}
+
+pub fn script_frame_ids(value: &serde_json::Value, ids: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.contains_key("query") {
+                if let Some(id) = map.get("frame_id").and_then(serde_json::Value::as_str) {
+                    if !ids.iter().any(|seen| seen == id) {
+                        ids.push(id.to_owned());
+                    }
+                }
+            }
+            map.values().for_each(|child| script_frame_ids(child, ids));
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().for_each(|item| script_frame_ids(item, ids))
+        }
+        _ => {}
+    }
+}
+
+pub fn rebind_script_frame(value: &mut serde_json::Value, from: &str, to: Option<&str>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.contains_key("query") {
+                if let Some(frame) = map.get_mut("frame_id") {
+                    if frame.as_str() == Some(from) {
+                        *frame = to.map_or(serde_json::Value::Null, |to| {
+                            serde_json::Value::String(to.to_owned())
+                        });
+                    }
+                }
+            }
+            map.values_mut()
+                .for_each(|child| rebind_script_frame(child, from, to));
+        }
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| rebind_script_frame(item, from, to)),
+        _ => {}
+    }
+}
+
+pub fn check_script_frame(
+    request: &crate::ActionPerformArgs,
+    frame: Option<&ScriptFrame>,
+) -> Result<(), String> {
+    let mut ids = Vec::new();
+    script_frame_ids(&serde_json::to_value(request).unwrap_or_default(), &mut ids);
+    let marked = ids.iter().any(|id| id == SCRIPT_FRAME_MARKER);
+    match frame {
+        Some(frame) if frame.url.is_none() && frame.name.is_none() => {
+            Err("frame needs a url or a name".into())
+        }
+        Some(_) if !marked => Err(format!(
+            "frame is set, but no locator names frame_id: \"{SCRIPT_FRAME_MARKER}\"; add it to each target inside the iframe"
+        )),
+        None if marked => Err(format!(
+            "a locator names frame_id: \"{SCRIPT_FRAME_MARKER}\", but the step has no frame address; add frame: {{ url: <iframe URL> }}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub fn bind_script_frame(
+    request: crate::ActionPerformArgs,
+    frame_id: &str,
+) -> Result<crate::ActionPerformArgs, String> {
+    let mut value = serde_json::to_value(&request).map_err(|error| error.to_string())?;
+    rebind_script_frame(&mut value, SCRIPT_FRAME_MARKER, Some(frame_id));
+    serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -148,6 +318,9 @@ pub struct ScriptStepSummary {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The iframe the step acts in, as its saved address describes it.")]
+    pub frame: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

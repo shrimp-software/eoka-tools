@@ -39,6 +39,7 @@ type ScriptStepSummary struct {
 	Locator *string `json:"locator"`
 	URL     *string `json:"url"`
 	Detail  *string `json:"detail"`
+	Frame   *string `json:"frame"`
 }
 
 type ScriptFailedStep struct {
@@ -69,7 +70,14 @@ type ScriptTraceStep struct {
 	URL      string         `json:"url"`
 	Action   map[string]any `json:"action"`
 	Options  map[string]any `json:"options"`
+	Frame    *ScriptFrame   `json:"frame"`
 	Unstable *string        `json:"unstable"`
+}
+
+type ScriptFrame struct {
+	URL   *string `json:"url"`
+	Name  *string `json:"name"`
+	Index *int    `json:"index"`
 }
 
 type ScriptTrace struct {

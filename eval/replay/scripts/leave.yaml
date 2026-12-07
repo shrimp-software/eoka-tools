@@ -1,0 +1,34 @@
+# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.
+name: leave
+params:
+  base:
+    required: true
+    description: Fixture origin and run prefix, such as http://127.0.0.1:PORT/RUN
+  note:
+    required: true
+    description: Text entered into role:textbox:Note
+target:
+  url: ${base}/leave
+actions:
+- perform:
+    action:
+      kind: fill
+      target:
+        query:
+          kind: role
+          name: Note
+          role: textbox
+      value: ${note}
+- perform:
+    action:
+      kind: click
+      target:
+        query:
+          kind: role
+          name: Summary
+          role: link
+    options:
+      expect:
+        kind: url
+        contains: true
+        value: /leave/summary

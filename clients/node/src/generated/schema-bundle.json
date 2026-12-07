@@ -21055,6 +21055,13 @@
                   }
                 ]
               },
+              "frame": {
+                "description": "The iframe the step acts in, as its saved address describes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "index": {
                 "format": "uint",
                 "maximum": 9007199254740991,
@@ -21099,6 +21106,13 @@
                 "type": "string"
               },
               "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "frame": {
+                "description": "The iframe the step acts in, as its saved address describes it.",
                 "type": [
                   "string",
                   "null"
@@ -21315,6 +21329,37 @@
       },
       "result": {
         "$defs": {
+          "ScriptFrame": {
+            "additionalProperties": false,
+            "description": "Stable address of the iframe a step acts in. Locators in the step that name frame_id \"@frame\" run in the first frame, in page order, whose URL without query or fragment equals url and whose name equals name; index picks a later match.",
+            "properties": {
+              "index": {
+                "description": "Zero-based position among the frames that match url and name.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The iframe's name attribute, matched exactly.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "description": "Frame URL without query or fragment, matched exactly.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ScriptTraceStep": {
             "oneOf": [
               {
@@ -21336,6 +21381,16 @@
               {
                 "properties": {
                   "action": true,
+                  "frame": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ScriptFrame"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "options": {
                     "default": null
                   },
