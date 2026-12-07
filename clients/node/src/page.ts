@@ -100,6 +100,13 @@ function solveDeadline(value: number, name: string): number {
   return value;
 }
 
+function withFillValue(action: AgentAction): AgentAction {
+  const fields = action as unknown as Record<string, unknown>;
+  if (fields.kind !== 'fill' || fields.value !== undefined || fields.text === undefined) return action;
+  const { text, ...rest } = fields;
+  return { ...rest, value: text } as unknown as AgentAction;
+}
+
 function locator(target: LocatorInput): LocatorSpec {
   return typeof target === 'string' ? { query: { kind: 'css', selector: target } } : target;
 }
@@ -496,7 +503,7 @@ export class Page implements InvokeClient {
   async step(action: AgentAction, options: AgentStepOptions = {}): Promise<AgentStepResult> {
     const { operationId = randomUUID(), observationTimeoutMs, maxControls, actionTimeoutMs, expect, mode, destination, ...localOptions } = options;
     try {
-      const params: MethodParams['agent.step'] = { pageId: this.id, action, operation_id: operationId };
+      const params: MethodParams['agent.step'] = { pageId: this.id, action: withFillValue(action), operation_id: operationId };
       if (expect !== undefined) params.expect = expect;
       if (mode !== undefined) params.mode = mode;
       if (destination !== undefined) params.destination = destination;
