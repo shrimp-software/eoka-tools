@@ -90,7 +90,8 @@ fn har_headers(headers: &Map<String, Value>) -> Vec<Value> {
 }
 
 fn request_cookies(entry: &NetworkEntry) -> Vec<Value> {
-    header_value(&entry.request_headers, "cookie").map_or_default(parse_cookie_header)
+    header_value(&entry.request_headers, "cookie")
+        .map_or_else(Default::default, parse_cookie_header)
 }
 
 fn response_cookies(entry: &NetworkEntry) -> Vec<Value> {
@@ -179,11 +180,13 @@ fn timing_span(timing: &Map<String, Value>, start: &str, end: &str) -> f64 {
 }
 
 fn har_query(url: &str) -> Vec<Value> {
-    url::Url::parse(url).ok().map_or_default(|url| {
-        url.query_pairs()
-            .map(|(name, value)| json!({ "name": name, "value": value }))
-            .collect()
-    })
+    url::Url::parse(url)
+        .ok()
+        .map_or_else(Default::default, |url| {
+            url.query_pairs()
+                .map(|(name, value)| json!({ "name": name, "value": value }))
+                .collect()
+        })
 }
 
 fn har_post_data(entry: &NetworkEntry) -> Value {

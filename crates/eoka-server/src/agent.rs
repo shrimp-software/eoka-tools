@@ -276,7 +276,7 @@ impl AgentSession {
                     || uuid::Uuid::new_v4().to_string(),
                     |view| view.namespace.clone(),
                 ),
-                previous.map_or_default(|view| view.frames.clone()),
+                previous.map_or_else(Default::default, |view| view.frames.clone()),
             )
         };
         let mut targets = HashMap::new();

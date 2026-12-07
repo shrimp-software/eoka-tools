@@ -9,8 +9,10 @@ newline-delimited JSON on stdin/stdout, per the contract in
 ## Install
 
 ```
-go get github.com/shrimp-software/eoka-tools/clients/go
+go get github.com/shrimp-software/eoka-tools/clients/go@latest
 ```
+
+Each eoka-tools release tags the client as `clients/go/vX.Y.Z`, so `@vX.Y.Z` pins a release.
 
 Import it as `eoka`:
 

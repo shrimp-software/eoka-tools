@@ -132,7 +132,7 @@ fn failure_text(data: &Value) -> String {
         .as_str()
         .or(failed["url"].as_str())
         .or(failed["detail"].as_str())
-        .map_or_default(|target| format!(" {target}"));
+        .map_or_else(Default::default, |target| format!(" {target}"));
     let _ = writeln!(
         text,
         "Step {} of {} failed: {}{target}{}",
@@ -141,7 +141,7 @@ fn failure_text(data: &Value) -> String {
         failed["action"].as_str().unwrap_or_default(),
         failed["frame"]
             .as_str()
-            .map_or_default(|frame| format!(" in {frame}"))
+            .map_or_else(Default::default, |frame| format!(" in {frame}"))
     );
     if let Some(error) = failed["error"].as_object() {
         let _ = writeln!(
@@ -177,7 +177,7 @@ fn failure_text(data: &Value) -> String {
                     .as_str()
                     .or(step["url"].as_str())
                     .or(step["detail"].as_str())
-                    .map_or_default(|target| format!(" {target}"))
+                    .map_or_else(Default::default, |target| format!(" {target}"))
             );
         }
     }

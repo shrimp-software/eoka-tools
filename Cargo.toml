@@ -5,6 +5,8 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.28.16"
 edition = "2021"
+# Lowest Rust the workspace builds on; CI checks it (job "MSRV").
+rust-version = "1.94"
 license = "MIT"
 repository = "https://github.com/shrimp-software/eoka-tools"
 authors = ["cbxss"]

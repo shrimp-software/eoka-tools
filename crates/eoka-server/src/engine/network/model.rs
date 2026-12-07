@@ -438,7 +438,7 @@ pub(super) fn entry_key(session_id: &str, request_id: &str) -> String {
 pub(super) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or_default(|duration| duration.as_secs())
+        .map_or_else(|_| Default::default(), |duration| duration.as_secs())
 }
 
 fn remove_index_id<K>(index: &mut HashMap<K, BTreeSet<u64>>, key: &K, id: u64)
