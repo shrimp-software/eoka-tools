@@ -8,9 +8,9 @@ use eoka_protocol::{
 };
 use network::network_action_to_request;
 
-const STEP_SHAPES: &str = r##"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
+const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
 expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":"css:#id"}, {"kind":"text","target":"css:#id","value":"Saved"}, {"kind":"value","target":"css:#id","value":"x"}.
-fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."##;
+fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
 
 pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
     eprintln!("{message}");

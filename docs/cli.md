@@ -2,6 +2,11 @@
 
 Feature notes for the `eoka` CLI. Run `eoka <command> --help` for every flag.
 
+Plain output is for people: an action prints one line such as
+`click: verified_complete (42 ms)`, and `view` prints the title, headings and
+one line per control (`TARGET role "name" [flags]`). Programs and agents pass
+`--agent` (or `--json`) for the full JSON record.
+
 ## Install, update and the agent skill
 
 Install the latest released `eoka` and `eoka-mcp` binaries without a Rust
