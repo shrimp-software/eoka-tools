@@ -49,6 +49,24 @@ eoka --session demo view
 eoka --session demo step '{"action":{"kind":"hover","target":"REFERENCE_FROM_VIEW"}}'
 ```
 
+An agent can save what it just did and replay it later without a model. The
+session daemon records verified navigations and actions (never `eval`,
+coordinates or unverified steps); `script save` writes them as eoka-runner YAML,
+with view references turned into `role:<role>:<name>` locators and typed text
+turned into required `${params}`. `script run` replays the file in the current
+session and stops at the first step that fails, reporting the step, its error,
+the steps not run and a fresh view so the agent can finish by hand and save again:
+
+```sh
+eoka --session demo script save login.yaml --name "Log in"
+eoka --session demo script run login.yaml --param email=ada@example.com --param password="$PASSWORD"
+eoka --session demo script show
+```
+
+`--inline-values` writes typed text, passwords included, into the file instead
+of params; `--from-step N` starts the script at a later recorded step;
+`script clear` forgets the recording.
+
 **MCP**, with `eoka-mcp` installed by the same script:
 
 ```sh

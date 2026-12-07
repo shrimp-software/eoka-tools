@@ -82,7 +82,9 @@ operation IDs. `server.shutdown` and stdin EOF request bounded cleanup, not
 rollback of browser actions. Inspect the durable outcome after interruption;
 never start a replacement action merely because the sidecar connection ended.
 
-Runner YAML accepts `perform` with the same request shape. Existing click,
+Runner YAML accepts `perform` with the same request shape; without
+`operation_id` each run generates a fresh one, which is how `eoka script save`
+writes its steps. Existing click,
 fill, type, select, key and navigation steps use the operation manager; click,
 type and key steps require `expect`. Optional `operation_id` and `timeout_ms`
 fields apply to action steps. Generated IDs are logged. `try_click_any` assigns

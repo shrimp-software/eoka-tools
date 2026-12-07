@@ -28,7 +28,9 @@ eoka = { workspace = true }
 tack-core = { workspace = true, optional = true }
 tack-runtime-quickjs = { workspace = true, optional = true }
 clap = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+serde_yaml = "0.9"
 tokio = { workspace = true }
 libc = "0.2"
 anyhow = { workspace = true }
@@ -38,6 +40,7 @@ flate2 = "1"
 tar = "0.4"
 
 [dev-dependencies]
+eoka-runner = { path = "../eoka-runner" }
 tempfile = "3"
 shlex = "2.0"
 eoka-solvers = { workspace = true, features = ["test-fixtures"] }

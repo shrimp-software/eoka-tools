@@ -250,6 +250,14 @@ pub enum Command {
         long_about = "Wait for time, text, URL, selector, or load state.\n\nA condition wait returns by --timeout (default 10000 ms). It keeps waiting through a navigation that has not answered yet and reports navigation_pending if that is why it timed out."
     )]
     Wait(eoka_protocol::WaitArgs),
+    #[command(
+        about = "Save verified steps as a replayable script, or replay one",
+        long_about = "Save verified steps as a replayable script, or replay one.\n\nThe session daemon keeps the last 500 verified steps in memory. `script save` writes them as eoka-runner YAML; `script run` replays a script in this session with no model calls and stops at the first step that fails, reporting where to continue by hand."
+    )]
+    Script {
+        #[command(subcommand)]
+        action: ScriptAction,
+    },
     #[command(about = "Execute multiple commands in sequence")]
     Batch {
         #[arg(help = "JSON array of {\"cmd\": ..., \"args\": {...}} objects")]

@@ -136,6 +136,42 @@ successful no-op. Blocks, bans, failed clearance and errors exit nonzero. No
 session is launched/restarted and no preceding application action is replayed.
 See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
+## Save and replay
+
+The session daemon keeps the last 500 verified steps of the session in memory:
+`open` navigations and actions sent through `step`, `action`, `click`, `fill`,
+`select`, `hover`, `key`, `dblclick`, `back`, `forward` and `reload` whose
+outcome is `verified_complete`. Raw JavaScript, coordinate and held input, and
+failed or uncertain steps are never recorded. `script show` prints the
+recording with typed text redacted; `script clear` forgets it.
+
+`script save FILE` writes the recording as eoka-runner YAML: `target.url` is the
+first URL, and every later step is a `goto` or a `perform` without an
+`operation_id`, so each run uses fresh IDs. Targets are made replayable:
+
+- A reference from `view` becomes `role:<role>:<name>` from that view, with a
+  match index when the name is shared.
+- `fill`/`select` text targets that the daemon resolved by field name become the
+  matching field's role and name, or `label:<text>`.
+- Live targets (`label:`, `role:`, `placeholder:`, `css:`, `text:`) are kept.
+
+A step whose target cannot be replayed (an unknown reference, an unnamed control
+among several, a frame ID) is listed and refused; `--allow-unstable` saves it
+anyway. Filled and typed text becomes a required param named after the field
+(`${email}`), also where an expectation repeats it; `--inline-values` writes the
+text instead, and the file is then created owner-only. `--from-step N` starts at
+a later step, taking the page it ran on as `target.url`.
+
+`script run FILE --param NAME=VALUE` checks the whole file first: every required
+param must be given, and only `goto` and `perform` steps are replayed (other
+runner actions say to use eoka-runner). It clears the recording, opens
+`target.url` and performs each step with a fresh operation ID and its recorded
+expectation. At the first step that is not verified it stops and reports
+`failed_step` (index, action, locator, operation ID, status, error and the
+operation record), `completed`, the `remaining` steps and a fresh `view`
+observation; the exit code is the failed step's (1 not dispatched, 4 outcome
+unknown). Continue by hand from that step and `script save` again.
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:

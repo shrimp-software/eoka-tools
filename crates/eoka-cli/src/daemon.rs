@@ -111,6 +111,13 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                 )
                 .await;
                 watchdog.abort();
+                if board.record(&req, &resp) {
+                    if let Some(page) = handler.current_page() {
+                        if let Ok(Ok(url)) = tokio::time::timeout(Duration::from_millis(500), page.url()).await {
+                            board.landed(url);
+                        }
+                    }
+                }
                 board.finished(handler.current_page());
                 last_activity = Instant::now();
                 if let Err(e) = writer.send(&resp).await {

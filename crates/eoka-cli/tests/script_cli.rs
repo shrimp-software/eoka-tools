@@ -1,0 +1,129 @@
+mod support;
+
+use serde_json::{json, Value};
+use support::{Reply, Session, Site};
+
+const LOGIN: &str = r#"<html><head><title>Login</title></head><body>
+<form onsubmit="return false">
+  <label for=email>Email</label><input id=email type=email>
+  <label for=password>Password</label><input id=password type=password>
+  <button type=button onclick="location.href='/account?user='+encodeURIComponent(document.querySelector('#email').value)">Sign in</button>
+</form>
+</body></html>"#;
+
+const ACCOUNT: &str =
+    r#"<html><head><title>Account</title></head><body><h1>Welcome</h1></body></html>"#;
+
+fn route(path: &str) -> Option<Reply> {
+    if path == "/login" {
+        Reply::html(LOGIN)
+    } else if path.starts_with("/account") {
+        Reply::html(ACCOUNT)
+    } else {
+        Reply::not_found()
+    }
+}
+
+fn target(view: &Value, name: &str) -> String {
+    view["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|control| control["name"] == name)
+        .unwrap_or_else(|| panic!("no control named {name}: {view}"))["target"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+#[ignore = "requires Chrome; records a flow and replays it in the same session"]
+fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
+    let session = Session::agent("script-cli");
+    let site = Site::start(route);
+    let login = site.url("/login");
+    let script = session.directory.path().join("login.yaml");
+    let script_arg = script.to_string_lossy().into_owned();
+
+    session.run(&["open", &login]);
+    let view = session.run(&["view"]);
+    session.run(&["fill", &target(&view, "Email"), "ada@example.com"]);
+    session.run(&["fill", "label:Password", "hunter2-secret"]);
+    session.run(&["eval", "document.title"]);
+    let expect = json!({"kind": "url", "value": "/account", "contains": true}).to_string();
+    session.run(&["--expect", &expect, "click", &target(&view, "Sign in")]);
+
+    let shown = session.run(&["script", "show"]);
+    let steps = shown["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 4, "{shown}");
+    assert_eq!(steps[1]["action"]["value"], "<15 characters>");
+    assert!(!shown.to_string().contains("hunter2"));
+
+    let saved = session.run(&["script", "save", &script_arg, "--name", "Login"]);
+    assert_eq!(saved["params"], json!(["email", "password"]));
+    let yaml = std::fs::read_to_string(&script).unwrap();
+    assert!(!yaml.contains("hunter2"), "{yaml}");
+    assert!(yaml.contains("name: Sign in"), "{yaml}");
+    assert!(yaml.contains("role: textbox"), "{yaml}");
+    eoka_runner::Config::parse_with_params(
+        &yaml,
+        &eoka_runner::Params::new()
+            .set("email", "x")
+            .set("password", "y"),
+    )
+    .unwrap();
+
+    session.run(&["open", "about:blank"]);
+    let replayed = session.run(&[
+        "script",
+        "run",
+        &script_arg,
+        "--param",
+        "email=grace@example.com",
+        "--param",
+        "password=pw",
+    ]);
+    assert_eq!(replayed["completed"], 4, "{replayed}");
+    let info = session.run(&["info"]);
+    assert!(
+        info["url"]
+            .as_str()
+            .unwrap()
+            .contains("/account?user=grace%40example.com"),
+        "{info}"
+    );
+    let rerecorded = session.run(&["script", "show"]);
+    assert_eq!(rerecorded["steps"].as_array().unwrap().len(), 4);
+
+    let mut broken: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+    let click = &mut broken["actions"][2]["perform"];
+    click["action"]["target"]["query"]["name"] = "Sign up".into();
+    click["options"]["timeout_ms"] = 2000.into();
+    let broken_path = session.directory.path().join("broken.yaml");
+    std::fs::write(&broken_path, serde_yaml::to_string(&broken).unwrap()).unwrap();
+    let broken_arg = broken_path.to_string_lossy().into_owned();
+    let (output, report, _) = session.output(&[
+        "script",
+        "run",
+        &broken_arg,
+        "--param",
+        "email=a@b.c",
+        "--param",
+        "password=pw",
+    ]);
+    assert!(!output.status.success(), "{report}");
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["error_detail"]["code"], "script_step_failed");
+    let data = &report["data"];
+    assert_eq!(data["completed"], 3, "{report}");
+    assert_eq!(data["failed_step"]["index"], 4);
+    assert_eq!(data["failed_step"]["action"], "click");
+    assert_eq!(data["failed_step"]["locator"], "role:button:Sign up");
+    assert!(data["failed_step"]["error"]["code"].is_string(), "{report}");
+    assert_eq!(data["remaining"], json!([]));
+    assert!(target(&data["observation"], "Sign in").starts_with('@'));
+    assert!(data["next"].as_str().unwrap().contains("script save"));
+
+    let partial = session.run(&["script", "show"]);
+    assert_eq!(partial["steps"].as_array().unwrap().len(), 3);
+}

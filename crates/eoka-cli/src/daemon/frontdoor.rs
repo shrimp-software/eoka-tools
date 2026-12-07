@@ -55,6 +55,7 @@ pub(super) struct Board {
     last_request: Mutex<Instant>,
     queued: AtomicUsize,
     waiting: AtomicUsize,
+    recorder: Mutex<crate::script::trace::Recorder>,
 }
 
 struct Counted<'a>(&'a AtomicUsize);
@@ -99,6 +100,7 @@ impl Board {
             last_request: Mutex::new(Instant::now()),
             queued: AtomicUsize::new(0),
             waiting: AtomicUsize::new(0),
+            recorder: Default::default(),
         })
     }
 
@@ -112,6 +114,18 @@ impl Board {
     pub fn finished(&self, page: Option<eoka::Page>) {
         *locked(&self.running) = None;
         *locked(&self.page) = page;
+    }
+
+    pub fn record(&self, request: &Request, response: &Response) -> bool {
+        locked(&self.recorder).note(request, response)
+    }
+
+    pub fn landed(&self, url: String) {
+        locked(&self.recorder).landed(url);
+    }
+
+    fn script(&self, params: &Value) -> Response {
+        crate::script::answer(&mut locked(&self.recorder), params)
     }
 
     pub fn last_request(&self) -> Instant {
@@ -301,6 +315,10 @@ async fn connection_task(
         return;
     };
     writer.id = incoming.id.clone();
+    if incoming.method == crate::script::METHOD {
+        reply(&mut writer, board.script(&incoming.params)).await;
+        return;
+    }
     let request = match incoming.request() {
         Ok(request) => request,
         Err(error) => return refuse(&mut writer, &incoming.id, &error).await,
