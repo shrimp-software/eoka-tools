@@ -308,7 +308,7 @@ impl ServerHandler for EokaServer {
                  VERIFY: actions take expect, a condition that is false now and true after the action, such as {kind:'url', value:'/done', contains:true} or {kind:'text', target:'css:#flash', value:'Welcome', contains:true}. Without it the action runs and is reported as not verified.\n\
                  RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
-                 REPLAY: script_save turns the verified steps into a script; script_run replays it with new params.\n\
+                 REPLAY: script_save turns the steps that succeeded into a script; script_run replays it with new params.\n\
                  MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools."
             )
     }

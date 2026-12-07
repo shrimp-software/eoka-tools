@@ -144,12 +144,14 @@ See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
 ## Save and replay
 
-The browser session keeps the last 500 verified steps in memory, whichever
+The browser session keeps the last 500 steps in memory, whichever
 surface sent them (the CLI, MCP or a sidecar SDK):
 `open` navigations and actions sent through `step`, `action`, `click`, `fill`,
 `select`, `hover`, `key`, `dblclick`, `back`, `forward` and `reload` whose
-outcome is `verified_complete`. Raw JavaScript, coordinate and held input, and
-failed or uncertain steps are never recorded. `script show` prints the
+outcome is `verified_complete`, and exploratory actions (`step` with
+`mode: "explore"`, MCP clicks and keys without `expect`) that were sent and
+returned `outcome_unknown`. Raw JavaScript, coordinate and held input, and
+failed steps are never recorded. `script show` prints the
 recording with typed text redacted; `script clear` forgets it. The CLI commands
 are clients of the catalog operations `script.save`, `script.run`,
 `script.show` and `script.clear`, which return the YAML text and the run report
@@ -191,6 +193,13 @@ two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled a
 (`${email}`), also where an expectation repeats it; `--inline-values` writes the
 text instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
+
+An exploratory step has no expectation of its own. When the page URL (without
+query or fragment) changed after it, the step is saved with
+`expect: {kind: url, value: <that URL>, contains: true}`; otherwise it is saved
+with `exploratory: true` on its `perform`, and replay (both `script run` and
+eoka-runner) only checks that it was sent. Both kinds are listed as warnings
+when the file is saved; add an `expect` to verify them.
 
 `script run FILE --param NAME=VALUE` checks the whole file first: every required
 param must be given. With no session running it starts one. A file holding

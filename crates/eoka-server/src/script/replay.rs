@@ -92,6 +92,16 @@ impl Planned {
         summary
     }
 
+    fn sent(&self, response: &Response, status: OperationStatus) -> bool {
+        let explored = matches!(self, Planned::Perform(request, _) if request.exploratory);
+        let record = response.data.as_ref();
+        explored
+            && status == OperationStatus::OutcomeUnknown
+            && record.is_some_and(|record| {
+                record["dispatch_intent"] == true && record["error_code"].is_null()
+            })
+    }
+
     fn frame(&self) -> Option<&ScriptFrame> {
         match self {
             Planned::Perform(_, frame) => frame.as_ref(),
@@ -289,6 +299,7 @@ fn step(index: usize, entry: &Value) -> Result<Planned, Refusal> {
                 operation_id: String::new(),
                 action,
                 options,
+                exploratory: body["exploratory"].as_bool().unwrap_or(false),
             };
             check_script_frame(&request, frame.as_ref()).map_err(|problem| {
                 Refusal::Invalid(format!("actions[{index}].perform: {problem}"))
@@ -481,7 +492,9 @@ pub async fn replay<D: Driver>(
             }
         };
         let step_status = status(&response);
-        if step_status == OperationStatus::VerifiedComplete && response.ok {
+        if (step_status == OperationStatus::VerifiedComplete && response.ok)
+            || planned.sent(&response, step_status)
+        {
             result.completed = index + 1;
             if let Some(tab_id) = destination(&response) {
                 driver

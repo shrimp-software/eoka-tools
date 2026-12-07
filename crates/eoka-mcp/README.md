@@ -63,10 +63,13 @@ from local files. Catalog tools need an open page; `navigate` first. Action
 tools generate an operation ID when none is given and return the operation
 record.
 
-Verified navigations and actions are recorded as the agent works.
-`script_save` returns them as eoka-runner YAML (typed text becomes required
-params unless `inline_values` is set), and `script_run` replays that YAML with
-new `params`, stopping at the first unverified step with the steps left and a
+Navigations and actions that succeeded are recorded as the agent works,
+including clicks sent without `expect`. `script_save` returns them as
+eoka-runner YAML (typed text becomes required params unless `inline_values` is
+set); a click without `expect` is saved with the URL it led to, or as an
+`exploratory` step when the URL stayed the same, and listed in `warnings`.
+`script_run` replays that YAML with
+new `params`, stopping at the first step that fails with the steps left and a
 fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 

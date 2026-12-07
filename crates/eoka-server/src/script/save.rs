@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use serde_yaml::{Mapping, Value as Yaml};
 
-use eoka_protocol::{ScriptFrame, ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
+use eoka_protocol::{ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
 
 use super::locator;
 use crate::engine::blockers::Remedies;
@@ -120,13 +120,20 @@ fn yaml(value: &Value) -> Yaml {
     }
 }
 
-fn perform(
-    mut action: Value,
-    mut options: Value,
-    frame: Option<&ScriptFrame>,
-    params: &mut Params,
-    inline: bool,
-) -> Value {
+fn exploratory(step: &ScriptStep) -> bool {
+    matches!(&step.kind, ScriptStepKind::Perform { options, .. } if step.unverified && options.get("expect").is_none_or(Value::is_null))
+}
+
+fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
+    let ScriptStepKind::Perform {
+        action,
+        options,
+        frame,
+    } = &step.kind
+    else {
+        return Value::Null;
+    };
+    let (mut action, mut options) = (action.clone(), options.clone());
     if let Some(key) = super::trace::typed_key(&action).filter(|_| !inline) {
         if let Some(literal) = action[key].as_str().map(str::to_owned) {
             let target = action.get("target").cloned().unwrap_or_default();
@@ -148,6 +155,9 @@ fn perform(
     let mut perform = json!({ "action": action });
     if let Some(frame) = frame {
         perform["frame"] = serde_json::to_value(frame).unwrap_or_default();
+    }
+    if exploratory(step) {
+        perform["exploratory"] = Value::Bool(true);
     }
     if options
         .as_object()
@@ -171,6 +181,31 @@ pub fn unstable_steps(steps: &[ScriptStep], from_step: usize) -> Vec<String> {
         .collect()
 }
 
+fn inferred_steps(steps: &[ScriptStep], from_step: usize) -> Vec<String> {
+    steps
+        .iter()
+        .enumerate()
+        .skip(from_step.saturating_sub(1))
+        .filter_map(|(index, step)| {
+            let ScriptStepKind::Perform { options, .. } = &step.kind else {
+                return None;
+            };
+            step.unverified.then(|| {
+                let check = if exploratory(step) {
+                    "it is saved as exploratory, so replay checks only that it was sent".to_owned()
+                } else {
+                    format!("replay checks that the URL contains {}", options["expect"]["value"])
+                };
+                format!(
+                    "step {} ({}) ran without an expectation; {check}. Edit its expect to verify more.",
+                    index + 1,
+                    step.command
+                )
+            })
+        })
+        .collect()
+}
+
 pub fn build(
     steps: &[ScriptStep],
     options: &ScriptSaveArgs,
@@ -187,7 +222,7 @@ pub fn build(
     let selected = steps.get(options.from_step - 1..).unwrap_or_default();
     let Some(first) = selected.first() else {
         return Err(if steps.is_empty() {
-            "Nothing is recorded in this session yet. Every verified navigation and verified action is recorded.".into()
+            "Nothing is recorded in this session yet. Every navigation and every action that succeeded is recorded.".into()
         } else {
             format!(
                 "{} {} is past the last recorded step ({})",
@@ -198,6 +233,7 @@ pub fn build(
         });
     };
     let unstable = unstable_steps(steps, options.from_step);
+    let inferred = inferred_steps(steps, options.from_step);
     if !unstable.is_empty() && !options.allow_unstable {
         return Err(format!(
             "These steps have no replayable locator:\n  {}\nAct on them again with a live target (label:, role:<role>:<name>, placeholder:, css:) or {} first and use its targets, then save again. {} saves them anyway.",
@@ -223,17 +259,7 @@ pub fn build(
         .iter()
         .map(|step| match &step.kind {
             ScriptStepKind::Goto { url } => json!({ "goto": { "url": url } }),
-            ScriptStepKind::Perform {
-                action,
-                options: step_options,
-                frame,
-            } => perform(
-                action.clone(),
-                step_options.clone(),
-                frame.as_ref(),
-                &mut params,
-                options.inline_values,
-            ),
+            ScriptStepKind::Perform { .. } => perform(step, &mut params, options.inline_values),
         })
         .collect();
     let mut document = Mapping::new();
@@ -263,6 +289,10 @@ pub fn build(
         url,
         steps: rest.len() + 1,
         params: params.0.into_iter().map(|param| param.name).collect(),
-        warnings: unstable,
+        warnings: unstable
+            .into_iter()
+            .map(|warning| format!("unstable {warning}"))
+            .chain(inferred)
+            .collect(),
     })
 }

@@ -396,6 +396,7 @@ impl AgentSession {
                     request.action,
                     request.options,
                     Execution {
+                        exploratory: request.exploratory,
                         origin: Some(script::Origin::new("action")),
                         ..Default::default()
                     },

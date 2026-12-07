@@ -151,6 +151,37 @@ async fn a_perform_step_acts_inside_the_iframe_its_frame_address_names() {
 }
 
 #[tokio::test]
+#[ignore = "requires Chrome; an exploratory perform step is sent without an expectation"]
+async fn an_exploratory_perform_step_needs_only_to_be_sent() {
+    let html = "<button onclick=\"window.hits=(window.hits||0)+1\">More</button>";
+    let more = json!({"kind": "click", "target": {"query": {"kind": "text", "text": "More"}}});
+    let parse = |exploratory: bool| {
+        Config::parse(
+            &json!({
+                "name": "Exploratory click",
+                "browser": {"headless": true},
+                "target": {"url": format!("data:text/html,{html}")},
+                "actions": [{"perform": {"action": more, "exploratory": exploratory}}]
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    let mut runner = Runner::new(&parse(true).browser).await.unwrap();
+    let result = runner.run(&parse(true)).await.unwrap();
+    assert!(result.success, "{result:?}");
+    assert_eq!(result.actions_executed, 1);
+    let hits: u64 = runner.page().eval("window.hits").await.unwrap();
+    assert_eq!(hits, 1);
+    let strict = runner.run(&parse(false)).await;
+    assert!(
+        strict.is_err() || !strict.as_ref().unwrap().success,
+        "{strict:?}"
+    );
+    runner.close().await.unwrap();
+}
+
+#[tokio::test]
 #[ignore = "requires Chrome; runner YAML through script run"]
 async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
     use eoka_protocol::{OperationStatus, Reply, ScriptRunArgs};

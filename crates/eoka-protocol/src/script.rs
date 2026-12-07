@@ -91,6 +91,11 @@ pub struct ScriptStep {
         description = "Why the step has no replayable locator; script_save refuses it unless allow_unstable is set."
     )]
     pub unstable: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(
+        description = "The step ran without an expectation. script_save checks the URL it led to, or saves it as exploratory (sent without verification) when the URL did not change."
+    )]
+    pub unverified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -319,7 +324,9 @@ pub struct ScriptSaveResult {
     pub steps: usize,
     #[schemars(description = "Required params script_run needs values for.")]
     pub params: Vec<String>,
-    #[schemars(description = "Unstable steps saved because allow_unstable was set.")]
+    #[schemars(
+        description = "Unstable steps saved because allow_unstable was set, and steps recorded without an expectation whose saved expectation was inferred."
+    )]
     pub warnings: Vec<String>,
 }
 
