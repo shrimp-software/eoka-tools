@@ -4,7 +4,26 @@ use blockers::Guard;
 
 macro_rules! scoped_request {
     () => {
-        Request::Snapshot(_)
+        Request::Text
+            | Request::Content
+            | Request::Info
+            | Request::GetText(_)
+            | Request::GetAttribute(_)
+            | Request::Exists(_)
+            | Request::Frames
+            | Request::ClickShadow(_)
+            | Request::MouseDown(_)
+            | Request::MouseMove(_)
+            | Request::MouseUp(_)
+            | Request::KeyDown(_)
+            | Request::KeyUp(_)
+            | Request::ReleaseAllInputs
+            | Request::Wait(_)
+            | Request::CaptchaTurnstile(_)
+            | Request::Eval(_)
+            | Request::Exec(_)
+            | Request::Fetch(_)
+            | Request::Snapshot(_)
             | Request::Observe(_)
             | Request::Screenshot(_)
             | Request::Emulate(_)
@@ -35,8 +54,15 @@ pub(super) use scoped_request;
 
 const FAILURE_REPORT_GRACE_MS: u64 = 2_000;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Caller {
+    Sidecar,
+    Session,
+}
+
 pub struct PageScope {
     tab: Option<Arc<Tab>>,
+    caller: Caller,
     viewport_only: bool,
     pub(super) agent: crate::agent::SharedAgentSession,
     pub(super) operations: crate::operations::OperationManager,
@@ -157,6 +183,7 @@ impl Engine {
     pub(super) fn scope_of(&self, tab: Option<Arc<Tab>>) -> PageScope {
         PageScope {
             tab,
+            caller: Caller::Session,
             viewport_only: self
                 .state
                 .as_ref()
@@ -289,6 +316,7 @@ impl PageScope {
     ) -> Self {
         Self {
             tab: Some(tab),
+            caller: Caller::Sidecar,
             viewport_only: crate::ObserveConfig::default().viewport_only,
             agent,
             operations,
@@ -349,17 +377,50 @@ impl PageScope {
 
     pub(super) async fn dispatch(&self, request: Request) -> Answer {
         match request {
+            Request::Eval(args) => {
+                let limit = match self.caller {
+                    Caller::Sidecar => eval::SIDECAR_EVALUATION_BYTES,
+                    Caller::Session => eval::SESSION_EVALUATION_BYTES,
+                };
+                eval::evaluate(&self.require_tab()?.page, &args, limit).await
+            }
+            Request::Exec(args) => eval::execute(&self.require_tab()?.page, &args).await,
+            Request::Fetch(args) => {
+                crate::url_policy::ensure_url_allowed(&args.url).map_err(|error| {
+                    ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
+                })?;
+                crate::browser_fetch::fetch(&self.require_tab()?.page, args).await
+            }
+            page_request @ (Request::Text
+            | Request::Content
+            | Request::Info
+            | Request::GetText(_)
+            | Request::GetAttribute(_)
+            | Request::Exists(_)
+            | Request::Frames
+            | Request::ClickShadow(_)
+            | Request::MouseDown(_)
+            | Request::MouseMove(_)
+            | Request::MouseUp(_)
+            | Request::KeyDown(_)
+            | Request::KeyUp(_)
+            | Request::ReleaseAllInputs
+            | Request::Wait(_)
+            | Request::CaptchaTurnstile(_)) => {
+                page_ops::execute(&self.require_tab()?.page, page_request).await
+            }
             Request::Snapshot(args) => self.cmd_snapshot(&args).await,
             Request::Observe(args) => self.cmd_observe(&args).await,
-            Request::Screenshot(args) => self.cmd_screenshot(args).await,
+            Request::Screenshot(args) => {
+                if let (Caller::Sidecar, Some(output)) = (self.caller, args.output.as_deref()) {
+                    eoka_protocol::sidecar::validate_output_path(output)?;
+                }
+                self.cmd_screenshot(args).await
+            }
             Request::Emulate(args) => self.cmd_emulate(&args).await,
             Request::Find(args) => self.cmd_find(&args).await,
             Request::Scroll(args) => self.cmd_scroll(&args).await,
-            Request::FrameEval(args) => {
-                self.guard()
-                    .script("frame_eval", self.cmd_frame_eval(&args))
-                    .await
-            }
+            Request::FrameEval(args) => self.cmd_frame_eval(&args).await,
             Request::CaptchaDetect => self.cmd_captcha_detect().await,
             Request::Cookies => self.cmd_cookies().await,
             Request::SetCookie(args) => self.cmd_set_cookie(&args).await,
@@ -572,4 +633,34 @@ fn nav_intercept_script(allow: bool) -> String {
             }}
         }})()"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn page_requests_need_no_engine_lock() {
+        let serves = |cmd: &str, args: serde_json::Value| {
+            super::PageScope::serves(&eoka_protocol::request_from_cmd(cmd, args).unwrap())
+        };
+        for (cmd, args) in [
+            ("eval", json!({"code": "1"})),
+            ("exec", json!({"code": "1"})),
+            ("fetch", json!({"url": "https://a.test/"})),
+            ("screenshot", json!({"annotate": true})),
+            ("emulate", json!({})),
+            ("frame_eval", json!({"frame": "iframe", "code": "1"})),
+            ("text", json!({})),
+            ("release_all_inputs", json!({})),
+        ] {
+            assert!(serves(cmd, args.clone()), "{cmd} {args}");
+        }
+        for (cmd, args) in [
+            ("open", json!({"url": "https://a.test/"})),
+            ("tab_list", json!({})),
+        ] {
+            assert!(!serves(cmd, args.clone()), "{cmd} {args}");
+        }
+    }
 }
