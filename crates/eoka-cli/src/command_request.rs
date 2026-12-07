@@ -8,9 +8,9 @@ use eoka_protocol::{
 };
 use network::network_action_to_request;
 
-const STEP_SHAPES: &str = r##"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
-expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":{"query":{"kind":"css","selector":"#id"}}}, {"kind":"text","target":{"query":{"kind":"css","selector":"#id"}},"value":"Saved"}, {"kind":"value","target":{"query":{"kind":"css","selector":"#id"}},"value":"x"}.
-fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."##;
+const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
+expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":"css:#id"}, {"kind":"text","target":"css:#id","value":"Saved"}, {"kind":"value","target":"css:#id","value":"x"}.
+fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
 
 static JSON_ERRORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -67,7 +67,7 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
                 args.expect = settings.expect;
             }
             if let Some(timeout) = settings.timeout_ms {
-                args.action_timeout_ms = timeout;
+                args.action_timeout_ms = Some(timeout);
             }
         }
         Request::Click(args) => args.element.operation = settings,

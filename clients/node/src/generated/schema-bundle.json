@@ -2516,12 +2516,15 @@
             "$ref": "#/$defs/AgentAction"
           },
           "action_timeout_ms": {
-            "default": 30000,
-            "description": "Independent action deadline, 1 through 300000 milliseconds. A shorter response wait never cancels or repeats the action.",
+            "default": null,
+            "description": "Action deadline, 1 through 300000 milliseconds. Omitted, the action ends when the response is due, so a missing target fails with its reason instead of returning operation_pending. Set it longer than timeout_ms for slow work; a shorter response wait never cancels or repeats the action.",
             "format": "uint64",
             "maximum": 300000,
             "minimum": 1,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "destination": {
             "$ref": "#/$defs/Destination",

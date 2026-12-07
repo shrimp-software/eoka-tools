@@ -11,7 +11,7 @@ the website's own business operation.
 
 ```sh
 eoka --operation-id 29002b83-2093-481b-a4f2-df5c8874a26f \
-  --expect '{"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}' \
+  --expect '{"kind":"text","target":"css:#status","value":"Saved"}' \
   --action-timeout-ms 5000 click css:#save
 eoka operations get 29002b83-2093-481b-a4f2-df5c8874a26f
 eoka operations wait 29002b83-2093-481b-a4f2-df5c8874a26f --timeout-ms 30000
@@ -36,7 +36,7 @@ For every core action, including navigation, typing, upload and submit, use
   "operation_id": "5be9b0f6-dca5-4502-95f6-1fda96cfcf44",
   "action": {
     "kind": "fill",
-    "target": {"query": {"kind": "css", "selector": "#name"}},
+    "target": "css:#name",
     "value": "Ada"
   },
   "options": {"timeout_ms": 5000}

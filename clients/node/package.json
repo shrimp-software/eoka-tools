@@ -29,7 +29,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": "^24.21.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "generate": "node scripts/generate-protocol.mjs",
