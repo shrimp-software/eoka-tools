@@ -91,14 +91,6 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 	if err := p.call(ctx, "agent.step", params, &result); err != nil {
 		return result, operationError(request.OperationID, OperationRecord{}, err)
 	}
-	if result.OperationID != request.OperationID {
-		return result, &OperationError{OperationID: request.OperationID, Uncertain: true, Err: &Error{Code: ErrCodeProtocol, Message: "server returned a different operation ID; recover explicitly"}}
-	}
-	if result.Operation != nil {
-		if err := validateOperationRecord(*result.Operation, request.OperationID, p.id); err != nil {
-			return result, err
-		}
-	}
 	return result, nil
 }
 

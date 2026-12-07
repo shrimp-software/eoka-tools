@@ -85,8 +85,7 @@ no `error_code`, and the record and receipt belong to the requested operation
 and page. Anything else is an `*eoka.OperationError` whose `Err` is an
 `*eoka.Error` carrying the record's `error_code` (or `OperationRunning`, or the
 outcome), so `eoka.HasCode(err, "action_timeout")` works. `Uncertain` is false
-only for `not_dispatched`. A record or receipt for another operation or page
-fails with `ErrCodeProtocol`, as does an inconsistent `AgentStep` record.
+only for `not_dispatched`.
 
 `click`, `type`, `press_key`, `submit`, `drag` and `insert_text` fail before
 dispatch with `ErrCodeExpectationRequired` (`expectation_required`) when

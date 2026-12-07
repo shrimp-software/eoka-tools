@@ -29,12 +29,6 @@ export function operationFailure(error: unknown, id: string, record?: OperationR
   );
 }
 
-export function validateOperationRecord(record: OperationRecord, id: string, targetId?: string): void {
-  if (record.id !== id || (targetId !== undefined && record.target_id !== targetId) || (record.receipt != null && record.receipt.target_id !== record.target_id)) {
-    throw new OperationError('Protocol', `Received an inconsistent operation record for ${id}${targetId === undefined ? '' : ` on page ${targetId}`}.`, id, record, { requestState: 'acknowledged' });
-  }
-}
-
 export class Operation {
   readonly id: string;
   private readonly client: InvokeClient;
@@ -43,7 +37,6 @@ export class Operation {
   constructor(client: InvokeClient, id: string, record?: OperationRecord) {
     this.client = client;
     this.id = id;
-    if (record !== undefined) validateOperationRecord(record, id);
     this.latest = record;
   }
 
@@ -69,7 +62,6 @@ export class Operation {
   private async refresh<M extends 'operations.get' | 'operations.wait' | 'operations.cancel'>(method: M, params: MethodParams[M], options: CallOptions): Promise<OperationRecord> {
     try {
       const record = await this.client.invoke(method, params, options);
-      validateOperationRecord(record, this.id, this.latest?.target_id);
       this.latest = record;
       return record;
     } catch (error) {
