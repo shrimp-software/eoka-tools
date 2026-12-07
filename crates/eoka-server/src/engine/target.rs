@@ -5,7 +5,7 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, super::Engi
     let target = crate::operations::commands::live_locator(target).map_err(|error| {
         super::EngineError::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
     })?;
-    let click = page.act(
+    let click = page.explore(
         eoka::Action::Click {
             target,
             human: false,
@@ -13,8 +13,11 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, super::Engi
         },
         Default::default(),
     );
-    crate::capture::painting(page, click).await?;
-    Ok("Click dispatched".into())
+    let receipt = crate::capture::painting(page, click).await?;
+    Ok(match receipt.effect.as_deref() {
+        Some(effect) => format!("Click dispatched; observed effect: {effect}"),
+        None => "Click dispatched".into(),
+    })
 }
 
 pub async fn wait_for_stable(page: &Page) -> eoka::Result<()> {
