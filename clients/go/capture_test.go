@@ -98,13 +98,13 @@ func TestSelectValuesSubmitAndDragSendTheirActions(t *testing.T) {
 		return verifiedRecord(request.OperationID, "P1"), nil
 	})
 	ctx := context.Background()
-	if err := page.SelectValues(ctx, "#size", []string{"s", "m"}); err != nil {
+	if _, err := page.SelectValues(ctx, "#size", []string{"s", "m"}); err != nil {
 		t.Fatalf("SelectValues: %v", err)
 	}
-	if err := page.Submit(ctx, "form", expectText); err != nil {
+	if _, err := page.Submit(ctx, "form", expectText); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	if err := page.Drag(ctx, "#handle", 10, 0, expectText); err != nil {
+	if _, err := page.Drag(ctx, "#handle", 10, 0, expectText); err != nil {
 		t.Fatalf("Drag: %v", err)
 	}
 	if len(kinds) != 3 || kinds[0] != "select" || kinds[1] != "submit" || kinds[2] != "drag" {

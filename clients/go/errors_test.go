@@ -2,6 +2,7 @@ package eoka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -36,5 +37,38 @@ func TestLocalValidationErrorsCarryInvalidParams(t *testing.T) {
 	}
 	if ErrCodeExpectationRequired != "expectation_required" {
 		t.Fatalf("ErrCodeExpectationRequired = %q", ErrCodeExpectationRequired)
+	}
+}
+
+func TestErrorMessagesNameTheCodeOnce(t *testing.T) {
+	err := &OperationError{OperationID: "op", Err: &Error{Code: ErrCodeInvalidParams, Message: "bad locator"}}
+	if got := err.Error(); got != "operation op: eoka: InvalidParams: bad locator" {
+		t.Fatalf("Error() = %q", got)
+	}
+	if got := CodeActionTimeout.Error(); got != "eoka: action_timeout" {
+		t.Fatalf("Code.Error() = %q", got)
+	}
+}
+
+func TestLocatorsMarshalToTheWireForm(t *testing.T) {
+	for locator, want := range map[Locator]string{
+		"#email":               `{"query":{"kind":"css","selector":"#email"}}`,
+		"a:hover":              `{"query":{"kind":"css","selector":"a:hover"}}`,
+		CSS("#email"):          `"css:#email"`,
+		Text("Sign in"):        `"text:Sign in"`,
+		Role("button", "Save"): `"role:button:Save"`,
+		Role("dialog"):         `"role:dialog"`,
+		Label("Email"):         `"label:Email"`,
+		Placeholder("Search"):  `"placeholder:Search"`,
+		ID("q"):                `"id:q"`,
+	} {
+		got, err := json.Marshal(locator)
+		if err != nil || string(got) != want {
+			t.Errorf("%q marshals to %s (%v), want %s", locator, got, err, want)
+		}
+	}
+	action, _ := json.Marshal(Click{Target: Text("Go"), Human: true})
+	if string(action) != `{"human":true,"kind":"click","target":"text:Go"}` {
+		t.Errorf("Click marshals to %s", action)
 	}
 }

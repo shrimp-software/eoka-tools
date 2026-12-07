@@ -194,6 +194,31 @@ func NewOperationID() (string, error)
 
 TYPES
 
+type Action interface {
+	Kind() string
+	// Has unexported methods.
+}
+
+type ActionOption interface {
+	// Has unexported methods.
+}
+
+func Expect(expectation *Expectation) ActionOption
+
+func Human() ActionOption
+
+func InCurrentOrNewTab() ActionOption
+
+func InNewTab() ActionOption
+
+func NoWaitForTarget() ActionOption
+
+func Timeout(timeout time.Duration) ActionOption
+
+func WithInputMode(mode InputMode) ActionOption
+
+func WithOperationID(id string) ActionOption
+
 type ActionOptions struct {
 	Destination   string       `json:"destination,omitempty"`
 	TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
@@ -238,14 +263,14 @@ type AgentObserveOptions struct {
 }
 
 type AgentStepRequest struct {
-	Destination     string         `json:"destination,omitempty"`
-	OperationID     string         `json:"operation_id,omitempty"`
-	Action          map[string]any `json:"action"`
-	Mode            string         `json:"mode,omitempty"`
-	Expect          *Expectation   `json:"expect,omitempty"`
-	TimeoutMS       uint64         `json:"timeout_ms,omitempty"`
-	ActionTimeoutMS uint64         `json:"action_timeout_ms,omitempty"`
-	MaxControls     int            `json:"max_controls,omitempty"`
+	Destination     string       `json:"destination,omitempty"`
+	OperationID     string       `json:"operation_id,omitempty"`
+	Action          Action       `json:"action"`
+	Mode            string       `json:"mode,omitempty"`
+	Expect          *Expectation `json:"expect,omitempty"`
+	TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
+	ActionTimeoutMS uint64       `json:"action_timeout_ms,omitempty"`
+	MaxControls     int          `json:"max_controls,omitempty"`
 }
 
 type AgentStepResult struct {
@@ -291,7 +316,7 @@ func (b *Browser) Close(ctx context.Context) error
 
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error
 
-func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOptions) (*Page, error)
+func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error)
 
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error)
 
@@ -343,6 +368,16 @@ type CaptchaOptions struct {
 	APIDomain         string          `json:"-"`
 	Callback          string          `json:"-"`
 }
+
+type Click struct {
+	Target Locator
+	Human  bool
+	Double bool
+}
+
+func (Click) Kind() string
+
+func (a Click) MarshalJSON() ([]byte, error)
 
 type Code string
 
@@ -556,6 +591,22 @@ type CookiePartitionKey struct {
 	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
 }
 
+type DispatchState string
+
+const (
+	DispatchNotSent         DispatchState = "not_sent"
+	DispatchMayHaveBeenSent DispatchState = "may_have_been_sent"
+	DispatchAcknowledged    DispatchState = "acknowledged"
+)
+type Drag struct {
+	Target Locator
+	DX, DY float64
+}
+
+func (Drag) Kind() string
+
+func (a Drag) MarshalJSON() ([]byte, error)
+
 type Error struct {
 	Code    Code
 	Message string
@@ -580,31 +631,31 @@ type Expectation struct {
 
 func ExpectAll(conditions ...*Expectation) *Expectation
 
-func ExpectChecked(target string, checked bool) *Expectation
+func ExpectChecked(target Locator, checked bool) *Expectation
 
 func ExpectDocumentReady() *Expectation
 
 func ExpectDownloadStarted() *Expectation
 
-func ExpectEnabled(target string, enabled bool) *Expectation
+func ExpectEnabled(target Locator, enabled bool) *Expectation
 
-func ExpectFocused(target string) *Expectation
+func ExpectFocused(target Locator) *Expectation
 
-func ExpectHidden(target string) *Expectation
+func ExpectHidden(target Locator) *Expectation
 
-func ExpectSelected(target string, values ...string) *Expectation
+func ExpectSelected(target Locator, values ...string) *Expectation
 
-func ExpectText(target, value string) *Expectation
+func ExpectText(target Locator, value string) *Expectation
 
-func ExpectTextContains(target, value string) *Expectation
+func ExpectTextContains(target Locator, value string) *Expectation
 
 func ExpectURL(url string) *Expectation
 
 func ExpectURLContains(fragment string) *Expectation
 
-func ExpectValue(target, value string) *Expectation
+func ExpectValue(target Locator, value string) *Expectation
 
-func ExpectVisible(target string) *Expectation
+func ExpectVisible(target Locator) *Expectation
 
 func (e *Expectation) Kind() string
 
@@ -627,6 +678,44 @@ type FetchResponse struct {
 	Body    string            `json:"body"`
 }
 
+type Fill struct {
+	Target Locator
+	Value  string
+	Mode   InputMode
+}
+
+func (Fill) Kind() string
+
+func (a Fill) MarshalJSON() ([]byte, error)
+
+type Focus struct{ Target Locator }
+
+func (Focus) Kind() string
+
+func (a Focus) MarshalJSON() ([]byte, error)
+
+type History struct{ Delta int }
+
+func (History) Kind() string
+
+func (a History) MarshalJSON() ([]byte, error)
+
+type Hover struct {
+	Target Locator
+	Human  bool
+}
+
+func (Hover) Kind() string
+
+func (a Hover) MarshalJSON() ([]byte, error)
+
+type InputMode string
+
+const (
+	InputSequential InputMode = "sequential"
+	InputBulk       InputMode = "bulk"
+	InputHuman      InputMode = "human"
+)
 type LaunchOption interface {
 	// Has unexported methods.
 }
@@ -653,6 +742,22 @@ func WithViewport(width, height int) LaunchOption
 
 func WithVisible() LaunchOption
 
+type Locator string
+
+func CSS(selector string) Locator
+
+func ID(id string) Locator
+
+func Label(text string) Locator
+
+func Placeholder(text string) Locator
+
+func Role(role string, name ...string) Locator
+
+func Text(text string) Locator
+
+func (l Locator) MarshalJSON() ([]byte, error)
+
 type MouseButton string
 
 const (
@@ -662,12 +767,22 @@ const (
 	MouseButtonBack    MouseButton = "back"
 	MouseButtonForward MouseButton = "forward"
 )
+type Navigate struct {
+	URL      string
+	Referrer string
+	Headers  map[string]string
+}
+
+func (a Navigate) Kind() string
+
+func (a Navigate) MarshalJSON() ([]byte, error)
+
 type OperationError struct {
 	OperationID string
 	Uncertain   bool
 	Record      OperationRecord
 	Err         error
-	Receipt     json.RawMessage
+	Receipt     *Receipt
 }
 
 func (e *OperationError) Error() string
@@ -675,20 +790,33 @@ func (e *OperationError) Error() string
 func (e *OperationError) Unwrap() error
 
 type OperationRecord struct {
-	Error             *ErrorDetail    `json:"error"`
-	ID                string          `json:"id"`
-	RuntimeID         string          `json:"runtime_id"`
-	TargetID          string          `json:"target_id"`
-	State             string          `json:"state"`
-	Outcome           string          `json:"outcome"`
-	DispatchIntent    bool            `json:"dispatch_intent"`
-	PreparationIntent bool            `json:"preparation_intent"`
-	Receipt           json.RawMessage `json:"receipt"`
-	ErrorCode         Code            `json:"error_code"`
+	Error             *ErrorDetail   `json:"error"`
+	ID                string         `json:"id"`
+	RuntimeID         string         `json:"runtime_id"`
+	TargetID          string         `json:"target_id"`
+	State             OperationState `json:"state"`
+	Outcome           Outcome        `json:"outcome"`
+	DispatchIntent    bool           `json:"dispatch_intent"`
+	PreparationIntent bool           `json:"preparation_intent"`
+	Receipt           *Receipt       `json:"receipt"`
+	ErrorCode         Code           `json:"error_code"`
 }
 
+type OperationState string
+
+const (
+	OperationRunningState  OperationState = "running"
+	OperationFinishedState OperationState = "finished"
+)
 type Option = LaunchOption
 
+type Outcome string
+
+const (
+	OutcomeNotDispatched    Outcome = "not_dispatched"
+	OutcomeUnknown          Outcome = "outcome_unknown"
+	OutcomeVerifiedComplete Outcome = "verified_complete"
+)
 type Page struct {
 	// Has unexported fields.
 }
@@ -697,19 +825,23 @@ func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (A
 
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
 
+func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
+
 func (p *Page) CaptureState(ctx context.Context) (BrowserState, error)
 
 func (p *Page) ClearScript(ctx context.Context) (int, error)
 
-func (p *Page) Click(ctx context.Context, selector string, options ...ActionOptions) error
-
-func (p *Page) ClickText(ctx context.Context, text string, options ...ActionOptions) error
+func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
 
 func (p *Page) Close(ctx context.Context) error
 
 func (p *Page) Content(ctx context.Context) (string, error)
 
-func (p *Page) Drag(ctx context.Context, selector string, dx, dy float64, options ...ActionOptions) error
+func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error)
+
+func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error)
 
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error)
 
@@ -725,23 +857,19 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 
 func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error)
 
-func (p *Page) Fill(ctx context.Context, selector, value string, options ...ActionOptions) error
+func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
 
-func (p *Page) FillWithMode(ctx context.Context, selector, value, inputMode string, options ...ActionOptions) error
+func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error)
 
 func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value string, ok bool, err error)
 
 func (p *Page) GetText(ctx context.Context, selector string) (string, error)
 
-func (p *Page) Goto(ctx context.Context, url string, options ...ActionOptions) error
+func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error)
 
-func (p *Page) Hover(ctx context.Context, selector string, options ...ActionOptions) error
-
-func (p *Page) HumanClick(ctx context.Context, selector string, options ...ActionOptions) error
-
-func (p *Page) HumanClickText(ctx context.Context, text string, options ...ActionOptions) error
-
-func (p *Page) HumanFill(ctx context.Context, selector, value string, options ...ActionOptions) error
+func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
 
 func (p *Page) ID() string
 
@@ -757,13 +885,15 @@ func (p *Page) MouseMove(ctx context.Context, x, y float64) error
 
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error
 
-func (p *Page) Perform(ctx context.Context, id string, action map[string]any, options ActionOptions) (OperationRecord, error)
+func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
 
-func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOptions) error
+func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error)
 
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
 
 func (p *Page) ReleaseAllInputs(ctx context.Context) error
+
+func (p *Page) Reload(ctx context.Context, options ...ActionOption) (Receipt, error)
 
 func (p *Page) ResetViewport(ctx context.Context) error
 
@@ -779,9 +909,11 @@ func (p *Page) ScreenshotToFile(ctx context.Context, path string, options Screen
 
 func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error)
 
-func (p *Page) Select(ctx context.Context, selector, value string, options ...ActionOptions) error
+func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
 
-func (p *Page) SelectValues(ctx context.Context, selector string, values []string, options ...ActionOptions) error
+func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
 
 func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64) error
 
@@ -791,17 +923,17 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
 
 func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error)
 
-func (p *Page) Submit(ctx context.Context, selector string, options ...ActionOptions) error
+func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
 
 func (p *Page) Text(ctx context.Context) (string, error)
 
 func (p *Page) Title(ctx context.Context) (string, error)
 
-func (p *Page) TypeInto(ctx context.Context, selector, text string, options ...ActionOptions) error
-
-func (p *Page) TypeWithMode(ctx context.Context, selector, text, inputMode string, options ...ActionOptions) error
+func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error)
 
 func (p *Page) URL(ctx context.Context) (string, error)
+
+func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error)
 
 func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error
 
@@ -809,10 +941,37 @@ func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Durati
 
 func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error
 
+type PressKey struct{ Key string }
+
+func (PressKey) Kind() string
+
+func (a PressKey) MarshalJSON() ([]byte, error)
+
 type ProtocolVersion struct {
 	Major uint32 `json:"major"`
 	Minor uint32 `json:"minor"`
 }
+
+type Receipt struct {
+	Action                     string        `json:"action"`
+	Outcome                    Outcome       `json:"outcome"`
+	Dispatch                   DispatchState `json:"dispatch"`
+	Verification               string        `json:"verification,omitempty"`
+	Effect                     string        `json:"effect,omitempty"`
+	AlreadySatisfied           bool          `json:"already_satisfied"`
+	PreparationMayHaveExecuted bool          `json:"preparation_may_have_executed"`
+	CleanupPending             bool          `json:"cleanup_pending"`
+	TargetID                   string        `json:"target_id"`
+	DestinationTargetID        string        `json:"destination_target_id,omitempty"`
+	DownloadGUID               string        `json:"download_guid,omitempty"`
+	StartedAtMS                uint64        `json:"started_at_ms"`
+	FinishedAtMS               uint64        `json:"finished_at_ms"`
+	ElapsedMS                  uint64        `json:"elapsed_ms"`
+}
+
+func (r Receipt) Elapsed() time.Duration
+
+func (r Receipt) StartedAt() time.Time
 
 type RecordOptions struct {
 	FPS       int
@@ -964,6 +1123,30 @@ type ScriptTraceStep struct {
 	Unstable *string        `json:"unstable"`
 }
 
+type ScrollIntoView struct{ Target Locator }
+
+func (ScrollIntoView) Kind() string
+
+func (a ScrollIntoView) MarshalJSON() ([]byte, error)
+
+type Select struct {
+	Target Locator
+	Values []string
+}
+
+func (Select) Kind() string
+
+func (a Select) MarshalJSON() ([]byte, error)
+
+type SelectOption struct {
+	Target Locator
+	Value  string
+}
+
+func (SelectOption) Kind() string
+
+func (a SelectOption) MarshalJSON() ([]byte, error)
+
 type ServerInfo struct {
 	Protocol      ProtocolVersion `json:"protocol"`
 	ServerVersion string          `json:"serverVersion"`
@@ -985,6 +1168,12 @@ type SessionCookie struct {
 	PartitionKey *CookiePartitionKey `json:"partition_key,omitempty"`
 }
 
+type Submit struct{ Target Locator }
+
+func (Submit) Kind() string
+
+func (a Submit) MarshalJSON() ([]byte, error)
+
 type TabInfo struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -1000,4 +1189,23 @@ type TurnstileResult struct {
 	Clicks    int   `json:"clicks"`
 	ElapsedMs int64 `json:"elapsedMs"`
 }
+
+type Type struct {
+	Target Locator
+	Text   string
+	Mode   InputMode
+}
+
+func (a Type) Kind() string
+
+func (a Type) MarshalJSON() ([]byte, error)
+
+type Upload struct {
+	Target Locator
+	Files  []string
+}
+
+func (Upload) Kind() string
+
+func (a Upload) MarshalJSON() ([]byte, error)
 

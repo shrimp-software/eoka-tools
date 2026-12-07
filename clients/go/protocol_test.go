@@ -152,7 +152,7 @@ func TestCapabilitiesAndMethodListPreventUnsupportedDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(ctx, "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(ctx, Click{Target: "#x"}, WithOperationID("op1"), expectText)
 	var operationErr *OperationError
 	if !HasCode(err, ErrCodeCapabilityUnavailable) || !errors.As(err, &operationErr) || operationErr.OperationID != "op1" || operationErr.Uncertain {
 		t.Fatalf("unsupported durable action error = %v", err)
@@ -184,7 +184,7 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 			<-release
 			return OperationRecord{ID: "op1", TargetID: "P1", State: "finished", Outcome: "verified_complete"}, nil
 		case "operations.get":
-			return OperationRecord{ID: "op1", State: "finished", Outcome: "verified_complete", Receipt: json.RawMessage(`{"outcome":"verified_complete"}`)}, nil
+			return OperationRecord{ID: "op1", State: "finished", Outcome: "verified_complete", Receipt: &Receipt{Outcome: OutcomeVerifiedComplete}}, nil
 		default:
 			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
 		}
@@ -193,7 +193,7 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 	ctx, cancel := context.WithCancel(callContext(t))
 	done := make(chan error, 1)
 	go func() {
-		_, err := page.Perform(ctx, "op1", map[string]any{"kind": "click"}, expectText)
+		_, err := page.Perform(ctx, Click{Target: "#x"}, WithOperationID("op1"), expectText)
 		done <- err
 	}()
 	<-started
@@ -204,7 +204,7 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 		t.Fatalf("uncertain action error = %v", err)
 	}
 	record, err := b.Operation(callContext(t), operationErr.OperationID)
-	if err != nil || record.ID != "op1" || record.Outcome != "verified_complete" || len(record.Receipt) == 0 {
+	if err != nil || record.ID != "op1" || record.Outcome != OutcomeVerifiedComplete || record.Receipt == nil {
 		t.Fatalf("operation recovery = %+v, %v", record, err)
 	}
 	if performs.Load() != 1 {
@@ -217,10 +217,10 @@ func TestPerformServerErrorRetainsReceiptAndDoesNotClaimTransportLoss(t *testing
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		return nil, &rpcError{Code: ErrCodeInvalidParams, Message: "expectation required", Data: data}
 	})
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: "#x"}, WithOperationID("op1"), expectText)
 	var operationErr *OperationError
 	var typed *Error
-	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || operationErr.OperationID != "op1" || operationErr.Uncertain || string(typed.Data) != string(data) || string(operationErr.Receipt) != `{"outcome":"failed_before_dispatch"}` {
+	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || operationErr.OperationID != "op1" || operationErr.Uncertain || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != "failed_before_dispatch" {
 		t.Fatalf("server action error lost details: %v", err)
 	}
 }
@@ -230,10 +230,10 @@ func TestPerformCanonicalUncertainReceiptRemainsUncertain(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		return nil, &rpcError{Code: ErrCodeAction, Message: "action outcome unknown", Data: data}
 	})
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: "#x"}, WithOperationID("op1"), expectText)
 	var operationErr *OperationError
 	var typed *Error
-	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || !operationErr.Uncertain || operationErr.OperationID != "op1" || string(typed.Data) != string(data) || string(operationErr.Receipt) != `{"outcome":"outcome_unknown","dispatch":"may_have_been_sent"}` {
+	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || !operationErr.Uncertain || operationErr.OperationID != "op1" || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != OutcomeUnknown || operationErr.Receipt.Dispatch != DispatchMayHaveBeenSent {
 		t.Fatalf("canonical uncertain action data lost: %v", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestPerformOversizedLostResponseRemainsUncertain(t *testing.T) {
 	b.t.messageLimit = 256
 	b.t.mu.Unlock()
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: "#x"}, WithOperationID("op1"), expectText)
 	var operationErr *OperationError
 	if !HasCode(err, ErrCodeMessageTooLarge) || !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.OperationID != "op1" {
 		t.Fatalf("oversized action reply was not treated as uncertain: %v", err)
@@ -254,7 +254,7 @@ func TestPerformOversizedLostResponseRemainsUncertain(t *testing.T) {
 }
 
 func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
-	receipt := json.RawMessage(`{"outcome":"outcome_unknown","dispatch":"may_have_been_sent","target_id":"P1"}`)
+	receipt := &Receipt{Outcome: OutcomeUnknown, Dispatch: DispatchMayHaveBeenSent, TargetID: "P1"}
 	var performs atomic.Int32
 	browser := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		switch method {
@@ -274,7 +274,7 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 		}
 	})
 	page := &Page{id: "P1", b: browser}
-	err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("css:#status", "Saved")})
+	_, err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("css:#status", "Saved")})
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !HasCode(err, ErrCodeServerBusy) {
 		t.Fatalf("expected recoverable operation error, got %v", err)
@@ -282,13 +282,13 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 	if !operationErr.Uncertain || operationErr.Record.State != "running" || operationErr.Record.ID != operationErr.OperationID {
 		t.Fatalf("accepted action lost uncertainty or recovery record: %+v", operationErr)
 	}
-	if string(operationErr.Receipt) != string(receipt) || performs.Load() != 1 {
-		t.Fatalf("lost receipt or replayed action: receipt=%s performs=%d", operationErr.Receipt, performs.Load())
+	if operationErr.Receipt == nil || *operationErr.Receipt != *receipt || performs.Load() != 1 {
+		t.Fatalf("lost receipt or replayed action: receipt=%+v performs=%d", operationErr.Receipt, performs.Load())
 	}
 }
 
 func TestConvenienceTerminalFailureExposesReceipt(t *testing.T) {
-	receipt := json.RawMessage(`{"outcome":"not_dispatched","dispatch":"not_sent","target_id":"P1"}`)
+	receipt := &Receipt{Outcome: OutcomeNotDispatched, Dispatch: DispatchNotSent, TargetID: "P1"}
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		var request struct {
 			OperationID string `json:"operation_id"`
@@ -298,9 +298,9 @@ func TestConvenienceTerminalFailureExposesReceipt(t *testing.T) {
 		}
 		return OperationRecord{ID: request.OperationID, TargetID: "P1", State: "finished", Outcome: "not_dispatched", Receipt: receipt, ErrorCode: "element_not_found"}, nil
 	})
-	err := page.Fill(callContext(t), "#missing", "value")
+	_, err := page.Fill(callContext(t), "#missing", "value")
 	var operationErr *OperationError
-	if !errors.As(err, &operationErr) || operationErr.Uncertain || string(operationErr.Receipt) != string(receipt) || !HasCode(err, "element_not_found") {
+	if !errors.As(err, &operationErr) || operationErr.Uncertain || operationErr.Receipt == nil || *operationErr.Receipt != *receipt || !HasCode(err, CodeElementNotFound) {
 		t.Fatalf("terminal failure lost dispatch evidence: %+v", operationErr)
 	}
 }

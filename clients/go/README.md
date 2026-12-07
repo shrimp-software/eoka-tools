@@ -36,12 +36,17 @@ if err != nil {
     log.Fatal(err)
 }
 
-if err := page.Fill(ctx, "#user", "bob"); err != nil {
+if _, err := page.Fill(ctx, eoka.Label("User"), "bob"); err != nil {
     log.Fatal(err)
 }
-if err := page.Click(ctx, "#submit", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")}); err != nil {
+receipt, err := page.Click(ctx, eoka.Role("button", "Save"),
+    eoka.Expect(eoka.ExpectText("#status", "Saved")),
+    eoka.Timeout(10*time.Second),
+)
+if err != nil {
     log.Fatal(err)
 }
+fmt.Println(receipt.Outcome, receipt.Elapsed())
 
 text, err := page.Text(ctx)
 png, err := page.Screenshot(ctx)
@@ -99,29 +104,49 @@ For this development checkout, run `cargo build -p eoka-server --release`
 from this repo and use `eoka.WithServerPath` or `EOKA_SERVER_BIN` to select
 the resulting server.
 
-## Verified actions
+## Locators and actions
 
-`Goto`, `Click`, `Fill`, `TypeInto`, `Select`, `SelectValues`, `Hover`, `PressKey`,
-`Submit`, `Drag` and the other
-convenience actions return `nil` only when the operation record is `finished`,
-its outcome and its receipt's outcome are both `verified_complete`, it carries
-no `error_code`, and the record and receipt belong to the requested operation
-and page. Anything else is an `*eoka.OperationError` whose `Err` is an
-`*eoka.Error` carrying the record's `error_code` (or `OperationRunning`, or the
-outcome), so `eoka.HasCode(err, "action_timeout")` works. `Uncertain` is false
-only for `not_dispatched`.
+A target is an `eoka.Locator`. A plain string is a CSS selector (`"#email"`,
+`"button[type=submit]"`); the constructors build the other kinds: `CSS`,
+`Text("Sign in")`, `Role("button", "Save")`, `Label("Email")`,
+`Placeholder("Search")` and `ID("q")`, or the one-line form they produce
+(`"role:button:Save"`). Expectation targets take the same `Locator`.
 
-`click`, `type`, `press_key`, `submit`, `drag` and `insert_text` fail before
-dispatch with `ErrCodeExpectationRequired` (`expectation_required`) when
-`ActionOptions.Expect` is empty, through both the convenience methods and
-`Perform`. The error is an `*eoka.OperationError` with `Uncertain` false.
+Every action method returns `(eoka.Receipt, error)` and takes functional options:
 
-`Fill` and `TypeInto` send `input_mode: "sequential"` (one native input event
-per character); `HumanFill` sends `"human"` (trusted key presses at irregular
-intervals, so raise `TimeoutMS` for long text);
-`FillWithMode`/`TypeWithMode` send the given mode, `"sequential"` when empty.
-`ActionOptions.WaitForTarget` set to `false` fails at once, without input, when
-the target is missing or not actionable.
+| Option | Effect |
+| --- | --- |
+| `Expect(e)` | The condition that proves the action worked; required for clicks, typing, keys, submit and drag. Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
+| `Timeout(d)` | The server's deadline for this action (default 30s, or the `ctx` deadline less a grace). |
+| `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. |
+| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`. |
+| `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
+| `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
+| `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |
+
+`eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
+
+The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
+`Select` (one value or label), `SelectValues`, `Upload`, `PressKey`, `Submit`,
+`Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
+an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
+`Navigate{URL, Referrer, Headers}`, `History{Delta}` and so on) and runs it with
+`Page.Do(ctx, action, options...)`, which you can call directly to run a list
+of actions. `Page.Perform` dispatches an action and returns its
+`OperationRecord` without waiting for verification.
+
+An action returns a nil error only when its operation finished, its outcome and
+its receipt's outcome are both `verified_complete`, and it carries no error
+code. The `Receipt` says what happened: `Outcome`, `Dispatch`, `Verification`,
+`Effect`, `TargetID`, `DestinationTargetID`, `DownloadGUID` and `Elapsed()`.
+Anything else is an `*eoka.OperationError` whose `Err` is an `*eoka.Error` with
+the record's code, so `errors.Is(err, eoka.CodeActionTimeout)` works.
+`Uncertain` is false only when nothing was dispatched; otherwise the input may
+have landed, and `Operation`/`WaitOperation` recover the record. Actions are
+never replayed automatically.
+
+A click, typing, key press, submit or drag without `Expect` fails before
+dispatch with `ErrCodeExpectationRequired`, with `Uncertain` false.
 
 `NewPage(ctx, url, options...)` opens an empty tab and, when `url` is not empty,
 navigates it with a verified `Goto` using `options`. If that navigation fails the
@@ -132,11 +157,11 @@ its failure.
 
 ## Deadlines
 
-A convenience action without `ActionOptions.TimeoutMS` gets a 30s server budget
+An action without `Timeout` gets a 30s server budget
 when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
 With a `ctx` deadline, the server budget is the time remaining less a grace of
 up to 10s (half the remaining time for short deadlines), so the server reports
-a verified timeout before the context ends. An explicit `TimeoutMS` is sent
+a verified timeout before the context ends. An explicit `Timeout` is sent
 unchanged. A still-running operation at the deadline returns an uncertain
 `OperationError` (`OperationRunning`, or the context's deadline error).
 
@@ -264,7 +289,7 @@ Codes are typed `eoka.Code` values and every code is itself an `error`, so
 `errors.Is` matches a code through any wrapping, including `*OperationError`:
 
 ```go
-err := page.Click(ctx, "#save", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")})
+_, err := page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
 switch {
 case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
     // a dialog is in the way
@@ -344,17 +369,8 @@ by name and adds the page ID. The server serves every `eoka` CLI operation this
 way under its catalog name. The generated `Op*` constants name them (`OpConsole`, `OpCookies`,
 `OpNetworkRecordStart`), and `CatalogMethods` lists them all.
 
-Click/type/key methods accept `ActionOptions{Expect: ...}` and require a fresh
-observable completion condition, built with `ExpectText`, `ExpectTextContains`,
-`ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`,
-`ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`,
-`ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. Targets use the
-one-line locator form (`css:#status`, `text:Save`, `role:button:Save`,
-`label:Email`, `placeholder:Search`, `id:q`). `Page.Perform` generates an operation ID when
-given `""`; pass your own (for example from `NewOperationID`) to retain it before
-transmission. `Operation` and `WaitOperation` recover the record after a lost
+`Operation` and `WaitOperation` recover an action's record after a lost
 response; `WaitOperation` with a zero timeout uses the server's 30s default.
-Actions are never replayed automatically.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.
 
 ## Shutdown

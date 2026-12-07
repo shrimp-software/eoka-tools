@@ -51,7 +51,7 @@ func TestConvenienceActionsRequireCompleteVerifiedEvidence(t *testing.T) {
 			page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 				return c.record(operationIDOf(params)), nil
 			})
-			err := page.Fill(callContext(t), "#name", "value")
+			_, err := page.Fill(callContext(t), "#name", "value")
 			var operationErr *OperationError
 			if !errors.As(err, &operationErr) || !operationErr.Uncertain || !HasCode(err, c.code) {
 				t.Fatalf("unverified record accepted or misreported: %v", err)
@@ -68,18 +68,20 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 	})
 	ctx := callContext(t)
 	calls := map[string]func() error{
-		"Click":          func() error { return page.Click(ctx, "#go") },
-		"ClickText":      func() error { return page.ClickText(ctx, "Go") },
-		"HumanClick":     func() error { return page.HumanClick(ctx, "#go") },
-		"HumanClickText": func() error { return page.HumanClickText(ctx, "Go") },
-		"TypeInto":       func() error { return page.TypeInto(ctx, "#user", "bob") },
-		"TypeWithMode":   func() error { return page.TypeWithMode(ctx, "#user", "bob", "bulk") },
-		"PressKey":       func() error { return page.PressKey(ctx, "Enter") },
-		"empty Expect":   func() error { return page.Click(ctx, "#go", ActionOptions{Expect: &Expectation{}}) },
+		"Click":        func() error { return discard(page.Click(ctx, "#go")) },
+		"Click text":   func() error { return discard(page.Click(ctx, Text("Go"))) },
+		"Click human":  func() error { return discard(page.Click(ctx, "#go", Human())) },
+		"DoubleClick":  func() error { return discard(page.DoubleClick(ctx, "#go")) },
+		"Type":         func() error { return discard(page.Type(ctx, "#user", "bob")) },
+		"Type bulk":    func() error { return discard(page.Type(ctx, "#user", "bob", WithInputMode(InputBulk))) },
+		"Submit":       func() error { return discard(page.Submit(ctx, "form")) },
+		"Drag":         func() error { return discard(page.Drag(ctx, "#a", 1, 1)) },
+		"PressKey":     func() error { return discard(page.PressKey(ctx, "Enter")) },
+		"empty Expect": func() error { return discard(page.Click(ctx, "#go", ActionOptions{Expect: &Expectation{}})) },
 	}
-	for _, kind := range []string{"submit", "drag", "insert_text"} {
-		calls["Perform "+kind] = func() error {
-			_, err := page.Perform(ctx, "", map[string]any{"kind": kind}, ActionOptions{})
+	for _, action := range []Action{Submit{Target: "form"}, Drag{Target: "#a"}, Type{Text: "x"}} {
+		calls["Perform "+action.Kind()] = func() error {
+			_, err := page.Perform(ctx, action)
 			return err
 		}
 	}
@@ -94,9 +96,9 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 		t.Fatalf("%d actions without an expectation reached the server", dispatched.Load())
 	}
 	for name, call := range map[string]func() error{
-		"Goto":  func() error { return page.Goto(ctx, "https://example.com") },
-		"Fill":  func() error { return page.Fill(ctx, "#user", "bob") },
-		"Hover": func() error { return page.Hover(ctx, "#go") },
+		"Goto":  func() error { return discard(page.Goto(ctx, "https://example.com")) },
+		"Fill":  func() error { return discard(page.Fill(ctx, "#user", "bob")) },
+		"Hover": func() error { return discard(page.Hover(ctx, "#go")) },
 	} {
 		if err := call(); err != nil {
 			t.Fatalf("%s needs no expectation: %v", name, err)
@@ -110,7 +112,7 @@ func TestPerformGeneratesAnOperationIDWhenEmpty(t *testing.T) {
 		sent = operationIDOf(params)
 		return verifiedRecord(sent, "P1"), nil
 	})
-	record, err := page.Perform(callContext(t), "", map[string]any{"kind": "hover"}, ActionOptions{})
+	record, err := page.Perform(callContext(t), Hover{Target: "#go"})
 	if err != nil || len(sent) != 36 || record.ID != sent {
 		t.Fatalf("Perform did not generate an operation ID: %q %+v %v", sent, record, err)
 	}
@@ -129,12 +131,12 @@ func TestActionInputModesMatchTheirMethods(t *testing.T) {
 	ctx := callContext(t)
 	want := []string{"sequential", "human", "sequential", "sequential", "sequential", "bulk"}
 	calls := []func() error{
-		func() error { return page.Fill(ctx, "#a", "v") },
-		func() error { return page.HumanFill(ctx, "#a", "v") },
-		func() error { return page.TypeInto(ctx, "#a", "v", expectText) },
-		func() error { return page.FillWithMode(ctx, "#a", "v", "") },
-		func() error { return page.TypeWithMode(ctx, "#a", "v", "", expectText) },
-		func() error { return page.FillWithMode(ctx, "#a", "v", "bulk") },
+		func() error { return discard(page.Fill(ctx, "#a", "v")) },
+		func() error { return discard(page.Fill(ctx, "#a", "v", Human())) },
+		func() error { return discard(page.Type(ctx, "#a", "v", expectText)) },
+		func() error { return discard(page.Fill(ctx, "#a", "v", WithInputMode(""))) },
+		func() error { return discard(page.Type(ctx, "#a", "v", WithInputMode(""), expectText)) },
+		func() error { return discard(page.Fill(ctx, "#a", "v", WithInputMode(InputBulk))) },
 	}
 	for i, call := range calls {
 		if err := call(); err != nil {
@@ -158,15 +160,15 @@ func TestConvenienceActionBudget(t *testing.T) {
 		timeouts <- request.Options.TimeoutMS
 		return verifiedRecord(operationIDOf(params), "P1"), nil
 	})
-	if err := page.Hover(context.Background(), "#a"); err != nil || <-timeouts != 30000 {
+	if _, err := page.Hover(context.Background(), "#a"); err != nil || <-timeouts != 30000 {
 		t.Fatalf("unbounded action must send the 30s default: %v", err)
 	}
-	if err := page.Hover(context.Background(), "#a", ActionOptions{TimeoutMS: 1234}); err != nil || <-timeouts != 1234 {
+	if _, err := page.Hover(context.Background(), "#a", ActionOptions{TimeoutMS: 1234}); err != nil || <-timeouts != 1234 {
 		t.Fatalf("explicit action timeout must be sent unchanged: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := page.Hover(ctx, "#a"); err != nil {
+	if _, err := page.Hover(ctx, "#a"); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-timeouts; got < 9000 || got > 10000 {
@@ -202,7 +204,7 @@ func TestRunningActionStopsAtItsDeadlineAsUncertain(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
-	err := page.Hover(ctx, "#a")
+	_, err := page.Hover(ctx, "#a")
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.Record.State != "running" || !HasCode(err, ErrCodeOperationRunning) {
 		t.Fatalf("running action = %v", err)

@@ -35,16 +35,16 @@ type ErrorDetail struct {
 }
 
 type OperationRecord struct {
-	Error             *ErrorDetail    `json:"error"`
-	ID                string          `json:"id"`
-	RuntimeID         string          `json:"runtime_id"`
-	TargetID          string          `json:"target_id"`
-	State             string          `json:"state"`
-	Outcome           string          `json:"outcome"`
-	DispatchIntent    bool            `json:"dispatch_intent"`
-	PreparationIntent bool            `json:"preparation_intent"`
-	Receipt           json.RawMessage `json:"receipt"`
-	ErrorCode         Code            `json:"error_code"`
+	Error             *ErrorDetail   `json:"error"`
+	ID                string         `json:"id"`
+	RuntimeID         string         `json:"runtime_id"`
+	TargetID          string         `json:"target_id"`
+	State             OperationState `json:"state"`
+	Outcome           Outcome        `json:"outcome"`
+	DispatchIntent    bool           `json:"dispatch_intent"`
+	PreparationIntent bool           `json:"preparation_intent"`
+	Receipt           *Receipt       `json:"receipt"`
+	ErrorCode         Code           `json:"error_code"`
 }
 
 type OperationError struct {
@@ -52,7 +52,7 @@ type OperationError struct {
 	Uncertain   bool
 	Record      OperationRecord
 	Err         error
-	Receipt     json.RawMessage
+	Receipt     *Receipt
 }
 
 func (e *OperationError) Error() string {
@@ -95,39 +95,29 @@ func operationError(id string, record OperationRecord, err error) error {
 	}
 	if serverError != nil {
 		var data struct {
-			Receipt json.RawMessage `json:"receipt"`
+			Receipt *Receipt `json:"receipt"`
 			Detail  struct {
-				Code string `json:"code"`
+				Code Code `json:"code"`
 			} `json:"detail"`
 		}
 		if json.Unmarshal(serverError.Data, &data) == nil {
-			operationErr.Receipt = data.Receipt
-			operationErr.Uncertain = operationErr.Uncertain || receiptOutcome(data.Receipt) == "outcome_unknown" || data.Detail.Code == "outcome_unknown"
+			if data.Receipt != nil {
+				operationErr.Receipt = data.Receipt
+			}
+			operationErr.Uncertain = operationErr.Uncertain || (data.Receipt != nil && data.Receipt.Outcome == OutcomeUnknown) || data.Detail.Code == CodeOutcomeUnknown
 		}
 	}
 	return operationErr
 }
 
-func hasReceipt(receipt json.RawMessage) bool {
-	return len(receipt) != 0 && string(receipt) != "null"
-}
-
-func receiptOutcome(receipt json.RawMessage) string {
-	var fields struct {
-		Outcome string `json:"outcome"`
-	}
-	_ = json.Unmarshal(receipt, &fields)
-	return fields.Outcome
-}
-
-func verifiedCompletion(id, pageID string, record OperationRecord) error {
-	if record.State == "finished" && record.Outcome == "verified_complete" && receiptOutcome(record.Receipt) == "verified_complete" && record.ErrorCode == "" {
-		return nil
+func verifiedCompletion(id string, record OperationRecord) (Receipt, error) {
+	if record.State == OperationFinishedState && record.Outcome == OutcomeVerifiedComplete && record.Receipt != nil && record.Receipt.Outcome == OutcomeVerifiedComplete && record.ErrorCode == "" {
+		return *record.Receipt, nil
 	}
 	code := record.ErrorCode
 	switch {
 	case code != "":
-	case record.State == "running":
+	case record.State == OperationRunningState:
 		code = ErrCodeOperationRunning
 	default:
 		code = Code(record.Outcome)
@@ -137,7 +127,7 @@ func verifiedCompletion(id, pageID string, record OperationRecord) error {
 		failure.Message = record.Error.Message
 		failure.Data, _ = json.Marshal(record.Error)
 	}
-	return &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: record.Outcome != "not_dispatched", Err: failure}
+	return Receipt{}, &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: record.Outcome != OutcomeNotDispatched, Err: failure}
 }
 
 func NewOperationID() (string, error) {
@@ -150,8 +140,13 @@ func NewOperationID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), nil
 }
 
-func (p *Page) Perform(ctx context.Context, id string, action map[string]any, options ActionOptions) (OperationRecord, error) {
+func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error) {
+	return p.perform(ctx, action, configure(options))
+}
+
+func (p *Page) perform(ctx context.Context, action Action, config actionConfig) (OperationRecord, error) {
 	var record OperationRecord
+	id := config.operationID
 	if id == "" {
 		generated, err := NewOperationID()
 		if err != nil {
@@ -162,10 +157,13 @@ func (p *Page) Perform(ctx context.Context, id string, action map[string]any, op
 	if err := p.admitOperation(ctx, id); err != nil {
 		return record, err
 	}
-	if kind, _ := action["kind"].(string); actionsRequiringExpectation[kind] && options.Expect.Kind() == "" {
-		return record, &OperationError{OperationID: id, Err: &Error{Code: ErrCodeExpectationRequired, Message: kind + " requires ActionOptions.Expect before dispatch"}}
+	if action == nil {
+		return record, &OperationError{OperationID: id, Err: invalidArgument("Perform needs an action")}
 	}
-	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": options}, &record)
+	if actionsRequiringExpectation[action.Kind()] && config.options.Expect.Kind() == "" {
+		return record, &OperationError{OperationID: id, Err: &Error{Code: ErrCodeExpectationRequired, Message: action.Kind() + " requires an expectation (eoka.Expect) before dispatch"}}
+	}
+	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": config.options}, &record)
 	if err != nil {
 		return record, operationError(id, record, err)
 	}
@@ -243,30 +241,34 @@ func (budget actionBudget) waitMS() uint64 {
 	return uint64(wait.Milliseconds())
 }
 
-func (p *Page) performAndWait(ctx context.Context, action map[string]any, options []ActionOptions) error {
-	id, err := NewOperationID()
-	if err != nil {
-		return err
+func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error) {
+	return p.do(ctx, action, configure(options))
+}
+
+func (p *Page) do(ctx context.Context, action Action, config actionConfig) (Receipt, error) {
+	if config.operationID == "" {
+		id, err := NewOperationID()
+		if err != nil {
+			return Receipt{}, err
+		}
+		config.operationID = id
 	}
-	option := ActionOptions{}
-	if len(options) > 0 {
-		option = options[0]
-	}
-	budget := newActionBudget(ctx, &option)
+	id := config.operationID
+	budget := newActionBudget(ctx, &config.options)
 	defer budget.cancel()
-	record, err := p.Perform(budget.ctx, id, action, option)
+	record, err := p.perform(budget.ctx, action, config)
 	if err != nil {
-		return err
+		return Receipt{}, err
 	}
-	for waited := false; record.State == "running" && (!waited || budget.waitMS() > 0); waited = true {
+	for waited := false; record.State == OperationRunningState && (!waited || budget.waitMS() > 0); waited = true {
 		next, waitErr := p.b.operationCall(budget.ctx, "durableActions", "operations.wait", map[string]any{"id": id, "timeout_ms": budget.waitMS()})
 		if waitErr != nil {
 			if budget.ctx.Err() != nil {
 				waitErr = contextError(budget.ctx)
 			}
-			return &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: true, Err: waitErr}
+			return Receipt{}, &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: true, Err: waitErr}
 		}
 		record = next
 	}
-	return verifiedCompletion(id, p.id, record)
+	return verifiedCompletion(id, record)
 }

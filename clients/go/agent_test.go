@@ -13,14 +13,16 @@ func TestAgentStepRetainsGeneratedIdentityOnRPCFailure(t *testing.T) {
 		if method != "agent.step" {
 			t.Fatalf("unexpected method %s", method)
 		}
-		var request AgentStepRequest
+		var request struct {
+			OperationID string `json:"operation_id"`
+		}
 		if err := json.Unmarshal(params, &request); err != nil {
 			t.Fatal(err)
 		}
 		admitted = request.OperationID
 		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: "unavailable"}
 	})
-	result, err := page.AgentStep(context.Background(), AgentStepRequest{Action: map[string]any{"kind": "press_key", "key": "Tab"}})
+	result, err := page.AgentStep(context.Background(), AgentStepRequest{Action: PressKey{Key: "Tab"}})
 	if len(admitted) != 36 || result.OperationID != admitted || err == nil || !strings.Contains(err.Error(), admitted) {
 		t.Fatalf("missing recovery identity: %q %#v %v", admitted, result, err)
 	}

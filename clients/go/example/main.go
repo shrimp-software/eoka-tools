@@ -45,12 +45,14 @@ func run() error {
 	}
 	fmt.Printf("page title: %s\n", title)
 
-	if err := page.Fill(ctx, "input#user", "bob"); err != nil {
+	if _, err := page.Fill(ctx, "input#user", "bob"); err != nil {
 		return fmt.Errorf("fill: %w", err)
 	}
-	if err := page.Click(ctx, "button#submit", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")}); err != nil {
+	receipt, err := page.Click(ctx, eoka.Role("button", "Save"), eoka.Expect(eoka.ExpectText("#status", "Saved")))
+	if err != nil {
 		return fmt.Errorf("click: %w", err)
 	}
+	fmt.Printf("click %s in %s, effect %q\n", receipt.Outcome, receipt.Elapsed(), receipt.Effect)
 
 	text, err := page.Text(ctx)
 	if err != nil {

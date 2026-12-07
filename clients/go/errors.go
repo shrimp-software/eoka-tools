@@ -27,7 +27,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("eoka: %s: %s", e.Code, e.Message)
+	return "eoka: " + string(e.Code) + ": " + e.Message
 }
 
 func (e *Error) Is(target error) bool {

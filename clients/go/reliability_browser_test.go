@@ -20,7 +20,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	defer cancel()
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(`<label>Name<input id=name oninput="events++"></label><script>window.events=0</script>`))
+		_, _ = w.Write([]byte(`<label>Name<input id=name oninput="events++"></label><button onclick="document.querySelector('#status').textContent='Saved '+document.querySelector('#name').value">Save</button><p id=status></p><script>window.events=0</script>`))
 	}))
 	defer fixture.Close()
 	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
@@ -32,26 +32,37 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := page.Fill(ctx, "#name", "aé😀"); err != nil {
+	if _, err := page.Fill(ctx, "#name", "aé😀"); err != nil {
 		t.Fatal(err)
 	}
 	count, err := EvaluateAs[int](ctx, page, "()=>window.events")
 	if err != nil || count != 3 {
 		t.Fatalf("sequential input: %d %v", count, err)
 	}
-	if err := page.FillWithMode(ctx, "#name", "bulk", "bulk"); err != nil {
+	if _, err := page.Fill(ctx, "#name", "bulk", WithInputMode(InputBulk)); err != nil {
 		t.Fatal(err)
 	}
 	count, err = EvaluateAs[int](ctx, page, "()=>window.events")
 	if err != nil || count != 4 {
 		t.Fatalf("bulk replacement must emit one input event: %d %v", count, err)
 	}
-	if err := page.HumanFill(ctx, "#name", "ok"); err != nil {
+	if _, err := page.Fill(ctx, "#name", "ok", Human()); err != nil {
 		t.Fatal(err)
 	}
 	value, err := EvaluateAs[string](ctx, page, "()=>document.querySelector('#name').value")
 	if err != nil || value != "ok" {
 		t.Fatalf("human fill: %q %v", value, err)
+	}
+	if _, err := page.Fill(ctx, Label("Name"), "Ada"); err != nil {
+		t.Fatalf("fill by label: %v", err)
+	}
+	receipt, err := page.Click(ctx, Role("button", "Save"), Expect(ExpectText(CSS("#status"), "Saved Ada")))
+	if err != nil || receipt.Outcome != OutcomeVerifiedComplete || receipt.Dispatch != DispatchAcknowledged {
+		t.Fatalf("click by role: %+v %v", receipt, err)
+	}
+	sum, err := EvaluateAs[int](ctx, page, "(a, b) => a + b", 2, 3)
+	if err != nil || sum != 5 {
+		t.Fatalf("EvaluateAs with arguments: %d %v", sum, err)
 	}
 	for i := 0; i < 2; i++ {
 		value, err := page.Evaluate(ctx, "value=>{const local=value;return local}", map[string]any{"quoted": "é😀\""})
@@ -67,16 +78,16 @@ func TestReliabilityRealBrowser(t *testing.T) {
 		t.Fatalf("exception: %v", err)
 	}
 	view, err := page.AgentObserve(ctx, AgentObserveOptions{})
-	if err != nil || len(view.Controls) != 1 || !view.Controls[0].Editable {
+	if err != nil || len(view.Controls) != 2 || !view.Controls[0].Editable {
 		t.Fatalf("view: %#v %v", view, err)
 	}
 	if err := page.Execute(ctx, "()=>{const b=document.createElement('button');b.id='go';b.textContent='go';b.onclick=()=>{b.textContent='done'};document.body.append(b)}"); err != nil {
 		t.Fatal(err)
 	}
-	if err := page.Click(ctx, "#go"); !HasCode(err, ErrCodeExpectationRequired) {
+	if _, err := page.Click(ctx, "#go"); !HasCode(err, ErrCodeExpectationRequired) {
 		t.Fatalf("click without expectation: %v", err)
 	}
-	if err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("css:#go", "done")}); err != nil {
+	if _, err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("css:#go", "done")}); err != nil {
 		t.Fatalf("verified click: %v", err)
 	}
 	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{TimeoutMS: 5000}); err == nil {

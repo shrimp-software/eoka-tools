@@ -422,7 +422,7 @@ func parseProxy(value string) (proxyConfig, error) {
 	}, nil
 }
 
-func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOptions) (*Page, error) {
+func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error) {
 	pageID, err := b.createPage(ctx)
 	if err != nil {
 		return nil, err
@@ -431,7 +431,7 @@ func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOpti
 	if url == "" {
 		return page, nil
 	}
-	if err := page.performAndWait(ctx, map[string]any{"kind": "navigate", "url": url}, options); err != nil {
+	if _, err := page.Goto(ctx, url, options...); err != nil {
 		if cleanupErr := b.closeCreatedTab(pageID); cleanupErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("eoka: closing the new tab after its navigation failed: %w", cleanupErr))
 		}
