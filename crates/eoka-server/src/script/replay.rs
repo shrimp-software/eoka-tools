@@ -24,6 +24,32 @@ pub enum Planned {
     Perform(ActionPerformArgs, Option<ScriptFrame>),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    Invalid(String),
+    RunnerOnly(String),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::Invalid(message) | Refusal::RunnerOnly(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(message: String) -> Self {
+        Refusal::Invalid(message)
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(message: &str) -> Self {
+        Refusal::Invalid(message.to_owned())
+    }
+}
+
 #[derive(Debug)]
 pub struct Plan {
     pub name: String,
@@ -214,13 +240,13 @@ fn substitute_all(
     }
 }
 
-fn unsupported(index: usize, kind: &str) -> String {
-    format!(
+fn unsupported(index: usize, kind: &str) -> Refusal {
+    Refusal::RunnerOnly(format!(
         "actions[{index}] is `{kind}`; script run replays only `goto` and `perform` steps. Run this script with eoka-runner instead."
-    )
+    ))
 }
 
-fn step(index: usize, entry: &Value) -> Result<Planned, String> {
+fn step(index: usize, entry: &Value) -> Result<Planned, Refusal> {
     let Some((kind, body)) = entry
         .as_object()
         .filter(|map| map.len() == 1)
@@ -228,7 +254,7 @@ fn step(index: usize, entry: &Value) -> Result<Planned, String> {
     else {
         return match entry.as_str() {
             Some(kind) => Err(unsupported(index, kind)),
-            None => Err(format!("actions[{index}] must be a map with one key")),
+            None => Err(format!("actions[{index}] must be a map with one key").into()),
         };
     };
     let invalid = |error: serde_json::Error| format!("actions[{index}].{kind}: {error}");
@@ -264,8 +290,9 @@ fn step(index: usize, entry: &Value) -> Result<Planned, String> {
                 action,
                 options,
             };
-            check_script_frame(&request, frame.as_ref())
-                .map_err(|problem| format!("actions[{index}].perform: {problem}"))?;
+            check_script_frame(&request, frame.as_ref()).map_err(|problem| {
+                Refusal::Invalid(format!("actions[{index}].perform: {problem}"))
+            })?;
             Ok(Planned::Perform(request, frame))
         }
         other => Err(unsupported(index, other)),
@@ -276,16 +303,16 @@ pub fn plan(
     yaml: &str,
     values: &BTreeMap<String, String>,
     remedies: Remedies,
-) -> Result<Plan, String> {
+) -> Result<Plan, Refusal> {
     let mut document: Value =
         serde_yaml::from_str(yaml).map_err(|error| format!("Invalid script YAML: {error}"))?;
     let Some(map) = document.as_object() else {
         return Err("A script is a YAML map with name, target and actions".into());
     };
     if let Some(key) = map.keys().find(|key| !TOP_LEVEL.contains(&key.as_str())) {
-        return Err(format!(
+        return Err(Refusal::RunnerOnly(format!(
             "`{key}` is not supported by script run, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
-        ));
+        )));
     }
     let mut defaults = BTreeMap::new();
     let mut required = BTreeSet::new();
@@ -310,7 +337,8 @@ pub fn plan(
                 .map(|name| format!("`{name}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
+        )
+        .into());
     }
     let missing: Vec<&String> = required
         .iter()
@@ -325,7 +353,8 @@ pub fn plan(
                 .collect::<Vec<_>>()
                 .join(", "),
             remedies.param()
-        ));
+        )
+        .into());
     }
     if let Some(map) = document.as_object_mut() {
         map.remove("params");

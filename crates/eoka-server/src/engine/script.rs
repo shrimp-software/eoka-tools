@@ -19,13 +19,78 @@ impl Engine {
                 ),
             ));
         }
-        let plan = crate::script::plan(&run.yaml, &run.params, remedies)
-            .map_err(|message| crate::script::refused("script_invalid", message))?;
+        let plan = match crate::script::plan(&run.yaml, &run.params, remedies) {
+            Ok(plan) => plan,
+            Err(crate::script::Refusal::RunnerOnly(message)) => {
+                let Some(runner) = self.runner.clone() else {
+                    return Err(crate::script::refused("script_invalid", message));
+                };
+                return self.run_config(&runner, run).await;
+            }
+            Err(refusal) => {
+                return Err(crate::script::refused(
+                    "script_invalid",
+                    refusal.to_string(),
+                ))
+            }
+        };
         self.operations.script().clear();
         let session = self.session_name.clone();
         let remedies = blockers::Remedies::new(Some(&session));
         let (result, detail) =
             Box::pin(crate::script::replay(&plan, self, run.timeout_ms, remedies)).await;
         Ok(Reply::Script(result, detail))
+    }
+
+    async fn run_config(
+        &mut self,
+        runner: &crate::script::RunnerHook,
+        run: eoka_protocol::ScriptRunArgs,
+    ) -> Answer {
+        self.ensure_browser().await?;
+        let tab = match self.require_state()?.current_tab() {
+            Some(tab) => tab,
+            None => self.require_state_mut()?.ensure_blank_tab().await?,
+        };
+        self.operations.script().clear();
+        let deadline = std::time::Duration::from_millis(run.timeout_ms);
+        let timeout_ms = run.timeout_ms;
+        let answer = tokio::time::timeout(deadline, runner(tab.page.clone(), run))
+            .await
+            .unwrap_or_else(|_| {
+                Err(crate::script::refused(
+                    "script_timeout",
+                    format!("The script run deadline of {timeout_ms} ms passed; its last step may still finish"),
+                ))
+            })?;
+        let Reply::Script(mut result, Some(detail)) = answer else {
+            return Ok(answer);
+        };
+        match self
+            .handle(Request::AgentObserve(
+                eoka_protocol::AgentObserveArgs::default(),
+            ))
+            .await
+        {
+            Ok(observed) => {
+                result.observation = observed
+                    .into_value()
+                    .ok()
+                    .and_then(|data| serde_json::from_value(data).ok());
+            }
+            Err(error) => result.observation_error = Some(error.to_string()),
+        }
+        let remedies = blockers::Remedies::new(Some(&self.session_name));
+        let ran = match result.completed {
+            0 => "No step ran".to_owned(),
+            1 => "Step 1 ran".to_owned(),
+            completed => format!("Steps 1-{completed} ran"),
+        };
+        result.next = Some(format!(
+            "{ran}. Continue by hand ({}, then {}).",
+            remedies.view(),
+            remedies.step(),
+        ));
+        Ok(Reply::Script(result, Some(detail)))
     }
 }

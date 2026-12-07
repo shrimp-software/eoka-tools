@@ -149,3 +149,52 @@ async fn a_perform_step_acts_inside_the_iframe_its_frame_address_names() {
     assert_eq!(result.actions_executed, 2);
     runner.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; runner YAML through script run"]
+async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
+    use eoka_protocol::{OperationStatus, Reply, ScriptRunArgs};
+    let config = Config::parse("name: host\ntarget: { url: 'about:blank' }\n").unwrap();
+    let runner = Runner::new(&config.browser).await.unwrap();
+    let run = |yaml: &str| ScriptRunArgs {
+        yaml: yaml.to_owned(),
+        params: [("who".to_owned(), "Ada".to_owned())].into(),
+        timeout_ms: 60_000,
+        base_dir: None,
+    };
+    let page =
+        "data:text/html,<input id=name><button id=go onclick=s.textContent=this.id>Go</button><p id=s>wait</p>";
+    let passing = format!("name: session\nparams: {{ who: {{ required: true }} }}\ntarget: {{ url: '{page}' }}\nactions:\n  - fill: {{ selector: '#name', value: '${{who}}' }}\n  - wait: {{ ms: 10 }}\n  - click: {{ selector: '#go', expect: {{ kind: text, target: 'css:#s', value: go }} }}\nsuccess: {{ all: [ {{ text_contains: Go }} ] }}\n");
+    let hook = eoka_runner::in_session();
+    let answer = hook(runner.page().clone(), run(&passing)).await;
+    let Ok(Reply::Script(result, None)) = answer else {
+        panic!("the runner YAML did not run: {answer:?}");
+    };
+    assert_eq!((result.total, result.completed), (4, 4));
+    assert_eq!(result.status, OperationStatus::VerifiedComplete);
+    let value: String = runner
+        .page()
+        .eval("document.getElementById('name').value")
+        .await
+        .unwrap();
+    assert_eq!(value, "Ada");
+
+    let failing = passing
+        .replace("'#go'", "'#missing'")
+        .replace("expect:", "timeout_ms: 500, expect:");
+    let Ok(Reply::Script(result, Some(detail))) = hook(runner.page().clone(), run(&failing)).await
+    else {
+        panic!("a failing step must still answer with a script result");
+    };
+    assert_eq!(detail.code, "script_step_failed");
+    let failed = result.failed_step.unwrap();
+    assert_eq!(
+        (failed.step.index, failed.step.action.as_str()),
+        (4, "click")
+    );
+    assert_eq!(failed.status, OperationStatus::NotDispatched);
+    assert!(failed.operation_id.is_some());
+    assert_eq!(result.completed, 3);
+    assert!(result.remaining.is_empty());
+    runner.close().await.unwrap();
+}

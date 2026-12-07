@@ -61,7 +61,8 @@ impl EokaServer {
         let headless =
             std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
-        let engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
+        let mut engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
+        engine.run_configs_with(eoka_runner::in_session());
         Self {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),

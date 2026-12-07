@@ -23,10 +23,12 @@ pub struct RunResult {
     pub actions_executed: usize,
     pub duration_ms: u64,
     pub retries: u32,
+    pub failed_step: Option<usize>,
+    pub operation: Option<Box<eoka_protocol::OperationRecord>>,
 }
 
 pub struct Runner {
-    browser: Browser,
+    browser: Option<Browser>,
     page: Page,
 }
 
@@ -58,7 +60,17 @@ impl Runner {
         let browser = Browser::launch_with_config(stealth).await?;
         let page = browser.new_page("about:blank").await?;
 
-        Ok(Self { browser, page })
+        Ok(Self {
+            browser: Some(browser),
+            page,
+        })
+    }
+
+    pub fn on_page(page: Page) -> Self {
+        Self {
+            browser: None,
+            page,
+        }
     }
 
     pub fn page(&self) -> &Page {
@@ -88,9 +100,12 @@ impl Runner {
                 actions_executed: 0,
                 duration_ms: start.elapsed().as_millis() as u64,
                 retries: 0,
+                failed_step: None,
+                operation: None,
             });
         }
-        let mut result = match self.run_once(config, &ctx).await {
+        let mut done = 0;
+        let mut result = match self.run_once(config, &ctx, &mut done).await {
             Ok(mut result) => {
                 if !result.success {
                     result.error = Some("success conditions not met".into());
@@ -102,9 +117,14 @@ impl Runner {
                 RunResult {
                     success: false,
                     error: Some(error.to_string()),
-                    actions_executed: 0,
+                    actions_executed: done.saturating_sub(1),
                     duration_ms: 0,
                     retries: 0,
+                    failed_step: Some(done + 1),
+                    operation: match error {
+                        crate::Error::Operation(record) => Some(record),
+                        _ => None,
+                    },
                 }
             }
         };
@@ -135,7 +155,12 @@ impl Runner {
         }
     }
 
-    async fn run_once(&mut self, config: &Config, ctx: &ExecutionContext) -> Result<RunResult> {
+    async fn run_once(
+        &mut self,
+        config: &Config,
+        ctx: &ExecutionContext,
+        done: &mut usize,
+    ) -> Result<RunResult> {
         info!("Navigating to: {}", config.target.url);
         let navigate = eoka_protocol::ActionPerformArgs {
             operation_id: uuid::Uuid::new_v4().to_string(),
@@ -146,12 +171,12 @@ impl Runner {
             options: Default::default(),
         };
         operations::run(&self.page, ctx, navigate, false).await?;
+        *done = 1;
 
-        let mut actions_executed = 0;
         for (i, action) in config.actions.iter().enumerate() {
             debug!("Executing action {}: {}", i + 1, action.name());
             executor::execute_with_context(&self.page, action, ctx).await?;
-            actions_executed += 1;
+            *done += 1;
         }
 
         let success = self.check_success(config).await?;
@@ -160,9 +185,11 @@ impl Runner {
         Ok(RunResult {
             success,
             error: None,
-            actions_executed,
+            actions_executed: done.saturating_sub(1),
             duration_ms: 0,
             retries: 0,
+            failed_step: None,
+            operation: None,
         })
     }
 
@@ -206,7 +233,9 @@ impl Runner {
     }
 
     pub async fn close(self) -> Result<()> {
-        self.browser.close().await?;
+        if let Some(browser) = self.browser {
+            browser.close().await?;
+        }
         Ok(())
     }
 }

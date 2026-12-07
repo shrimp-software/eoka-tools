@@ -8,6 +8,7 @@ mod daemon;
 mod download_cmd;
 #[cfg(test)]
 mod help_coverage;
+mod help_sections;
 mod launch;
 mod output;
 mod script;
@@ -17,7 +18,6 @@ mod skill;
 mod skill_examples;
 mod update;
 
-use clap::Parser;
 use cli::{CaptchaAction, Cli, Command, ToolsAction};
 #[cfg(feature = "tack")]
 use eoka_protocol::OperationCapability;
@@ -28,7 +28,11 @@ use eoka_tack::EokaToolFilter;
 use serde_json::{json, Value};
 
 fn parse_arguments() -> Cli {
-    match Cli::try_parse() {
+    use clap::FromArgMatches;
+    match help_sections::command()
+        .try_get_matches()
+        .and_then(|matches| Cli::from_arg_matches(&matches))
+    {
         Ok(cli) => cli,
         Err(error) => {
             let wants_json =
@@ -84,8 +88,7 @@ async fn main() {
     let session = cli.session.as_str();
 
     let Some(command) = &cli.command else {
-        use clap::CommandFactory;
-        if let Err(e) = Cli::command().print_help() {
+        if let Err(e) = help_sections::command().print_help() {
             eprintln!("Error: failed to print help: {e}");
             std::process::exit(1);
         }

@@ -76,7 +76,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err := page.Click(ctx, "#go"); !HasCode(err, ErrCodeExpectationRequired) {
 		t.Fatalf("click without expectation: %v", err)
 	}
-	if err := page.Click(ctx, "#go", ActionOptions{Expect: map[string]any{"kind": "text", "target": cssTarget("#go"), "value": "done"}}); err != nil {
+	if err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("css:#go", "done")}); err != nil {
 		t.Fatalf("verified click: %v", err)
 	}
 	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{TimeoutMS: 5000}); err == nil {

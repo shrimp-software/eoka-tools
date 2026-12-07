@@ -49,7 +49,9 @@ fn first_step() -> usize {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptRunArgs {
-    #[schemars(description = "Script YAML text, as script_save returned it.")]
+    #[schemars(
+        description = "Script YAML text, as script_save returned it, or any eoka-runner YAML."
+    )]
     pub yaml: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
@@ -62,6 +64,11 @@ pub struct ScriptRunArgs {
         description = "Deadline for the whole replay in milliseconds. Defaults to 300000. Each step also keeps its own recorded timeout."
     )]
     pub timeout_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Absolute directory that relative `include` paths in eoka-runner YAML resolve against. Defaults to the server's working directory."
+    )]
+    pub base_dir: Option<String>,
 }
 
 fn run_timeout() -> u64 {

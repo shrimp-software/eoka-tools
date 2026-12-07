@@ -21,6 +21,7 @@ tack = ["dep:eoka-tack", "dep:tack-core", "dep:tack-runtime-quickjs"]
 uuid = { version = "1", features = ["v4"] }
 eoka-protocol = { workspace = true, features = ["clap"] }
 eoka-server = { workspace = true }
+eoka-runner = { workspace = true }
 eoka-sdk = { workspace = true }
 eoka-tack = { workspace = true, optional = true }
 eoka-solvers = { workspace = true }
@@ -38,7 +39,6 @@ flate2 = "1"
 tar = "0.4"
 
 [dev-dependencies]
-eoka-runner = { path = "../eoka-runner" }
 serde_yaml = "0.9"
 tempfile = "3"
 shlex = "2.0"

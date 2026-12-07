@@ -57,6 +57,27 @@ fn step_timeout() -> u64 {
     10000
 }
 
+impl AgentStepArgs {
+    pub fn new(action: AgentAction) -> Self {
+        Self {
+            destination: Destination::default(),
+            operation_id: None,
+            action,
+            mode: AgentMode::default(),
+            expect: None,
+            timeout_ms: step_timeout(),
+            action_timeout_ms: None,
+            max_controls: control_limit(),
+        }
+    }
+
+    #[must_use]
+    pub fn expecting(mut self, expect: Expectation) -> Self {
+        self.expect = Some(expect);
+        self
+    }
+}
+
 impl Default for AgentObserveArgs {
     fn default() -> Self {
         Self {

@@ -25,8 +25,13 @@ success:
 ```
 
 ```sh
-eoka-runner automation.yaml
+eoka script run automation.yaml     # the eoka CLI from install.sh, in its browser session
+eoka-runner automation.yaml         # standalone: cargo install eoka-runner
 ```
+
+`eoka script run` runs the file on the session's current tab and starts a
+session if none is running; the `browser` block applies only to the standalone
+binary. Pass params with `--param KEY=VALUE` there and `-P KEY=VALUE` here.
 
 ## Features
 

@@ -67,7 +67,8 @@ Verified navigations and actions are recorded as the agent works.
 `script_save` returns them as eoka-runner YAML (typed text becomes required
 params unless `inline_values` is set), and `script_run` replays that YAML with
 new `params`, stopping at the first unverified step with the steps left and a
-fresh observation; `script_show` and `script_clear` read and reset the recording.
+fresh observation. `script_run` also runs any other eoka-runner YAML on the
+current tab; `script_show` and `script_clear` read and reset the recording.
 
 ## Action defaults
 

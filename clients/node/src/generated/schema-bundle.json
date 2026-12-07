@@ -20788,6 +20788,13 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "base_dir": {
+            "description": "Absolute directory that relative `include` paths in eoka-runner YAML resolve against. Defaults to the server's working directory.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pageId": {
             "type": "string"
           },
@@ -20807,7 +20814,7 @@
             "type": "integer"
           },
           "yaml": {
-            "description": "Script YAML text, as script_save returned it.",
+            "description": "Script YAML text, as script_save returned it, or any eoka-runner YAML.",
             "type": "string"
           }
         },

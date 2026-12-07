@@ -20,10 +20,10 @@ var actionsRequiringExpectation = map[string]bool{
 }
 
 type ActionOptions struct {
-	Destination   string         `json:"destination,omitempty"`
-	TimeoutMS     uint64         `json:"timeout_ms,omitempty"`
-	Expect        map[string]any `json:"expect,omitempty"`
-	WaitForTarget *bool          `json:"wait_for_target,omitempty"`
+	Destination   string       `json:"destination,omitempty"`
+	TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
+	Expect        *Expectation `json:"expect,omitempty"`
+	WaitForTarget *bool        `json:"wait_for_target,omitempty"`
 }
 
 type ErrorDetail struct {
@@ -162,7 +162,7 @@ func (p *Page) Perform(ctx context.Context, id string, action map[string]any, op
 	if err := p.admitOperation(ctx, id); err != nil {
 		return record, err
 	}
-	if kind, _ := action["kind"].(string); actionsRequiringExpectation[kind] && len(options.Expect) == 0 {
+	if kind, _ := action["kind"].(string); actionsRequiringExpectation[kind] && options.Expect.Kind() == "" {
 		return record, &OperationError{OperationID: id, Err: &Error{Code: ErrCodeExpectationRequired, Message: kind + " requires ActionOptions.Expect before dispatch"}}
 	}
 	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": options}, &record)

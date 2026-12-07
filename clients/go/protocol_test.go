@@ -274,7 +274,7 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 		}
 	})
 	page := &Page{id: "P1", b: browser}
-	err := page.Click(callContext(t), "#submit", ActionOptions{Expect: map[string]any{"kind": "text"}})
+	err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("css:#status", "Saved")})
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !HasCode(err, ErrCodeServerBusy) {
 		t.Fatalf("expected recoverable operation error, got %v", err)
