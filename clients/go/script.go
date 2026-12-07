@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const ErrCodeScriptStepFailed = "script_step_failed"
+const ErrCodeScriptStepFailed Code = "script_step_failed"
 
 const defaultScriptRunTimeout = 5 * time.Minute
 
@@ -89,11 +89,16 @@ type ScriptRunError struct {
 	Result ScriptRunResult
 }
 
-func (e *ScriptRunError) Code() string {
+func (e *ScriptRunError) Code() Code {
 	if step := e.Result.FailedStep; step != nil && step.Error != nil && step.Error.Code != "" {
 		return step.Error.Code
 	}
 	return ErrCodeScriptStepFailed
+}
+
+func (e *ScriptRunError) Is(target error) bool {
+	code, ok := target.(Code)
+	return ok && e.Code() == code
 }
 
 func (e *ScriptRunError) OperationID() string {

@@ -6,43 +6,22 @@ import (
 	"fmt"
 )
 
+type Code string
+
+func (c Code) Error() string {
+	return "eoka: " + string(c)
+}
+
 const (
-	ErrCodeElementNotFound        = "ElementNotFound"
-	ErrCodeElementNotVisible      = "ElementNotVisible"
-	ErrCodeTimeout                = "Timeout"
-	ErrCodeRetryExhausted         = "RetryExhausted"
-	ErrCodeCdp                    = "Cdp"
-	ErrCodeInvalidPage            = "InvalidPage"
-	ErrCodeInvalidParams          = "InvalidParams"
-	ErrCodeUnknownMethod          = "UnknownMethod"
-	ErrCodeInternal               = "Internal"
-	ErrCodeProtocolMismatch       = "ProtocolMismatch"
-	ErrCodeMessageTooLarge        = "MessageTooLarge"
-	ErrCodeServerBusy             = "ServerBusy"
-	ErrCodeShuttingDown           = "ShuttingDown"
-	ErrCodeCancelled              = "Cancelled"
-	ErrCodeCapabilityUnavailable  = "CapabilityUnavailable"
-	ErrCodeAction                 = "Action"
-	ErrCodeOperation              = "Operation"
-	ErrCodeEvaluation             = "Evaluation"
-	ErrCodeScreenshotTooLarge     = "ScreenshotTooLarge"
-	ErrCodeFileOutput             = "FileOutput"
-	ErrCodeRecordingUnsupported   = "RecordingUnsupported"
-	ErrCodeRecordingNotFound      = "RecordingNotFound"
-	ErrCodeRecordingConflict      = "RecordingConflict"
-	ErrCodeRecordingAlreadyActive = "RecordingAlreadyActive"
-	ErrCodeRecordingInvalidState  = "RecordingInvalidState"
-	ErrCodeRecordingFailed        = "RecordingFailed"
-	ErrCodeDialogOpen             = "DialogOpen"
-	ErrCodeNavigationPending      = "NavigationPending"
-	ErrCodePageUnresponsive       = "PageUnresponsive"
-	ErrCodeProtocol               = "Protocol"
-	ErrCodeExpectationRequired    = "expectation_required"
-	ErrCodeOperationRunning       = "OperationRunning"
+	ErrCodeCapabilityUnavailable Code = "CapabilityUnavailable"
+	ErrCodeEvaluation            Code = "Evaluation"
+	ErrCodeProtocol              Code = "Protocol"
+	ErrCodeOperationRunning      Code = "OperationRunning"
+	ErrCodeExpectationRequired        = CodeExpectationRequired
 )
 
 type Error struct {
-	Code    string
+	Code    Code
 	Message string
 	Data    json.RawMessage
 }
@@ -51,10 +30,19 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("eoka: %s: %s", e.Code, e.Message)
 }
 
-func HasCode(err error, code string) bool {
+func (e *Error) Is(target error) bool {
+	code, ok := target.(Code)
+	return ok && e.Code == code
+}
+
+func HasCode(err error, code Code) bool {
 	var e *Error
 	if errors.As(err, &e) {
 		return e.Code == code
 	}
 	return false
+}
+
+func invalidArgument(format string, args ...any) error {
+	return &Error{Code: ErrCodeInvalidParams, Message: fmt.Sprintf(format, args...)}
 }

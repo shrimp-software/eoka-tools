@@ -27,7 +27,7 @@ type ActionOptions struct {
 }
 
 type ErrorDetail struct {
-	Code      string          `json:"code"`
+	Code      Code            `json:"code"`
 	Message   string          `json:"message"`
 	Retryable *bool           `json:"retryable"`
 	Hint      *string         `json:"hint"`
@@ -44,7 +44,7 @@ type OperationRecord struct {
 	DispatchIntent    bool            `json:"dispatch_intent"`
 	PreparationIntent bool            `json:"preparation_intent"`
 	Receipt           json.RawMessage `json:"receipt"`
-	ErrorCode         string          `json:"error_code"`
+	ErrorCode         Code            `json:"error_code"`
 }
 
 type OperationError struct {
@@ -130,7 +130,7 @@ func verifiedCompletion(id, pageID string, record OperationRecord) error {
 	case record.State == "running":
 		code = ErrCodeOperationRunning
 	default:
-		code = record.Outcome
+		code = Code(record.Outcome)
 	}
 	failure := &Error{Code: code, Message: fmt.Sprintf("operation is %s with outcome %s; verified completion was not established", record.State, record.Outcome)}
 	if record.Error != nil {

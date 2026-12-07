@@ -23,7 +23,7 @@ func TestConvenienceActionsRequireCompleteVerifiedEvidence(t *testing.T) {
 	cases := []struct {
 		name   string
 		record func(id string) map[string]any
-		code   string
+		code   Code
 	}{
 		{"receipt not verified", func(id string) map[string]any {
 			record := verifiedRecord(id, "P1")

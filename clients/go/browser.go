@@ -179,7 +179,7 @@ func (o options) addCloudflareParams(params map[string]any) error {
 	cloudflare := map[string]any{}
 	if o.cloudflareInterval != 0 {
 		if o.cloudflareInterval < 100*time.Millisecond || o.cloudflareInterval > time.Minute {
-			return errors.New("eoka: Cloudflare poll interval must be between 100ms and 60s")
+			return invalidArgument("Cloudflare poll interval must be between 100ms and 60s")
 		}
 		cloudflare["intervalMs"] = o.cloudflareInterval.Milliseconds()
 	}
@@ -195,7 +195,7 @@ func (o options) addCloudflareParams(params map[string]any) error {
 
 func validateTurnstileTimeout(timeout time.Duration) error {
 	if timeout < time.Millisecond || timeout > 2*time.Minute {
-		return errors.New("eoka: Turnstile timeout must be between 1ms and 120s")
+		return invalidArgument("Turnstile timeout must be between 1ms and 120s")
 	}
 	return nil
 }
@@ -250,11 +250,11 @@ func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, 
 		opt(&o)
 	}
 	if o.launchOnly {
-		return nil, errors.New("eoka: Connect does not accept browser launch options")
+		return nil, invalidArgument("Connect does not accept browser launch options")
 	}
 	endpoint, err := url.Parse(wsEndpoint)
 	if err != nil || endpoint.Scheme != "ws" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || !strings.HasPrefix(endpoint.Path, "/devtools/browser/") || strings.TrimPrefix(endpoint.Path, "/devtools/browser/") == "" || strings.Contains(strings.TrimPrefix(endpoint.Path, "/devtools/browser/"), "/") {
-		return nil, errors.New("eoka: Connect requires a ws:// browser DevTools endpoint; wss:// is not supported")
+		return nil, invalidArgument("Connect requires a ws:// browser DevTools endpoint; wss:// is not supported")
 	}
 	params := map[string]any{"wsEndpoint": wsEndpoint}
 	if err := o.addCloudflareParams(params); err != nil {
@@ -324,13 +324,13 @@ func (o options) launchParams() (map[string]any, error) {
 	}
 	if o.executablePathSet || o.executablePath != "" {
 		if !filepath.IsAbs(o.executablePath) {
-			return nil, errors.New("eoka: executable path must be absolute")
+			return nil, invalidArgument("executable path must be absolute")
 		}
 		params["executablePath"] = o.executablePath
 	}
 	if o.runtimeDirSet || o.runtimeDir != "" {
 		if !filepath.IsAbs(o.runtimeDir) {
-			return nil, errors.New("eoka: runtime directory must be absolute")
+			return nil, invalidArgument("runtime directory must be absolute")
 		}
 		params["runtimeDir"] = o.runtimeDir
 	}
@@ -373,14 +373,14 @@ func (o options) launchParams() (map[string]any, error) {
 
 func validateViewport(width, height int) error {
 	if width <= 0 || height <= 0 || int64(width) > math.MaxInt32 || int64(height) > math.MaxInt32 {
-		return errors.New("eoka: viewport dimensions must be positive and at most 2147483647")
+		return invalidArgument("viewport dimensions must be positive and at most 2147483647")
 	}
 	return nil
 }
 
 func validateScale(scale float64) error {
 	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
-		return errors.New("eoka: device scale factor must be finite and positive")
+		return invalidArgument("device scale factor must be finite and positive")
 	}
 	return nil
 }
@@ -394,13 +394,13 @@ type proxyConfig struct {
 func parseProxy(value string) (proxyConfig, error) {
 	parsed, err := url.Parse(value)
 	if err != nil || (parsed.Scheme != "socks5" && parsed.Scheme != "http") {
-		return proxyConfig{}, errors.New("eoka: proxy must use socks5:// or http://")
+		return proxyConfig{}, invalidArgument("proxy must use socks5:// or http://")
 	}
 	if parsed.Hostname() == "" || parsed.Port() == "" {
-		return proxyConfig{}, errors.New("eoka: proxy must include host and port")
+		return proxyConfig{}, invalidArgument("proxy must include host and port")
 	}
 	if (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return proxyConfig{}, errors.New("eoka: proxy cannot include a path, query, or fragment")
+		return proxyConfig{}, invalidArgument("proxy cannot include a path, query, or fragment")
 	}
 	username := ""
 	password := ""
@@ -409,7 +409,7 @@ func parseProxy(value string) (proxyConfig, error) {
 		password, _ = parsed.User.Password()
 	}
 	if (username == "") != (password == "") {
-		return proxyConfig{}, errors.New("eoka: proxy credentials require both username and password")
+		return proxyConfig{}, invalidArgument("proxy credentials require both username and password")
 	}
 	return proxyConfig{
 		server:   parsed.Scheme + "://" + net.JoinHostPort(parsed.Hostname(), parsed.Port()),

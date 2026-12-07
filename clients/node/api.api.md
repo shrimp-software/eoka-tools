@@ -9,96 +9,76 @@ import { Buffer as Buffer_2 } from 'node:buffer';
 // @public (undocumented)
 export type Action = ({
     "delta": number;
-    "kind": ("history" & string);
-    [key: string]: unknown;
+    "kind": "history";
 } | {
-    "kind": ("select_option" & string);
+    "kind": "select_option";
     "target": Action__LocatorSpec;
     "value": string;
-    [key: string]: unknown;
 } | {
     "headers": Record<string, string>;
-    "kind": ("navigate_with_headers" & string);
+    "kind": "navigate_with_headers";
     "url": string;
-    [key: string]: unknown;
 } | {
     "dx": number;
     "dy": number;
-    "kind": ("drag" & string);
+    "kind": "drag";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("insert_text" & string);
+    "kind": "insert_text";
     "text": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("select_text" & string);
+    "kind": "select_text";
     "target": Action__LocatorSpec;
     "text": string;
-    [key: string]: unknown;
 } | {
     "double"?: boolean;
     "human"?: boolean;
-    "kind": ("click" & string);
+    "kind": "click";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
     "input_mode"?: Action__InputMode;
-    "kind": ("fill" & string);
+    "kind": "fill";
     "target": Action__LocatorSpec;
     "value": string;
-    [key: string]: unknown;
 } | {
     "input_mode"?: Action__InputMode;
-    "kind": ("type" & string);
+    "kind": "type";
     "target": Action__LocatorSpec;
     "text": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("select" & string);
+    "kind": "select";
     "target": Action__LocatorSpec;
     "values": Array<string>;
-    [key: string]: unknown;
 } | {
     "files": Array<string>;
-    "kind": ("upload" & string);
+    "kind": "upload";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
     "key": string;
-    "kind": ("press_key" & string);
-    [key: string]: unknown;
+    "kind": "press_key";
 } | {
-    "kind": ("submit" & string);
+    "kind": "submit";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
     "human"?: boolean;
-    "kind": ("hover" & string);
+    "kind": "hover";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("focus" & string);
+    "kind": "focus";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("scroll_into_view" & string);
+    "kind": "scroll_into_view";
     "target": Action__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("navigate" & string);
+    "kind": "navigate";
     "referrer"?: (string | null);
     "url": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("reload" & string);
-    [key: string]: unknown;
+    "kind": "reload";
 } | {
-    "kind": ("back" & string);
-    [key: string]: unknown;
+    "kind": "back";
 } | {
-    "kind": ("forward" & string);
-    [key: string]: unknown;
+    "kind": "forward";
 });
 
 // Warning: (ae-forgotten-export) The symbol "Declared_2" needs to be exported by the entry point index.d.ts
@@ -108,7 +88,7 @@ export type Action = ({
 export type ActionOptions = Declared_2<ActionOptions_2>;
 
 // @public (undocumented)
-export type ActionOutcome = (("not_dispatched" & string) | ("outcome_unknown" & string) | ("verified_complete" & string));
+export type ActionOutcome = ("not_dispatched" | "outcome_unknown" | "verified_complete");
 
 // @public (undocumented)
 export type ActionReceipt = {
@@ -126,113 +106,49 @@ export type ActionReceipt = {
     "started_at_ms": number;
     "target_id": string;
     "verification"?: (string | null);
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
-export type AgentAction = (({
-    "kind": ("click" & string);
+export type AgentAction = ({
+    "kind": "click";
     "target": string;
-} & {
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
+} | {
     "input_mode"?: AgentAction__InputMode;
-    "kind": ("fill" & string);
+    "kind": "fill";
     "target": string;
     "value": string;
-} & {
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
+} | {
     "input_mode"?: AgentAction__InputMode;
-    "kind": ("type" & string);
+    "kind": "type";
     "target": string;
     "text": string;
-} & {
-    "value"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("focus" & string);
+} | {
+    "kind": "focus";
     "target": string;
-} & {
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("select" & string);
+} | {
+    "kind": "select";
     "target": string;
     "value": string;
-} & {
-    "input_mode"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("hover" & string);
+} | {
+    "kind": "hover";
     "target": string;
-} & {
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("scroll_into_view" & string);
+} | {
+    "kind": "scroll_into_view";
     "target": string;
-} & {
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
+} | {
     "key": string;
-    "kind": ("press_key" & string);
-} & {
-    "target"?: never;
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("navigate" & string);
+    "kind": "press_key";
+} | {
+    "kind": "navigate";
     "url": string;
-} & {
-    "target"?: never;
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-}) | ({
-    "kind": ("back" & string);
-} & {
-    "target"?: never;
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}) | ({
-    "kind": ("forward" & string);
-} & {
-    "target"?: never;
-    "input_mode"?: never;
-    "value"?: never;
-    "text"?: never;
-    "key"?: never;
-    "url"?: never;
-}));
+} | {
+    "kind": "back";
+} | {
+    "kind": "forward";
+});
 
 // @public (undocumented)
-export type AgentMode = (("explore" | "verify") & string);
+export type AgentMode = ("explore" | "verify");
 
 // @public (undocumented)
 export type AgentObservation = {
@@ -245,7 +161,6 @@ export type AgentObservation = {
     "total_controls": number;
     "truncated": boolean;
     "warnings": Array<string>;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -284,7 +199,6 @@ export type AgentStepResult = {
     "operation_error"?: (AgentStepResult__ErrorDetail | null);
     "operation_id": string;
     "status": AgentStepResult__OperationStatus;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -293,11 +207,10 @@ export type Artifact = {
     "container"?: (Artifact__ArtifactContainer | null);
     "mimeType": string;
     "path": string;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
-export type ArtifactContainer = ("mp4" & string);
+export type ArtifactContainer = "mp4";
 
 // @public (undocumented)
 export interface BoundedFetchOptions extends FetchOptions {
@@ -406,7 +319,6 @@ export type BrowserState = {
     "sessionStorage"?: Record<string, string>;
     "url": string;
     "userAgent": string;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -455,6 +367,9 @@ export interface ChromeRelease {
     readonly platforms: Readonly<Record<PlatformId, ChromePlatformRelease>>;
 }
 
+// @public (undocumented)
+export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write' | 'script_step_failed' | 'verified_complete';
+
 // @public
 export interface CloudflareOptions {
     intervalMs?: number;
@@ -473,10 +388,13 @@ export interface ConnectOptions extends BrowserOptions {
 }
 
 // @public (undocumented)
+export type DetailCode = ("element_not_found" | "element_not_visible" | "timeout" | "retry_exhausted" | "cdp_error" | "invalid_page" | "invalid_params" | "unknown_method" | "internal" | "protocol_mismatch" | "message_too_large" | "server_busy" | "shutting_down" | "cancelled" | "action" | "operation" | "screenshot_too_large" | "file_output" | "recording_unsupported" | "recording_not_found" | "recording_conflict" | "recording_already_active" | "recording_invalid_state" | "recording_failed" | "dialog_open" | "navigation_pending" | "page_unresponsive" | "navigation_timeout" | "no_dialog" | "action_timeout" | "launch_failed" | "chrome_not_found" | "invalid_url" | "result_too_large" | "decode_failed" | "action_failed" | "input_state" | "unsupported_input" | "invalid_input_value" | "target_unavailable" | "target_stale" | "target_crashed" | "ambiguous_target" | "actionability_changed" | "history_unavailable" | "expectation_required" | "expectation_already_satisfied" | "invalid_expectation" | "invalid_timeout" | "invalid_argument" | "ambiguous_destination" | "navigation_failed" | "navigation_aborted" | "value_mismatch" | "download_busy" | "download_unsupported" | "unsupported" | "precondition_failed" | "busy" | "invalid_state" | "cleanup_uncertain" | "transport" | "serialization" | "io" | "patching" | "no_browser_open" | "no_active_tab" | "session_unavailable" | "invalid_input" | "unknown_command" | "feature_unavailable" | "unsupported_operation" | "transport_error" | "eoka_error" | "daemon_busy" | "daemon_unresponsive" | "reply_timeout" | "frame_transport_error" | "session_mode_conflict" | "session_configuration_conflict" | "caller_left" | "batch_error" | "agent_error" | "observation_transport_error" | "operation_pending" | "not_dispatched" | "outcome_unknown" | "operation_transport_error" | "operation_error" | "invalid_action" | "runtime_interrupted" | "cleanup_failed" | "network_recorder_failed" | "network_recorder_idle" | "network_entry_not_found" | "network_wait_timeout" | "intercept_rule_not_found" | "file_url_blocked" | "state_file_unreadable" | "wasm_memory_unavailable" | "fetch_failed" | "fetch_binary_body" | "fetch_body_truncated" | "file_start" | "file_stop" | "file_read" | "file_write" | "file_flush" | "file_close" | "file_publish" | "file_cancel" | "file_disconnect" | "download_admission_failed" | "download_canceled" | "download_cleanup_failed" | "download_destination_exists" | "download_event_loss" | "download_failed" | "download_interrupted" | "download_invalid_event" | "download_invalid_file" | "download_io_error" | "download_multiple_files" | "download_no_space" | "download_not_found" | "download_not_started" | "download_owned_elsewhere" | "download_setup_canceled" | "download_setup_failed" | "download_size_mismatch" | "download_store_failed" | "download_target_disabled" | "download_target_hidden" | "download_target_not_found" | "download_target_resolution_failed" | "download_target_stale" | "download_transport_error" | "download_trigger_failed" | "download_wait_busy" | "download_wait_timeout" | "datadome_blocked" | "datadome_ip_banned" | "datadome_failed" | "datadome_timeout" | "datadome_browser_error" | "datadome_puzzle_error" | "datadome_cleanup_failed" | "datadome_interception_unavailable" | "datadome_transport_error");
+
+// @public (undocumented)
 export function detectPlatform(): PlatformId;
 
 // @public (undocumented)
-export type DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
+export type DispatchState = ("not_sent" | "may_have_been_sent" | "acknowledged");
 
 // @public (undocumented)
 export class EokaError extends Error {
@@ -484,7 +402,7 @@ export class EokaError extends Error {
     // (undocumented)
     blocker?: PageBlocker | undefined;
     // (undocumented)
-    readonly code: string;
+    readonly code: EokaErrorCode;
     // (undocumented)
     data?: unknown;
     // (undocumented)
@@ -500,7 +418,10 @@ export class EokaError extends Error {
 }
 
 // @public (undocumented)
-export type ErrorCode = (("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive") & string);
+export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
+
+// @public (undocumented)
+export type ErrorCode = ("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive");
 
 // @public (undocumented)
 export type ErrorData = {
@@ -515,7 +436,6 @@ export type ErrorData = {
     "recordingId"?: (string | null);
     "result"?: unknown;
     "source"?: (ErrorData__ServerError | null);
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -525,7 +445,6 @@ export type ErrorDetail = {
     "hint"?: (string | null);
     "message": string;
     "retryable"?: (boolean | null);
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -550,58 +469,46 @@ export interface ErrorDetails {
 
 // @public (undocumented)
 export type Expectation = ({
-    "kind": ("document_ready" & string);
-    [key: string]: unknown;
+    "kind": "document_ready";
 } | {
     "conditions": Array<Expectation>;
-    "kind": ("all" & string);
-    [key: string]: unknown;
+    "kind": "all";
 } | {
     "enabled": boolean;
-    "kind": ("enabled" & string);
+    "kind": "enabled";
     "target": Expectation__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("download_started" & string);
-    [key: string]: unknown;
+    "kind": "download_started";
 } | {
-    "kind": ("focused" & string);
+    "kind": "focused";
     "target": Expectation__LocatorSpec;
-    [key: string]: unknown;
 } | {
     "contains"?: boolean;
-    "kind": ("url" & string);
+    "kind": "url";
     "value": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("visible" & string);
+    "kind": "visible";
     "target": Expectation__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("hidden" & string);
+    "kind": "hidden";
     "target": Expectation__LocatorSpec;
-    [key: string]: unknown;
 } | {
     "contains"?: boolean;
-    "kind": ("text" & string);
+    "kind": "text";
     "target": Expectation__LocatorSpec;
     "value": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("value" & string);
+    "kind": "value";
     "target": Expectation__LocatorSpec;
     "value": string;
-    [key: string]: unknown;
 } | {
     "checked": boolean;
-    "kind": ("checked" & string);
+    "kind": "checked";
     "target": Expectation__LocatorSpec;
-    [key: string]: unknown;
 } | {
-    "kind": ("selected" & string);
+    "kind": "selected";
     "target": Expectation__LocatorSpec;
     "values": Array<string>;
-    [key: string]: unknown;
 });
 
 // @public (undocumented)
@@ -633,7 +540,6 @@ export interface FetchResult {
 // @public (undocumented)
 export type HelloParams = {
     "protocol": HelloParams__ProtocolVersion;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -644,7 +550,6 @@ export type HelloResult = {
     "methods": Array<string>;
     "protocol": HelloResult__ProtocolVersion;
     "serverVersion": string;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -691,6 +596,9 @@ export interface InvokeClient {
 }
 
 // @public (undocumented)
+export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError;
+
+// @public (undocumented)
 export interface LaunchOptions extends BrowserOptions {
     // (undocumented)
     browserCacheDir?: string;
@@ -728,36 +636,29 @@ export type LocatorInput = string | LocatorSpec;
 // @public (undocumented)
 export type LocatorQuery = ({
     "id": number;
-    "kind": ("node" & string);
-    [key: string]: unknown;
+    "kind": "node";
 } | {
-    "kind": ("css" & string);
+    "kind": "css";
     "selector": string;
-    [key: string]: unknown;
 } | {
     "exact"?: boolean;
-    "kind": ("text" & string);
+    "kind": "text";
     "text": string;
-    [key: string]: unknown;
 } | {
-    "kind": ("placeholder" & string);
+    "kind": "placeholder";
     "text": string;
-    [key: string]: unknown;
 } | {
     "exact"?: boolean;
-    "kind": ("role" & string);
+    "kind": "role";
     "name"?: (string | null);
     "role": string;
-    [key: string]: unknown;
 } | {
     "exact"?: boolean;
-    "kind": ("label" & string);
+    "kind": "label";
     "text": string;
-    [key: string]: unknown;
 } | {
     "id": number;
-    "kind": ("backend_node" & string);
-    [key: string]: unknown;
+    "kind": "backend_node";
 });
 
 // Warning: (ae-forgotten-export) The symbol "LocatorSpec__LocatorObject" needs to be exported by the entry point index.d.ts
@@ -1043,11 +944,10 @@ export type OperationRecord = {
     "started_at_ms": number;
     "state": OperationRecord__OperationState;
     "target_id": string;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
-export type OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
+export type OperationState = ("running" | "finished" | "interrupted" | "expired");
 
 // @public (undocumented)
 export class Page implements InvokeClient {
@@ -1187,15 +1087,13 @@ export class Page implements InvokeClient {
 export type PageBlocker = ({
     "dialogType": string;
     "elapsedMs": number;
-    "kind": ("dialog" & string);
+    "kind": "dialog";
     "message": string;
     "url": string;
-    [key: string]: unknown;
 } | {
     "elapsedMs": number;
-    "kind": ("navigation" & string);
+    "kind": "navigation";
     "url"?: (string | null);
-    [key: string]: unknown;
 });
 
 // @public (undocumented)
@@ -1248,7 +1146,6 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 export type ProtocolVersion = {
     "major": number;
     "minor": number;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -1296,11 +1193,10 @@ export type RecordingFailure = {
     "message": string;
     "partialPath"?: (string | null);
     "stage": RecordingFailure__RecordingFailureStage;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
-export type RecordingFailureStage = (("start" | "stop" | "read" | "write" | "flush" | "close" | "publish" | "cancel" | "disconnect") & string);
+export type RecordingFailureStage = ("start" | "stop" | "read" | "write" | "flush" | "close" | "publish" | "cancel" | "disconnect");
 
 // @public (undocumented)
 export type RecordingRecord = {
@@ -1312,11 +1208,10 @@ export type RecordingRecord = {
     "path": string;
     "recordingId": string;
     "state": RecordingRecord__RecordingState;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
-type RecordingState_2 = (("running" | "finalizing" | "completed" | "cancelled" | "failed") & string);
+type RecordingState_2 = ("running" | "finalizing" | "completed" | "cancelled" | "failed");
 export { RecordingState_2 as RecordingState }
 
 // @public (undocumented)
@@ -1350,7 +1245,6 @@ export type ScreenshotClip = {
     "width": number;
     "x": number;
     "y": number;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -1364,7 +1258,7 @@ export type ScreenshotFileOptions = ScreenshotOptions & {
 } & CallOptions;
 
 // @public (undocumented)
-export type ScreenshotFormat = (("png" | "jpeg" | "webp") & string);
+export type ScreenshotFormat = ("png" | "jpeg" | "webp");
 
 // @public (undocumented)
 export interface ScreenshotOptions {
@@ -1422,7 +1316,6 @@ export type ServerError = {
     "code": ServerError__ErrorCode;
     "data"?: (ServerError__ErrorData | null);
     "message": string;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -1566,7 +1459,6 @@ export class TransportError extends EokaError {
 export type TransportLimits = {
     "maxInFlight": number;
     "maxMessageBytes": number;
-    [key: string]: unknown;
 };
 
 // @public (undocumented)
@@ -1595,260 +1487,260 @@ export interface WaitOptions extends CallOptions {
 
 // Warnings were encountered during analysis:
 //
-// dist/generated/protocol.d.ts:7:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:37:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:244:5 - (ae-forgotten-export) The symbol "ActionReceipt__DispatchState" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:249:5 - (ae-forgotten-export) The symbol "ActionReceipt__ActionOutcome" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:268:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:361:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentControl" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:364:5 - (ae-forgotten-export) The symbol "AgentObservation__PageContext" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:366:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentTab" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:417:5 - (ae-forgotten-export) The symbol "AgentStepResult__AgentObservation" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:419:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationRecord" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:420:5 - (ae-forgotten-export) The symbol "AgentStepResult__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:422:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationStatus" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:537:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:545:5 - (ae-forgotten-export) The symbol "BrowserState__SessionCookie" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:584:5 - (ae-forgotten-export) The symbol "ErrorData__PageBlocker" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:585:5 - (ae-forgotten-export) The symbol "ErrorData__CdpErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:586:5 - (ae-forgotten-export) The symbol "ErrorData__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:590:5 - (ae-forgotten-export) The symbol "ErrorData__ActionReceipt" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:591:5 - (ae-forgotten-export) The symbol "ErrorData__RecordingRecord" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:594:5 - (ae-forgotten-export) The symbol "ErrorData__ServerError" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:711:5 - (ae-forgotten-export) The symbol "ErrorDetail__ErrorContext" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:757:5 - (ae-forgotten-export) The symbol "Expectation__LocatorSpec" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:842:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:853:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:855:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:946:5 - (ae-forgotten-export) The symbol "OperationRecord__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:950:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionOutcome" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:952:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionReceipt" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:955:5 - (ae-forgotten-export) The symbol "OperationRecord__OperationState" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1038:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1041:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1052:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1054:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1059:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1242:5 - (ae-forgotten-export) The symbol "ServerError__ErrorCode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:1243:5 - (ae-forgotten-export) The symbol "ServerError__ErrorData" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6211:5 - (ae-forgotten-export) The symbol "MethodActionsPerformParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6212:5 - (ae-forgotten-export) The symbol "MethodAgentObserveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6213:5 - (ae-forgotten-export) The symbol "MethodAgentStepParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6214:5 - (ae-forgotten-export) The symbol "MethodBackParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6215:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6216:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseTabParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6217:5 - (ae-forgotten-export) The symbol "MethodBrowserConnectParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6218:5 - (ae-forgotten-export) The symbol "MethodBrowserLaunchParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6219:5 - (ae-forgotten-export) The symbol "MethodBrowserNewPageParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6220:5 - (ae-forgotten-export) The symbol "MethodBrowserTabsParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6221:5 - (ae-forgotten-export) The symbol "MethodCaptchaDatadomeParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6222:5 - (ae-forgotten-export) The symbol "MethodCaptchaDetectParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6223:5 - (ae-forgotten-export) The symbol "MethodCaptchaInjectParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6224:5 - (ae-forgotten-export) The symbol "MethodCaptchaTurnstileParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6225:5 - (ae-forgotten-export) The symbol "MethodClearCookiesParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6226:5 - (ae-forgotten-export) The symbol "MethodClickParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6227:5 - (ae-forgotten-export) The symbol "MethodClickShadowParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6228:5 - (ae-forgotten-export) The symbol "MethodCloneFromParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6229:5 - (ae-forgotten-export) The symbol "MethodConsoleParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6230:5 - (ae-forgotten-export) The symbol "MethodContentParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6231:5 - (ae-forgotten-export) The symbol "MethodCookiesParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6232:5 - (ae-forgotten-export) The symbol "MethodDeleteCookieParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6233:5 - (ae-forgotten-export) The symbol "MethodDialogAcceptParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6234:5 - (ae-forgotten-export) The symbol "MethodDialogDismissParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6235:5 - (ae-forgotten-export) The symbol "MethodDoubleClickParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6236:5 - (ae-forgotten-export) The symbol "MethodDownloadCancelParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6237:5 - (ae-forgotten-export) The symbol "MethodDownloadGetParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6238:5 - (ae-forgotten-export) The symbol "MethodDownloadListParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6239:5 - (ae-forgotten-export) The symbol "MethodDownloadStartParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6240:5 - (ae-forgotten-export) The symbol "MethodDownloadWaitParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6241:5 - (ae-forgotten-export) The symbol "MethodDumpStorageParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6242:5 - (ae-forgotten-export) The symbol "MethodEmulateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6243:5 - (ae-forgotten-export) The symbol "MethodErrorsParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6244:5 - (ae-forgotten-export) The symbol "MethodEvalParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6245:5 - (ae-forgotten-export) The symbol "MethodExecParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6246:5 - (ae-forgotten-export) The symbol "MethodExistsParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6247:5 - (ae-forgotten-export) The symbol "MethodFakeCameraParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6248:5 - (ae-forgotten-export) The symbol "MethodFetchParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6249:5 - (ae-forgotten-export) The symbol "MethodFillParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6250:5 - (ae-forgotten-export) The symbol "MethodFindParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6251:5 - (ae-forgotten-export) The symbol "MethodForwardParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6252:5 - (ae-forgotten-export) The symbol "MethodFrameEvalParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6253:5 - (ae-forgotten-export) The symbol "MethodFramesParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6254:5 - (ae-forgotten-export) The symbol "MethodGetAttributeParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6255:5 - (ae-forgotten-export) The symbol "MethodGetTextParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6256:5 - (ae-forgotten-export) The symbol "MethodHeadersParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6257:5 - (ae-forgotten-export) The symbol "MethodHoverParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6258:5 - (ae-forgotten-export) The symbol "MethodInfoParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6259:5 - (ae-forgotten-export) The symbol "MethodInterceptAddParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6260:5 - (ae-forgotten-export) The symbol "MethodInterceptListParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6261:5 - (ae-forgotten-export) The symbol "MethodInterceptLogParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6262:5 - (ae-forgotten-export) The symbol "MethodInterceptRemoveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6263:5 - (ae-forgotten-export) The symbol "MethodJsAllowParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6264:5 - (ae-forgotten-export) The symbol "MethodJsBlockParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6265:5 - (ae-forgotten-export) The symbol "MethodJsListParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6266:5 - (ae-forgotten-export) The symbol "MethodJsModeParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6267:5 - (ae-forgotten-export) The symbol "MethodJsRemoveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6268:5 - (ae-forgotten-export) The symbol "MethodKeyParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6269:5 - (ae-forgotten-export) The symbol "MethodKeyDownParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6270:5 - (ae-forgotten-export) The symbol "MethodKeyUpParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6271:5 - (ae-forgotten-export) The symbol "MethodLoadStateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6272:5 - (ae-forgotten-export) The symbol "MethodMouseDownParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6273:5 - (ae-forgotten-export) The symbol "MethodMouseMoveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6274:5 - (ae-forgotten-export) The symbol "MethodMouseUpParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6275:5 - (ae-forgotten-export) The symbol "MethodNetworkClearParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6276:5 - (ae-forgotten-export) The symbol "MethodNetworkExportParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6277:5 - (ae-forgotten-export) The symbol "MethodNetworkLogParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6278:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStartParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6279:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStatusParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6280:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStopParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6281:5 - (ae-forgotten-export) The symbol "MethodNetworkShowParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6282:5 - (ae-forgotten-export) The symbol "MethodNetworkWaitParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6283:5 - (ae-forgotten-export) The symbol "MethodObserveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6284:5 - (ae-forgotten-export) The symbol "MethodOpenParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6285:5 - (ae-forgotten-export) The symbol "MethodOperationsCancelParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6286:5 - (ae-forgotten-export) The symbol "MethodOperationsGetParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6287:5 - (ae-forgotten-export) The symbol "MethodOperationsListParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6288:5 - (ae-forgotten-export) The symbol "MethodOperationsWaitParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6289:5 - (ae-forgotten-export) The symbol "MethodPageCaptureStateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6290:5 - (ae-forgotten-export) The symbol "MethodPageRestoreStateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6291:5 - (ae-forgotten-export) The symbol "MethodPageSolveCaptchaParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6292:5 - (ae-forgotten-export) The symbol "MethodRecordingCancelParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6293:5 - (ae-forgotten-export) The symbol "MethodRecordingGetParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6294:5 - (ae-forgotten-export) The symbol "MethodRecordingStartParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6295:5 - (ae-forgotten-export) The symbol "MethodRecordingStopParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6296:5 - (ae-forgotten-export) The symbol "MethodReleaseAllInputsParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6297:5 - (ae-forgotten-export) The symbol "MethodReloadParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6298:5 - (ae-forgotten-export) The symbol "MethodSaveStateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6299:5 - (ae-forgotten-export) The symbol "MethodScreenshotParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6300:5 - (ae-forgotten-export) The symbol "MethodScriptClearParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6301:5 - (ae-forgotten-export) The symbol "MethodScriptRunParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6302:5 - (ae-forgotten-export) The symbol "MethodScriptSaveParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6303:5 - (ae-forgotten-export) The symbol "MethodScriptShowParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6304:5 - (ae-forgotten-export) The symbol "MethodScrollParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6305:5 - (ae-forgotten-export) The symbol "MethodSelectParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6306:5 - (ae-forgotten-export) The symbol "MethodServerHelloParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6307:5 - (ae-forgotten-export) The symbol "MethodServerShutdownParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6308:5 - (ae-forgotten-export) The symbol "MethodSetCookieParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6309:5 - (ae-forgotten-export) The symbol "MethodSetStorageParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6310:5 - (ae-forgotten-export) The symbol "MethodSnapshotParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6311:5 - (ae-forgotten-export) The symbol "MethodSpaInfoParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6312:5 - (ae-forgotten-export) The symbol "MethodSpaNavigateParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6313:5 - (ae-forgotten-export) The symbol "MethodStorageParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6314:5 - (ae-forgotten-export) The symbol "MethodTextParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6315:5 - (ae-forgotten-export) The symbol "MethodWaitParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6316:5 - (ae-forgotten-export) The symbol "MethodWasmFindParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6317:5 - (ae-forgotten-export) The symbol "MethodWasmInfoParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6318:5 - (ae-forgotten-export) The symbol "MethodWasmReadParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6319:5 - (ae-forgotten-export) The symbol "MethodWasmWriteParams" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6322:5 - (ae-forgotten-export) The symbol "MethodActionsPerformResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6323:5 - (ae-forgotten-export) The symbol "MethodAgentObserveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6324:5 - (ae-forgotten-export) The symbol "MethodAgentStepResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6325:5 - (ae-forgotten-export) The symbol "MethodBackResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6326:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6327:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseTabResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6328:5 - (ae-forgotten-export) The symbol "MethodBrowserConnectResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6329:5 - (ae-forgotten-export) The symbol "MethodBrowserLaunchResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6330:5 - (ae-forgotten-export) The symbol "MethodBrowserNewPageResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6331:5 - (ae-forgotten-export) The symbol "MethodBrowserTabsResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6332:5 - (ae-forgotten-export) The symbol "MethodCaptchaDatadomeResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6333:5 - (ae-forgotten-export) The symbol "MethodCaptchaDetectResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6334:5 - (ae-forgotten-export) The symbol "MethodCaptchaInjectResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6335:5 - (ae-forgotten-export) The symbol "MethodCaptchaTurnstileResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6336:5 - (ae-forgotten-export) The symbol "MethodClearCookiesResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6337:5 - (ae-forgotten-export) The symbol "MethodClickResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6338:5 - (ae-forgotten-export) The symbol "MethodClickShadowResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6339:5 - (ae-forgotten-export) The symbol "MethodCloneFromResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6340:5 - (ae-forgotten-export) The symbol "MethodConsoleResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6341:5 - (ae-forgotten-export) The symbol "MethodContentResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6342:5 - (ae-forgotten-export) The symbol "MethodCookiesResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6343:5 - (ae-forgotten-export) The symbol "MethodDeleteCookieResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6344:5 - (ae-forgotten-export) The symbol "MethodDialogAcceptResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6345:5 - (ae-forgotten-export) The symbol "MethodDialogDismissResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6346:5 - (ae-forgotten-export) The symbol "MethodDoubleClickResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6347:5 - (ae-forgotten-export) The symbol "MethodDownloadCancelResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6348:5 - (ae-forgotten-export) The symbol "MethodDownloadGetResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6349:5 - (ae-forgotten-export) The symbol "MethodDownloadListResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6350:5 - (ae-forgotten-export) The symbol "MethodDownloadStartResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6351:5 - (ae-forgotten-export) The symbol "MethodDownloadWaitResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6352:5 - (ae-forgotten-export) The symbol "MethodDumpStorageResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6353:5 - (ae-forgotten-export) The symbol "MethodEmulateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6354:5 - (ae-forgotten-export) The symbol "MethodErrorsResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6355:5 - (ae-forgotten-export) The symbol "MethodEvalResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6356:5 - (ae-forgotten-export) The symbol "MethodExecResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6357:5 - (ae-forgotten-export) The symbol "MethodExistsResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6358:5 - (ae-forgotten-export) The symbol "MethodFakeCameraResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6359:5 - (ae-forgotten-export) The symbol "MethodFetchResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6360:5 - (ae-forgotten-export) The symbol "MethodFillResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6361:5 - (ae-forgotten-export) The symbol "MethodFindResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6362:5 - (ae-forgotten-export) The symbol "MethodForwardResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6363:5 - (ae-forgotten-export) The symbol "MethodFrameEvalResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6364:5 - (ae-forgotten-export) The symbol "MethodFramesResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6365:5 - (ae-forgotten-export) The symbol "MethodGetAttributeResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6366:5 - (ae-forgotten-export) The symbol "MethodGetTextResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6367:5 - (ae-forgotten-export) The symbol "MethodHeadersResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6368:5 - (ae-forgotten-export) The symbol "MethodHoverResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6369:5 - (ae-forgotten-export) The symbol "MethodInfoResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6370:5 - (ae-forgotten-export) The symbol "MethodInterceptAddResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6371:5 - (ae-forgotten-export) The symbol "MethodInterceptListResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6372:5 - (ae-forgotten-export) The symbol "MethodInterceptLogResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6373:5 - (ae-forgotten-export) The symbol "MethodInterceptRemoveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6374:5 - (ae-forgotten-export) The symbol "MethodJsAllowResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6375:5 - (ae-forgotten-export) The symbol "MethodJsBlockResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6376:5 - (ae-forgotten-export) The symbol "MethodJsListResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6377:5 - (ae-forgotten-export) The symbol "MethodJsModeResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6378:5 - (ae-forgotten-export) The symbol "MethodJsRemoveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6379:5 - (ae-forgotten-export) The symbol "MethodKeyResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6380:5 - (ae-forgotten-export) The symbol "MethodKeyDownResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6381:5 - (ae-forgotten-export) The symbol "MethodKeyUpResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6382:5 - (ae-forgotten-export) The symbol "MethodLoadStateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6383:5 - (ae-forgotten-export) The symbol "MethodMouseDownResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6384:5 - (ae-forgotten-export) The symbol "MethodMouseMoveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6385:5 - (ae-forgotten-export) The symbol "MethodMouseUpResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6386:5 - (ae-forgotten-export) The symbol "MethodNetworkClearResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6387:5 - (ae-forgotten-export) The symbol "MethodNetworkExportResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6388:5 - (ae-forgotten-export) The symbol "MethodNetworkLogResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6389:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStartResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6390:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStatusResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6391:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStopResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6392:5 - (ae-forgotten-export) The symbol "MethodNetworkShowResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6393:5 - (ae-forgotten-export) The symbol "MethodNetworkWaitResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6394:5 - (ae-forgotten-export) The symbol "MethodObserveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6395:5 - (ae-forgotten-export) The symbol "MethodOpenResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6396:5 - (ae-forgotten-export) The symbol "MethodOperationsCancelResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6397:5 - (ae-forgotten-export) The symbol "MethodOperationsGetResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6398:5 - (ae-forgotten-export) The symbol "MethodOperationsListResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6399:5 - (ae-forgotten-export) The symbol "MethodOperationsWaitResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6400:5 - (ae-forgotten-export) The symbol "MethodPageCaptureStateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6401:5 - (ae-forgotten-export) The symbol "MethodPageRestoreStateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6402:5 - (ae-forgotten-export) The symbol "MethodPageSolveCaptchaResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6403:5 - (ae-forgotten-export) The symbol "MethodRecordingCancelResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6404:5 - (ae-forgotten-export) The symbol "MethodRecordingGetResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6405:5 - (ae-forgotten-export) The symbol "MethodRecordingStartResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6406:5 - (ae-forgotten-export) The symbol "MethodRecordingStopResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6407:5 - (ae-forgotten-export) The symbol "MethodReleaseAllInputsResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6408:5 - (ae-forgotten-export) The symbol "MethodReloadResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6409:5 - (ae-forgotten-export) The symbol "MethodSaveStateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6410:5 - (ae-forgotten-export) The symbol "MethodScreenshotResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6411:5 - (ae-forgotten-export) The symbol "MethodScriptClearResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6412:5 - (ae-forgotten-export) The symbol "MethodScriptRunResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6413:5 - (ae-forgotten-export) The symbol "MethodScriptSaveResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6414:5 - (ae-forgotten-export) The symbol "MethodScriptShowResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6415:5 - (ae-forgotten-export) The symbol "MethodScrollResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6416:5 - (ae-forgotten-export) The symbol "MethodSelectResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6417:5 - (ae-forgotten-export) The symbol "MethodServerHelloResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6418:5 - (ae-forgotten-export) The symbol "MethodServerShutdownResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6419:5 - (ae-forgotten-export) The symbol "MethodSetCookieResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6420:5 - (ae-forgotten-export) The symbol "MethodSetStorageResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6421:5 - (ae-forgotten-export) The symbol "MethodSnapshotResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6422:5 - (ae-forgotten-export) The symbol "MethodSpaInfoResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6423:5 - (ae-forgotten-export) The symbol "MethodSpaNavigateResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6424:5 - (ae-forgotten-export) The symbol "MethodStorageResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6425:5 - (ae-forgotten-export) The symbol "MethodTextResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6426:5 - (ae-forgotten-export) The symbol "MethodWaitResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6427:5 - (ae-forgotten-export) The symbol "MethodWasmFindResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6428:5 - (ae-forgotten-export) The symbol "MethodWasmInfoResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6429:5 - (ae-forgotten-export) The symbol "MethodWasmReadResult" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:6430:5 - (ae-forgotten-export) The symbol "MethodWasmWriteResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:6:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:30:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:195:5 - (ae-forgotten-export) The symbol "ActionReceipt__DispatchState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:200:5 - (ae-forgotten-export) The symbol "ActionReceipt__ActionOutcome" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:212:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:248:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentControl" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:251:5 - (ae-forgotten-export) The symbol "AgentObservation__PageContext" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:253:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentTab" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:299:5 - (ae-forgotten-export) The symbol "AgentStepResult__AgentObservation" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:301:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationRecord" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:302:5 - (ae-forgotten-export) The symbol "AgentStepResult__ErrorDetail" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:304:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationStatus" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:409:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:416:5 - (ae-forgotten-export) The symbol "BrowserState__SessionCookie" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:451:5 - (ae-forgotten-export) The symbol "ErrorData__PageBlocker" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:452:5 - (ae-forgotten-export) The symbol "ErrorData__CdpErrorDetail" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:453:5 - (ae-forgotten-export) The symbol "ErrorData__ErrorDetail" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:457:5 - (ae-forgotten-export) The symbol "ErrorData__ActionReceipt" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:458:5 - (ae-forgotten-export) The symbol "ErrorData__RecordingRecord" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:461:5 - (ae-forgotten-export) The symbol "ErrorData__ServerError" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:565:5 - (ae-forgotten-export) The symbol "ErrorDetail__ErrorContext" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:605:5 - (ae-forgotten-export) The symbol "Expectation__LocatorSpec" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:672:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:681:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:683:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:756:5 - (ae-forgotten-export) The symbol "OperationRecord__ErrorDetail" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:760:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionOutcome" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:762:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionReceipt" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:765:5 - (ae-forgotten-export) The symbol "OperationRecord__OperationState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:839:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:842:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:851:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:853:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:858:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:1023:5 - (ae-forgotten-export) The symbol "ServerError__ErrorCode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:1024:5 - (ae-forgotten-export) The symbol "ServerError__ErrorData" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5303:5 - (ae-forgotten-export) The symbol "MethodActionsPerformParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5304:5 - (ae-forgotten-export) The symbol "MethodAgentObserveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5305:5 - (ae-forgotten-export) The symbol "MethodAgentStepParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5306:5 - (ae-forgotten-export) The symbol "MethodBackParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5307:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5308:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseTabParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5309:5 - (ae-forgotten-export) The symbol "MethodBrowserConnectParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5310:5 - (ae-forgotten-export) The symbol "MethodBrowserLaunchParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5311:5 - (ae-forgotten-export) The symbol "MethodBrowserNewPageParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5312:5 - (ae-forgotten-export) The symbol "MethodBrowserTabsParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5313:5 - (ae-forgotten-export) The symbol "MethodCaptchaDatadomeParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5314:5 - (ae-forgotten-export) The symbol "MethodCaptchaDetectParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5315:5 - (ae-forgotten-export) The symbol "MethodCaptchaInjectParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5316:5 - (ae-forgotten-export) The symbol "MethodCaptchaTurnstileParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5317:5 - (ae-forgotten-export) The symbol "MethodClearCookiesParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5318:5 - (ae-forgotten-export) The symbol "MethodClickParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5319:5 - (ae-forgotten-export) The symbol "MethodClickShadowParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5320:5 - (ae-forgotten-export) The symbol "MethodCloneFromParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5321:5 - (ae-forgotten-export) The symbol "MethodConsoleParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5322:5 - (ae-forgotten-export) The symbol "MethodContentParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5323:5 - (ae-forgotten-export) The symbol "MethodCookiesParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5324:5 - (ae-forgotten-export) The symbol "MethodDeleteCookieParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5325:5 - (ae-forgotten-export) The symbol "MethodDialogAcceptParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5326:5 - (ae-forgotten-export) The symbol "MethodDialogDismissParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5327:5 - (ae-forgotten-export) The symbol "MethodDoubleClickParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5328:5 - (ae-forgotten-export) The symbol "MethodDownloadCancelParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5329:5 - (ae-forgotten-export) The symbol "MethodDownloadGetParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5330:5 - (ae-forgotten-export) The symbol "MethodDownloadListParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5331:5 - (ae-forgotten-export) The symbol "MethodDownloadStartParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5332:5 - (ae-forgotten-export) The symbol "MethodDownloadWaitParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5333:5 - (ae-forgotten-export) The symbol "MethodDumpStorageParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5334:5 - (ae-forgotten-export) The symbol "MethodEmulateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5335:5 - (ae-forgotten-export) The symbol "MethodErrorsParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5336:5 - (ae-forgotten-export) The symbol "MethodEvalParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5337:5 - (ae-forgotten-export) The symbol "MethodExecParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5338:5 - (ae-forgotten-export) The symbol "MethodExistsParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5339:5 - (ae-forgotten-export) The symbol "MethodFakeCameraParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5340:5 - (ae-forgotten-export) The symbol "MethodFetchParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5341:5 - (ae-forgotten-export) The symbol "MethodFillParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5342:5 - (ae-forgotten-export) The symbol "MethodFindParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5343:5 - (ae-forgotten-export) The symbol "MethodForwardParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5344:5 - (ae-forgotten-export) The symbol "MethodFrameEvalParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5345:5 - (ae-forgotten-export) The symbol "MethodFramesParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5346:5 - (ae-forgotten-export) The symbol "MethodGetAttributeParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5347:5 - (ae-forgotten-export) The symbol "MethodGetTextParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5348:5 - (ae-forgotten-export) The symbol "MethodHeadersParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5349:5 - (ae-forgotten-export) The symbol "MethodHoverParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5350:5 - (ae-forgotten-export) The symbol "MethodInfoParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5351:5 - (ae-forgotten-export) The symbol "MethodInterceptAddParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5352:5 - (ae-forgotten-export) The symbol "MethodInterceptListParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5353:5 - (ae-forgotten-export) The symbol "MethodInterceptLogParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5354:5 - (ae-forgotten-export) The symbol "MethodInterceptRemoveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5355:5 - (ae-forgotten-export) The symbol "MethodJsAllowParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5356:5 - (ae-forgotten-export) The symbol "MethodJsBlockParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5357:5 - (ae-forgotten-export) The symbol "MethodJsListParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5358:5 - (ae-forgotten-export) The symbol "MethodJsModeParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5359:5 - (ae-forgotten-export) The symbol "MethodJsRemoveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5360:5 - (ae-forgotten-export) The symbol "MethodKeyParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5361:5 - (ae-forgotten-export) The symbol "MethodKeyDownParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5362:5 - (ae-forgotten-export) The symbol "MethodKeyUpParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5363:5 - (ae-forgotten-export) The symbol "MethodLoadStateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5364:5 - (ae-forgotten-export) The symbol "MethodMouseDownParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5365:5 - (ae-forgotten-export) The symbol "MethodMouseMoveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5366:5 - (ae-forgotten-export) The symbol "MethodMouseUpParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5367:5 - (ae-forgotten-export) The symbol "MethodNetworkClearParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5368:5 - (ae-forgotten-export) The symbol "MethodNetworkExportParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5369:5 - (ae-forgotten-export) The symbol "MethodNetworkLogParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5370:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStartParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5371:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStatusParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5372:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStopParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5373:5 - (ae-forgotten-export) The symbol "MethodNetworkShowParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5374:5 - (ae-forgotten-export) The symbol "MethodNetworkWaitParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5375:5 - (ae-forgotten-export) The symbol "MethodObserveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5376:5 - (ae-forgotten-export) The symbol "MethodOpenParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5377:5 - (ae-forgotten-export) The symbol "MethodOperationsCancelParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5378:5 - (ae-forgotten-export) The symbol "MethodOperationsGetParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5379:5 - (ae-forgotten-export) The symbol "MethodOperationsListParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5380:5 - (ae-forgotten-export) The symbol "MethodOperationsWaitParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5381:5 - (ae-forgotten-export) The symbol "MethodPageCaptureStateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5382:5 - (ae-forgotten-export) The symbol "MethodPageRestoreStateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5383:5 - (ae-forgotten-export) The symbol "MethodPageSolveCaptchaParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5384:5 - (ae-forgotten-export) The symbol "MethodRecordingCancelParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5385:5 - (ae-forgotten-export) The symbol "MethodRecordingGetParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5386:5 - (ae-forgotten-export) The symbol "MethodRecordingStartParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5387:5 - (ae-forgotten-export) The symbol "MethodRecordingStopParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5388:5 - (ae-forgotten-export) The symbol "MethodReleaseAllInputsParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5389:5 - (ae-forgotten-export) The symbol "MethodReloadParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5390:5 - (ae-forgotten-export) The symbol "MethodSaveStateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5391:5 - (ae-forgotten-export) The symbol "MethodScreenshotParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5392:5 - (ae-forgotten-export) The symbol "MethodScriptClearParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5393:5 - (ae-forgotten-export) The symbol "MethodScriptRunParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5394:5 - (ae-forgotten-export) The symbol "MethodScriptSaveParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5395:5 - (ae-forgotten-export) The symbol "MethodScriptShowParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5396:5 - (ae-forgotten-export) The symbol "MethodScrollParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5397:5 - (ae-forgotten-export) The symbol "MethodSelectParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5398:5 - (ae-forgotten-export) The symbol "MethodServerHelloParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5399:5 - (ae-forgotten-export) The symbol "MethodServerShutdownParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5400:5 - (ae-forgotten-export) The symbol "MethodSetCookieParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5401:5 - (ae-forgotten-export) The symbol "MethodSetStorageParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5402:5 - (ae-forgotten-export) The symbol "MethodSnapshotParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5403:5 - (ae-forgotten-export) The symbol "MethodSpaInfoParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5404:5 - (ae-forgotten-export) The symbol "MethodSpaNavigateParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5405:5 - (ae-forgotten-export) The symbol "MethodStorageParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5406:5 - (ae-forgotten-export) The symbol "MethodTextParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5407:5 - (ae-forgotten-export) The symbol "MethodWaitParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5408:5 - (ae-forgotten-export) The symbol "MethodWasmFindParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5409:5 - (ae-forgotten-export) The symbol "MethodWasmInfoParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5410:5 - (ae-forgotten-export) The symbol "MethodWasmReadParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5411:5 - (ae-forgotten-export) The symbol "MethodWasmWriteParams" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5414:5 - (ae-forgotten-export) The symbol "MethodActionsPerformResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5415:5 - (ae-forgotten-export) The symbol "MethodAgentObserveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5416:5 - (ae-forgotten-export) The symbol "MethodAgentStepResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5417:5 - (ae-forgotten-export) The symbol "MethodBackResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5418:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5419:5 - (ae-forgotten-export) The symbol "MethodBrowserCloseTabResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5420:5 - (ae-forgotten-export) The symbol "MethodBrowserConnectResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5421:5 - (ae-forgotten-export) The symbol "MethodBrowserLaunchResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5422:5 - (ae-forgotten-export) The symbol "MethodBrowserNewPageResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5423:5 - (ae-forgotten-export) The symbol "MethodBrowserTabsResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5424:5 - (ae-forgotten-export) The symbol "MethodCaptchaDatadomeResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5425:5 - (ae-forgotten-export) The symbol "MethodCaptchaDetectResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5426:5 - (ae-forgotten-export) The symbol "MethodCaptchaInjectResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5427:5 - (ae-forgotten-export) The symbol "MethodCaptchaTurnstileResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5428:5 - (ae-forgotten-export) The symbol "MethodClearCookiesResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5429:5 - (ae-forgotten-export) The symbol "MethodClickResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5430:5 - (ae-forgotten-export) The symbol "MethodClickShadowResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5431:5 - (ae-forgotten-export) The symbol "MethodCloneFromResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5432:5 - (ae-forgotten-export) The symbol "MethodConsoleResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5433:5 - (ae-forgotten-export) The symbol "MethodContentResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5434:5 - (ae-forgotten-export) The symbol "MethodCookiesResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5435:5 - (ae-forgotten-export) The symbol "MethodDeleteCookieResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5436:5 - (ae-forgotten-export) The symbol "MethodDialogAcceptResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5437:5 - (ae-forgotten-export) The symbol "MethodDialogDismissResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5438:5 - (ae-forgotten-export) The symbol "MethodDoubleClickResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5439:5 - (ae-forgotten-export) The symbol "MethodDownloadCancelResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5440:5 - (ae-forgotten-export) The symbol "MethodDownloadGetResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5441:5 - (ae-forgotten-export) The symbol "MethodDownloadListResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5442:5 - (ae-forgotten-export) The symbol "MethodDownloadStartResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5443:5 - (ae-forgotten-export) The symbol "MethodDownloadWaitResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5444:5 - (ae-forgotten-export) The symbol "MethodDumpStorageResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5445:5 - (ae-forgotten-export) The symbol "MethodEmulateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5446:5 - (ae-forgotten-export) The symbol "MethodErrorsResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5447:5 - (ae-forgotten-export) The symbol "MethodEvalResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5448:5 - (ae-forgotten-export) The symbol "MethodExecResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5449:5 - (ae-forgotten-export) The symbol "MethodExistsResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5450:5 - (ae-forgotten-export) The symbol "MethodFakeCameraResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5451:5 - (ae-forgotten-export) The symbol "MethodFetchResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5452:5 - (ae-forgotten-export) The symbol "MethodFillResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5453:5 - (ae-forgotten-export) The symbol "MethodFindResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5454:5 - (ae-forgotten-export) The symbol "MethodForwardResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5455:5 - (ae-forgotten-export) The symbol "MethodFrameEvalResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5456:5 - (ae-forgotten-export) The symbol "MethodFramesResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5457:5 - (ae-forgotten-export) The symbol "MethodGetAttributeResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5458:5 - (ae-forgotten-export) The symbol "MethodGetTextResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5459:5 - (ae-forgotten-export) The symbol "MethodHeadersResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5460:5 - (ae-forgotten-export) The symbol "MethodHoverResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5461:5 - (ae-forgotten-export) The symbol "MethodInfoResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5462:5 - (ae-forgotten-export) The symbol "MethodInterceptAddResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5463:5 - (ae-forgotten-export) The symbol "MethodInterceptListResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5464:5 - (ae-forgotten-export) The symbol "MethodInterceptLogResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5465:5 - (ae-forgotten-export) The symbol "MethodInterceptRemoveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5466:5 - (ae-forgotten-export) The symbol "MethodJsAllowResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5467:5 - (ae-forgotten-export) The symbol "MethodJsBlockResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5468:5 - (ae-forgotten-export) The symbol "MethodJsListResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5469:5 - (ae-forgotten-export) The symbol "MethodJsModeResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5470:5 - (ae-forgotten-export) The symbol "MethodJsRemoveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5471:5 - (ae-forgotten-export) The symbol "MethodKeyResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5472:5 - (ae-forgotten-export) The symbol "MethodKeyDownResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5473:5 - (ae-forgotten-export) The symbol "MethodKeyUpResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5474:5 - (ae-forgotten-export) The symbol "MethodLoadStateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5475:5 - (ae-forgotten-export) The symbol "MethodMouseDownResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5476:5 - (ae-forgotten-export) The symbol "MethodMouseMoveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5477:5 - (ae-forgotten-export) The symbol "MethodMouseUpResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5478:5 - (ae-forgotten-export) The symbol "MethodNetworkClearResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5479:5 - (ae-forgotten-export) The symbol "MethodNetworkExportResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5480:5 - (ae-forgotten-export) The symbol "MethodNetworkLogResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5481:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStartResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5482:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStatusResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5483:5 - (ae-forgotten-export) The symbol "MethodNetworkRecordStopResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5484:5 - (ae-forgotten-export) The symbol "MethodNetworkShowResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5485:5 - (ae-forgotten-export) The symbol "MethodNetworkWaitResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5486:5 - (ae-forgotten-export) The symbol "MethodObserveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5487:5 - (ae-forgotten-export) The symbol "MethodOpenResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5488:5 - (ae-forgotten-export) The symbol "MethodOperationsCancelResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5489:5 - (ae-forgotten-export) The symbol "MethodOperationsGetResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5490:5 - (ae-forgotten-export) The symbol "MethodOperationsListResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5491:5 - (ae-forgotten-export) The symbol "MethodOperationsWaitResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5492:5 - (ae-forgotten-export) The symbol "MethodPageCaptureStateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5493:5 - (ae-forgotten-export) The symbol "MethodPageRestoreStateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5494:5 - (ae-forgotten-export) The symbol "MethodPageSolveCaptchaResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5495:5 - (ae-forgotten-export) The symbol "MethodRecordingCancelResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5496:5 - (ae-forgotten-export) The symbol "MethodRecordingGetResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5497:5 - (ae-forgotten-export) The symbol "MethodRecordingStartResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5498:5 - (ae-forgotten-export) The symbol "MethodRecordingStopResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5499:5 - (ae-forgotten-export) The symbol "MethodReleaseAllInputsResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5500:5 - (ae-forgotten-export) The symbol "MethodReloadResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5501:5 - (ae-forgotten-export) The symbol "MethodSaveStateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5502:5 - (ae-forgotten-export) The symbol "MethodScreenshotResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5503:5 - (ae-forgotten-export) The symbol "MethodScriptClearResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5504:5 - (ae-forgotten-export) The symbol "MethodScriptRunResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5505:5 - (ae-forgotten-export) The symbol "MethodScriptSaveResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5506:5 - (ae-forgotten-export) The symbol "MethodScriptShowResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5507:5 - (ae-forgotten-export) The symbol "MethodScrollResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5508:5 - (ae-forgotten-export) The symbol "MethodSelectResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5509:5 - (ae-forgotten-export) The symbol "MethodServerHelloResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5510:5 - (ae-forgotten-export) The symbol "MethodServerShutdownResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5511:5 - (ae-forgotten-export) The symbol "MethodSetCookieResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5512:5 - (ae-forgotten-export) The symbol "MethodSetStorageResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5513:5 - (ae-forgotten-export) The symbol "MethodSnapshotResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5514:5 - (ae-forgotten-export) The symbol "MethodSpaInfoResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5515:5 - (ae-forgotten-export) The symbol "MethodSpaNavigateResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5516:5 - (ae-forgotten-export) The symbol "MethodStorageResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5517:5 - (ae-forgotten-export) The symbol "MethodTextResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5518:5 - (ae-forgotten-export) The symbol "MethodWaitResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5519:5 - (ae-forgotten-export) The symbol "MethodWasmFindResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5520:5 - (ae-forgotten-export) The symbol "MethodWasmInfoResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5521:5 - (ae-forgotten-export) The symbol "MethodWasmReadResult" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:5522:5 - (ae-forgotten-export) The symbol "MethodWasmWriteResult" needs to be exported by the entry point index.d.ts
 // dist/page.d.ts:153:9 - (ae-forgotten-export) The symbol "InputMode" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

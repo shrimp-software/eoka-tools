@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -204,7 +203,7 @@ func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Durati
 
 func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.Duration) error {
 	if timeout < 0 {
-		return errors.New("eoka: wait timeout must not be negative")
+		return invalidArgument("wait timeout must not be negative")
 	}
 	if timeout == 0 {
 		timeout = defaultWaitTimeout
@@ -269,10 +268,10 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
-		return FetchResponse{}, fmt.Errorf("eoka: fetch response body exceeds %d bytes", maxFetchBytes)
+		return FetchResponse{}, &Error{Code: CodeFetchBodyTruncated, Message: fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes)}
 	}
 	if response.BodyOmitted != nil && *response.BodyOmitted == "binary" {
-		return FetchResponse{}, errors.New("eoka: fetch response body is binary and was omitted")
+		return FetchResponse{}, &Error{Code: CodeFetchBinaryBody, Message: "the fetch response body is binary and was omitted"}
 	}
 	return FetchResponse{
 		URL:     response.URL,

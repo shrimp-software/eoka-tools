@@ -123,7 +123,7 @@ func TestHelloRejectsIncompatibleOrIncompleteServers(t *testing.T) {
 
 func TestHelloReportsPinnedLegacyServerIncompatibility(t *testing.T) {
 	data := json.RawMessage(`{"supported":{"major":0,"minor":3}}`)
-	for _, code := range []string{ErrCodeUnknownMethod, ErrCodeProtocolMismatch} {
+	for _, code := range []Code{ErrCodeUnknownMethod, ErrCodeProtocolMismatch} {
 		b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 			return nil, &rpcError{Code: code, Message: "legacy server", Data: data}
 		})}
@@ -309,12 +309,12 @@ func TestBlockedPageErrorsKeepTheirCodeAndBlockerData(t *testing.T) {
 	info := fakeServerInfo()
 	info.Protocol.Minor = 2
 	info.Capabilities = append(info.Capabilities, "pageBlockers")
-	blockers := map[string]json.RawMessage{
+	blockers := map[Code]json.RawMessage{
 		ErrCodeDialogOpen:        json.RawMessage(`{"detail":{"code":"dialog_open","message":"A JavaScript alert dialog is open","hint":"Run dialog.accept"},"blocker":{"kind":"dialog","dialogType":"alert","message":"are you sure?","url":"https://example.test/","elapsedMs":1200}}`),
 		ErrCodeNavigationPending: json.RawMessage(`{"detail":{"code":"navigation_pending","message":"waiting"},"blocker":{"kind":"navigation","url":"https://slow.test/hang","elapsedMs":6500}}`),
 		ErrCodePageUnresponsive:  json.RawMessage(`{"detail":{"code":"page_unresponsive","message":"frozen"}}`),
 	}
-	codes := map[string]string{"info": ErrCodeDialogOpen, "content": ErrCodeNavigationPending, "text": ErrCodePageUnresponsive}
+	codes := map[string]Code{"info": ErrCodeDialogOpen, "content": ErrCodeNavigationPending, "text": ErrCodePageUnresponsive}
 	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method == "server.hello" {
 			return info, nil

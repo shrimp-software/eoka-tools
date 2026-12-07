@@ -77,6 +77,25 @@ ${catalog.map(method => `\tOp${pascal(method)},`).join("\n")}
 }
 `;
 
+const wireCodes = bundle.types.ErrorCode.enum;
+const detailCodes = bundle.types.DetailCode.enum;
+const detailName = code => `Code${code.split("_").map(part => part[0].toUpperCase() + part.slice(1)).join("")}`;
+const goCodeColumn = (names) => Math.max(...names.map(name => name.length)) + 1;
+const wireWidth = goCodeColumn(wireCodes.map(code => `ErrCode${code}`));
+const detailWidth = goCodeColumn(detailCodes.map(detailName));
+const goCodes = `${header.replace("operation catalog", "schema bundle")}
+
+package eoka
+
+const (
+${wireCodes.map(code => `\t${`ErrCode${code}`.padEnd(wireWidth)}Code = ${JSON.stringify(code)}`).join("\n")}
+)
+
+const (
+${detailCodes.map(code => `\t${detailName(code).padEnd(detailWidth)}Code = ${JSON.stringify(code)}`).join("\n")}
+)
+`;
+
 const waitName = /^(?:ms|timeout|settle_ms|\w*timeout_?ms)$/i;
 const waitFields = (root, schema, path = []) => {
   const candidate = schema.anyOf?.find(item => item.$ref !== undefined || item.properties !== undefined) ?? schema;
@@ -101,6 +120,7 @@ const artifacts = [
   ["src/generated/catalog.ts", nodeCatalog],
   ["src/generated/waits.ts", nodeWaits],
   ["../go/catalog_generated.go", goCatalog],
+  ["../go/codes_generated.go", goCodes],
 ];
 const docPath = resolve(repositoryRoot, "docs/protocol.md");
 const [docStart, docEnd] = ["<!-- generated:methods -->", "<!-- /generated:methods -->"];

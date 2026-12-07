@@ -92,41 +92,6 @@ const (
 	OpWasmRead            = "wasm.read"
 	OpWasmWrite           = "wasm.write"
 )
-const (
-	ErrCodeElementNotFound        = "ElementNotFound"
-	ErrCodeElementNotVisible      = "ElementNotVisible"
-	ErrCodeTimeout                = "Timeout"
-	ErrCodeRetryExhausted         = "RetryExhausted"
-	ErrCodeCdp                    = "Cdp"
-	ErrCodeInvalidPage            = "InvalidPage"
-	ErrCodeInvalidParams          = "InvalidParams"
-	ErrCodeUnknownMethod          = "UnknownMethod"
-	ErrCodeInternal               = "Internal"
-	ErrCodeProtocolMismatch       = "ProtocolMismatch"
-	ErrCodeMessageTooLarge        = "MessageTooLarge"
-	ErrCodeServerBusy             = "ServerBusy"
-	ErrCodeShuttingDown           = "ShuttingDown"
-	ErrCodeCancelled              = "Cancelled"
-	ErrCodeCapabilityUnavailable  = "CapabilityUnavailable"
-	ErrCodeAction                 = "Action"
-	ErrCodeOperation              = "Operation"
-	ErrCodeEvaluation             = "Evaluation"
-	ErrCodeScreenshotTooLarge     = "ScreenshotTooLarge"
-	ErrCodeFileOutput             = "FileOutput"
-	ErrCodeRecordingUnsupported   = "RecordingUnsupported"
-	ErrCodeRecordingNotFound      = "RecordingNotFound"
-	ErrCodeRecordingConflict      = "RecordingConflict"
-	ErrCodeRecordingAlreadyActive = "RecordingAlreadyActive"
-	ErrCodeRecordingInvalidState  = "RecordingInvalidState"
-	ErrCodeRecordingFailed        = "RecordingFailed"
-	ErrCodeDialogOpen             = "DialogOpen"
-	ErrCodeNavigationPending      = "NavigationPending"
-	ErrCodePageUnresponsive       = "PageUnresponsive"
-	ErrCodeProtocol               = "Protocol"
-	ErrCodeExpectationRequired    = "expectation_required"
-	ErrCodeOperationRunning       = "OperationRunning"
-)
-const ErrCodeScriptStepFailed = "script_step_failed"
 
 VARIABLES
 
@@ -224,7 +189,7 @@ var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (se
 FUNCTIONS
 
 func EvaluateAs[T any](ctx context.Context, page *Page, js string) (T, error)
-func HasCode(err error, code string) bool
+func HasCode(err error, code Code) bool
 func NewOperationID() (string, error)
 
 TYPES
@@ -359,21 +324,215 @@ type CaptchaOptions struct {
 	Callback          string          `json:"-"`
 }
 
+type Code string
+
+const (
+	ErrCodeElementNotFound        Code = "ElementNotFound"
+	ErrCodeElementNotVisible      Code = "ElementNotVisible"
+	ErrCodeTimeout                Code = "Timeout"
+	ErrCodeRetryExhausted         Code = "RetryExhausted"
+	ErrCodeCdp                    Code = "Cdp"
+	ErrCodeInvalidPage            Code = "InvalidPage"
+	ErrCodeInvalidParams          Code = "InvalidParams"
+	ErrCodeUnknownMethod          Code = "UnknownMethod"
+	ErrCodeInternal               Code = "Internal"
+	ErrCodeProtocolMismatch       Code = "ProtocolMismatch"
+	ErrCodeMessageTooLarge        Code = "MessageTooLarge"
+	ErrCodeServerBusy             Code = "ServerBusy"
+	ErrCodeShuttingDown           Code = "ShuttingDown"
+	ErrCodeCancelled              Code = "Cancelled"
+	ErrCodeAction                 Code = "Action"
+	ErrCodeOperation              Code = "Operation"
+	ErrCodeScreenshotTooLarge     Code = "ScreenshotTooLarge"
+	ErrCodeFileOutput             Code = "FileOutput"
+	ErrCodeRecordingUnsupported   Code = "RecordingUnsupported"
+	ErrCodeRecordingNotFound      Code = "RecordingNotFound"
+	ErrCodeRecordingConflict      Code = "RecordingConflict"
+	ErrCodeRecordingAlreadyActive Code = "RecordingAlreadyActive"
+	ErrCodeRecordingInvalidState  Code = "RecordingInvalidState"
+	ErrCodeRecordingFailed        Code = "RecordingFailed"
+	ErrCodeDialogOpen             Code = "DialogOpen"
+	ErrCodeNavigationPending      Code = "NavigationPending"
+	ErrCodePageUnresponsive       Code = "PageUnresponsive"
+)
+const (
+	CodeElementNotFound                 Code = "element_not_found"
+	CodeElementNotVisible               Code = "element_not_visible"
+	CodeTimeout                         Code = "timeout"
+	CodeRetryExhausted                  Code = "retry_exhausted"
+	CodeCdpError                        Code = "cdp_error"
+	CodeInvalidPage                     Code = "invalid_page"
+	CodeInvalidParams                   Code = "invalid_params"
+	CodeUnknownMethod                   Code = "unknown_method"
+	CodeInternal                        Code = "internal"
+	CodeProtocolMismatch                Code = "protocol_mismatch"
+	CodeMessageTooLarge                 Code = "message_too_large"
+	CodeServerBusy                      Code = "server_busy"
+	CodeShuttingDown                    Code = "shutting_down"
+	CodeCancelled                       Code = "cancelled"
+	CodeAction                          Code = "action"
+	CodeOperation                       Code = "operation"
+	CodeScreenshotTooLarge              Code = "screenshot_too_large"
+	CodeFileOutput                      Code = "file_output"
+	CodeRecordingUnsupported            Code = "recording_unsupported"
+	CodeRecordingNotFound               Code = "recording_not_found"
+	CodeRecordingConflict               Code = "recording_conflict"
+	CodeRecordingAlreadyActive          Code = "recording_already_active"
+	CodeRecordingInvalidState           Code = "recording_invalid_state"
+	CodeRecordingFailed                 Code = "recording_failed"
+	CodeDialogOpen                      Code = "dialog_open"
+	CodeNavigationPending               Code = "navigation_pending"
+	CodePageUnresponsive                Code = "page_unresponsive"
+	CodeNavigationTimeout               Code = "navigation_timeout"
+	CodeNoDialog                        Code = "no_dialog"
+	CodeActionTimeout                   Code = "action_timeout"
+	CodeLaunchFailed                    Code = "launch_failed"
+	CodeChromeNotFound                  Code = "chrome_not_found"
+	CodeInvalidUrl                      Code = "invalid_url"
+	CodeResultTooLarge                  Code = "result_too_large"
+	CodeDecodeFailed                    Code = "decode_failed"
+	CodeActionFailed                    Code = "action_failed"
+	CodeInputState                      Code = "input_state"
+	CodeUnsupportedInput                Code = "unsupported_input"
+	CodeInvalidInputValue               Code = "invalid_input_value"
+	CodeTargetUnavailable               Code = "target_unavailable"
+	CodeTargetStale                     Code = "target_stale"
+	CodeTargetCrashed                   Code = "target_crashed"
+	CodeAmbiguousTarget                 Code = "ambiguous_target"
+	CodeActionabilityChanged            Code = "actionability_changed"
+	CodeHistoryUnavailable              Code = "history_unavailable"
+	CodeExpectationRequired             Code = "expectation_required"
+	CodeExpectationAlreadySatisfied     Code = "expectation_already_satisfied"
+	CodeInvalidExpectation              Code = "invalid_expectation"
+	CodeInvalidTimeout                  Code = "invalid_timeout"
+	CodeInvalidArgument                 Code = "invalid_argument"
+	CodeAmbiguousDestination            Code = "ambiguous_destination"
+	CodeNavigationFailed                Code = "navigation_failed"
+	CodeNavigationAborted               Code = "navigation_aborted"
+	CodeValueMismatch                   Code = "value_mismatch"
+	CodeDownloadBusy                    Code = "download_busy"
+	CodeDownloadUnsupported             Code = "download_unsupported"
+	CodeUnsupported                     Code = "unsupported"
+	CodePreconditionFailed              Code = "precondition_failed"
+	CodeBusy                            Code = "busy"
+	CodeInvalidState                    Code = "invalid_state"
+	CodeCleanupUncertain                Code = "cleanup_uncertain"
+	CodeTransport                       Code = "transport"
+	CodeSerialization                   Code = "serialization"
+	CodeIo                              Code = "io"
+	CodePatching                        Code = "patching"
+	CodeNoBrowserOpen                   Code = "no_browser_open"
+	CodeNoActiveTab                     Code = "no_active_tab"
+	CodeSessionUnavailable              Code = "session_unavailable"
+	CodeInvalidInput                    Code = "invalid_input"
+	CodeUnknownCommand                  Code = "unknown_command"
+	CodeFeatureUnavailable              Code = "feature_unavailable"
+	CodeUnsupportedOperation            Code = "unsupported_operation"
+	CodeTransportError                  Code = "transport_error"
+	CodeEokaError                       Code = "eoka_error"
+	CodeDaemonBusy                      Code = "daemon_busy"
+	CodeDaemonUnresponsive              Code = "daemon_unresponsive"
+	CodeReplyTimeout                    Code = "reply_timeout"
+	CodeFrameTransportError             Code = "frame_transport_error"
+	CodeSessionModeConflict             Code = "session_mode_conflict"
+	CodeSessionConfigurationConflict    Code = "session_configuration_conflict"
+	CodeCallerLeft                      Code = "caller_left"
+	CodeBatchError                      Code = "batch_error"
+	CodeAgentError                      Code = "agent_error"
+	CodeObservationTransportError       Code = "observation_transport_error"
+	CodeOperationPending                Code = "operation_pending"
+	CodeNotDispatched                   Code = "not_dispatched"
+	CodeOutcomeUnknown                  Code = "outcome_unknown"
+	CodeOperationTransportError         Code = "operation_transport_error"
+	CodeOperationError                  Code = "operation_error"
+	CodeInvalidAction                   Code = "invalid_action"
+	CodeRuntimeInterrupted              Code = "runtime_interrupted"
+	CodeCleanupFailed                   Code = "cleanup_failed"
+	CodeNetworkRecorderFailed           Code = "network_recorder_failed"
+	CodeNetworkRecorderIdle             Code = "network_recorder_idle"
+	CodeNetworkEntryNotFound            Code = "network_entry_not_found"
+	CodeNetworkWaitTimeout              Code = "network_wait_timeout"
+	CodeInterceptRuleNotFound           Code = "intercept_rule_not_found"
+	CodeFileUrlBlocked                  Code = "file_url_blocked"
+	CodeStateFileUnreadable             Code = "state_file_unreadable"
+	CodeWasmMemoryUnavailable           Code = "wasm_memory_unavailable"
+	CodeFetchFailed                     Code = "fetch_failed"
+	CodeFetchBinaryBody                 Code = "fetch_binary_body"
+	CodeFetchBodyTruncated              Code = "fetch_body_truncated"
+	CodeFileStart                       Code = "file_start"
+	CodeFileStop                        Code = "file_stop"
+	CodeFileRead                        Code = "file_read"
+	CodeFileWrite                       Code = "file_write"
+	CodeFileFlush                       Code = "file_flush"
+	CodeFileClose                       Code = "file_close"
+	CodeFilePublish                     Code = "file_publish"
+	CodeFileCancel                      Code = "file_cancel"
+	CodeFileDisconnect                  Code = "file_disconnect"
+	CodeDownloadAdmissionFailed         Code = "download_admission_failed"
+	CodeDownloadCanceled                Code = "download_canceled"
+	CodeDownloadCleanupFailed           Code = "download_cleanup_failed"
+	CodeDownloadDestinationExists       Code = "download_destination_exists"
+	CodeDownloadEventLoss               Code = "download_event_loss"
+	CodeDownloadFailed                  Code = "download_failed"
+	CodeDownloadInterrupted             Code = "download_interrupted"
+	CodeDownloadInvalidEvent            Code = "download_invalid_event"
+	CodeDownloadInvalidFile             Code = "download_invalid_file"
+	CodeDownloadIoError                 Code = "download_io_error"
+	CodeDownloadMultipleFiles           Code = "download_multiple_files"
+	CodeDownloadNoSpace                 Code = "download_no_space"
+	CodeDownloadNotFound                Code = "download_not_found"
+	CodeDownloadNotStarted              Code = "download_not_started"
+	CodeDownloadOwnedElsewhere          Code = "download_owned_elsewhere"
+	CodeDownloadSetupCanceled           Code = "download_setup_canceled"
+	CodeDownloadSetupFailed             Code = "download_setup_failed"
+	CodeDownloadSizeMismatch            Code = "download_size_mismatch"
+	CodeDownloadStoreFailed             Code = "download_store_failed"
+	CodeDownloadTargetDisabled          Code = "download_target_disabled"
+	CodeDownloadTargetHidden            Code = "download_target_hidden"
+	CodeDownloadTargetNotFound          Code = "download_target_not_found"
+	CodeDownloadTargetResolutionFailed  Code = "download_target_resolution_failed"
+	CodeDownloadTargetStale             Code = "download_target_stale"
+	CodeDownloadTransportError          Code = "download_transport_error"
+	CodeDownloadTriggerFailed           Code = "download_trigger_failed"
+	CodeDownloadWaitBusy                Code = "download_wait_busy"
+	CodeDownloadWaitTimeout             Code = "download_wait_timeout"
+	CodeDatadomeBlocked                 Code = "datadome_blocked"
+	CodeDatadomeIpBanned                Code = "datadome_ip_banned"
+	CodeDatadomeFailed                  Code = "datadome_failed"
+	CodeDatadomeTimeout                 Code = "datadome_timeout"
+	CodeDatadomeBrowserError            Code = "datadome_browser_error"
+	CodeDatadomePuzzleError             Code = "datadome_puzzle_error"
+	CodeDatadomeCleanupFailed           Code = "datadome_cleanup_failed"
+	CodeDatadomeInterceptionUnavailable Code = "datadome_interception_unavailable"
+	CodeDatadomeTransportError          Code = "datadome_transport_error"
+)
+const (
+	ErrCodeCapabilityUnavailable Code = "CapabilityUnavailable"
+	ErrCodeEvaluation            Code = "Evaluation"
+	ErrCodeProtocol              Code = "Protocol"
+	ErrCodeOperationRunning      Code = "OperationRunning"
+	ErrCodeExpectationRequired        = CodeExpectationRequired
+)
+const ErrCodeScriptStepFailed Code = "script_step_failed"
+func (c Code) Error() string
+
 type CookiePartitionKey struct {
 	TopLevelSite         string `json:"top_level_site"`
 	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
 }
 
 type Error struct {
-	Code    string
+	Code    Code
 	Message string
 	Data    json.RawMessage
 }
 
 func (e *Error) Error() string
 
+func (e *Error) Is(target error) bool
+
 type ErrorDetail struct {
-	Code      string          `json:"code"`
+	Code      Code            `json:"code"`
 	Message   string          `json:"message"`
 	Retryable *bool           `json:"retryable"`
 	Hint      *string         `json:"hint"`
@@ -464,7 +623,7 @@ type OperationRecord struct {
 	DispatchIntent    bool            `json:"dispatch_intent"`
 	PreparationIntent bool            `json:"preparation_intent"`
 	Receipt           json.RawMessage `json:"receipt"`
-	ErrorCode         string          `json:"error_code"`
+	ErrorCode         Code            `json:"error_code"`
 }
 
 type Option func(*options)
@@ -629,9 +788,11 @@ type ScriptRunError struct {
 	Result ScriptRunResult
 }
 
-func (e *ScriptRunError) Code() string
+func (e *ScriptRunError) Code() Code
 
 func (e *ScriptRunError) Error() string
+
+func (e *ScriptRunError) Is(target error) bool
 
 func (e *ScriptRunError) OperationID() string
 

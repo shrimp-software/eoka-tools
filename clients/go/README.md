@@ -77,7 +77,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.28.19`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.19).
+   [`v0.29.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.29.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -252,6 +252,25 @@ operation IDs, action receipts and nested CDP errors without flattening them.
 Codes include `ProtocolMismatch`, `MessageTooLarge`, `ServerBusy`, `ShuttingDown`,
 `Cancelled`, `Action`, `Operation` and `Evaluation` in addition to the existing
 page errors. Local capability rejection uses `CapabilityUnavailable`:
+
+Codes are typed `eoka.Code` values and every code is itself an `error`, so
+`errors.Is` matches a code through any wrapping, including `*OperationError`:
+
+```go
+err := page.Click(ctx, "#save", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")})
+switch {
+case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
+    // a dialog is in the way
+case errors.Is(err, eoka.CodeActionTimeout):
+    // the action ran out of time; check OperationError.Uncertain
+case errors.Is(err, eoka.ErrCodeInvalidParams):
+    // a local argument check failed before anything was sent
+}
+```
+
+`ErrCode*` constants are the server's protocol codes and `Code*` constants the
+snake_case codes an action or operation reports; both are generated from the
+protocol. Argument checks made before sending return `ErrCodeInvalidParams`.
 
 ```go
 _, err := page.Text(ctx)
