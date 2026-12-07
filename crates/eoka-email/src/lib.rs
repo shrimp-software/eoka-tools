@@ -1,8 +1,9 @@
+use imap::extensions::idle::SetReadTimeout;
 use mailparse::MailHeaderMap;
 use regex::Regex;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -146,7 +147,7 @@ impl MailboxMark {
 
 pub struct ImapClient {
     session: imap::Session<imap::Connection>,
-    socket: TcpStream,
+    socket: Arc<TcpStream>,
     mailbox: String,
     io_timeout: Duration,
     broken: bool,
@@ -168,11 +169,10 @@ impl ImapClient {
 
     pub fn connect_with_timeout(config: &ImapConfig, timeout: Duration) -> Result<Self> {
         let deadline = Instant::now() + timeout;
-        let tcp = connect_tcp(&config.host, config.port, deadline)?;
-        let socket = tcp.try_clone().map_err(imap::Error::Io)?;
+        let socket = Arc::new(connect_tcp(&config.host, config.port, deadline)?);
         let opened = (|| {
             arm_socket(&socket, deadline)?;
-            let client = open_client(config, tcp)?;
+            let client = open_client(config, SharedTcp(Arc::clone(&socket)))?;
             arm_socket(&socket, deadline)?;
             let mut session = client
                 .login(&config.username, &config.password)
@@ -348,14 +348,67 @@ fn connect_tcp(host: &str, port: u16, deadline: Instant) -> Result<TcpStream> {
     Err(timeout_error(Error::Imap(imap::Error::Io(error))))
 }
 
-fn open_client(config: &ImapConfig, tcp: TcpStream) -> Result<imap::Client<imap::Connection>> {
+#[derive(Debug)]
+struct SharedTcp(Arc<TcpStream>);
+
+impl Read for SharedTcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for SharedTcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
+impl SetReadTimeout for SharedTcp {
+    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> imap::Result<()> {
+        self.0.set_read_timeout(timeout).map_err(imap::Error::Io)
+    }
+}
+
+#[derive(Debug)]
+struct SharedTls(native_tls::TlsStream<SharedTcp>);
+
+impl Read for SharedTls {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for SharedTls {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl SetReadTimeout for SharedTls {
+    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> imap::Result<()> {
+        self.0.get_mut().set_read_timeout(timeout)
+    }
+}
+
+fn open_client(config: &ImapConfig, tcp: SharedTcp) -> Result<imap::Client<imap::Connection>> {
     let (stream, greeting_read): (imap::Connection, bool) = if !config.tls {
         (Box::new(tcp), false)
     } else if config.port == IMPLICIT_TLS_PORT {
-        (Box::new(tls_handshake(&config.host, tcp)?), false)
+        (
+            Box::new(SharedTls(tls_handshake(&config.host, tcp)?)),
+            false,
+        )
     } else {
         let tcp = start_tls(tcp)?;
-        (Box::new(tls_handshake(&config.host, tcp)?), true)
+        (Box::new(SharedTls(tls_handshake(&config.host, tcp)?)), true)
     };
     let mut client = imap::Client::new(stream);
     if greeting_read {
@@ -366,16 +419,16 @@ fn open_client(config: &ImapConfig, tcp: TcpStream) -> Result<imap::Client<imap:
     Ok(client)
 }
 
-fn tls_handshake(host: &str, tcp: TcpStream) -> Result<native_tls::TlsStream<TcpStream>> {
+fn tls_handshake(host: &str, tcp: SharedTcp) -> Result<native_tls::TlsStream<SharedTcp>> {
     let connector = native_tls::TlsConnector::new().map_err(imap::Error::Tls)?;
     match connector.connect(host, tcp) {
         Ok(stream) => Ok(stream),
         Err(native_tls::HandshakeError::WouldBlock(_)) => Err(Error::Timeout),
-        Err(e) => Err(Error::Imap(e.into())),
+        Err(native_tls::HandshakeError::Failure(e)) => Err(Error::Imap(imap::Error::Tls(e))),
     }
 }
 
-fn start_tls(mut tcp: TcpStream) -> Result<TcpStream> {
+fn start_tls(mut tcp: SharedTcp) -> Result<SharedTcp> {
     read_line(&mut tcp)?;
     tcp.write_all(format!("{STARTTLS_TAG} STARTTLS\r\n").as_bytes())
         .map_err(imap::Error::Io)?;
@@ -396,7 +449,7 @@ fn starttls_reply(line: &[u8]) -> Option<bool> {
     Some(rest.len() >= 2 && rest[..2].eq_ignore_ascii_case(b"OK"))
 }
 
-fn read_line(tcp: &mut TcpStream) -> Result<Vec<u8>> {
+fn read_line(tcp: &mut SharedTcp) -> Result<Vec<u8>> {
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     while line.len() < MAX_PRE_TLS_LINE {
