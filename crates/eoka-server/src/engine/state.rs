@@ -137,21 +137,22 @@ impl BrowserState {
             copy_profile_from.is_some()
         );
 
-        let config = StealthConfig {
-            headless,
-            patch_binary: patch_binary && !no_stealth,
-            proxy,
-            cdp_timeout,
-            extra_args,
-            mode: if no_stealth {
+        let config = {
+            let mut c = StealthConfig::default();
+            c.headless = headless;
+            c.patch_binary = patch_binary && !no_stealth;
+            c.proxy = proxy;
+            c.cdp_timeout = cdp_timeout;
+            c.extra_args = extra_args;
+            c.mode = if no_stealth {
                 eoka::Mode::Plain
             } else {
                 eoka::Mode::Stealth
-            },
-            user_data_dir,
-            geo_align: geo_align && !no_stealth,
-            sandbox,
-            ..Default::default()
+            };
+            c.user_data_dir = user_data_dir;
+            c.geo_align = geo_align && !no_stealth;
+            c.sandbox = sandbox;
+            c
         };
         let browser = Browser::launch_with_config(config).await?;
         Ok(Self {
