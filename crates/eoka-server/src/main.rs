@@ -1,4 +1,4 @@
-use eoka_server::{runtime, state::AppState};
+use eoka_server::{runtime, state::AppState, warm};
 use tokio::io::{self, BufReader};
 
 fn main() -> anyhow::Result<()> {
@@ -10,11 +10,13 @@ fn main() -> anyhow::Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let result = runtime.block_on(runtime::serve(
-        BufReader::new(io::stdin()),
-        io::stdout(),
-        AppState::new(),
-    ));
+    let result = runtime.block_on(async {
+        tokio::spawn(warm::start());
+        let served =
+            runtime::serve(BufReader::new(io::stdin()), io::stdout(), AppState::new()).await;
+        warm::shutdown().await;
+        served
+    });
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
     result
 }

@@ -29,7 +29,13 @@ fn locator(target: &Target) -> Result<LocatorSpec> {
 pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     let defaults = ActionSettings::default();
     let (action, settings, optional) = match action {
-        Action::Perform(request) => return Ok((request.clone(), false)),
+        Action::Perform(request) => {
+            let mut request = request.clone();
+            if request.operation_id.is_empty() {
+                request.operation_id = uuid::Uuid::new_v4().to_string();
+            }
+            return Ok((request, false));
+        }
         Action::Goto(a) => (
             Core::Navigate {
                 url: a.url.clone(),

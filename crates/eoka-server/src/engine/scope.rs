@@ -452,7 +452,7 @@ impl PageScope {
         tab.invalidate();
         let record = self
             .operations
-            .submit(
+            .submit_with(
                 tab.page.clone(),
                 operation_id.clone(),
                 eoka::Action::Navigate {
@@ -460,6 +460,10 @@ impl PageScope {
                     referrer: None,
                 },
                 options,
+                crate::operations::Execution {
+                    origin: Some(crate::script::Origin::new("open")),
+                    ..Default::default()
+                },
             )
             .await?;
         let nav_result = if matches!(record.state, eoka_protocol::OperationState::Running) {

@@ -25,6 +25,11 @@ pub fn catalog_result(
     }) {
         return Ok(record.clone());
     }
+    if let Some(run) = response.data.as_ref().filter(|data| {
+        serde_json::from_value::<eoka_protocol::ScriptRunResult>((*data).clone()).is_ok()
+    }) {
+        return Ok(run.clone());
+    }
     let evidence = response
         .data
         .as_ref()

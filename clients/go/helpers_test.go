@@ -74,6 +74,7 @@ func fakeServerInfo() ServerInfo {
 			"page.capture_state", "page.restore_state", "screenshot",
 			"mouse.down", "mouse.move", "mouse.up",
 			"key.down", "key.up", "release_all_inputs", "emulate",
+			"script.save", "script.run", "script.show", "script.clear",
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",

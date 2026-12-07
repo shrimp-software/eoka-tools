@@ -1,4 +1,4 @@
-import type { ActionReceipt, PageBlocker, ServerError } from './generated/protocol.js';
+import type { ActionReceipt, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
 import { pageBlocker, withNodeNextStep } from './page-blockers.js';
 
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
@@ -75,5 +75,22 @@ export class ServerOperationError extends EokaError {
       receipt: wireError.data?.receipt ?? details.receipt,
     });
     this.wireError = wireError;
+  }
+}
+
+export class ScriptRunError extends EokaError {
+  readonly result: MethodScriptRunResult;
+
+  constructor(result: MethodScriptRunResult) {
+    const failed = result.failed_step;
+    const reason = failed?.error?.message ?? `the run ended ${result.status}`;
+    const step = failed == null ? '' : ` at step ${failed.index} (${failed.action})`;
+    const next = result.next == null ? '' : ` ${result.next}`;
+    super(failed?.error?.code ?? 'script_step_failed', `Script ${JSON.stringify(result.name)} stopped${step} after ${result.completed} of ${result.total} steps: ${reason}.${next}`, {
+      requestState: 'acknowledged',
+      operationId: failed?.operation_id ?? undefined,
+      data: result,
+    });
+    this.result = result;
   }
 }

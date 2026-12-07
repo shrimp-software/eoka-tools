@@ -127,7 +127,7 @@ their target into view), and `fill`/`type` have no `human` (use
 ## Action Types
 
 ### Durable actions
-- `perform: { operation_id, action, options }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md)
+- `perform: { operation_id?, action, options? }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md); without `operation_id` each run generates a fresh one
 
 ### Navigation
 - `goto: { url }` — Navigate to URL

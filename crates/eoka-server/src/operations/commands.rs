@@ -191,7 +191,7 @@ impl super::OperationManager {
                     Response::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
                 }
             },
-            _ => return None,
+            _ => return self.script_query(cmd, args),
         })
     }
 }

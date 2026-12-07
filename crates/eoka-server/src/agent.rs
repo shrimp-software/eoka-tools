@@ -13,7 +13,7 @@ use crate::snapshot::{FrameRef, SnapshotRef};
 use crate::target::LivePattern;
 use crate::{
     operations::{Execution, OperationManager},
-    page_context, snapshot,
+    page_context, script, snapshot,
 };
 
 pub type SharedAgentSession = std::sync::Arc<AgentSession>;
@@ -39,6 +39,7 @@ struct View {
     namespace: String,
     frames: HashMap<FrameRef, usize>,
     targets: HashMap<String, Pinned>,
+    controls: Vec<script::Control>,
     observation: AgentObservation,
     role: Option<String>,
     name: Option<String>,
@@ -96,6 +97,29 @@ async fn document_identity(page: &Page) -> Result<String> {
         .as_str()
         .ok_or_else(|| anyhow!("Document identity unavailable"))?;
     Ok(format!("{id}:{loader}"))
+}
+
+fn controls(refs: &[SnapshotRef]) -> Vec<script::Control> {
+    refs.iter()
+        .filter(|node| node.frame.is_none() && control_role(&node.role))
+        .map(|node| script::Control {
+            backend: node.backend_node_id,
+            role: node.role.clone(),
+            name: node.name.clone(),
+        })
+        .collect()
+}
+
+fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
+    match pinned.frame_id {
+        Some(_) => script::Replayable {
+            locator: pinned.clone().locator(),
+            unstable: Some(format!(
+                "{target} is inside an iframe, and saved scripts address the top frame only"
+            )),
+        },
+        None => script::replayable(controls, pinned.backend_node_id, target),
+    }
 }
 
 fn named_field(refs: &[SnapshotRef], command: &str, text: &str) -> Result<Option<Pinned>> {
@@ -257,6 +281,7 @@ impl AgentSession {
         };
         let mut targets = HashMap::new();
         let mut controls = Vec::new();
+        let every_control = self::controls(&snapshot.refs);
         for node in snapshot
             .refs
             .into_iter()
@@ -346,6 +371,7 @@ impl AgentSession {
                 namespace,
                 frames,
                 targets,
+                controls: every_control,
                 observation,
                 role: args.role.clone(),
                 name: args.name.clone(),
@@ -364,11 +390,15 @@ impl AgentSession {
         if command == "action_perform" {
             let request: eoka_protocol::ActionPerformArgs = serde_json::from_value(arguments)?;
             return operations
-                .submit(
+                .submit_with(
                     page.clone(),
                     request.operation_id,
                     request.action,
                     request.options,
+                    Execution {
+                        origin: Some(script::Origin::new("action")),
+                        ..Default::default()
+                    },
                 )
                 .await;
         }
@@ -399,9 +429,13 @@ impl AgentSession {
         {
             return Ok(record);
         }
-        let target = match arguments["target"].as_str() {
-            Some(target) => Some(self.resolve_command_target(page, command, target).await?),
-            None => None,
+        let (target, replayable) = match arguments["target"].as_str() {
+            Some(target) => {
+                let (locator, replayable) =
+                    self.resolve_command_target(page, command, target).await?;
+                (Some(locator), Some(replayable))
+            }
+            None => (None, None),
         };
         let action = crate::operations::commands::action(command, &arguments, target)?;
         operations
@@ -413,6 +447,7 @@ impl AgentSession {
                 Execution {
                     canonical: Some(canonical),
                     exploratory: arguments["exploratory"].as_bool().unwrap_or(false),
+                    origin: Some(script::Origin::new(command).with_target(replayable)),
                 },
             )
             .await
@@ -423,17 +458,28 @@ impl AgentSession {
         page: &Page,
         command: &str,
         target: &str,
-    ) -> Result<LocatorSpec> {
+    ) -> Result<(LocatorSpec, script::Replayable)> {
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
                 if let Ok(snapshot) = snapshot::refs(page).await {
                     if let Some(field) = named_field(&snapshot.refs, command, &text)? {
-                        return Ok(field.locator());
+                        let replayable = replayable(&controls(&snapshot.refs), &field, target);
+                        return Ok((field.locator(), replayable));
                     }
                 }
             }
         }
-        self.resolve_target(page, target).await
+        match crate::Target::parse(target) {
+            crate::Target::Ref(label) => {
+                let (pinned, controls) = self.reference(page, &label).await?;
+                let replayable = replayable(&controls, &pinned, &label);
+                Ok((pinned.locator(), replayable))
+            }
+            _ => {
+                let locator = self.resolve_target(page, target).await?;
+                Ok((locator.clone(), script::Replayable::live(locator)))
+            }
+        }
     }
 
     pub async fn resolve_target(&self, page: &Page, target: &str) -> Result<LocatorSpec> {
@@ -447,7 +493,12 @@ impl AgentSession {
     }
 
     pub async fn resolve_reference(&self, page: &Page, target: &str) -> Result<LocatorSpec> {
-        let (pinned, document) = {
+        let (pinned, _) = self.reference(page, target).await?;
+        Ok(pinned.locator())
+    }
+
+    async fn reference(&self, page: &Page, target: &str) -> Result<(Pinned, Vec<script::Control>)> {
+        let (pinned, document, controls) = {
             let views = self.views();
             let view = views
                 .get(page.target_id())
@@ -459,15 +510,19 @@ impl AgentSession {
                 .ok_or_else(|| {
                     anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
                 })?;
-            (pinned, view.document.clone())
+            (pinned, view.document.clone(), view.controls.clone())
         };
         if document != document_identity(page).await? {
             bail!("stale_reference: document navigated; call view again");
         }
-        Ok(pinned.locator())
+        Ok((pinned, controls))
     }
 
-    async fn action(&self, page: &Page, action: &AgentAction) -> Result<Action> {
+    async fn action(
+        &self,
+        page: &Page,
+        action: &AgentAction,
+    ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
             AgentAction::Click { target }
             | AgentAction::Fill { target, .. }
@@ -483,17 +538,20 @@ impl AgentSession {
             AgentAction::Select { .. } => "select",
             _ => "click",
         };
-        let locator = if let Some(target) = target {
-            Some(self.resolve_command_target(page, command, target).await?)
-        } else {
-            None
+        let (locator, replayable) = match target {
+            Some(target) => {
+                let (locator, replayable) =
+                    self.resolve_command_target(page, command, target).await?;
+                (Some(locator), Some(replayable))
+            }
+            None => (None, None),
         };
         let locator = || {
             locator
                 .clone()
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
-        Ok(match action {
+        let action = match action {
             AgentAction::Click { .. } => Action::Click {
                 target: locator()?,
                 human: false,
@@ -530,7 +588,8 @@ impl AgentSession {
             },
             AgentAction::Back => Action::Back,
             AgentAction::Forward => Action::Forward,
-        })
+        };
+        Ok((action, replayable))
     }
 
     pub async fn step(
@@ -602,7 +661,7 @@ impl AgentSession {
                 if let Some(record) = store.lookup(id.clone(), canonical.clone()).await? {
                     record
                 } else {
-                    let action = self
+                    let (action, replayable) = self
                         .action(page, &args.action)
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
@@ -618,6 +677,7 @@ impl AgentSession {
                             Execution {
                                 canonical: Some(canonical),
                                 exploratory: matches!(args.mode, AgentMode::Explore),
+                                origin: Some(script::Origin::new("step").with_target(replayable)),
                             },
                         )
                         .await?
@@ -1007,5 +1067,40 @@ mod named_field_tests {
                 .map(|field| field.backend_node_id),
             Some(2)
         );
+    }
+}
+
+#[cfg(test)]
+mod replayable_tests {
+    use super::*;
+
+    fn control(backend: i64, name: &str) -> script::Control {
+        script::Control {
+            backend,
+            role: "button".into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn a_top_frame_ref_becomes_a_role_locator() {
+        let pinned = Pinned {
+            frame_id: None,
+            backend_node_id: 7,
+        };
+        let replayable = replayable(&[control(7, "Save")], &pinned, "@a:7");
+        assert!(replayable.unstable.is_none());
+        assert_eq!(script::describe(&replayable.locator), "role:button:Save");
+    }
+
+    #[test]
+    fn a_ref_inside_an_iframe_is_unstable() {
+        let pinned = Pinned {
+            frame_id: Some("F".into()),
+            backend_node_id: 7,
+        };
+        let replayable = replayable(&[control(7, "Save")], &pinned, "@a:7");
+        assert!(replayable.unstable.unwrap().contains("iframe"));
+        assert_eq!(replayable.locator.frame_id.as_deref(), Some("F"));
     }
 }

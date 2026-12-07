@@ -262,3 +262,52 @@ pub enum SkillAction {
     )]
     Refresh,
 }
+
+#[derive(Clone, Subcommand)]
+pub enum ScriptAction {
+    #[command(
+        about = "Write the session's verified steps as an eoka-runner YAML script",
+        long_about = "Write the session's verified steps as an eoka-runner YAML script.\n\nThe session records verified `open` navigations and verified actions (step, action, click, fill, select, hover, key, back, forward, reload); never eval, coordinates, held input or failed and uncertain steps. View references become role:<role>:<name> locators from the `view` that issued them. Filled and typed text becomes a required ${param} unless --inline-values is given. Steps without a replayable locator are refused unless --allow-unstable."
+    )]
+    Save(ScriptSave),
+    #[command(
+        about = "Replay a saved script in this session, stopping at the first failed step",
+        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nStarts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. Other runner actions are refused; run those scripts with eoka-runner."
+    )]
+    Run {
+        #[arg(help = "Script file written by `script save`")]
+        path: PathBuf,
+        #[arg(
+            long = "param",
+            value_name = "NAME=VALUE",
+            help = "Value for a ${NAME} param; repeat for each param"
+        )]
+        params: Vec<String>,
+    },
+    #[command(about = "Print the steps recorded in this session, with typed text redacted")]
+    Show,
+    #[command(about = "Forget the steps recorded in this session")]
+    Clear,
+}
+
+#[derive(Clone, Args)]
+pub struct ScriptSave {
+    #[arg(help = "YAML file to write; an existing file is replaced")]
+    pub path: PathBuf,
+    #[arg(long, help = "Script name [default: the file name]")]
+    pub name: Option<String>,
+    #[arg(
+        long,
+        help = "Write filled and typed text literally instead of as params, passwords included"
+    )]
+    pub inline_values: bool,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 1,
+        help = "First recorded step to save, as numbered by `script show`"
+    )]
+    pub from_step: usize,
+    #[arg(long, help = "Save steps that have no replayable locator")]
+    pub allow_unstable: bool,
+}

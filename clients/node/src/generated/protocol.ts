@@ -864,6 +864,34 @@ export type MethodScreenshotResult = (MethodScreenshotResult__InlineScreenshot |
 export type MethodScreenshotResult__InlineScreenshot = { "dataBase64": string; "elements"?: (string | null); [key: string]: unknown; };
 export type MethodScreenshotResult__ScreenshotFile = { "bytes": number; "elements"?: (string | null); "mimeType": string; "path": string; "size": number; [key: string]: unknown; };
 
+export type MethodScriptClearParams = { "pageId": string; };
+
+export type MethodScriptClearResult = { "cleared": number; [key: string]: unknown; };
+
+export type MethodScriptRunParams = { "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml": string; [key: string]: unknown; };
+
+export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; [key: string]: unknown; };
+export type MethodScriptRunResult__ActionStatus = (("not_attempted" | "may_have_executed") & string);
+export type MethodScriptRunResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "frame"?: (string | null); "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
+export type MethodScriptRunResult__AgentObservation = { "controls": Array<MethodScriptRunResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodScriptRunResult__PageContext | null); "tab_id": string; "tabs": Array<MethodScriptRunResult__AgentTab>; "total_controls": number; "truncated": boolean; "warnings": Array<string>; [key: string]: unknown; };
+export type MethodScriptRunResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; [key: string]: unknown; };
+export type MethodScriptRunResult__ErrorContext = { "action_status"?: (MethodScriptRunResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodScriptRunResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
+export type MethodScriptRunResult__ErrorDetail = { "code": string; "context"?: (MethodScriptRunResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodScriptRunResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodScriptRunResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
+export type MethodScriptRunResult__PageContext = { "frames"?: Array<MethodScriptRunResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodScriptRunResult__ScriptFailedStep = { "action": string; "detail"?: (string | null); "error"?: (MethodScriptRunResult__ErrorDetail | null); "index": number; "locator"?: (string | null); "operation_id"?: (string | null); "result"?: unknown; "status": MethodScriptRunResult__OperationStatus; "url"?: (string | null); [key: string]: unknown; };
+export type MethodScriptRunResult__ScriptStepSummary = { "action": string; "detail"?: (string | null); "index": number; "locator"?: (string | null); "url"?: (string | null); [key: string]: unknown; };
+
+export type MethodScriptSaveParams = { "allow_unstable"?: boolean; "from_step"?: number; "inline_values"?: boolean; "name"?: (string | null); "pageId": string; [key: string]: unknown; };
+
+export type MethodScriptSaveResult = { "name": string; "params": Array<string>; "steps": number; "url": string; "warnings": Array<string>; "yaml": string; [key: string]: unknown; };
+
+export type MethodScriptShowParams = { "pageId": string; };
+
+export type MethodScriptShowResult = { "dropped": number; "steps": Array<MethodScriptShowResult__ScriptTraceStep>; [key: string]: unknown; };
+export type MethodScriptShowResult__ScriptTraceStep = (({ "step": ("goto" & string); "url": string; [key: string]: unknown; } | { "action": unknown; "options"?: unknown; "step": ("perform" & string); [key: string]: unknown; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); [key: string]: unknown; });
+
 export type MethodScrollParams = { "expect"?: (MethodScrollParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "target": string; "timeout_ms"?: (number | null); [key: string]: unknown; };
 export type MethodScrollParams__Expectation = ({ "kind": ("document_ready" & string); [key: string]: unknown; } | { "conditions": Array<MethodScrollParams__Expectation>; "kind": ("all" & string); [key: string]: unknown; } | { "enabled": boolean; "kind": ("enabled" & string); "target": MethodScrollParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("download_started" & string); [key: string]: unknown; } | { "kind": ("focused" & string); "target": MethodScrollParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("url" & string); "value": string; [key: string]: unknown; } | { "kind": ("visible" & string); "target": MethodScrollParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("hidden" & string); "target": MethodScrollParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("text" & string); "target": MethodScrollParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "kind": ("value" & string); "target": MethodScrollParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "checked": boolean; "kind": ("checked" & string); "target": MethodScrollParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("selected" & string); "target": MethodScrollParams__LocatorSpec; "values": Array<string>; [key: string]: unknown; });
 export type MethodScrollParams__LocatorQuery = ({ "id": number; "kind": ("node" & string); [key: string]: unknown; } | { "kind": ("css" & string); "selector": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("text" & string); "text": string; [key: string]: unknown; } | { "kind": ("placeholder" & string); "text": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("role" & string); "name"?: (string | null); "role": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("label" & string); "text": string; [key: string]: unknown; } | { "id": number; "kind": ("backend_node" & string); [key: string]: unknown; });
@@ -1054,6 +1082,10 @@ export type MethodParams = {
   "reload": MethodReloadParams;
   "save_state": MethodSaveStateParams;
   "screenshot": MethodScreenshotParams;
+  "script.clear": MethodScriptClearParams;
+  "script.run": MethodScriptRunParams;
+  "script.save": MethodScriptSaveParams;
+  "script.show": MethodScriptShowParams;
   "scroll": MethodScrollParams;
   "select": MethodSelectParams;
   "server.hello": MethodServerHelloParams;
@@ -1162,6 +1194,10 @@ export type MethodResults = {
   "reload": MethodReloadResult;
   "save_state": MethodSaveStateResult;
   "screenshot": MethodScreenshotResult;
+  "script.clear": MethodScriptClearResult;
+  "script.run": MethodScriptRunResult;
+  "script.save": MethodScriptSaveResult;
+  "script.show": MethodScriptShowResult;
   "scroll": MethodScrollResult;
   "select": MethodSelectResult;
   "server.hello": MethodServerHelloResult;
@@ -1195,4 +1231,4 @@ export type ProtocolErrorResponse = { id: number | null; error: ServerError; res
 export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSuccessResponse<M> | ProtocolErrorResponse;
 
 export const protocolVersion = {"major":4,"minor":0} as const;
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
