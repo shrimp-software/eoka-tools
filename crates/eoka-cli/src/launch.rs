@@ -28,7 +28,7 @@ pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
         && cli.js_allow.is_empty()
         && cli.js_block.is_empty()
         && !cli.persist
-        && !cli.no_geo_align
+        && !cli.geo_align
         && !cli.no_sandbox
         && !cli.auto_solve_cloudflare
     {
@@ -52,7 +52,7 @@ pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
         js_allow: cli.js_allow.clone(),
         js_block: cli.js_block.clone(),
         persist: cli.persist,
-        geo_align: !cli.no_geo_align,
+        geo_align: cli.geo_align,
         auto_solve_cloudflare: cli.auto_solve_cloudflare,
         sandbox: !cli.no_sandbox,
     })

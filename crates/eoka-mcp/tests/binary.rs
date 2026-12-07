@@ -20,7 +20,11 @@ fn help_names_the_variables_that_choose_chrome() {
     let output = eoka_mcp().arg("--help").output().unwrap();
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
-    for variable in ["EOKA_CHROME_PATH", "EOKA_NO_SANDBOX", "EOKA_PATCH_BINARY"] {
+    for variable in [
+        eoka_protocol::env::CHROME_PATH,
+        eoka_protocol::env::NO_SANDBOX,
+        eoka_protocol::env::PATCH_BINARY,
+    ] {
         assert!(help.contains(variable), "{variable} missing from:\n{help}");
     }
 }

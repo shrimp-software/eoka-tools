@@ -2,6 +2,7 @@ mod blocked;
 #[cfg(test)]
 mod decoded;
 mod error;
+mod lean;
 mod reply;
 mod routes;
 #[cfg(feature = "anti-captcha")]
@@ -34,18 +35,29 @@ pub struct EokaServer {
     turn: Arc<Mutex<()>>,
     headless: bool,
     tool_router: ToolRouter<EokaServer>,
+    listing: Arc<routes::Listing>,
     downloads: eoka_server::downloads::DownloadManager,
     operations: eoka_server::operations::OperationManager,
 }
 
 impl EokaServer {
     pub fn new() -> Self {
-        let include_opt_in = std::env::var(eoka_protocol::env::MCP_ALL_TOOLS)
+        let every = std::env::var(eoka_protocol::env::MCP_ALL_TOOLS)
             .is_ok_and(|v| v != "false" && v != "0");
-        Self::listing(include_opt_in)
+        let spec = if every {
+            "all".to_owned()
+        } else {
+            std::env::var(eoka_protocol::env::MCP_TOOLS).unwrap_or_default()
+        };
+        Self::with(routes::Listing::parse(&spec))
     }
 
+    #[cfg(test)]
     fn listing(include_opt_in: bool) -> Self {
+        Self::with(routes::Listing::every(include_opt_in))
+    }
+
+    fn with(listing: routes::Listing) -> Self {
         let headless =
             std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
@@ -59,7 +71,8 @@ impl EokaServer {
             busy_limit: blocked::BUSY_LIMIT,
             turn: Default::default(),
             headless,
-            tool_router: routes::router(include_opt_in),
+            tool_router: routes::router(listing.opt_in),
+            listing: Arc::new(listing),
         }
     }
 
@@ -263,32 +276,39 @@ impl ServerHandler for EokaServer {
         self.explain_blocked(&tool, policy, result).await
     }
 
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let cache_hints = context
+            .protocol_version()
+            .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
+        let mut result = ListToolsResult::with_all_items(
+            self.tool_router
+                .list_all()
+                .into_iter()
+                .filter(|tool| self.listing.shows(&tool.name))
+                .collect(),
+        );
+        result.ttl_ms = cache_hints.then_some(0);
+        result.cache_scope = cache_hints.then_some(CacheScope::Public);
+        Ok(result)
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("eoka-tools", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Browser automation.\n\n\
-                 TARGETING: resolved when the action runs: Submit, text:Submit, placeholder:code, css:button, id:btn, role:button, or a ref from agent_observe. Numeric indices are not accepted.\n\
-                 VERIFY: click and type_key take expect, a condition that is false now and true after the action. Without it the action runs and is reported as not verified.\n\
+                "Browser automation in real Chrome.\n\n\
+                 LOOP: navigate, then agent_observe to list controls with refs, then act with agent_step or click/fill/select/type_key.\n\
+                 TARGETS: a ref from agent_observe, or a locator string: text:Submit, label:Email, placeholder:Email, role:button:Save, css:form button, id:btn. A bare action target is matched as text; targets inside expect need a prefix.\n\
+                 VERIFY: actions take expect, a condition that is false now and true after the action, such as {kind:'url', value:'/done', contains:true} or {kind:'text', target:'css:#flash', value:'Welcome', contains:true}. Without it the action runs and is reported as not verified.\n\
+                 RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
-                 RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\n\
-                 OBSERVE: filter='inputs'|'buttons', max=N\n\
-                 BATCH: batch({actions:[{operation_id:'<uuid>', action:{kind:'click', target:{query:{kind:'css', selector:'button'}}}, options:{expect:{kind:'url', value:'/done', contains:true}}}]}) — typed actions as in action_perform; stops at the first one that is not verified\n\
-                 SPA: spa_info, spa_navigate, history_go\n\
-                 Tabs: list_tabs, new_tab, switch_tab (auto-attaches to popups), close_tab\n\
-                 TIMING: wait_ms(ms) — pause between actions\n\
-                 NAV INTERCEPT: click_intercept_nav, or click with intercept_nav — durable click with a history.pushState/replaceState diagnostic\n\
-                 FETCH: fetch(url, method?, headers?, body?, redirect?, max_body?) — HTTP request from browser session, bypasses Cloudflare/bot detection\n\
-                 COOKIES: cookies, set_cookie, delete_cookie, clear_cookies\n\
-                 DIALOGS: accept_dialog, dismiss_dialog\n\
-                 DOWNLOADS: download_start(url or click, output) saves a file and returns an id for download_wait. Clicking a download link does not save the file.\n\
-                 STATE: save_state(path) — persist auth state (cookies+storage) to JSON, load_state(path, no_navigate?) — restore it\n\
-                 STORAGE: local_storage_get/set, session_storage_get/set, dump_storage\n\
-                 CONSOLE: console(clear?, level?) — read captured console output (auto-injects on first call)\n\
-                 ERRORS: errors(clear?) — read captured JS errors and unhandled rejections\n\
-                 NAVIGATE EXTRAS: navigate(url, headers?, user_agent?, bypass_csp?) — headers/UA/CSP override per navigation\n\
-                 WAIT: wait_ms, wait_for_text, wait_for_network_idle"
+                 REPLAY: script_save turns the verified steps into a script; script_run replays it with new params.\n\
+                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools."
             )
     }
 }
