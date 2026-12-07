@@ -2,10 +2,9 @@ use eoka_protocol::Response;
 
 pub fn print_response(response: &Response, json_mode: bool) {
     if json_mode {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(response).unwrap_or_default()
-        );
+        let mut value = serde_json::to_value(response).unwrap_or_default();
+        prune_nulls(&mut value);
+        println!("{value}");
         return;
     }
 
