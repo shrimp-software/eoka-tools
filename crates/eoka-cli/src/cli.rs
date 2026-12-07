@@ -92,8 +92,16 @@ pub struct Cli {
     #[arg(
         long,
         global = true,
+        env = eoka_protocol::env::GEO_ALIGN,
+        help = "Match timezone and language to the exit IP (looks the IP up at ipwho.is; off by default)"
+    )]
+    pub geo_align: bool,
+    #[arg(
+        long,
+        global = true,
+        hide = true,
         env = eoka_protocol::env::NO_GEO_ALIGN,
-        help = "Disable IP-geolocation timezone/language alignment (on by default)"
+        conflicts_with = "geo_align"
     )]
     pub no_geo_align: bool,
     #[arg(

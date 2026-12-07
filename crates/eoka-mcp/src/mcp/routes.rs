@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use eoka_protocol::{input_schema_for_cmd, operation_by_cmd, OperationExposure, OperationSpec};
 
+use super::lean::lean;
 use super::EokaServer;
 
 #[derive(Clone, Copy)]
@@ -62,7 +63,7 @@ impl Alias {
     }
 
     fn schema(&self) -> Value {
-        let mut schema = input_schema_for_cmd(self.cmd);
+        let mut schema = lean(input_schema_for_cmd(self.cmd));
         let fixed = object(self.fixed);
         let shown = |name: &str| {
             !fixed.contains_key(name) && self.keep.is_none_or(|keep| keep.contains(&name))
@@ -74,6 +75,88 @@ impl Alias {
             required.retain(|name| name.as_str().is_some_and(shown));
         }
         without_unused_definitions(schema)
+    }
+}
+
+pub(super) const CORE: &[&str] = &[
+    "navigate",
+    "back",
+    "reload",
+    "agent_observe",
+    "agent_step",
+    "page_text",
+    "screenshot",
+    "click",
+    "fill",
+    "select",
+    "type_key",
+    "hover",
+    "wait",
+    "extract",
+    "list_tabs",
+    "new_tab",
+    "switch_tab",
+    "close_tab",
+    "accept_dialog",
+    "dismiss_dialog",
+    "cookies",
+    "operation_wait",
+    "script_save",
+    "script_run",
+    "close",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Listing {
+    pub(super) opt_in: bool,
+    shown: Option<Vec<String>>,
+}
+
+impl Listing {
+    #[cfg(test)]
+    pub(super) fn every(opt_in: bool) -> Self {
+        Self {
+            opt_in,
+            shown: None,
+        }
+    }
+
+    pub(super) fn parse(spec: &str) -> Self {
+        let mut shown: Vec<String> = Vec::new();
+        let mut every = false;
+        let mut opt_in = false;
+        for item in spec
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+        {
+            match item {
+                "all" => {
+                    every = true;
+                    opt_in = true;
+                }
+                "standard" => every = true,
+                "core" => shown.extend(CORE.iter().map(|&name| name.to_owned())),
+                name => {
+                    shown.push(name.to_owned());
+                    opt_in |= route(name)
+                        .is_some_and(|route| route.operation.exposure == OperationExposure::OptIn);
+                }
+            }
+        }
+        if shown.is_empty() && !every {
+            shown.extend(CORE.iter().map(|&name| name.to_owned()));
+        }
+        Self {
+            opt_in,
+            shown: (!every).then_some(shown),
+        }
+    }
+
+    pub(super) fn shows(&self, tool: &str) -> bool {
+        self.shown
+            .as_ref()
+            .is_none_or(|shown| shown.iter().any(|name| name == tool))
     }
 }
 
@@ -199,7 +282,7 @@ impl Route {
     fn schema(&self) -> Value {
         match self.alias {
             Some(alias) => alias.schema(),
-            None => input_schema_for_cmd(self.operation.cmd),
+            None => without_unused_definitions(lean(input_schema_for_cmd(self.operation.cmd))),
         }
     }
 
@@ -407,7 +490,7 @@ mod tests {
             );
             assert_eq!(
                 serde_json::to_value(&*route.input_schema).unwrap(),
-                input_schema_for_cmd(cmd),
+                without_unused_definitions(lean(input_schema_for_cmd(cmd))),
                 "{tool}"
             );
         }

@@ -13,7 +13,7 @@ authors = ["cbxss"]
 # eoka and the workspace crates. Every workspace crate shares the
 # [workspace.package] version; scripts/bump-release.mjs writes it here too.
 # eoka-server pins eoka exactly so its release binaries match qualification.
-eoka = "0.24.0"
+eoka = "0.24.1"
 eoka-solvers = { version = "0.28.14", path = "crates/eoka-solvers", default-features = false }
 eoka-email = { version = "0.28.14", path = "crates/eoka-email" }
 eoka-protocol = { version = "0.28.14", path = "crates/eoka-protocol" }

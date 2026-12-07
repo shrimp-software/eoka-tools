@@ -17,31 +17,51 @@ From source: `cargo install eoka-mcp`. `eoka update` keeps it current with the C
 
 Includes CAPTCHA tools. For AWS WAF, provide `website_key`, `iv`, and `context` from `window.gokuProps`; use the returned `token` as the `aws-waf-token` cookie and retain the returned `user_agent`.
 
+## Choosing Chrome
+
+`eoka-mcp` launches the same Chrome the `eoka` CLI finds. Set
+`EOKA_CHROME_PATH` to launch a specific executable, `EOKA_NO_SANDBOX=1` when
+Chrome runs as root in a container, and `EOKA_HEADLESS=0` for a visible window.
+Binary patching stays off unless `EOKA_PATCH_BINARY=1`. `eoka-mcp --help` lists
+every variable it reads. A launch failure comes back as a tool error with a
+hint, not as a protocol error.
+
+```sh
+claude mcp add eoka -e EOKA_CHROME_PATH=/opt/google/chrome/chrome -- eoka-mcp
+```
+
 ## Tools
 
-The server's established tools keep their names. In addition, every operation in
-the shared operation catalog that has no tool of its own is exposed under its
-catalog name and runs on the current tab through the same engine as the `eoka`
-CLI: `content`, `get_text`, `get_attribute`, `exists`, `reload`, `wait` (with
-selector and expectation waits), `emulate`, `frames`, the `network_*`,
-`intercept_*`, `js_*` and `wasm_*` families, and more. A new catalog operation
-appears here without a server change.
+By default the server lists a core set of about 25 tools, around 6k tokens of
+schema: `navigate`, `back`, `reload`, `agent_observe`, `agent_step`,
+`page_text`, `screenshot`, `click`, `fill`, `select`, `type_key`, `hover`,
+`wait`, `extract`, the tab and dialog tools, `cookies`, `operation_wait`,
+`script_save`, `script_run` and `close`. `EOKA_MCP_TOOLS` picks another set,
+separated by commas: `standard` lists every tool except the opt-in ones,
+`all` (or `EOKA_MCP_ALL_TOOLS=1`) adds those, and tool names add single tools,
+as in `EOKA_MCP_TOOLS=core,fetch,download_start,download_wait`.
 
-Every tool takes its description, input schema and annotations from the catalog.
-A few established names are aliases over a catalog operation: `navigate` is
-`open`, `extract` is `eval`, `batch` is `actions.batch`, the
-`local_storage_*` and `session_storage_*` tools fix `session_storage`, the
-`wait_*` tools show only their own `wait` fields, `screenshot` is an annotated
-inline capture returned as an image, and `click_intercept_nav` is `click` with
-`intercept_nav`.
+Schemas are kept short: a target is a locator string (`css:#flash`,
+`text:Log in`, `label:Email`, `role:button:Save`), and an expectation lists
+its kinds and their fields in one description.
 
-Operations marked opt-in in the catalog are listed only when
-`EOKA_MCP_ALL_TOOLS=1` is set. That set includes recording, shadow-root clicks,
-and the operations that reach outside the page: `clone_from` (copies cookies and
-storage from another local Chrome), `fake_camera`, and interception rules that
-capture to or respond from local files. Catalog tools need an open page;
-`navigate` first. Action tools generate an operation ID when none is given and
-return the operation record.
+The standard set exposes every operation in the shared catalog that has no tool
+of its own under its catalog name, running on the current tab through the same
+engine as the `eoka` CLI: `content`, `get_text`, `get_attribute`, `exists`,
+`emulate`, `frames`, the `network_*`, `intercept_*`, `js_*` and `wasm_*`
+families, and more. A few established names are aliases over a catalog
+operation: `navigate` is `open`, `extract` is `eval`, `batch` is
+`actions.batch`, the `local_storage_*` and `session_storage_*` tools fix
+`session_storage`, the `wait_*` tools show only their own `wait` fields,
+`screenshot` is an annotated inline capture returned as an image, and
+`click_intercept_nav` is `click` with `intercept_nav`.
+
+The opt-in set includes recording, shadow-root clicks, and the operations that
+reach outside the page: `clone_from` (copies cookies and storage from another
+local Chrome), `fake_camera`, and interception rules that capture to or respond
+from local files. Catalog tools need an open page; `navigate` first. Action
+tools generate an operation ID when none is given and return the operation
+record.
 
 Verified navigations and actions are recorded as the agent works.
 `script_save` returns them as eoka-runner YAML (typed text becomes required

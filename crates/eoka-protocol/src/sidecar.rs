@@ -411,6 +411,8 @@ pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
     own_code(CORE_ERROR_CODES, detail_code)
 }
 
+pub const ROOT_SANDBOX_HINT: &str = "Chrome will not run its sandbox as root. Run as another user, or launch with the sandbox off: `sandbox: false` in the SDKs, `--no-sandbox` in the CLI or `EOKA_NO_SANDBOX=1`.";
+
 impl From<eoka::Error> for ServerError {
     fn from(error: eoka::Error) -> Self {
         let message = error.to_string();
@@ -422,7 +424,11 @@ impl From<eoka::Error> for ServerError {
                 ..Default::default()
             });
         }
-        let detail = crate::ErrorDetail::new(error.code(), message.clone()).explained();
+        let mut detail = crate::ErrorDetail::new(error.code(), message.clone());
+        if error.code() == eoka::ErrorCode::LaunchFailed && message.contains("--no-sandbox") {
+            detail = detail.retryable(false).hint(ROOT_SANDBOX_HINT);
+        }
+        let detail = detail.explained();
         let cdp = |method: Option<&str>, code: Option<i64>| CdpErrorDetail {
             method: method.map(str::to_owned),
             code,
