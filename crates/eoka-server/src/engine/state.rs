@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::tabs::{Tab, Tabs};
 use crate::ObserveConfig;
-use eoka::{Browser, Page, StealthConfig};
+use eoka::{Browser, BrowserConfig, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::DetailCode;
 
@@ -144,26 +144,27 @@ impl BrowserState {
         );
 
         let config = {
-            let mut c = StealthConfig::default();
-            c.headless = headless;
-            c.patch_binary = patch_binary && !no_stealth;
+            let mut c = BrowserConfig::default();
+            c.launch.headless = headless;
             c.proxy = proxy;
             c.cdp_timeout = cdp_timeout;
-            c.extra_args = extra_args;
-            c.mode = if no_stealth {
-                eoka::Mode::Plain
-            } else {
-                eoka::Mode::Stealth
-            };
-            c.user_data_dir = user_data_dir;
-            c.geo_align = geo_align && !no_stealth;
-            c.sandbox = sandbox;
-            c.chrome_path = std::env::var(eoka_protocol::env::CHROME_PATH)
-                .ok()
-                .filter(|path| !path.is_empty());
+            c.launch.extra_args = extra_args;
+            if no_stealth {
+                c.mode = eoka::Mode::Plain;
+            } else if let Some(stealth) = c.stealth_mut() {
+                stealth.patch_binary = patch_binary;
+                stealth.geo_align = geo_align;
+            }
+            if let Some(dir) = user_data_dir {
+                c.launch.profile = eoka::Profile::durable(dir);
+            }
+            c.launch.sandbox = sandbox;
+            c.launch.chrome_path = std::env::var_os(eoka_protocol::env::CHROME_PATH)
+                .filter(|path| !path.is_empty())
+                .map(Into::into);
             c
         };
-        let browser = Browser::launch_with_config(config).await?;
+        let browser = Browser::launch().config(config).await?;
         Ok(Self {
             _proxy_forwarder: proxy_forwarder,
             _cloned_profile: cloned_profile,

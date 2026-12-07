@@ -201,8 +201,7 @@ mod tests {
     #[ignore = "requires Chrome"]
     async fn restore_replaces_covered_cookies_and_keeps_other_sites() {
         let browser = eoka::Browser::launch_with(|config| {
-            config.patch_binary = false;
-            config.chrome_path = std::env::var("EOKA_TEST_CHROME_PATH").ok();
+            config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
         })
         .await
         .unwrap();

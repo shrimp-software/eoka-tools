@@ -3,7 +3,7 @@
 use eoka_protocol::{ActionOutcome, AgentAction, AgentMode, AgentObserveArgs, AgentStepArgs};
 use eoka_server::{
     agent::{AgentSession, AttachTab},
-    eoka::{Browser, StealthConfig},
+    eoka::{Browser, BrowserConfig},
     operations::OperationManager,
 };
 
@@ -15,14 +15,14 @@ fn step(action: AgentAction) -> AgentStepArgs {
 }
 
 async fn browser() -> Browser {
-    Browser::launch_with_config({
-        let mut c = StealthConfig::default();
-        c.headless = true;
-        c.geo_align = false;
-        c
-    })
-    .await
-    .unwrap()
+    Browser::launch()
+        .config({
+            let mut c = BrowserConfig::default();
+            c.launch.headless = true;
+            c
+        })
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

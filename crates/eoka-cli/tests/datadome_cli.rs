@@ -185,7 +185,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
@@ -554,7 +554,7 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),

@@ -49,12 +49,12 @@ async fn nested_clicks_reject_ancestor_overlays() {
     for isolated in [false, true] {
         let fixture = Fixture::start(isolated).await;
         let browser = Browser::launch_with(|config| {
-            config.extra_args.extend([
+            config.launch.extra_args.extend([
                 "--host-resolver-rules=MAP *.test 127.0.0.1".into(),
                 "--no-proxy-server".into(),
             ]);
             if isolated {
-                config.extra_args.extend([
+                config.launch.extra_args.extend([
                     "--disable-features=AutomationControlled".into(),
                     "--site-per-process".into(),
                 ]);
