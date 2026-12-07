@@ -353,7 +353,7 @@ fn disabling_the_sandbox_is_a_creation_setting() {
         js_allow: Vec::new(),
         js_block: Vec::new(),
         persist: false,
-        geo_align: true,
+        geo_align: false,
         auto_solve_cloudflare: false,
         sandbox,
     };
