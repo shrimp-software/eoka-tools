@@ -18,7 +18,7 @@ type AgentStepRequest struct {
 	OperationID     string         `json:"operation_id,omitempty"`
 	Action          map[string]any `json:"action"`
 	Mode            string         `json:"mode,omitempty"`
-	Expect          map[string]any `json:"expect,omitempty"`
+	Expect          *Expectation   `json:"expect,omitempty"`
 	TimeoutMS       uint64         `json:"timeout_ms,omitempty"`
 	ActionTimeoutMS uint64         `json:"action_timeout_ms,omitempty"`
 	MaxControls     int            `json:"max_controls,omitempty"`
