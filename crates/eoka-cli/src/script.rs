@@ -18,19 +18,23 @@ fn failure(code: &str, message: impl Into<String>) -> Response {
     Response::err_detail(ErrorDetail::new(code, message).retryable(false))
 }
 
-async fn existing(session: &str, request: Request, spec: LaunchSpec) -> Result<Value, Response> {
+async fn existing(
+    session: &str,
+    request: Request,
+    spec: LaunchSpec,
+) -> Result<Value, Box<Response>> {
     if !eoka_sdk::is_daemon_running(session) {
-        return Err(failure(
+        return Err(Box::new(failure(
             "no_session",
             format!("No eoka daemon is running for session `{session}`, so nothing is recorded. Steps are recorded while a session runs."),
-        ));
+        )));
     }
     let response = eoka_sdk::send_command(session, request, spec)
         .await
         .unwrap_or_else(|error| failure("transport_error", error.to_string()));
     match response.ok {
         true => Ok(response.data.unwrap_or_default()),
-        false => Err(response),
+        false => Err(Box::new(response)),
     }
 }
 
@@ -233,7 +237,7 @@ async fn save(
             Ok(saved) => saved,
             Err(error) => return (failure("script_not_saved", error.to_string()), None),
         },
-        Err(response) => return (response, None),
+        Err(response) => return (*response, None),
     };
     if let Err(error) = write_script(&args.path, &saved.yaml, args.inline_values) {
         return (
@@ -359,14 +363,14 @@ pub async fn run(
                 let trace: ScriptTrace = serde_json::from_value(data.clone()).unwrap_or_default();
                 (Response::ok(data), 0, Some(trace_text(&trace)))
             }
-            Err(response) => (response, 1, None),
+            Err(response) => (*response, 1, None),
         },
         ScriptAction::Clear => match existing(session, Request::ScriptClear, spec).await {
             Ok(data) => {
                 let text = format!("Cleared {} recorded steps.\n", data["cleared"]);
                 (Response::ok(data), 0, Some(text))
             }
-            Err(response) => (response, 1, None),
+            Err(response) => (*response, 1, None),
         },
         ScriptAction::Save(args) => {
             let (response, text) = save(session, spec, args).await;
