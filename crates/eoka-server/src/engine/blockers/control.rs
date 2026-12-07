@@ -112,8 +112,8 @@ pub async fn abandoned() {
     }
 }
 
-pub(super) fn abandoned_response(command: &str) -> Response {
-    Response::err_detail(
+pub(super) fn caller_left(command: &str) -> ServerError {
+    ServerError::from_detail(
         ErrorDetail::new(
             "caller_left",
             format!("The caller disconnected before `{command}` answered, so the session stopped waiting for it."),
@@ -334,43 +334,58 @@ pub async fn finish_navigation(
     abandon_navigation(page, grace(navigation_action)).await
 }
 
-fn operation_id(response: &Response) -> Option<String> {
-    let data = response.data.as_ref()?;
+fn failure(answer: &Answer) -> Option<(ErrorDetail, String)> {
+    match answer {
+        Ok(reply) => reply.failure().map(|detail| {
+            let message = detail.message.clone();
+            (detail, message)
+        }),
+        Err(error) => Some((error.detail(), error.message.clone())),
+    }
+}
+
+fn result(answer: &Answer) -> Option<Value> {
+    match answer {
+        Ok(reply) => reply.clone().into_value().ok(),
+        Err(error) => error.data.as_ref().and_then(|data| data.result.clone()),
+    }
+}
+
+fn operation_id(answer: &Answer) -> Option<String> {
+    let data = result(answer)?;
     data["operation_id"]
         .as_str()
         .or_else(|| data["id"].as_str())
         .map(str::to_owned)
 }
 
-fn timed_out(response: &Response) -> bool {
-    let code = response
-        .error_detail
-        .as_ref()
-        .map_or("", |detail| detail.code.as_str());
-    let text = response
-        .error
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let observation = response
-        .data
-        .as_ref()
-        .and_then(|data| data["observation_error"].as_str())
+fn timed_out(answer: &Answer) -> bool {
+    let Some((detail, message)) = failure(answer) else {
+        return false;
+    };
+    let text = message.to_ascii_lowercase();
+    let observation = result(answer)
+        .and_then(|data| data["observation_error"].as_str().map(str::to_owned))
         .unwrap_or_default();
     matches!(
-        code,
+        detail.code.as_str(),
         "operation_pending" | "action_timeout" | "timeout" | "dialog_open" | "navigation_pending"
     ) || observation.contains("timeout")
         || observation.contains("dialog_open")
-        || text.contains("dialog_open")
-        || text.contains("navigation_pending")
-        || text.contains("timed out")
-        || text.contains("timeout")
-        || text.contains("deadline")
+        || [
+            "dialog_open",
+            "navigation_pending",
+            "timed out",
+            "timeout",
+            "deadline",
+        ]
+        .iter()
+        .any(|word| text.contains(word))
 }
 
-fn replace_error(response: &mut Response, detail: ErrorDetail) {
-    if let Some(data) = response.data.as_mut().filter(|data| data.is_object()) {
+fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> Answer {
+    let mut data = data.or_else(|| result(&answer));
+    if let Some(data) = data.as_mut().filter(|data| data.is_object()) {
         if data.get("observation").is_some() || data.get("observation_error").is_some() {
             data["operation_error"] = json!(detail);
             if data["observation"].is_null() {
@@ -378,9 +393,19 @@ fn replace_error(response: &mut Response, detail: ErrorDetail) {
             }
         }
     }
-    response.ok = false;
-    response.error = Some(detail.message.clone());
-    response.error_detail = Some(detail);
+    let mut error = match answer {
+        Err(mut error) => {
+            error.code = eoka_protocol::sidecar::ErrorCode::for_detail(&detail.code);
+            error.message.clone_from(&detail.message);
+            error.data.get_or_insert_with(Default::default).detail = Some(detail);
+            error
+        }
+        Ok(_) => ServerError::from_detail(detail),
+    };
+    if let Some(data) = data {
+        error = error.with_result(data);
+    }
+    Err(error)
 }
 
 fn with_operation(
@@ -425,7 +450,7 @@ impl Guard {
         command: &str,
         arguments: &Value,
         policy: Policy,
-    ) -> Option<Response> {
+    ) -> Option<ServerError> {
         let page = self.page.as_ref()?;
         if command == "open" && self.live {
             watch(page);
@@ -433,26 +458,27 @@ impl Guard {
         }
         let blocker = admit(&self.operations, page, policy).await?;
         let remedies = Remedies::new(Some(&self.session));
-        let mut response = Response::err_detail(blocker.detail(
+        let refusal = ServerError::from_detail(blocker.detail(
             &remedies,
             &self.named(&remedies, command, arguments),
             Stage::NotStarted,
         ));
-        if matches!(policy, Policy::Gate | Policy::Navigate) {
-            response.data = Some(json!({
+        Some(if matches!(policy, Policy::Gate | Policy::Navigate) {
+            refusal.with_result(json!({
                 "status": eoka_protocol::OperationStatus::NotDispatched,
                 "operation_id": arguments["operation_id"],
-            }));
-        }
-        Some(response)
+            }))
+        } else {
+            refusal
+        })
     }
 
-    pub(in crate::engine) async fn run<E>(
+    pub(in crate::engine) async fn run(
         &self,
         command: &str,
         arguments: &Value,
-        work: impl Future<Output = Result<Response, E>>,
-    ) -> Result<Response, E> {
+        work: impl Future<Output = Answer>,
+    ) -> Answer {
         let policy = policy(command, arguments);
         let sleeps = matches!(command, "wait" | "network_wait") && policy == Policy::Free;
         if !sleeps && !matches!(policy, Policy::Read | Policy::Wait | Policy::Capture) {
@@ -471,11 +497,11 @@ impl Guard {
         .await
     }
 
-    pub(in crate::engine) async fn script<E>(
+    pub(in crate::engine) async fn script(
         &self,
         command: &str,
-        work: impl Future<Output = Result<Response, E>>,
-    ) -> Result<Response, E> {
+        work: impl Future<Output = Answer>,
+    ) -> Answer {
         let remedies = Remedies::new(Some(&self.session));
         let name = self.named(&remedies, command, &Value::Null);
         guard(
@@ -494,18 +520,18 @@ impl Guard {
         command: &str,
         arguments: &Value,
         policy: Policy,
-        response: &mut Response,
-    ) {
+        answer: Answer,
+    ) -> Answer {
         let remedies = Remedies::new(Some(&self.session));
-        explain(response, &remedies);
-        if response.ok || policy == Policy::Free {
-            return;
+        let answer = explain(answer, &remedies);
+        if failure(&answer).is_none() || policy == Policy::Free {
+            return answer;
         }
         let Some(page) = self.page.as_ref() else {
-            return;
+            return answer;
         };
         watch(page);
-        let id = operation_id(response);
+        let id = operation_id(&answer);
         let navigation_action = policy == Policy::Navigate;
         let pending = || matches!(current(page), Some(Blocker::Navigation(_)));
         let dialog = matches!(current(page), Some(Blocker::Dialog(_)));
@@ -531,44 +557,42 @@ impl Guard {
             } else {
                 match abandon_navigation(page, grace(navigation_action)).await {
                     Some(navigation) => Some(navigation),
-                    None if navigation_action && timed_out(response) => {
+                    None if navigation_action && timed_out(&answer) => {
                         stopped_recently(page, RECENTLY_STOPPED)
                     }
                     None => None,
                 }
             };
             if let Some(navigation) = stopped {
-                if let Some(record) = record {
+                let mut data = result(&answer);
+                if let (Some(record), Some(data)) =
+                    (record, data.as_mut().filter(|data| data.is_object()))
+                {
                     let status = record.status();
-                    if let Some(data) = response.data.as_mut().filter(|data| data.is_object()) {
-                        if data.get("observation").is_some()
-                            || data.get("observation_error").is_some()
-                        {
-                            data["operation"] = json!(record);
-                        } else if let Ok(Value::Object(fields)) = serde_json::to_value(&record) {
-                            for (key, value) in fields {
-                                data[key] = value;
-                            }
+                    if data.get("observation").is_some() || data.get("observation_error").is_some()
+                    {
+                        data["operation"] = json!(record);
+                    } else if let Ok(Value::Object(fields)) = serde_json::to_value(&record) {
+                        for (key, value) in fields {
+                            data[key] = value;
                         }
-                        data["status"] = json!(status);
                     }
+                    data["status"] = json!(status);
                 }
-                replace_error(
-                    response,
-                    navigation_timeout(&remedies, &navigation, Some(id)),
-                );
-                return;
+                let detail = navigation_timeout(&remedies, &navigation, Some(id));
+                return replace_error(answer, detail, data);
             }
         }
-        if !timed_out(response) {
-            return;
+        if !timed_out(&answer) {
+            return answer;
         }
         let Some(stop) = after_timeout(page, true).await else {
-            return;
+            return answer;
         };
         let name = self.named(&remedies, command, arguments);
         let detail = stop.detail(&remedies, &name, policy.interrupted());
-        replace_error(response, with_operation(detail, &remedies, id.as_deref()));
+        let detail = with_operation(detail, &remedies, id.as_deref());
+        replace_error(answer, detail, None)
     }
 }
 
@@ -594,7 +618,7 @@ impl crate::engine::Engine {
         &mut self,
         request: eoka_protocol::Request,
         arguments: &Value,
-    ) -> Result<Response, crate::engine::EngineError> {
+    ) -> Answer {
         let command = request.cmd();
         let guard = self.guard();
         guard

@@ -3,9 +3,10 @@ mod files;
 mod worker;
 
 use eoka::{Browser, Page};
+use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
-    ActionStatus, DownloadRecord, DownloadStartArgs, DownloadState, ErrorContext, ErrorDetail,
-    Response,
+    ActionStatus, Answer, DownloadRecord, DownloadStartArgs, DownloadState, ErrorContext,
+    ErrorDetail, Reply,
 };
 use files::{Destination, Publication};
 use std::collections::VecDeque;
@@ -56,7 +57,7 @@ impl DownloadJob {
         self.snapshot()
     }
 
-    pub async fn wait(&self, timeout: Duration) -> Response {
+    pub async fn wait(&self, timeout: Duration) -> Answer {
         let mut changes = self.record.subscribe();
         let result = tokio::time::timeout(timeout, async {
             loop {
@@ -173,35 +174,27 @@ impl DownloadManager {
         )
     }
 
-    pub async fn answer(&self, request: &eoka_protocol::Request) -> Response {
+    pub async fn answer(&self, request: &eoka_protocol::Request) -> Answer {
         use eoka_protocol::Request;
         match request {
-            Request::DownloadList => match serde_json::to_value(self.list()) {
-                Ok(list) => Response::ok(list),
-                Err(error) => {
-                    Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string())
-                }
-            },
-            Request::DownloadGet(args) => match self.get(&args.id) {
-                Ok(job) => record_response(job.snapshot()),
-                Err(error) => Response::err_detail(error),
-            },
+            Request::DownloadList => Reply::json(self.list()),
+            Request::DownloadGet(args) => record_response(self.get(&args.id)?.snapshot()),
             Request::DownloadCancel(args) => start_response(self.cancel(&args.id)),
             Request::DownloadWait(args) => self.wait(&args.id, args.timeout_ms).await,
-            other => Response::coded(
+            other => Err(ServerError::coded(
                 eoka_protocol::DetailCode::UnknownCommand,
                 format!("Unknown command: {}", other.cmd()),
-            ),
+            )),
         }
     }
 
-    pub async fn query(&self, request: &eoka_protocol::Request) -> Option<Response> {
+    pub async fn query(&self, request: &eoka_protocol::Request) -> Option<Answer> {
         if !Self::is_query(request) {
             return None;
         }
         Some(match self.restore().await {
             Ok(()) => self.answer(request).await,
-            Err(error) => Response::err_detail(error),
+            Err(error) => Err(error.into()),
         })
     }
 
@@ -307,31 +300,22 @@ impl DownloadManager {
             })
     }
 
-    pub async fn wait(&self, id: &str, timeout_ms: u64) -> Response {
+    pub async fn wait(&self, id: &str, timeout_ms: u64) -> Answer {
         let Ok(_permit) = self.inner.waiters.try_acquire() else {
-            return Response::err_detail(failure(
-                "download_wait_busy",
-                "Too many concurrent download waiters",
-            ));
+            return Err(
+                failure("download_wait_busy", "Too many concurrent download waiters").into(),
+            );
         };
         if timeout_ms == 0 || timeout_ms > 86_400_000 {
-            return Response::err_detail(failure(
-                "invalid_input",
-                "timeout_ms must be between 1 and 86400000",
-            ));
+            return Err(
+                failure("invalid_input", "timeout_ms must be between 1 and 86400000").into(),
+            );
         }
-        if let Err(error) = self.restore().await {
-            return Response::err_detail(error);
-        }
+        self.restore().await?;
         let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
         loop {
-            if let Err(error) = self.restore().await {
-                return Response::err_detail(error);
-            }
-            let job = match self.get(id) {
-                Ok(job) => job,
-                Err(error) => return Response::err_detail(error),
-            };
+            self.restore().await?;
+            let job = self.get(id)?;
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             let response = job
                 .wait(if job.owned {
@@ -371,7 +355,7 @@ impl DownloadManager {
         }
         for job in jobs {
             if !job.snapshot().state.is_terminal() {
-                job.wait(Duration::from_secs(12)).await;
+                let _ = job.wait(Duration::from_secs(12)).await;
             }
         }
     }
@@ -651,14 +635,14 @@ pub fn failure(code: &str, message: impl Into<String>) -> ErrorDetail {
     ErrorDetail::new(code, message).retryable(false)
 }
 
-pub fn rejected(mut error: ErrorDetail) -> Response {
+pub fn rejected(mut error: ErrorDetail) -> ServerError {
     error
         .context
         .get_or_insert_with(Default::default)
         .action_status
         .get_or_insert(ActionStatus::NotAttempted);
     error.hint.get_or_insert_with(|| "No download action was attempted. Inspect the page before choosing a target; do not pre-click or restart the browser.".into());
-    Response::err_detail(error)
+    error.into()
 }
 
 async fn diagnose(
@@ -680,14 +664,11 @@ async fn diagnose(
     })
 }
 
-pub fn record_response(record: DownloadRecord) -> Response {
-    match serde_json::to_value(eoka_protocol::DownloadResult::from(record)) {
-        Ok(record) => Response::ok(record),
-        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
-    }
+pub fn record_response(record: DownloadRecord) -> Answer {
+    Reply::json(eoka_protocol::DownloadResult::from(record))
 }
 
-pub fn start_response(result: Result<DownloadRecord, ErrorDetail>) -> Response {
+pub fn start_response(result: Result<DownloadRecord, ErrorDetail>) -> Answer {
     match result {
         Ok(record)
             if matches!(
@@ -702,24 +683,17 @@ pub fn start_response(result: Result<DownloadRecord, ErrorDetail>) -> Response {
             error_with_record(record, error)
         }
         Ok(record) => record_response(record),
-        Err(error) => rejected(error),
+        Err(error) => Err(rejected(error)),
     }
 }
 
-pub fn error_with_record(record: DownloadRecord, mut error: ErrorDetail) -> Response {
+pub fn error_with_record(record: DownloadRecord, mut error: ErrorDetail) -> Answer {
     let context = error.context.get_or_insert_with(Default::default);
     context.download_id = Some(record.id.clone());
     context
         .action_status
         .get_or_insert(ActionStatus::MayHaveExecuted);
-    match serde_json::to_value(record) {
-        Ok(record) => {
-            let mut response = Response::err_detail(error);
-            response.data = Some(record);
-            response
-        }
-        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
-    }
+    Err(ServerError::from(error).with_result(serde_json::to_value(record)?))
 }
 
 fn now() -> u64 {

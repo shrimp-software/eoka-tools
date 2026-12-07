@@ -33,7 +33,7 @@ pub use metadata::{
 };
 pub use network::*;
 pub use operations::*;
-pub use response::{ErrorDetail, Response, ResponseMeta};
+pub use response::{Answer, ErrorDetail, Reply, Response, ResponseMeta};
 pub use results::*;
 pub use script::*;
 pub use turnstile::*;

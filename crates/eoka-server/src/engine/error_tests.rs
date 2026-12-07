@@ -2,13 +2,15 @@ use super::*;
 use eoka_protocol::sidecar::ErrorCode;
 use eoka_protocol::DetailCode;
 
-fn through_engine(error: impl Into<EngineError>) -> Response {
-    error.into().into_response()
+fn through_engine(error: impl Into<ServerError>) -> (Response, ServerError) {
+    let error = error.into();
+    let sidecar = crate::state::catalog_result(Err(error.clone()), None).unwrap_err();
+    (Response::server_error(error), sidecar)
 }
 
 #[test]
 fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
-    let response = through_engine(eoka::Error::coded(
+    let (response, error) = through_engine(eoka::Error::coded(
         eoka::ErrorCode::PreconditionFailed,
         "Frame not in this page: f",
     ));
@@ -19,7 +21,6 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
         detail.hint.as_deref(),
         Some(DetailCode::PreconditionFailed.hint())
     );
-    let error = crate::state::catalog_result(response, None).unwrap_err();
     assert_eq!(error.code, ErrorCode::Operation);
     assert_eq!(
         error.message,
@@ -33,9 +34,8 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
 
 #[test]
 fn cdp_evidence_survives_an_engine_reply() {
-    let response = through_engine(eoka::Error::cdp("DOM.focus", -32000, "nope"));
+    let (response, error) = through_engine(eoka::Error::cdp("DOM.focus", -32000, "nope"));
     assert!(response.data.as_ref().unwrap().get("cdp").is_some());
-    let error = crate::state::catalog_result(response, None).unwrap_err();
     assert_eq!(error.code, ErrorCode::Cdp);
     let data = error.data.unwrap();
     assert_eq!(data.cdp.unwrap().method.as_deref(), Some("DOM.focus"));
@@ -46,9 +46,8 @@ fn cdp_evidence_survives_an_engine_reply() {
 fn file_output_paths_survive_an_engine_reply() {
     let mut error = ServerError::new(ErrorCode::FileOutput, "disk full");
     error.data.get_or_insert_with(Default::default).partial_path = Some("/tmp/x.part".into());
-    let response = through_engine(error);
+    let (response, error) = through_engine(error);
     assert_eq!(response.error_detail.as_ref().unwrap().code, "file_output");
-    let error = crate::state::catalog_result(response, None).unwrap_err();
     assert_eq!(error.code, ErrorCode::FileOutput);
     assert_eq!(
         error.data.unwrap().partial_path.as_deref(),
@@ -58,30 +57,32 @@ fn file_output_paths_survive_an_engine_reply() {
 
 #[test]
 fn invalid_params_keep_their_code_through_an_engine_reply() {
-    let response = through_engine(ServerError::invalid_params(
+    let (response, error) = through_engine(ServerError::invalid_params(
         "quality must be between 0 and 100",
     ));
     assert_eq!(
         response.error_detail.as_ref().unwrap().code,
         "invalid_params"
     );
-    let error = crate::state::catalog_result(response, None).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidParams);
 }
 
 #[test]
 fn engine_preconditions_are_coded_rather_than_guessed() {
-    let response = no_browser().into_response();
+    let response = Response::server_error(no_browser());
     let detail = response.error_detail.unwrap();
     assert_eq!(detail.code, "no_browser_open");
     assert!(detail.hint.unwrap().contains("eoka open"));
     assert_eq!(
-        no_tab().into_response().error_detail.unwrap().code,
+        Response::server_error(no_tab()).error_detail.unwrap().code,
         "no_active_tab"
     );
-    let unclassified: EngineError = anyhow::anyhow!("something odd").into();
+    let unclassified: ServerError = anyhow::anyhow!("something odd").into();
     assert_eq!(
-        unclassified.into_response().error_detail.unwrap().code,
+        Response::server_error(unclassified)
+            .error_detail
+            .unwrap()
+            .code,
         "eoka_error"
     );
 }

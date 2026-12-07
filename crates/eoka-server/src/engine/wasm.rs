@@ -2,15 +2,15 @@ use eoka_protocol::{WasmFindArgs, WasmReadArgs, WasmWriteArgs};
 use serde_json::Value;
 
 use super::Engine;
-use super::EngineError;
+use super::ServerError;
 use eoka_protocol::DetailCode;
-use eoka_protocol::Response;
+use eoka_protocol::{Answer, Reply};
 
 impl Engine {}
 
-fn parse_addr(s: &str) -> Result<usize, EngineError> {
+fn parse_addr(s: &str) -> Result<usize, ServerError> {
     let s = s.trim();
-    let invalid = |message: String| EngineError::coded(DetailCode::InvalidInput, message);
+    let invalid = |message: String| ServerError::coded(DetailCode::InvalidInput, message);
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         usize::from_str_radix(hex, 16)
             .map_err(|e| invalid(format!("Invalid hex address '{s}': {e}")))
@@ -38,15 +38,15 @@ fn hex_to_byte_array(hex: &str) -> String {
 }
 
 impl super::scope::PageScope {
-    pub(super) async fn cmd_wasm_info(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_info(&self) -> Answer {
         let tab = self.require_tab()?;
         let js = include_str!("js/wasm_info.js");
         let result: String = tab.page.eval(js).no_await().await?;
         let parsed: Value = serde_json::from_str(&result).unwrap_or(Value::Array(vec![]));
-        Ok(Response::ok(parsed))
+        Ok(Reply::Data(parsed))
     }
 
-    pub(super) async fn cmd_wasm_read(&self, args: &WasmReadArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_read(&self, args: &WasmReadArgs) -> Answer {
         let addr = parse_addr(args.addr.as_str())?;
         let len = args.len;
         let memory = args.memory.as_deref();
@@ -70,7 +70,7 @@ impl super::scope::PageScope {
             );
             let chunk: String = tab.page.eval(&js).no_await().await?;
             if chunk == "null" || chunk.is_empty() {
-                return Err(EngineError::coded(
+                return Err(ServerError::coded(
                     DetailCode::WasmMemoryUnavailable,
                     format!("WASM memory not found or address out of bounds (tried {mem_expr})"),
                 ));
@@ -83,7 +83,7 @@ impl super::scope::PageScope {
         let bytes_per_line = 16;
         for (i, chunk) in hex_output.as_bytes().chunks(bytes_per_line * 2).enumerate() {
             let line_addr = addr.checked_add(i * bytes_per_line).ok_or_else(|| {
-                EngineError::coded(
+                ServerError::coded(
                     DetailCode::InvalidInput,
                     "Address overflow while formatting WASM memory dump",
                 )
@@ -101,20 +101,17 @@ impl super::scope::PageScope {
             formatted.push('\n');
         }
 
-        Ok(Response::ok_text(formatted))
+        Ok(Reply::text(formatted))
     }
 
-    pub(super) async fn cmd_wasm_write(
-        &self,
-        args: &WasmWriteArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_write(&self, args: &WasmWriteArgs) -> Answer {
         let addr = parse_addr(args.addr.as_str())?;
         let hex = args.hex.as_str();
         let memory = args.memory.as_deref();
 
         let hex_clean: String = hex.chars().filter(char::is_ascii_hexdigit).collect();
         if !hex_clean.len().is_multiple_of(2) {
-            return Err(EngineError::coded(
+            return Err(ServerError::coded(
                 DetailCode::InvalidInput,
                 "Hex string must have even length",
             ));
@@ -137,20 +134,20 @@ impl super::scope::PageScope {
         let tab = self.require_tab()?;
         let result: String = tab.page.eval(&js).no_await().await?;
         if result.starts_with("error:") {
-            return Err(EngineError::coded(
+            return Err(ServerError::coded(
                 DetailCode::WasmMemoryUnavailable,
                 result,
             ));
         }
 
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Wrote {} bytes at 0x{:x}",
             hex_clean.len() / 2,
             addr
         )))
     }
 
-    pub(super) async fn cmd_wasm_find(&self, args: &WasmFindArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_wasm_find(&self, args: &WasmFindArgs) -> Answer {
         let pattern = args.pattern.as_str();
         let memory = args.memory.as_deref();
         let max = args.max;
@@ -164,7 +161,7 @@ impl super::scope::PageScope {
 
         let pattern_clean: String = pattern.chars().filter(char::is_ascii_hexdigit).collect();
         if !pattern_clean.len().is_multiple_of(2) || pattern_clean.is_empty() {
-            return Err(EngineError::coded(
+            return Err(ServerError::coded(
                 DetailCode::InvalidInput,
                 "Pattern must be non-empty hex with even length",
             ));
@@ -208,7 +205,7 @@ impl super::scope::PageScope {
         let parsed: Value = serde_json::from_str(&result).unwrap_or(Value::Null);
 
         if let Some(err) = parsed.get("error").and_then(|v| v.as_str()) {
-            return Err(EngineError::coded(DetailCode::WasmMemoryUnavailable, err));
+            return Err(ServerError::coded(DetailCode::WasmMemoryUnavailable, err));
         }
 
         let matches = parsed.get("matches").and_then(|v| v.as_array());
@@ -230,9 +227,9 @@ impl super::scope::PageScope {
                         let _ = writeln!(out, "  0x{addr:08x}");
                     }
                 }
-                Ok(Response::ok_text(out))
+                Ok(Reply::text(out))
             }
-            _ => Ok(Response::ok_text(format!(
+            _ => Ok(Reply::text(format!(
                 "No matches found (searched {searched} bytes)"
             ))),
         }

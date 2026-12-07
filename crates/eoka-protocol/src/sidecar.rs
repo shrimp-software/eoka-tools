@@ -338,6 +338,10 @@ impl ServerError {
     pub fn coded(code: crate::DetailCode, message: impl Into<String>) -> Self {
         Self::from_detail(crate::ErrorDetail::coded(code, message))
     }
+    pub fn with_result(mut self, result: Value) -> Self {
+        self.data.get_or_insert_with(Default::default).result = Some(result);
+        self
+    }
     pub fn detail(&self) -> crate::ErrorDetail {
         self.data
             .as_ref()
@@ -444,6 +448,37 @@ impl From<eoka::Error> for ServerError {
             cdp,
             ..Default::default()
         })
+    }
+}
+
+impl From<crate::ErrorDetail> for ServerError {
+    fn from(detail: crate::ErrorDetail) -> Self {
+        Self::from_detail(detail.explained())
+    }
+}
+
+impl From<serde_json::Error> for ServerError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::coded(crate::DetailCode::Serialization, error.to_string())
+    }
+}
+
+impl From<std::io::Error> for ServerError {
+    fn from(error: std::io::Error) -> Self {
+        Self::coded(crate::DetailCode::Io, error.to_string())
+    }
+}
+
+impl From<anyhow::Error> for ServerError {
+    fn from(error: anyhow::Error) -> Self {
+        let error = match error.downcast::<eoka::Error>() {
+            Ok(error) => return error.into(),
+            Err(error) => error,
+        };
+        match error.downcast::<Self>() {
+            Ok(error) => error,
+            Err(error) => Self::coded(crate::DetailCode::EokaError, format!("{error:#}")),
+        }
     }
 }
 

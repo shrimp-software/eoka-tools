@@ -1,7 +1,7 @@
 use super::*;
 
 impl Engine {
-    pub(super) async fn cmd_tab_list(&mut self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_tab_list(&mut self) -> Answer {
         let state = self.require_state()?;
         let tabs = state.browser.tabs().await?;
         let current_id = state.current_tab_id.as_deref();
@@ -15,14 +15,14 @@ impl Engine {
             };
             let _ = writeln!(out, "[{}]{} {}\n  {}", tab.id, marker, tab.title, tab.url);
         }
-        Ok(Response::ok_text(if out.is_empty() {
+        Ok(Reply::text(if out.is_empty() {
             "No tabs open.".into()
         } else {
             out
         }))
     }
 
-    pub(super) async fn cmd_tab_new(&mut self, args: &TabNewArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_tab_new(&mut self, args: &TabNewArgs) -> Answer {
         self.ensure_browser().await?;
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
@@ -59,15 +59,12 @@ impl Engine {
             self.script_policy.note_applied(enabled);
         }
         self.sync_current_target_features().await?;
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Opened new tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
-    pub(super) async fn cmd_tab_switch(
-        &mut self,
-        args: &TabIdArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_tab_switch(&mut self, args: &TabIdArgs) -> Answer {
         let tab_id = args.tab_id.as_str();
         let state = self.require_state_mut()?;
         state.switch_tab(tab_id).await?;
@@ -76,15 +73,12 @@ impl Engine {
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Switched to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
-    pub(super) async fn cmd_tab_attach(
-        &mut self,
-        args: &TabIdArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_tab_attach(&mut self, args: &TabIdArgs) -> Answer {
         let tab_id = args.tab_id.clone();
         self.ensure_browser().await?;
         let state = self.require_state_mut()?;
@@ -94,15 +88,12 @@ impl Engine {
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Attached to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
-    pub(super) async fn cmd_clone_from(
-        &mut self,
-        args: &CloneFromArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_clone_from(&mut self, args: &CloneFromArgs) -> Answer {
         let source = args.source.clone();
         let to = args.to.as_deref().map(std::path::PathBuf::from);
 
@@ -111,7 +102,7 @@ impl Engine {
         if let Some(path) = to {
             let json = serde_json::to_string_pretty(&saved)?;
             crate::saved_state::write_state_file(&path, json.as_bytes())?;
-            return Ok(Response::ok_text(format!(
+            return Ok(Reply::text(format!(
                 "Saved state from {} to {} ({} cookies, {} localStorage, {} sessionStorage)",
                 source,
                 path.display(),
@@ -132,7 +123,7 @@ impl Engine {
         let _ = wait_for_stable(&tab.page).await;
         let restored =
             restore_state_and_maybe_reload(&tab, &saved, state_url_can_reload(&url)).await?;
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Hydrated session from {} ({} cookies, {} localStorage, {} sessionStorage).{}",
             source,
             saved.cookies.len(),
@@ -142,10 +133,7 @@ impl Engine {
         )))
     }
 
-    pub(super) async fn cmd_tab_close(
-        &mut self,
-        args: &TabIdArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_tab_close(&mut self, args: &TabIdArgs) -> Answer {
         let tab_id = args.tab_id.clone();
         let closing_session = self
             .state
@@ -161,6 +149,6 @@ impl Engine {
             self.disable_fetch_session(&session).await;
         }
         self.sync_current_target_features().await?;
-        Ok(Response::ok_text(format!("Closed tab [{tab_id}]")))
+        Ok(Reply::text(format!("Closed tab [{tab_id}]")))
     }
 }

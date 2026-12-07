@@ -13,64 +13,27 @@ use crate::sync::lock;
 const ENGINE_SESSION: &str = "sidecar";
 
 pub fn catalog_result(
-    response: eoka_protocol::Response,
+    answer: eoka_protocol::Answer,
     page: Option<&Page>,
 ) -> Result<serde_json::Value, ServerError> {
-    use eoka_protocol::sidecar::ErrorCode;
-    if response.ok {
-        return Ok(response.data.unwrap_or(serde_json::Value::Null));
-    }
-    if let Some(record) = response.data.as_ref().filter(|data| {
-        data.get("id").is_some_and(serde_json::Value::is_string) && data.get("state").is_some()
-    }) {
-        return Ok(record.clone());
-    }
-    if let Some(run) = response.data.as_ref().filter(|data| {
-        serde_json::from_value::<eoka_protocol::ScriptRunResult>((*data).clone()).is_ok()
-    }) {
-        return Ok(run.clone());
-    }
-    let evidence = response
-        .data
-        .as_ref()
-        .and_then(eoka_protocol::sidecar::ErrorData::from_evidence);
-    let mut error = match response.error_detail {
-        Some(detail) if ErrorCode::for_blocker_detail(&detail.code).is_some() => match page {
-            Some(page) => crate::methods::blocked::blocked_detail(detail, page),
-            None => ServerError::blocked(detail, None),
-        },
-        Some(detail) => {
-            let mut error = ServerError::from_detail(detail);
-            if let Some(message) = response.error {
-                error.message = message;
-            }
-            error
-        }
-        None => ServerError::coded(
-            eoka_protocol::DetailCode::Operation,
-            response
-                .error
-                .unwrap_or_else(|| "Operation failed".to_owned()),
-        ),
+    let error = match answer {
+        Ok(reply) => return Ok(reply.into_value()?),
+        Err(error) => error,
     };
-    if let Some(evidence) = evidence {
-        if evidence.receipt.is_some() {
-            error.code = ErrorCode::Action;
-        } else if evidence.cdp.is_some() {
-            error.code = ErrorCode::Cdp;
-        }
-        let data = error.data.get_or_insert_with(Default::default);
-        data.receipt = data.receipt.take().or(evidence.receipt);
-        data.cdp = data.cdp.take().or(evidence.cdp);
-        data.source = data.source.take().or(evidence.source);
-        data.recording_id = data.recording_id.take().or(evidence.recording_id);
-        data.recording = data.recording.take().or(evidence.recording);
-        data.path = data.path.take().or(evidence.path);
-        data.partial_path = data.partial_path.take().or(evidence.partial_path);
-        data.blocker = data.blocker.take().or(evidence.blocker);
-        data.operation_id = data.operation_id.take().or(evidence.operation_id);
+    let result = error.data.as_ref().and_then(|data| data.result.clone());
+    if let Some(result) = result.as_ref().filter(|result| is_record(result)) {
+        return Ok(result.clone());
     }
-    let operation_id = response.data.as_ref().and_then(|data| {
+    let detail = error.detail();
+    let mut error = error.explained();
+    if let Some(code) = eoka_protocol::sidecar::ErrorCode::for_blocker_detail(&detail.code) {
+        error.code = code;
+        error.data.get_or_insert_with(Default::default).blocker = page
+            .and_then(crate::engine::blockers::current)
+            .filter(|blocker| blocker.code() == detail.code)
+            .map(|blocker| crate::methods::blocked::page_blocker(&blocker));
+    }
+    let operation_id = result.as_ref().and_then(|data| {
         data["operation_id"]
             .as_str()
             .or_else(|| data["id"].as_str())
@@ -79,6 +42,11 @@ pub fn catalog_result(
         error.data.get_or_insert_with(Default::default).operation_id = Some(id.to_owned());
     }
     Err(error)
+}
+
+fn is_record(result: &serde_json::Value) -> bool {
+    (result.get("id").is_some_and(serde_json::Value::is_string) && result.get("state").is_some())
+        || serde_json::from_value::<eoka_protocol::ScriptRunResult>(result.clone()).is_ok()
 }
 
 #[derive(Clone, Default)]

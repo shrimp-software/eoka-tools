@@ -288,14 +288,14 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     let mut handler = Engine::new("entry-integrity", LaunchSpec::Connect { ws_url });
     assert!(
         handler
-            .handle(request("tab_attach", json!({"tab_id":page.target_id()})))
+            .respond(request("tab_attach", json!({"tab_id":page.target_id()})))
             .await
             .ok
     );
     let files = tempfile::tempdir().unwrap();
     assert!(
         handler
-            .handle(request(
+            .respond(request(
                 "intercept_add",
                 json!({"url_pattern":"*/idle", "respond":files.path().join("missing")})
             ))
@@ -326,7 +326,7 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     .await
     .unwrap();
     assert_eq!(handler.fetch_dropped.load(Ordering::Relaxed), 0);
-    let command = handler.handle(request("captcha_datadome", json!({"timeout_ms":20000})));
+    let command = handler.respond(request("captcha_datadome", json!({"timeout_ms":20000})));
     let release = async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         drop(permit);
@@ -344,14 +344,14 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
         Some("datadome_cleanup_failed"),
         "{result:?}"
     );
-    assert!(handler.handle(Request::Close).await.ok);
+    assert!(handler.respond(Request::Close).await.ok);
     browser.close().await.unwrap();
 }
 
 #[test]
 fn a_command_is_small_enough_to_run_on_a_worker_thread_stack() {
     let mut engine = Engine::new("stack", LaunchSpec::Reuse);
-    let command = engine.handle(Request::Info);
+    let command = engine.respond(Request::Info);
     assert!(std::mem::size_of_val(&command) < 16 * 1024);
 }
 
@@ -392,21 +392,21 @@ async fn network_wait_sees_a_response_mocked_while_it_waits() {
         ("open", json!({"url":format!("{origin}/page")})),
         ("network_record_start", json!({})),
     ] {
-        let response = engine.handle(request(command, arguments)).await;
+        let response = engine.respond(request(command, arguments)).await;
         assert!(response.ok, "{command}: {response:?}");
     }
     let files = tempfile::tempdir().unwrap();
     let mocked = files.path().join("mocked.json");
     std::fs::write(&mocked, br#"{"mocked":true}"#).unwrap();
     let added = engine
-        .handle(request(
+        .respond(request(
             "intercept_add",
             json!({"url_pattern":"*/api/x*", "respond":mocked, "status":200}),
         ))
         .await;
     assert!(added.ok, "{added:?}");
     let scheduled = engine
-        .handle(request(
+        .respond(request(
             "exec",
             json!({"code":"setTimeout(() => fetch('/api/x'), 300); void 0"}),
         ))
@@ -414,19 +414,19 @@ async fn network_wait_sees_a_response_mocked_while_it_waits() {
     assert!(scheduled.ok, "{scheduled:?}");
     let started = std::time::Instant::now();
     let waited = engine
-        .handle(request(
+        .respond(request(
             "network_wait",
             json!({"pattern":"*/api/x*", "status":200, "timeout":5000}),
         ))
         .await;
     assert!(waited.ok, "{waited:?} after {:?}", started.elapsed());
-    let log = engine.handle(request("intercept_log", json!({}))).await;
+    let log = engine.respond(request("intercept_log", json!({}))).await;
     assert!(
         serde_json::to_string(&log.data)
             .unwrap()
             .contains("responded"),
         "{log:?}"
     );
-    assert!(engine.handle(Request::Close).await.ok);
+    assert!(engine.respond(Request::Close).await.ok);
     browser.close().await.unwrap();
 }

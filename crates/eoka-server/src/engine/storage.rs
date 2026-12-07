@@ -7,7 +7,7 @@ pub(super) struct LoadStatePlan {
 }
 
 impl LoadStatePlan {
-    pub(super) fn new(args: &LoadStateArgs) -> Result<Self, EngineError> {
+    pub(super) fn new(args: &LoadStateArgs) -> Result<Self, ServerError> {
         let saved = read_saved_state_file(&args.path)?;
         let navigate = !args.no_navigate && !saved.url.is_empty();
         if navigate {
@@ -21,7 +21,7 @@ impl LoadStatePlan {
         })
     }
 
-    pub(super) async fn run(self, tab: Arc<Tab>) -> Result<Response, EngineError> {
+    pub(super) async fn run(self, tab: Arc<Tab>) -> Answer {
         let saved = &self.saved;
         let reload_after_restore = if self.navigate {
             tab.invalidate();
@@ -33,7 +33,7 @@ impl LoadStatePlan {
         };
         let restored = restore_state_and_maybe_reload(&tab, saved, reload_after_restore).await?;
 
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Loaded state from {} ({} cookies, {} localStorage, {} sessionStorage).{}",
             self.path,
             saved.cookies.len(),
@@ -45,10 +45,7 @@ impl LoadStatePlan {
 }
 
 impl Engine {
-    pub(super) async fn cmd_load_state(
-        &mut self,
-        args: &LoadStateArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_load_state(&mut self, args: &LoadStateArgs) -> Answer {
         let plan = LoadStatePlan::new(args)?;
         self.ensure_browser().await?;
         let state = self.require_state_mut()?;
@@ -115,28 +112,27 @@ pub(super) fn same_web_origin(left: &str, right: &str) -> bool {
     }
 }
 
-pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, EngineError> {
+pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerError> {
     let unreadable = |error: &dyn std::fmt::Display| {
-        EngineError::coded(
+        ServerError::coded(
             eoka_protocol::DetailCode::StateFileUnreadable,
             format!("{path}: {error}"),
         )
     };
     let json = std::fs::read_to_string(path).map_err(|e| unreadable(&e))?;
     let saved: SavedState = serde_json::from_str(&json).map_err(|e| unreadable(&e))?;
-    crate::url_policy::ensure_url_allowed(&saved.url).map_err(|error| {
-        EngineError::from(crate::url_policy::blocked(&format!("{path}: {error}")))
-    })?;
+    crate::url_policy::ensure_url_allowed(&saved.url)
+        .map_err(|error| crate::url_policy::blocked(&format!("{path}: {error}")))?;
     Ok(saved)
 }
 
 pub(super) fn resolve_open_url_for_state(
     url: &str,
     saved: Option<&SavedState>,
-) -> Result<String, EngineError> {
+) -> Result<String, ServerError> {
     if url.starts_with('/') && !url.starts_with("//") {
         let relative = || {
-            EngineError::coded(
+            ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
                 "Relative URLs require --load-state with a saved http(s) URL.",
             )
@@ -172,7 +168,7 @@ pub(super) fn build_storage_seed_js(saved: &SavedState) -> Option<String> {
 }
 
 impl super::scope::PageScope {
-    pub(super) async fn cmd_cookies(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_cookies(&self) -> Answer {
         let tab = self.require_tab()?;
         let cookies = tab.page.cookies().await?;
         let cookies: Vec<eoka_protocol::Cookie> = cookies
@@ -192,13 +188,10 @@ impl super::scope::PageScope {
                 }),
             })
             .collect();
-        Ok(typed(cookies))
+        Reply::json(cookies)
     }
 
-    pub(super) async fn cmd_set_cookie(
-        &self,
-        args: &SetCookieArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_set_cookie(&self, args: &SetCookieArgs) -> Answer {
         let name = args.name.as_str();
         let value = args.value.as_str();
         let path = args.path.as_deref().unwrap_or("/");
@@ -221,13 +214,10 @@ impl super::scope::PageScope {
             ..Default::default()
         };
         tab.page.set_cookies_bulk(vec![cookie]).await?;
-        Ok(Response::ok_text(format!("Set cookie: {name}={value}")))
+        Ok(Reply::text(format!("Set cookie: {name}={value}")))
     }
 
-    pub(super) async fn cmd_delete_cookie(
-        &self,
-        args: &DeleteCookieArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_delete_cookie(&self, args: &DeleteCookieArgs) -> Answer {
         let name = args.name.as_str();
         let tab = self.require_tab()?;
         let domain = match args.domain.as_deref() {
@@ -246,16 +236,16 @@ impl super::scope::PageScope {
                 &json!({ "name": name, "domain": domain }),
             )
             .await?;
-        Ok(Response::ok_text(format!("Deleted cookie: {name}")))
+        Ok(Reply::text(format!("Deleted cookie: {name}")))
     }
 
-    pub(super) async fn cmd_clear_cookies(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_clear_cookies(&self) -> Answer {
         let tab = self.require_tab()?;
         tab.page.clear_all_cookies().await?;
-        Ok(Response::ok_text("Cleared all cookies"))
+        Ok(Reply::text("Cleared all cookies"))
     }
 
-    pub(super) async fn cmd_storage(&self, args: &StorageArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_storage(&self, args: &StorageArgs) -> Answer {
         let key = args.key.as_deref();
         let session = args.session_storage;
         let s = if session {
@@ -268,17 +258,14 @@ impl super::scope::PageScope {
         if let Some(k) = key {
             let js = format!("{}.getItem({})", s, json_str(k));
             let val: Value = tab.page.eval(&js).await?;
-            Ok(Response::ok(val))
+            Ok(Reply::Data(val))
         } else {
             let js = format!("JSON.stringify(Object.fromEntries(Object.entries({s})))");
-            Ok(Response::ok(eval_json_or_string(&tab.page, &js).await?))
+            Ok(Reply::Data(eval_json_or_string(&tab.page, &js).await?))
         }
     }
 
-    pub(super) async fn cmd_set_storage(
-        &self,
-        args: &SetStorageArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_set_storage(&self, args: &SetStorageArgs) -> Answer {
         let key = args.key.as_str();
         let value = args.value.as_str();
         let session = args.session_storage;
@@ -290,25 +277,25 @@ impl super::scope::PageScope {
         let tab = self.require_tab()?;
         let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
         tab.page.eval(&js).no_await().discard().await?;
-        Ok(Response::ok_text(format!("Set {s}.{key} = \"{value}\"")))
+        Ok(Reply::text(format!("Set {s}.{key} = \"{value}\"")))
     }
 
-    pub(super) async fn cmd_dump_storage(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_dump_storage(&self) -> Answer {
         let tab = self.require_tab()?;
         let js = "JSON.stringify({\
                     localStorage: Object.fromEntries(Object.entries(localStorage)),\
                     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
                 })";
-        Ok(Response::ok(eval_json_or_string(&tab.page, js).await?))
+        Ok(Reply::Data(eval_json_or_string(&tab.page, js).await?))
     }
 
-    pub(super) async fn cmd_save_state(&self, args: &PathArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_save_state(&self, args: &PathArgs) -> Answer {
         let path = args.path.as_str();
         let tab = self.require_tab()?;
         let state = capture_state(&tab.page).await?;
         let json = serde_json::to_string_pretty(&state)?;
         crate::saved_state::write_state_file(std::path::Path::new(path), json.as_bytes())?;
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Saved state to {} ({} cookies, {} localStorage, {} sessionStorage)",
             path,
             state.cookies.len(),

@@ -112,13 +112,6 @@ pub(crate) fn page_blocker(blocker: &Blocker) -> PageBlocker {
     }
 }
 
-pub(crate) fn blocked_detail(detail: ErrorDetail, page: &Page) -> ServerError {
-    let blocker = blockers::current(page)
-        .filter(|blocker| blocker.code() == detail.code)
-        .map(|blocker| page_blocker(&blocker));
-    ServerError::blocked(detail, blocker)
-}
-
 pub(crate) fn named(code: &str, description: &str, method: &str, page: &Page) -> ServerError {
     match blockers::current(page).filter(|blocker| blocker.code() == code) {
         Some(blocker) => blocked(&blocker, method, Stage::ReadInterrupted),

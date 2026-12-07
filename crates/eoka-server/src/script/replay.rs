@@ -444,7 +444,10 @@ pub async fn replay<D: Driver>(
                             .unwrap_or_else(|_| timed_out(timeout_ms)),
                         Some(operation_id),
                     ),
-                    Err(error) => (crate::script::refused("script_invalid", error), None),
+                    Err(error) => (
+                        Response::server_error(crate::script::refused("script_invalid", error)),
+                        None,
+                    ),
                 }
             }
         };

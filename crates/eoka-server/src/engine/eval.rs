@@ -4,9 +4,8 @@ use serde_json::{json, Value};
 
 use super::target::json_str;
 use super::Engine;
-use super::EngineError;
 use eoka_protocol::sidecar::ServerError;
-use eoka_protocol::Response;
+use eoka_protocol::{Answer, Reply};
 
 pub(super) enum Script {
     Eval(eoka_protocol::ScriptArgs),
@@ -18,11 +17,7 @@ const FUNCTION_RESULT_BYTES: usize = 1_048_576;
 const ENGINE_EVALUATION_BYTES: usize = FUNCTION_RESULT_BYTES;
 
 impl Engine {
-    pub(super) async fn script(
-        &mut self,
-        command: &str,
-        script: Script,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn script(&mut self, command: &str, script: Script) -> Answer {
         let guard = self.guard();
         guard
             .script(command, async {
@@ -31,17 +26,12 @@ impl Engine {
                     Script::Eval(args) => evaluate(&page, &args, ENGINE_EVALUATION_BYTES).await,
                     Script::Exec(args) => execute(&page, &args).await,
                 }
-                .map_err(EngineError::from)
             })
             .await
     }
 }
 
-pub(crate) async fn evaluate(
-    page: &eoka::Page,
-    args: &ScriptArgs,
-    limit: usize,
-) -> Result<Response, ServerError> {
+pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if !args.raw {
@@ -60,7 +50,7 @@ pub(crate) async fn evaluate(
             prepare_script(page, &code, &args.arguments).await?
         };
         let value: Value = page.eval_fn(&code, &args.arguments).json(limit).await?;
-        return Ok(Response::ok(value));
+        return Ok(Reply::Data(value));
     }
     if args.json {
         if args.no_await {
@@ -70,7 +60,7 @@ pub(crate) async fn evaluate(
         }
         let limit = args.max_size.unwrap_or(limit).min(limit);
         let value: Value = page.eval(&code).json(limit).await?;
-        return Ok(Response::ok(value));
+        return Ok(Reply::Data(value));
     }
     let await_promise = !args.no_await;
     let session = page.session().clone();
@@ -85,7 +75,7 @@ pub(crate) async fn evaluate(
                 }),
             )
             .await?;
-        return Ok(Response::ok_text(runtime_eval_string_value(&result)?));
+        return Ok(Reply::text(runtime_eval_string_value(&result)?));
     }
     let result: Value = session
         .send(
@@ -97,12 +87,12 @@ pub(crate) async fn evaluate(
             }),
         )
         .await?;
-    Ok(Response::ok_text(
+    Ok(Reply::text(
         format_runtime_eval_result(&session, &result).await?,
     ))
 }
 
-pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Result<Response, ServerError> {
+pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if args.json {
@@ -115,7 +105,7 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Result<Resp
             ));
         }
         page.eval(&code).no_await().discard().await?;
-        return Ok(Response::err_detail(eoka_protocol::ErrorDetail::new("outcome_unknown", "Raw execution dispatched; asynchronous completion was not awaited. Inspect the page before further input.")));
+        return Err(eoka_protocol::ErrorDetail::new("outcome_unknown", "Raw execution dispatched; asynchronous completion was not awaited. Inspect the page before further input.").into());
     }
     if args.raw {
         page.eval(&code).discard().await?;
@@ -127,7 +117,7 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Result<Resp
         };
         page.eval_fn(&code, &args.arguments).discard().await?;
     }
-    Ok(Response::ok_text("Executed successfully"))
+    Ok(Reply::text("Executed successfully"))
 }
 
 fn check_modes(args: &ScriptArgs) -> Result<(), ServerError> {
@@ -349,10 +339,7 @@ fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, ServerEr
 }
 
 impl super::scope::PageScope {
-    pub(super) async fn cmd_frame_eval(
-        &self,
-        args: &FrameEvalArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_frame_eval(&self, args: &FrameEvalArgs) -> Answer {
         let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
         let frame = args.frame.as_str();
         if frame.is_empty()
@@ -360,18 +347,16 @@ impl super::scope::PageScope {
             || frame.starts_with("http://")
             || frame.starts_with("https://")
         {
-            return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported").into());
+            return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported"));
         }
         let page = self.require_tab()?.page.clone();
         let frame = match frame.strip_prefix("id:") {
-            Some("") => {
-                return Err(ServerError::invalid_params("Missing frame ID after id:").into())
-            }
+            Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
             None => eoka::Frame::Selector(frame.into()),
         };
         let value: Value = page.eval(&code).frame(frame).await?;
-        Ok(serde_json::to_string(&value).map(Response::ok_text)?)
+        Ok(Reply::text(serde_json::to_string(&value)?))
     }
 }
 
