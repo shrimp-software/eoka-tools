@@ -74,14 +74,14 @@ impl<'a> Walker<'a> {
                     let Some(key) = key.as_str() else {
                         continue;
                     };
-                    let child_schema = match (properties.and_then(|p| p.get(key)), additional) {
-                        (Some(s), _) | (None, Some(s)) => s,
-                        (None, None) => match properties {
+                    let Some(child_schema) = properties.and_then(|p| p.get(key)).or(additional)
+                    else {
+                        match properties {
                             Some(properties) => {
                                 return Err(unknown_key(path, key, properties.keys()))
                             }
                             None => continue,
-                        },
+                        }
                     };
                     self.walk(&format!("{path}.{key}"), child, child_schema)?;
                 }

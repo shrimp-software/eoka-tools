@@ -4,6 +4,7 @@ pub fn publish_no_replace(staging: &Path, output: &Path) -> std::io::Result<()> 
     std::fs::hard_link(staging, output)
 }
 
+#[expect(unsafe_code, reason = "closes a descriptor taken from an owned File")]
 pub fn close_file(file: std::fs::File) -> std::io::Result<()> {
     #[cfg(unix)]
     {

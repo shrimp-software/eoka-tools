@@ -118,7 +118,7 @@ fn decode_optional(value: &str) -> Result<Option<String>, ProxyError> {
 fn decode(value: &str) -> Result<String, ProxyError> {
     percent_decode_str(value)
         .decode_utf8()
-        .map(|value| value.into_owned())
+        .map(std::borrow::Cow::into_owned)
         .map_err(|_| ProxyError::InvalidUrl)
 }
 

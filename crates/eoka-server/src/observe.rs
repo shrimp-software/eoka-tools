@@ -26,7 +26,7 @@ const OBSERVE_JS: &str = include_str!("js/observe.js");
 
 pub fn parse_raw_elements(json_str: &str) -> std::result::Result<Vec<InteractiveElement>, String> {
     let raw: Vec<RawElement> =
-        serde_json::from_str(json_str).map_err(|e| format!("observe parse error: {}", e))?;
+        serde_json::from_str(json_str).map_err(|e| format!("observe parse error: {e}"))?;
 
     Ok(raw
         .into_iter()
@@ -58,10 +58,7 @@ pub fn parse_raw_elements(json_str: &str) -> std::result::Result<Vec<Interactive
 }
 
 pub async fn observe(page: &Page, viewport_only: bool) -> Result<Vec<InteractiveElement>> {
-    let js = format!(
-        "var __eoka_viewport_only = {}; {}",
-        viewport_only, OBSERVE_JS
-    );
+    let js = format!("var __eoka_viewport_only = {viewport_only}; {OBSERVE_JS}");
     let json_str: String = page.eval(&js).await?;
 
     parse_raw_elements(&json_str).map_err(crate::eoka::Error::cdp_msg)
@@ -91,10 +88,10 @@ pub async fn inspect(
     })?;
     let elements = observe(page, viewport_only).await?;
     let context = crate::page_context::capture(page).await;
-    let mut text = context
-        .as_ref()
-        .map(crate::page_context::format)
-        .unwrap_or_else(|| "Page context unavailable.\n".into());
+    let mut text = context.as_ref().map_or_else(
+        || "Page context unavailable.\n".into(),
+        crate::page_context::format,
+    );
     let mut selected = elements
         .iter()
         .filter(|element| match args.filter.as_deref() {

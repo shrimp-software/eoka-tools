@@ -48,8 +48,7 @@ impl ExecutionContext {
     pub fn child(&self, new_base: impl Into<PathBuf>) -> Result<Self> {
         if self.include_depth >= MAX_INCLUDE_DEPTH {
             return Err(Error::Config(format!(
-                "maximum include depth ({}) exceeded",
-                MAX_INCLUDE_DEPTH
+                "maximum include depth ({MAX_INCLUDE_DEPTH}) exceeded"
             )));
         }
         Ok(Self {
@@ -341,7 +340,7 @@ fn extract_email_values(
 
     if let Some(ref code_cfg) = extract.code {
         let re = Regex::new(&code_cfg.regex)
-            .map_err(|e| Error::ActionFailed(format!("invalid code regex: {}", e)))?;
+            .map_err(|e| Error::ActionFailed(format!("invalid code regex: {e}")))?;
         code = extract_code(msg, &re);
     }
 

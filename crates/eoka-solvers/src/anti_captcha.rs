@@ -7,7 +7,7 @@ const API_BASE: &str = "https://api.anti-captcha.com";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_ATTEMPTS: usize = 3;
-const SOLVE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const SOLVE_TIMEOUT: Duration = Duration::from_mins(10);
 
 #[derive(Debug)]
 pub struct CaptchaError(String);

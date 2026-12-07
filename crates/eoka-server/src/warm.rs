@@ -13,6 +13,7 @@ pub fn configured_size() -> usize {
         .unwrap_or(0)
 }
 
+#[expect(clippy::expect_used, reason = "empty launch params always deserialize")]
 fn default_params() -> LaunchParams {
     serde_json::from_value(serde_json::json!({})).expect("empty launch params deserialize")
 }

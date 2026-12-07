@@ -39,7 +39,25 @@ pub(crate) use page_request;
 
 pub fn runs_on_page(request: &Request) -> bool {
     match request {
-        page_request!() | Request::Eval(_) | Request::Exec(_) | Request::Fetch(_) => true,
+        Request::Text
+        | Request::Content
+        | Request::Info
+        | Request::GetText(_)
+        | Request::GetAttribute(_)
+        | Request::Exists(_)
+        | Request::Frames
+        | Request::ClickShadow(_)
+        | Request::MouseDown(_)
+        | Request::MouseMove(_)
+        | Request::MouseUp(_)
+        | Request::KeyDown(_)
+        | Request::KeyUp(_)
+        | Request::ReleaseAllInputs
+        | Request::Wait(_)
+        | Request::CaptchaTurnstile(_)
+        | Request::Eval(_)
+        | Request::Exec(_)
+        | Request::Fetch(_) => true,
         Request::Screenshot(args) => !args.annotate,
         Request::Emulate(args) => args.desktop || args.reset,
         _ => false,
@@ -201,7 +219,7 @@ pub(super) async fn publish_screenshot(
     };
     let mut staging = StagedArtifact::prepare(&output.to_string_lossy())
         .await
-        .map_err(|error| error.server_error())?;
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     let bytes = match capture.await {
         Ok(bytes) => bytes,
         Err(mut error) => {
@@ -219,16 +237,19 @@ pub(super) async fn publish_screenshot(
         staging
             .write(chunk)
             .await
-            .map_err(|error| error.server_error())?;
+            .map_err(super::super::artifacts::FileFailure::server_error)?;
     }
     let size = bytes.len();
     drop(bytes);
-    staging.seal().await.map_err(|error| error.server_error())?;
+    staging
+        .seal()
+        .await
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     let mime_type = args.mime_type();
     let artifact = tokio::task::spawn_blocking(move || staging.publish(mime_type, None))
         .await
         .map_err(|error| ServerError::internal(error.to_string()))?
-        .map_err(|error| error.server_error())?;
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     Ok(ScreenshotResult::File(ScreenshotFile {
         path: artifact.path,
         size,

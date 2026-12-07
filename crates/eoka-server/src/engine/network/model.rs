@@ -90,13 +90,8 @@ impl NetworkEntry {
     pub(super) fn body_bytes(&self) -> usize {
         self.request_post_data
             .as_ref()
-            .map(BodyCaptureExt::len)
-            .unwrap_or(0)
-            + self
-                .response_body
-                .as_ref()
-                .map(BodyCaptureExt::len)
-                .unwrap_or(0)
+            .map_or(0, BodyCaptureExt::len)
+            + self.response_body.as_ref().map_or(0, BodyCaptureExt::len)
     }
 
     pub(super) fn log_entry(&self) -> NetworkLogEntry {
@@ -294,6 +289,7 @@ impl NetworkStore {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "callers pass at least one set")]
     pub(super) fn candidate_ids(
         &self,
         method: Option<&str>,
@@ -436,14 +432,13 @@ impl NetworkStore {
 }
 
 pub(super) fn entry_key(session_id: &str, request_id: &str) -> String {
-    format!("{}\n{}", session_id, request_id)
+    format!("{session_id}\n{request_id}")
 }
 
 pub(super) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or_default()
+        .map_or_default(|duration| duration.as_secs())
 }
 
 fn remove_index_id<K>(index: &mut HashMap<K, BTreeSet<u64>>, key: &K, id: u64)

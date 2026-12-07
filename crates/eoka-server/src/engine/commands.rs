@@ -83,12 +83,12 @@ impl Engine {
 
     pub(super) async fn cmd_dialog(
         &mut self,
-        accept: Option<Option<&str>>,
+        answer: blockers::DialogAnswer<'_>,
     ) -> Result<Response, EngineError> {
         let tab = self.require_tab()?;
         tab.invalidate();
         let page = tab.page.clone();
-        let reply = blockers::answer(&self.operations, &page, accept).await?;
+        let reply = blockers::answer(&self.operations, &page, answer).await?;
         Ok(Response::ok_text(reply))
     }
 
@@ -141,11 +141,14 @@ impl Engine {
         let data = std::fs::read(file_path).map_err(|e| {
             EngineError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                format!("Failed to read video file '{}': {}", file_path, e),
+                format!("Failed to read video file '{file_path}': {e}"),
             )
         })?;
 
-        let mime = if file_path.ends_with(".webm") {
+        let mime = if std::path::Path::new(file_path)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("webm"))
+        {
             "video/webm"
         } else {
             "video/mp4"
@@ -243,7 +246,7 @@ impl super::scope::PageScope {
         .await?;
         let mut list = String::new();
         for el in elements {
-            let _ = writeln!(list, "{}", el);
+            let _ = writeln!(list, "{el}");
         }
         match &mut result {
             eoka_protocol::ScreenshotResult::Inline(inline) => inline.elements = Some(list),
@@ -312,11 +315,10 @@ impl super::scope::PageScope {
 
         if matches.is_empty() {
             Ok(Response::ok_text(format!(
-                "No elements found matching \"{}\"",
-                text
+                "No elements found matching \"{text}\""
             )))
         } else {
-            let out: String = matches.iter().map(|e| format!("{}\n", e)).collect();
+            let out: String = matches.iter().map(|e| format!("{e}\n")).collect();
             Ok(Response::ok_text(out))
         }
     }
@@ -347,7 +349,7 @@ impl super::scope::PageScope {
             }
         };
         tab.page.eval(js).no_await().discard().await?;
-        Ok(Response::ok_text(format!("Scrolled {}", target_str)))
+        Ok(Response::ok_text(format!("Scrolled {target_str}")))
     }
 
     pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Result<Response, EngineError> {
@@ -435,6 +437,6 @@ impl super::scope::PageScope {
         }
         .await;
         let url = result?;
-        Ok(Response::ok_text(format!("SPA navigated to: {}", url)))
+        Ok(Response::ok_text(format!("SPA navigated to: {url}")))
     }
 }

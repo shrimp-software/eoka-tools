@@ -49,8 +49,7 @@ impl AXValue {
     fn is_truthy(&self) -> bool {
         self.value
             .as_ref()
-            .map(|v| v.as_bool().unwrap_or(false) || v.as_str() == Some("true"))
-            .unwrap_or(false)
+            .is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_str() == Some("true"))
     }
 
     fn as_bool(&self) -> Option<bool> {
@@ -124,14 +123,14 @@ fn should_skip(role: &str, name: &str, ignored: bool, include_all: bool) -> bool
     role == "StaticText" && name.is_empty()
 }
 
-fn opt_str(v: &Option<AXValue>) -> &str {
-    v.as_ref().map(|av| av.as_str()).unwrap_or("")
+fn opt_str(v: Option<&AXValue>) -> &str {
+    v.map_or("", AXValue::as_str)
 }
 
 fn format_props(node: &AXNode, out: &mut String) {
-    let val = opt_str(&node.value);
+    let val = opt_str(node.value.as_ref());
     if !val.is_empty() {
-        let _ = write!(out, " value=\"{}\"", val);
+        let _ = write!(out, " value=\"{val}\"");
     }
 
     for prop in &node.properties {
@@ -157,7 +156,7 @@ fn format_props(node: &AXNode, out: &mut String) {
             _ => None,
         };
         if let Some(t) = token {
-            let _ = write!(out, " {}", t);
+            let _ = write!(out, " {t}");
         }
     }
 }
@@ -173,15 +172,15 @@ struct Walker<'a> {
     output: String,
 }
 
-impl<'a> Walker<'a> {
+impl Walker<'_> {
     fn walk(&mut self, node_id: &str, depth: usize) {
         let node = match self.nodes_by_id.get(node_id) {
             Some(n) => *n,
             None => return,
         };
 
-        let role = opt_str(&node.role);
-        let name = opt_str(&node.name);
+        let role = opt_str(node.role.as_ref());
+        let name = opt_str(node.name.as_ref());
         let skip = should_skip(role, name, node.ignored, self.include_all);
 
         if !skip {
@@ -260,11 +259,11 @@ impl<'a> Walker<'a> {
             self.output.push_str("  ");
         }
         if let Some(ref label) = ref_label {
-            let _ = write!(self.output, "{} ", label);
+            let _ = write!(self.output, "{label} ");
         }
         self.output.push_str(role);
         if !name.is_empty() {
-            let _ = write!(self.output, " \"{}\"", name);
+            let _ = write!(self.output, " \"{name}\"");
         }
         format_props(node, &mut self.output);
         self.output.push('\n');
@@ -362,7 +361,7 @@ async fn frame_tree(session: &Session, frame_id: Option<&str>) -> Result<AXTreeR
             &GetFullAXTreeParams { frame_id },
         )
         .await
-        .map_err(|e| anyhow::anyhow!("CDP Accessibility.getFullAXTree failed: {}", e))
+        .map_err(|e| anyhow::anyhow!("CDP Accessibility.getFullAXTree failed: {e}"))
 }
 
 fn walk_frame(
@@ -433,7 +432,7 @@ mod tests {
     #[test]
     fn skip_noise_roles() {
         for role in NOISE_ROLES {
-            assert!(should_skip(role, "", false, false), "should skip {}", role);
+            assert!(should_skip(role, "", false, false), "should skip {role}");
         }
     }
 

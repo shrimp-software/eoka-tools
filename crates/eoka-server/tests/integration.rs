@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+
 use eoka_server::eoka::{Browser, Page, StealthConfig};
 use eoka_server::{annotate, observe, spa, InteractiveElement};
 

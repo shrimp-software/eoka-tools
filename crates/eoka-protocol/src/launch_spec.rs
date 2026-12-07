@@ -48,8 +48,7 @@ pub fn resolve_proxy_spec(
     use std::time::{SystemTime, UNIX_EPOCH};
     let idx = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as usize % lines.len())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos() as usize % lines.len());
     Ok(Some(lines[idx].to_owned()))
 }
 
@@ -111,14 +110,11 @@ pub fn resolve_cdp_spec(spec: &str) -> Result<String, String> {
     if trimmed.starts_with("ws://") || trimmed.starts_with("wss://") {
         return Ok(trimmed.to_string());
     }
-    let port: u16 = trimmed.parse().map_err(|_| {
-        format!(
-            "Invalid --cdp spec '{}': expected port, ws:// URL, or 'auto'",
-            spec
-        )
-    })?;
+    let port: u16 = trimmed
+        .parse()
+        .map_err(|_| format!("Invalid --cdp spec '{spec}': expected port, ws:// URL, or 'auto'"))?;
     eoka::cdp::discover_browser_ws("127.0.0.1", port)
-        .map_err(|e| format!("Failed to discover Chrome on 127.0.0.1:{}: {}", port, e))
+        .map_err(|e| format!("Failed to discover Chrome on 127.0.0.1:{port}: {e}"))
 }
 
 pub fn auto_connect() -> Result<(u16, String), String> {
@@ -130,15 +126,16 @@ pub fn profile_dir(session: &str) -> PathBuf {
     if let Ok(base) = std::env::var(crate::env::PROFILE_DIR) {
         return PathBuf::from(base).join(session);
     }
-    let base = std::env::var("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
+    let base = std::env::var("XDG_STATE_HOME").map_or_else(
+        |_| {
             let home = std::env::var("HOME").unwrap_or_default();
             if home.is_empty() {
                 std::env::temp_dir()
             } else {
                 PathBuf::from(home).join(".local/state")
             }
-        });
+        },
+        PathBuf::from,
+    );
     base.join("eoka/profiles").join(session)
 }

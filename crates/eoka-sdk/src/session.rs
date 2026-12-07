@@ -4,6 +4,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+#[expect(unsafe_code, reason = "geteuid has no preconditions")]
 fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
@@ -19,15 +20,15 @@ fn runtime_dir() -> PathBuf {
 }
 
 pub fn socket_path(session: &str) -> PathBuf {
-    runtime_dir().join(format!("eoka-{}.sock", session))
+    runtime_dir().join(format!("eoka-{session}.sock"))
 }
 
 pub fn pid_path(session: &str) -> PathBuf {
-    runtime_dir().join(format!("eoka-{}.pid", session))
+    runtime_dir().join(format!("eoka-{session}.pid"))
 }
 
 fn lock_path(session: &str) -> PathBuf {
-    runtime_dir().join(format!("eoka-{}.lock", session))
+    runtime_dir().join(format!("eoka-{session}.lock"))
 }
 
 pub fn trusted_socket_path(session: &str) -> io::Result<PathBuf> {
@@ -97,6 +98,7 @@ pub struct DaemonLock {
     _file: File,
 }
 
+#[expect(unsafe_code, reason = "flock on a descriptor this function owns")]
 pub fn acquire_daemon_lock(session: &str) -> io::Result<DaemonLock> {
     ensure_runtime_dir()?;
     let file = private_file_options()
@@ -126,7 +128,7 @@ pub fn list_sessions() -> Vec<String> {
         return Vec::new();
     };
     let mut sessions: Vec<String> = entries
-        .filter_map(|entry| entry.ok())
+        .filter_map(std::result::Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter_map(|name| {
             name.strip_prefix("eoka-")

@@ -70,7 +70,7 @@ fn replace_exact(value: &mut Value, literal: &str, placeholder: &str) {
                     Value::String(text)
                         if text == literal && matches!(key.as_str(), "value" | "text") =>
                     {
-                        *text = placeholder.into()
+                        *text = placeholder.into();
                     }
                     _ => replace_exact(child, literal, placeholder),
                 }

@@ -184,6 +184,7 @@ mod tests {
         assert!(!response("outcome_unknown", false).ok);
     }
 
+    #[expect(clippy::string_slice, reason = "indices come from find")]
     #[test]
     fn the_hint_example_is_a_valid_expectation() {
         let start = EXPECT_REQUIRED_HINT.find('{').unwrap();

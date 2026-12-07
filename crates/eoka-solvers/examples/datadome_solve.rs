@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "tests and examples fail loudly")]
+
 #[path = "support/click.rs"]
 mod click;
 #[path = "support/login.rs"]
@@ -21,7 +23,7 @@ async fn observe_pass(page: &Page) -> RunResult {
         .await?
         .ok_or("missing auth frame")?
         .id;
-    page.eval::<bool>(r#"(() => {
+    page.eval::<bool>(r"(() => {
         const frame=[...document.querySelectorAll('iframe')].find(f => {
             try { const u=new URL(f.src); return u.origin==='https://geo.captcha-delivery.com' && u.pathname==='/captcha/'; } catch { return false; }
         });
@@ -40,7 +42,7 @@ async fn observe_pass(page: &Page) -> RunResult {
         };
         window.addEventListener('message',listener);
         return true;
-    })()"#).frame(eoka::Frame::Id(auth.clone())).await?;
+    })()").frame(eoka::Frame::Id(auth.clone())).await?;
     Ok(())
 }
 

@@ -62,6 +62,7 @@ impl Drop for ProxyForwarder {
     }
 }
 
+#[expect(unsafe_code, reason = "geteuid has no preconditions")]
 #[cfg(target_os = "linux")]
 async fn peer_is_allowed(peer: SocketAddr, listener: SocketAddr) -> bool {
     let expected = unsafe { libc::geteuid() };

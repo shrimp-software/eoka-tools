@@ -65,16 +65,17 @@ pub async fn race<T>(
         }
     };
     let interruption = async {
-        match interruptible {
-            true => interrupted(page, policy != Policy::Wait).await,
-            false => std::future::pending().await,
+        if interruptible {
+            interrupted(page, policy != Policy::Wait).await
+        } else {
+            std::future::pending().await
         }
     };
     tokio::select! {
         biased;
         finished = work => Ok(finished),
         blocker = interruption => Err(Stop::Blocked(blocker)),
-        _ = deadline => Err(match current(page) {
+        () = deadline => Err(match current(page) {
             Some(blocker) => Stop::Blocked(blocker),
             None => Stop::Unresponsive(limit.unwrap_or_default()),
         }),
@@ -177,7 +178,7 @@ pub async fn wait_unless_dialog(
         biased;
         record = operations.wait(id, budget) => record,
         _ = interrupted(page, false) => operations.get(id).await,
-        _ = abandoned() => operations.get(id).await,
+        () = abandoned() => operations.get(id).await,
     }
 }
 
@@ -228,17 +229,23 @@ pub async fn supersede_navigation(operations: &crate::operations::OperationManag
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum DialogAnswer<'a> {
+    Accept { prompt_text: Option<&'a str> },
+    Dismiss,
+}
+
 pub async fn answer(
     operations: &crate::operations::OperationManager,
     page: &Page,
-    accept: Option<Option<&str>>,
+    answer: DialogAnswer<'_>,
 ) -> Result<String, eoka_protocol::sidecar::ServerError> {
-    match accept {
-        Some(prompt_text) => page
+    match answer {
+        DialogAnswer::Accept { prompt_text } => page
             .accept_dialog(prompt_text)
             .await
             .map(|()| "Dialog accepted".into()),
-        None => dismiss(operations, page).await,
+        DialogAnswer::Dismiss => dismiss(operations, page).await,
     }
     .map_err(unanswered)
 }
@@ -519,15 +526,16 @@ impl Guard {
                     navigation_action,
                 );
             }
-            let stopped = match running {
-                true => None,
-                false => match abandon_navigation(page, grace(navigation_action)).await {
+            let stopped = if running {
+                None
+            } else {
+                match abandon_navigation(page, grace(navigation_action)).await {
                     Some(navigation) => Some(navigation),
                     None if navigation_action && timed_out(response) => {
                         stopped_recently(page, RECENTLY_STOPPED)
                     }
                     None => None,
-                },
+                }
             };
             if let Some(navigation) = stopped {
                 if let Some(record) = record {
@@ -568,7 +576,7 @@ impl crate::engine::Engine {
     pub fn current_page(&self) -> Option<Page> {
         self.state
             .as_ref()
-            .and_then(|state| state.current_tab())
+            .and_then(super::super::state::BrowserState::current_tab)
             .map(|tab| tab.page.clone())
     }
 

@@ -280,6 +280,7 @@ fn add(router: &mut ToolRouter<EokaServer>, name: String, route: Route) {
     ));
 }
 
+#[expect(clippy::expect_used, reason = "an MCP alias names a cataloged command")]
 pub(super) fn router(include_opt_in: bool) -> ToolRouter<EokaServer> {
     let mut router = ToolRouter::new();
     for alias in ALIASES {

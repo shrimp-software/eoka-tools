@@ -74,9 +74,7 @@ impl BrowserState {
             patch_binary,
         } = flags;
         let patch_binary = patch_binary.unwrap_or_else(|| {
-            std::env::var(eoka_protocol::env::PATCH_BINARY)
-                .map(|v| v == "true" || v == "1")
-                .unwrap_or(false)
+            std::env::var(eoka_protocol::env::PATCH_BINARY).is_ok_and(|v| v == "true" || v == "1")
         });
 
         let proxy = proxy
@@ -107,7 +105,7 @@ impl BrowserState {
             .unwrap_or_default()
             .split(':')
             .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
 
         let mut user_data_dir = persist_profile_dir.map(|dir| dir.to_string_lossy().to_string());
@@ -125,7 +123,7 @@ impl BrowserState {
 
         if let Some(ref dir) = user_data_dir {
             std::fs::create_dir_all(dir).map_err(eoka::Error::from)?;
-            eprintln!("[eoka] durable profile dir {}", dir);
+            eprintln!("[eoka] durable profile dir {dir}");
         }
 
         eprintln!(
@@ -163,7 +161,7 @@ impl BrowserState {
     }
 
     pub async fn connected(ws_url: &str) -> eoka::Result<Self> {
-        eprintln!("[eoka] connecting to {}", ws_url);
+        eprintln!("[eoka] connecting to {ws_url}");
         let browser = Browser::connect(ws_url).await?;
         Ok(Self {
             is_live: true,

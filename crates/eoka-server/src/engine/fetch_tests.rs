@@ -278,7 +278,7 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
-        ])
+        ]);
     })
     .await
     .unwrap();
@@ -380,7 +380,7 @@ async fn network_wait_sees_a_response_mocked_while_it_waits() {
         config.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--no-proxy-server".into(),
-        ])
+        ]);
     })
     .await
     .unwrap();

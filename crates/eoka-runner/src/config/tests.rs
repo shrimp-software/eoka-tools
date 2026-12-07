@@ -553,14 +553,14 @@ actions:
 
 #[test]
 fn test_params_missing_required() {
-    let yaml = r##"
+    let yaml = r#"
 name: "Test"
 params:
   api_key:
     required: true
 target:
   url: "https://example.com/${api_key}"
-"##;
+"#;
     let result = Config::parse(yaml);
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("api_key"));
@@ -568,14 +568,14 @@ target:
 
 #[test]
 fn test_params_in_target_url() {
-    let yaml = r##"
+    let yaml = r#"
 name: "Test"
 params:
   env:
     default: "staging"
 target:
   url: "https://${env}.example.com"
-"##;
+"#;
     let params = Params::new().set("env", "production");
     let config = Config::parse_with_params(yaml, &params).unwrap();
     assert_eq!(config.target.url, "https://production.example.com");
@@ -583,7 +583,7 @@ target:
 
 #[test]
 fn test_parse_include_action() {
-    let yaml = r##"
+    let yaml = r#"
 name: "Test"
 target:
   url: "https://example.com"
@@ -595,7 +595,7 @@ actions:
         password: "secret"
   - click:
       text: "Continue"
-"##;
+"#;
     let config = Config::parse(yaml).unwrap();
     assert_eq!(config.actions.len(), 2);
 
@@ -610,14 +610,14 @@ actions:
 
 #[test]
 fn test_parse_include_simple() {
-    let yaml = r##"
+    let yaml = r#"
 name: "Test"
 target:
   url: "https://example.com"
 actions:
   - include:
       path: "common/setup.yaml"
-"##;
+"#;
     let config = Config::parse(yaml).unwrap();
 
     if let Action::Include(a) = &config.actions[0] {

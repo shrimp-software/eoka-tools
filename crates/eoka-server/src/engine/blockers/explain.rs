@@ -309,7 +309,7 @@ pub async fn guard<E>(
         return tokio::select! {
             biased;
             result = work => result,
-            _ = abandoned() => Ok(abandoned_response(command)),
+            () = abandoned() => Ok(abandoned_response(command)),
         };
     };
     tokio::select! {
@@ -322,7 +322,7 @@ pub async fn guard<E>(
                 policy.interrupted(),
             ))),
         },
-        _ = abandoned() => Ok(abandoned_response(command)),
+        () = abandoned() => Ok(abandoned_response(command)),
     }
 }
 

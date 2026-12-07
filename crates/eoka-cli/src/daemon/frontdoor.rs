@@ -75,7 +75,7 @@ impl Drop for Counted<'_> {
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn queue_wait() -> Duration {
@@ -329,7 +329,7 @@ async fn connection_task(
                     reply(&mut writer, response).await;
                 }
             }
-            _ = hung_up(&mut reader) => {}
+            () = hung_up(&mut reader) => {}
         }
         return;
     }
@@ -344,33 +344,32 @@ async fn connection_task(
                     reply(&mut writer, response).await;
                 }
             }
-            _ = hung_up(&mut reader) => {}
+            () = hung_up(&mut reader) => {}
         }
         return;
     }
-    let turn = match board.turn.clone().try_lock_owned() {
-        Ok(turn) => turn,
-        Err(_) => {
-            if let Some(response) = handle_dialog(&board, &operations, &request, &arguments).await {
-                reply(&mut writer, response).await;
+    let turn = if let Ok(turn) = board.turn.clone().try_lock_owned() {
+        turn
+    } else {
+        if let Some(response) = handle_dialog(&board, &operations, &request, &arguments).await {
+            reply(&mut writer, response).await;
+            return;
+        }
+        let name = board.remedies().name(request.cmd(), &arguments);
+        let mut budget = board.queue_wait;
+        if matches!(request, Request::AgentObserve(_) | Request::AgentStep(_)) {
+            if let Some(own) = arguments["timeout_ms"].as_u64() {
+                budget = budget.min(Duration::from_millis(own));
+            }
+        }
+        let _queued = Counted::new(&board.queued);
+        tokio::select! {
+            turn = board.turn.clone().lock_owned() => turn,
+            () = tokio::time::sleep(budget) => {
+                reply(&mut writer, board.busy_response(&name).await).await;
                 return;
             }
-            let name = board.remedies().name(request.cmd(), &arguments);
-            let mut budget = board.queue_wait;
-            if matches!(request, Request::AgentObserve(_) | Request::AgentStep(_)) {
-                if let Some(own) = arguments["timeout_ms"].as_u64() {
-                    budget = budget.min(Duration::from_millis(own));
-                }
-            }
-            let _queued = Counted::new(&board.queued);
-            tokio::select! {
-                turn = board.turn.clone().lock_owned() => turn,
-                _ = tokio::time::sleep(budget) => {
-                    reply(&mut writer, board.busy_response(&name).await).await;
-                    return;
-                }
-                _ = hung_up(&mut reader) => return,
-            }
+            () = hung_up(&mut reader) => return,
         }
     };
     let _ = accepted
@@ -399,7 +398,15 @@ async fn handle_dialog(
     let prompt_text = arguments["prompt_text"].as_str();
     let handled = tokio::time::timeout(
         Duration::from_secs(5),
-        blockers::answer(operations, &page, accept.then_some(prompt_text)),
+        blockers::answer(
+            operations,
+            &page,
+            if accept {
+                blockers::DialogAnswer::Accept { prompt_text }
+            } else {
+                blockers::DialogAnswer::Dismiss
+            },
+        ),
     )
     .await;
     Some(match handled {

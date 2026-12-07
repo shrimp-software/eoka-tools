@@ -37,8 +37,7 @@ impl Engine {
     pub(super) fn open_pages(&self) -> Vec<eoka::Page> {
         self.state
             .as_ref()
-            .map(|state| state.tabs.pages())
-            .unwrap_or_default()
+            .map_or_default(|state| state.tabs.pages())
     }
 
     pub(super) async fn sync_current_target_features(&mut self) -> Result<(), EngineError> {
@@ -239,8 +238,7 @@ impl Engine {
         self.sync_fetch_interception().await?;
 
         Ok(Response::ok_text(format!(
-            "Added intercept rule #{} for \"{}\"",
-            id, url_pattern
+            "Added intercept rule #{id} for \"{url_pattern}\""
         )))
     }
 
@@ -263,11 +261,11 @@ impl Engine {
             })?;
             if self.intercept.remove_rule(id_num) {
                 self.sync_fetch_interception().await?;
-                Ok(Response::ok_text(format!("Removed rule #{}", id_num)))
+                Ok(Response::ok_text(format!("Removed rule #{id_num}")))
             } else {
                 Err(EngineError::coded(
                     eoka_protocol::DetailCode::InterceptRuleNotFound,
-                    format!("Rule #{} not found", id_num),
+                    format!("Rule #{id_num} not found"),
                 ))
             }
         }
@@ -330,7 +328,7 @@ pub(super) async fn wait(
         .ok_or_else(|| {
             EngineError::coded(
                 eoka_protocol::DetailCode::NetworkWaitTimeout,
-                format!("Timed out waiting {}ms for matching network entry", timeout),
+                format!("Timed out waiting {timeout}ms for matching network entry"),
             )
         })
 }
@@ -345,6 +343,6 @@ fn recorder_idle() -> EngineError {
 fn entry_not_found(id: u64) -> EngineError {
     EngineError::coded(
         eoka_protocol::DetailCode::NetworkEntryNotFound,
-        format!("Network entry #{} not found", id),
+        format!("Network entry #{id} not found"),
     )
 }

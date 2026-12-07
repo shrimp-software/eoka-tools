@@ -75,10 +75,10 @@ fn boxes(bytes: &[u8], start: usize, end: usize) -> Vec<BoxRange> {
     result
 }
 
-fn descendants(bytes: &[u8], kind: &[u8; 4]) -> Vec<BoxRange> {
-    fn visit(bytes: &[u8], start: usize, end: usize, kind: &[u8; 4], output: &mut Vec<BoxRange>) {
+fn descendants(bytes: &[u8], kind: [u8; 4]) -> Vec<BoxRange> {
+    fn visit(bytes: &[u8], start: usize, end: usize, kind: [u8; 4], output: &mut Vec<BoxRange>) {
         for header in boxes(bytes, start, end) {
-            if &header.kind == kind {
+            if header.kind == kind {
                 output.push(header);
             }
             if matches!(
@@ -118,7 +118,7 @@ fn demux(bytes: &[u8]) -> Demuxed {
         duration_positions: Vec::new(),
         fragments: Vec::new(),
     };
-    for moof in descendants(bytes, b"moof") {
+    for moof in descendants(bytes, *b"moof") {
         let first_sample = output.dts.len();
         let traf = boxes(bytes, moof.body, moof.end)
             .into_iter()
@@ -307,7 +307,7 @@ async fn terminal_zero_in_later_native_fragment_is_repaired() {
 #[tokio::test]
 async fn sync_tail_without_an_index_for_that_sample_is_safe() {
     let mut fixture = REPAIRABLE_MP4.to_vec();
-    let header = descendants(&fixture, b"tfhd")[0];
+    let header = descendants(&fixture, *b"tfhd")[0];
     put_u32(&mut fixture, header.body + 8, 0x02000000);
     repaired_losslessly(&fixture).await;
 }
@@ -315,7 +315,7 @@ async fn sync_tail_without_an_index_for_that_sample_is_safe() {
 #[tokio::test]
 async fn zero_sized_terminal_mdat_is_supported() {
     let mut fixture = REPAIRABLE_MP4.to_vec();
-    let mdat = descendants(&fixture, b"mdat")[0];
+    let mdat = descendants(&fixture, *b"mdat")[0];
     fixture.truncate(mdat.end);
     put_u32(&mut fixture, mdat.start, 0);
     repaired_losslessly(&fixture).await;
@@ -325,17 +325,17 @@ async fn zero_sized_terminal_mdat_is_supported() {
 async fn extended_file_type_and_media_box_sizes_are_supported() {
     for kind in [b"ftyp", b"mdat"] {
         let mut fixture = REPAIRABLE_MP4.to_vec();
-        let header = descendants(&fixture, kind)[0];
+        let header = descendants(&fixture, *kind)[0];
         let size = header.end - header.start + 8;
         fixture.splice(header.body..header.body, (size as u64).to_be_bytes());
         put_u32(&mut fixture, header.start, 1);
         if kind == b"ftyp" {
-            let tfra = descendants(&fixture, b"tfra")[0];
+            let tfra = descendants(&fixture, *b"tfra")[0];
             let position = tfra.body + 24;
             let offset = u64_at(&fixture, position);
             put_u64(&mut fixture, position, offset + 8);
         } else {
-            let trun = descendants(&fixture, b"trun")[0];
+            let trun = descendants(&fixture, *b"trun")[0];
             let offset = u32_at(&fixture, trun.body + 8);
             put_u32(&mut fixture, trun.body + 8, offset + 8);
         }
@@ -345,9 +345,9 @@ async fn extended_file_type_and_media_box_sizes_are_supported() {
 
 fn native_duration_runs(runs: &[&[u32]]) -> Vec<u8> {
     let packet = demux(REPAIRABLE_MP4).payload.remove(0);
-    let moof = descendants(REPAIRABLE_MP4, b"moof")[0];
-    let traf = descendants(REPAIRABLE_MP4, b"traf")[0];
-    let template = descendants(REPAIRABLE_MP4, b"trun")[0];
+    let moof = descendants(REPAIRABLE_MP4, *b"moof")[0];
+    let traf = descendants(REPAIRABLE_MP4, *b"traf")[0];
+    let template = descendants(REPAIRABLE_MP4, *b"trun")[0];
     let mut output = REPAIRABLE_MP4[..template.start].to_vec();
     let mut offsets = Vec::new();
     let mut sample_count = 0;
@@ -384,19 +384,19 @@ fn native_duration_runs(runs: &[&[u32]]) -> Vec<u8> {
 
 fn append_native_fragment(bytes: &mut Vec<u8>, durations: &[u32], origin: u64) {
     let mut fragment = native_duration_runs(&[durations]);
-    let moof = descendants(&fragment, b"moof")[0];
-    let tfdt = descendants(&fragment, b"tfdt")[0];
-    let mfhd = descendants(&fragment, b"mfhd")[0];
+    let moof = descendants(&fragment, *b"moof")[0];
+    let tfdt = descendants(&fragment, *b"tfdt")[0];
+    let mfhd = descendants(&fragment, *b"mfhd")[0];
     put_u64(&mut fragment, tfdt.body + 4, origin);
     put_u32(&mut fragment, mfhd.body + 4, 2);
     bytes.extend_from_slice(&fragment[moof.start..]);
 }
 
 fn implicit_duration_run(bytes: &mut Vec<u8>, run_index: usize, duration: u32) {
-    let moof = descendants(bytes, b"moof")[0];
-    let traf = descendants(bytes, b"traf")[0];
-    let trex = descendants(bytes, b"trex")[0];
-    let runs = descendants(bytes, b"trun");
+    let moof = descendants(bytes, *b"moof")[0];
+    let traf = descendants(bytes, *b"traf")[0];
+    let trex = descendants(bytes, *b"trex")[0];
+    let runs = descendants(bytes, *b"trun");
     let run = runs[run_index];
     let count = u32_at(bytes, run.body + 4) as usize;
     let removed = count as u32 * 4;
@@ -417,9 +417,9 @@ fn implicit_duration_run(bytes: &mut Vec<u8>, run_index: usize, duration: u32) {
 
 fn composition_offset_run(version: u32, composition: u32) -> Vec<u8> {
     let mut fixture = native_duration_runs(&[&[0, 0, 3, 17]]);
-    let moof = descendants(&fixture, b"moof")[0];
-    let traf = descendants(&fixture, b"traf")[0];
-    let run = descendants(&fixture, b"trun")[0];
+    let moof = descendants(&fixture, *b"moof")[0];
+    let traf = descendants(&fixture, *b"traf")[0];
+    let run = descendants(&fixture, *b"trun")[0];
     let count = u32_at(&fixture, run.body + 4) as usize;
     let added = count as u32 * 4;
     put_u32(
@@ -504,8 +504,8 @@ async fn explicit_zero_run_crossing_fragment_boundary_is_rejected_before_writes(
 #[tokio::test]
 async fn correctable_early_run_does_not_mutate_before_late_metadata_is_validated() {
     let original = ZERO_PREFIX[8];
-    let last_run = *descendants(original, b"trun").last().unwrap();
-    let last_origin = *descendants(original, b"tfdt").last().unwrap();
+    let last_run = *descendants(original, *b"trun").last().unwrap();
+    let last_origin = *descendants(original, *b"tfdt").last().unwrap();
     for (position, value) in [(last_run.body + 4, u32::MAX), (last_run.body + 8, 0)] {
         let mut fixture = original.to_vec();
         put_u32(&mut fixture, position, value);
@@ -515,7 +515,7 @@ async fn correctable_early_run_does_not_mutate_before_late_metadata_is_validated
     let parsed = demux(&fixture);
     put_u32(&mut fixture, parsed.duration_positions[0], 0);
     put_u32(&mut fixture, parsed.duration_positions[1], 499);
-    let index = descendants(&fixture, b"tfra")[0];
+    let index = descendants(&fixture, *b"tfra")[0];
     put_u32(&mut fixture, index.body + 8, u32::MAX);
     unchanged_error(&fixture).await;
     let mut fixture = original.to_vec();
@@ -572,7 +572,7 @@ async fn independent_zero_run_and_terminal_fragment_repairs_preserve_the_present
         before.dts.last().unwrap() + u64::from(*before.durations.last().unwrap()),
         after.dts.last().unwrap() + u64::from(*after.durations.last().unwrap())
     );
-    let origin = *descendants(&fixture, b"tfdt").last().unwrap();
+    let origin = *descendants(&fixture, *b"tfdt").last().unwrap();
     let mut expected = fixture.clone();
     put_u32(&mut expected, before.duration_positions[0], 1);
     put_u32(&mut expected, before.duration_positions[1], 2);
@@ -662,7 +662,7 @@ async fn unsafe_offsets_counts_defaults_and_conflicting_tracks_are_rejected_with
         unchanged_error(&fixture).await;
     }
     let mut fixture = REPAIRABLE_MP4.to_vec();
-    let mdat = descendants(&fixture, b"mdat")[0];
+    let mdat = descendants(&fixture, *b"mdat")[0];
     put_u32(&mut fixture, mdat.start, (mdat.end - mdat.start - 1) as u32);
     unchanged_error(&fixture).await;
 }
@@ -687,7 +687,7 @@ async fn unsupported_codec_and_timing_metadata_only_block_defective_files() {
 
 #[tokio::test]
 async fn changed_sample_index_and_inconsistent_index_times_are_rejected_without_writes() {
-    let tfra = descendants(REPAIRABLE_MP4, b"tfra")[0];
+    let tfra = descendants(REPAIRABLE_MP4, *b"tfra")[0];
     for (relative, value) in [(16, 1u64), (24, 739)] {
         let mut fixture = REPAIRABLE_MP4.to_vec();
         put_u64(&mut fixture, tfra.body + relative, value);
@@ -701,7 +701,7 @@ async fn changed_sample_index_and_inconsistent_index_times_are_rejected_without_
 #[tokio::test]
 async fn decreasing_fragment_timestamps_are_not_normalized() {
     let mut fixture = CLEAN[1].to_vec();
-    let origins = descendants(&fixture, b"tfdt");
+    let origins = descendants(&fixture, *b"tfdt");
     put_u64(&mut fixture, origins[1].body + 4, 0);
     unchanged_error(&fixture).await;
 }
@@ -783,7 +783,7 @@ async fn terminal_single_sample_keyframe_fragment_repairs_decode_origin_duration
                 before.dts.last().unwrap() + u64::from(*before.durations.last().unwrap()),
                 after.dts.last().unwrap() + u64::from(*after.durations.last().unwrap())
             );
-            let origin = *descendants(&fixture, b"tfdt").last().unwrap();
+            let origin = *descendants(&fixture, *b"tfdt").last().unwrap();
             let duration = *before.duration_positions.last().unwrap();
             let mut expected = fixture.clone();
             put_u64(
@@ -797,7 +797,7 @@ async fn terminal_single_sample_keyframe_fragment_repairs_decode_origin_duration
                 before.durations.last().unwrap() - 1,
             );
             if indexed {
-                let tfra = descendants(&fixture, b"tfra")[0];
+                let tfra = descendants(&fixture, *b"tfra")[0];
                 put_u64(
                     &mut expected,
                     tfra.body + 44,
@@ -824,7 +824,7 @@ async fn malformed_cross_fragment_tail_is_rejected_before_any_mutation() {
             unchanged_error(&defective).await;
         }
         let mut defective = fixture.clone();
-        let run = *descendants(&fixture, b"trun").last().unwrap();
+        let run = *descendants(&fixture, *b"trun").last().unwrap();
         put_u32(&mut defective, run.body + 12, 0x01010000);
         unchanged_error(&defective).await;
     }
@@ -833,11 +833,11 @@ async fn malformed_cross_fragment_tail_is_rejected_before_any_mutation() {
 #[tokio::test]
 async fn duplicate_fragment_boundary_followed_by_another_fragment_is_rejected() {
     let mut fixture = split_keyframe_tail(false, false);
-    let tail = *descendants(&fixture, b"moof").last().unwrap();
+    let tail = *descendants(&fixture, *b"moof").last().unwrap();
     let mut following = fixture[tail.start..].to_vec();
-    let sequence = descendants(&following, b"mfhd")[0];
+    let sequence = descendants(&following, *b"mfhd")[0];
     put_u32(&mut following, sequence.body + 4, 3);
-    let origin = descendants(&following, b"tfdt")[0];
+    let origin = descendants(&following, *b"tfdt")[0];
     put_u64(&mut following, origin.body + 4, 1498);
     fixture.extend_from_slice(&following);
     unchanged_error(&fixture).await;
@@ -847,12 +847,12 @@ async fn duplicate_fragment_boundary_followed_by_another_fragment_is_rejected() 
 async fn narrow_decode_origin_overflow_is_rejected_without_partial_duration_writes() {
     for timestamp in [u32::MAX - 1, u32::MAX] {
         let mut fixture = split_keyframe_tail(false, true);
-        let origins = descendants(&fixture, b"tfdt");
+        let origins = descendants(&fixture, *b"tfdt");
         put_u64(&mut fixture, origins[0].body + 4, u64::from(timestamp));
         put_u64(&mut fixture, origins[1].body + 4, u64::from(timestamp));
-        let final_moof = *descendants(&fixture, b"moof").last().unwrap();
-        let final_traf = *descendants(&fixture, b"traf").last().unwrap();
-        let final_run = *descendants(&fixture, b"trun").last().unwrap();
+        let final_moof = *descendants(&fixture, *b"moof").last().unwrap();
+        let final_traf = *descendants(&fixture, *b"traf").last().unwrap();
+        let final_run = *descendants(&fixture, *b"trun").last().unwrap();
         put_u32(
             &mut fixture,
             final_moof.start,
@@ -886,12 +886,12 @@ async fn narrow_decode_origin_overflow_is_rejected_without_partial_duration_writ
 #[tokio::test]
 async fn default_only_runs_validate_aggregate_ranges_and_timestamps() {
     let payload = demux(VALID_MP4).payload.remove(0);
-    let moof = descendants(VALID_MP4, b"moof")[0];
-    let traf = descendants(VALID_MP4, b"traf")[0];
-    let tfhd = descendants(VALID_MP4, b"tfhd")[0];
-    let tfdt = descendants(VALID_MP4, b"tfdt")[0];
-    let trex = descendants(VALID_MP4, b"trex")[0];
-    let run = descendants(VALID_MP4, b"trun")[0];
+    let moof = descendants(VALID_MP4, *b"moof")[0];
+    let traf = descendants(VALID_MP4, *b"traf")[0];
+    let tfhd = descendants(VALID_MP4, *b"tfhd")[0];
+    let tfdt = descendants(VALID_MP4, *b"tfdt")[0];
+    let trex = descendants(VALID_MP4, *b"trex")[0];
+    let run = descendants(VALID_MP4, *b"trun")[0];
     let mut fixture = VALID_MP4[..run.start].to_vec();
     fixture.extend_from_slice(&20u32.to_be_bytes());
     fixture.extend_from_slice(b"trun");

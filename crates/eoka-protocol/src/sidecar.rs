@@ -83,12 +83,14 @@ fn deserialize_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<V
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 fn request_id_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"type":"integer", "minimum":1, "maximum":MAX_SAFE_INTEGER})
         .try_into()
         .unwrap()
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 fn response_id_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"anyOf":[{"type":"integer","minimum":1,"maximum":MAX_SAFE_INTEGER},{"type":"null"}]})
         .try_into()

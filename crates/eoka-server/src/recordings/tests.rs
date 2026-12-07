@@ -545,7 +545,7 @@ async fn cancellation_during_finalization_retains_unpublished_partial() {
     let draining = async {
         tokio::select! {
             biased;
-            _ = cancellation(&mut control) => None,
+            () = cancellation(&mut control) => None,
             result = drain(&source, &mut stage) => Some(result),
         }
     };

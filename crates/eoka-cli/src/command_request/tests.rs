@@ -345,6 +345,10 @@ fn cli_flags_reach_their_request_fields() {
     );
 }
 
+#[expect(
+    clippy::manual_let_else,
+    reason = "the error arm reads the parse failure"
+)]
 #[test]
 fn top_level_intercept_is_rejected() {
     let err = match Cli::try_parse_from(["eoka", "intercept", "add", "*api*", "--json"]) {

@@ -236,8 +236,8 @@ impl DataDomeSolver {
             let observation =
                 tokio::time::timeout(self.poll_timeout, observe(page, baseline, lineage)).await;
             let now = tokio::time::Instant::now();
-            match observation {
-                Ok(observation) => match observation? {
+            if let Ok(observation) = observation {
+                match observation? {
                     Observation::Settled(outcome) => return Ok(Some(outcome)),
                     Observation::Pending { cleared: true } => {
                         let since = *clear_since.get_or_insert(now);
@@ -246,8 +246,9 @@ impl DataDomeSolver {
                         }
                     }
                     Observation::Pending { cleared: false } => clear_since = None,
-                },
-                Err(_) => tracing::debug!("datadome: completion poll stalled"),
+                }
+            } else {
+                tracing::debug!("datadome: completion poll stalled");
             }
             if now >= deadline {
                 return Ok(None);

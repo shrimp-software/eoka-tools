@@ -169,6 +169,7 @@ pub(crate) fn browser_pid(profile: &Path) -> i32 {
         .unwrap()
 }
 
+#[expect(unsafe_code, reason = "kill with signal 0 only probes")]
 #[cfg(target_os = "linux")]
 pub(crate) fn assert_process_gone(pid: i32) {
     let deadline = Instant::now() + Duration::from_secs(5);

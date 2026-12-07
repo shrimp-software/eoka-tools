@@ -44,8 +44,8 @@ impl Runner {
             c.cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
             c.proxy = proxy.clone().map(Into::into);
             c.user_agent = config.user_agent.clone();
-            c.viewport_width = config.viewport.as_ref().map(|v| v.width).unwrap_or(1280);
-            c.viewport_height = config.viewport.as_ref().map(|v| v.height).unwrap_or(720);
+            c.viewport_width = config.viewport.as_ref().map_or(1280, |v| v.width);
+            c.viewport_height = config.viewport.as_ref().map_or(720, |v| v.height);
             c.sandbox = true;
             c
         };
@@ -77,7 +77,7 @@ impl Runner {
         let ctx = ExecutionContext::new(base_path.as_ref());
         let start = Instant::now();
         let retry_config = config.on_failure.as_ref().and_then(|f| f.retry.as_ref());
-        let max_attempts = retry_config.map(|r| r.attempts).unwrap_or(1);
+        let max_attempts = retry_config.map_or(1, |r| r.attempts);
         if max_attempts > 1 {
             return Err(crate::Error::Config("Whole-workflow retries are disabled for durable actions; inspect operation IDs and use bounded waits".into()));
         }
@@ -125,8 +125,7 @@ impl Runner {
         };
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+            .map_or(0, |d| d.as_secs());
         let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
         info!("Saving failure screenshot to: {}", path);
         if let Ok(data) = self.page.screenshot().await {

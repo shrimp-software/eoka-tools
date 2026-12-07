@@ -45,11 +45,11 @@ pub async fn at_password_stage(
 ) -> eoka::Result<bool> {
     let point: Option<[f64; 2]> = page
         .eval(&format!(
-            r#"(() => {{
+            r"(() => {{
         if (location.origin !== 'https://secure.soundcloud.com' || !{}) return null;
         const r=document.querySelector('#enter_password_field').getBoundingClientRect();
         return [r.left+r.width/2,r.top+r.height/2];
-    }})()"#,
+    }})()",
             password_form_script(profile)
         ))
         .frame(eoka::Frame::Id(frame_id.into()))
@@ -60,11 +60,11 @@ pub async fn at_password_stage(
     let Ok((x, y)) = page.frame_point_to_viewport(frame_id, x, y).await else {
         return Ok(false);
     };
-    page.eval(&format!(r#"(() => {{
+    page.eval(&format!(r"(() => {{
         const hit=document.elementFromPoint({x},{y});
         if (hit?.tagName !== 'IFRAME') return false;
         try {{ return new URL(hit.src,location.href).origin === 'https://secure.soundcloud.com'; }} catch {{ return false; }}
-    }})()"#)).no_await().await
+    }})()")).no_await().await
 }
 
 #[cfg(test)]

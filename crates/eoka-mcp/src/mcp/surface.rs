@@ -282,6 +282,7 @@ fn stable(reply: &str, origin: &str, scratch: &str) -> Value {
     }
 }
 
+#[expect(clippy::string_slice, reason = "indices come from find")]
 #[tokio::test]
 #[ignore = "requires Chrome; records what every engine-backed MCP tool replies"]
 async fn every_mcp_tool_answers() {
@@ -536,7 +537,7 @@ async fn every_mcp_tool_answers() {
         match tool {
             "new_tab" => remembered.extend(first_match("[").map(|id| ("$new", id))),
             "download_start" => {
-                remembered.extend(first_match("\"id\":\"").map(|id| ("$download", id)))
+                remembered.extend(first_match("\"id\":\"").map(|id| ("$download", id)));
             }
             _ => {}
         }

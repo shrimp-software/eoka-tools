@@ -79,16 +79,17 @@ pub(super) async fn restore_state_and_maybe_reload(
 }
 
 pub(super) async fn page_url_can_reload_state(page: &eoka::Page) -> bool {
-    page.url()
-        .await
-        .map(|url| state_url_can_reload(&url))
-        .unwrap_or(false)
+    page.url().await.is_ok_and(|url| state_url_can_reload(&url))
 }
 
 pub(super) fn state_url_can_reload(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "indices come from find on ASCII delimiters"
+)]
 pub(super) fn web_origin(url: &str) -> Option<String> {
     let scheme_end = url.find("://")?;
     let scheme = url[..scheme_end].to_lowercase();
@@ -220,7 +221,7 @@ impl super::scope::PageScope {
             ..Default::default()
         };
         tab.page.set_cookies_bulk(vec![cookie]).await?;
-        Ok(Response::ok_text(format!("Set cookie: {}={}", name, value)))
+        Ok(Response::ok_text(format!("Set cookie: {name}={value}")))
     }
 
     pub(super) async fn cmd_delete_cookie(
@@ -245,7 +246,7 @@ impl super::scope::PageScope {
                 &json!({ "name": name, "domain": domain }),
             )
             .await?;
-        Ok(Response::ok_text(format!("Deleted cookie: {}", name)))
+        Ok(Response::ok_text(format!("Deleted cookie: {name}")))
     }
 
     pub(super) async fn cmd_clear_cookies(&self) -> Result<Response, EngineError> {
@@ -269,7 +270,7 @@ impl super::scope::PageScope {
             let val: Value = tab.page.eval(&js).await?;
             Ok(Response::ok(val))
         } else {
-            let js = format!("JSON.stringify(Object.fromEntries(Object.entries({})))", s);
+            let js = format!("JSON.stringify(Object.fromEntries(Object.entries({s})))");
             Ok(Response::ok(eval_json_or_string(&tab.page, &js).await?))
         }
     }
@@ -289,10 +290,7 @@ impl super::scope::PageScope {
         let tab = self.require_tab()?;
         let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
         tab.page.eval(&js).no_await().discard().await?;
-        Ok(Response::ok_text(format!(
-            "Set {}.{} = \"{}\"",
-            s, key, value
-        )))
+        Ok(Response::ok_text(format!("Set {s}.{key} = \"{value}\"")))
     }
 
     pub(super) async fn cmd_dump_storage(&self) -> Result<Response, EngineError> {

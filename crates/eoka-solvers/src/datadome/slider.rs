@@ -16,7 +16,7 @@ pub async fn simple_geometry(
     page: &Page,
     frame_id: &str,
 ) -> Result<Option<SliderDrag>, SolveError> {
-    let geometry: Option<SimpleSlider> = page.eval(r#"(() => {
+    let geometry: Option<SimpleSlider> = page.eval(r"(() => {
         const widget = document.querySelector('#captcha__frame.simple');
         if (!widget || !widget.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return null;
         const handles = widget.querySelectorAll('.sliderContainer > .slider');
@@ -25,7 +25,7 @@ pub async fn simple_geometry(
         const rect = e => { const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; };
         if (![handles[0], targets[0]].every(e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))) return null;
         return {handle:rect(handles[0]), target:rect(targets[0])};
-    })()"#).frame(eoka::Frame::Id(frame_id.into())).await?;
+    })()").frame(eoka::Frame::Id(frame_id.into())).await?;
     let Some(geometry) = geometry else {
         return Ok(None);
     };
@@ -53,8 +53,8 @@ pub async fn simple_geometry(
 }
 
 pub fn drag_distance(puzzle: &ExtractedPuzzle, gap: &GapMatch) -> f64 {
-    let scale = puzzle.bg_rect.width / puzzle.background.width().max(1) as f64;
-    gap.x as f64 * scale - (puzzle.piece_rect.x - puzzle.bg_rect.x)
+    let scale = puzzle.bg_rect.width / f64::from(puzzle.background.width().max(1));
+    f64::from(gap.x) * scale - (puzzle.piece_rect.x - puzzle.bg_rect.x)
 }
 
 pub async fn image_geometry(

@@ -191,20 +191,16 @@ pub(super) async fn framed(
     let started = tokio::time::Instant::now();
     let deadline = started + std::time::Duration::from_millis(request.options.timeout_ms);
     loop {
-        let frames: Vec<FrameSummary> = page
-            .frames()
-            .await
-            .map(|frames| {
-                frames
-                    .into_iter()
-                    .map(|frame| FrameSummary {
-                        id: frame.id,
-                        url: frame.url,
-                        name: frame.name,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let frames: Vec<FrameSummary> = page.frames().await.map_or_default(|frames| {
+            frames
+                .into_iter()
+                .map(|frame| FrameSummary {
+                    id: frame.id,
+                    url: frame.url,
+                    name: frame.name,
+                })
+                .collect()
+        });
         if let Some(found) = frame.find(&frames) {
             return eoka_protocol::bind_script_frame(request, &found.id).map_err(config_error);
         }

@@ -53,6 +53,7 @@ impl Engine {
             .map_or(FetchSettler(None), FetchWorker::settler)
     }
 
+    #[expect(clippy::unwrap_used, reason = "the worker is started just above")]
     pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
         if self.intercept.is_empty() {
             self.disable_all_fetch_sessions().await;
@@ -332,8 +333,9 @@ impl Drop for FetchPauseOwner {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "the owner holds its event while queued")]
 pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
-    let log = match tokio::time::timeout(
+    let log = if let Ok(log) = tokio::time::timeout(
         std::time::Duration::from_secs(1),
         process_fetch_paused_event(
             &owner.context,
@@ -343,11 +345,10 @@ pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
     )
     .await
     {
-        Ok(log) => log,
-        Err(_) => {
-            owner.context.count_failure();
-            None
-        }
+        log
+    } else {
+        owner.context.count_failure();
+        None
     };
     if !owner.dispatch.may_have_been_sent() {
         owner.dispatch = CommandDispatch::new();

@@ -43,12 +43,12 @@ fn constrain_integers(value: &mut Value) {
             if integer {
                 let (rust_minimum, rust_maximum) =
                     match object.get("format").and_then(Value::as_str) {
-                        Some("int8") => (i8::MIN as f64, i8::MAX as f64),
-                        Some("int16") => (i16::MIN as f64, i16::MAX as f64),
-                        Some("int32") => (i32::MIN as f64, i32::MAX as f64),
-                        Some("uint8") => (0.0, u8::MAX as f64),
-                        Some("uint16") => (0.0, u16::MAX as f64),
-                        Some("uint32") => (0.0, u32::MAX as f64),
+                        Some("int8") => (f64::from(i8::MIN), f64::from(i8::MAX)),
+                        Some("int16") => (f64::from(i16::MIN), f64::from(i16::MAX)),
+                        Some("int32") => (f64::from(i32::MIN), f64::from(i32::MAX)),
+                        Some("uint8") => (0.0, f64::from(u8::MAX)),
+                        Some("uint16") => (0.0, f64::from(u16::MAX)),
+                        Some("uint32") => (0.0, f64::from(u32::MAX)),
                         Some("uint") => (0.0, (usize::MAX as f64).min(MAX_SAFE_INTEGER as f64)),
                         Some("uint64" | "uint128") => (0.0, MAX_SAFE_INTEGER as f64),
                         _ => (-(MAX_SAFE_INTEGER as f64), MAX_SAFE_INTEGER as f64),
@@ -79,6 +79,7 @@ fn constrain_integers(value: &mut Value) {
     }
 }
 
+#[expect(clippy::expect_used, reason = "JSON schemas are plain data")]
 pub(super) fn schema<T: JsonSchema>() -> Value {
     let mut value =
         serde_json::to_value(schemars::schema_for!(T)).expect("JSON schemas are serializable");
@@ -212,6 +213,7 @@ pub fn catalog_request(
     Ok((page_id, request))
 }
 
+#[expect(clippy::expect_used, reason = "checked to be an object above")]
 fn catalog_params_schema(operation: &crate::OperationSpec) -> Value {
     let page_id = json!({
         "type": "object",
@@ -237,6 +239,7 @@ fn catalog_params_schema(operation: &crate::OperationSpec) -> Value {
     input
 }
 
+#[expect(clippy::expect_used, reason = "every operation has a result schema")]
 fn catalog_result_schema(operation: &crate::OperationSpec) -> Value {
     let mut result = crate::result_schema_for_cmd(operation.cmd)
         .expect("every catalog operation declares a result");

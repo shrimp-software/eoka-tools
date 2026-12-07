@@ -99,8 +99,7 @@ pub fn parse_mode(raw: &str) -> Result<ScriptPolicyMode, String> {
         "block-all" => Ok(ScriptPolicyMode::BlockAll),
         "allow-all" => Ok(ScriptPolicyMode::AllowAll),
         other => Err(format!(
-            "Unknown js mode '{}'. Use block-all or allow-all.",
-            other
+            "Unknown js mode '{other}'. Use block-all or allow-all."
         )),
     }
 }
@@ -142,7 +141,7 @@ impl Engine {
         } else {
             Err(EngineError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                format!("'{}' not found in either list", domain),
+                format!("'{domain}' not found in either list"),
             ))
         }
     }

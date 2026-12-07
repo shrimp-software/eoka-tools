@@ -92,6 +92,10 @@ fn click(target: LocatorSpec) -> Action {
     }
 }
 
+#[expect(
+    clippy::match_wildcard_for_single_variants,
+    reason = "any other step fails the test"
+)]
 fn perform(step: &ScriptStep) -> (&Value, &Value) {
     match &step.kind {
         ScriptStepKind::Perform {
@@ -601,12 +605,11 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
     impl Driver for Slow {
         fn send(&mut self, request: Request) -> Sent<'_> {
             Box::pin(async move {
-                match request {
-                    Request::AgentObserve(_) => Response::ok(observation()),
-                    _ => {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        verified()
-                    }
+                if let Request::AgentObserve(_) = request {
+                    Response::ok(observation())
+                } else {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    verified()
                 }
             })
         }
