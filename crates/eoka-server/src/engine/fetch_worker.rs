@@ -54,7 +54,7 @@ impl Engine {
     }
 
     #[expect(clippy::unwrap_used, reason = "the worker is started just above")]
-    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
+    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), ServerError> {
         if self.intercept.is_empty() {
             self.disable_all_fetch_sessions().await;
             return Ok(());
@@ -127,7 +127,7 @@ impl Engine {
         session: &CdpSession,
         patterns: &[Value],
         sender: &tokio::sync::mpsc::Sender<RequestPause>,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ServerError> {
         let session_id = session.session_id().to_string();
         if !self.fetch_sessions.contains_key(&session_id) {
             session.transport().install_request_route(

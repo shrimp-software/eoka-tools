@@ -326,7 +326,7 @@ async fn connection_task(
         tokio::select! {
             response = operations.query(request.cmd(), &arguments) => {
                 if let Some(response) = response {
-                    reply(&mut writer, response).await;
+                    reply(&mut writer, Response::answered(response)).await;
                 }
             }
             () = hung_up(&mut reader) => {}
@@ -334,14 +334,14 @@ async fn connection_task(
         return;
     }
     if let Some(response) = operations.query(request.cmd(), &arguments).await {
-        reply(&mut writer, response).await;
+        reply(&mut writer, Response::answered(response)).await;
         return;
     }
     if DownloadManager::is_query(&request) {
         tokio::select! {
             response = downloads.query(&request) => {
                 if let Some(response) = response {
-                    reply(&mut writer, response).await;
+                    reply(&mut writer, Response::answered(response)).await;
                 }
             }
             () = hung_up(&mut reader) => {}

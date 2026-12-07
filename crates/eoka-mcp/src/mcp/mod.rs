@@ -107,14 +107,17 @@ impl EokaServer {
         cmd: &str,
         arguments: &Value,
         request: &Operation,
-    ) -> eoka_protocol::Response {
-        let response =
-            match self.operations.query(cmd, arguments).await {
-                Some(response) => response,
-                None => self.downloads.query(request).await.unwrap_or_else(|| {
-                    eoka_protocol::Response::err(format!("Unknown command: {cmd}"))
-                }),
-            };
+    ) -> eoka_protocol::Answer {
+        let response = match self.operations.query(cmd, arguments).await {
+            Some(response) => response,
+            None => self.downloads.query(request).await.unwrap_or_else(|| {
+                Err(eoka_protocol::ErrorDetail::new(
+                    "unknown_command",
+                    format!("Unknown command: {cmd}"),
+                )
+                .into())
+            }),
+        };
         #[cfg(test)]
         decoded::record(cmd, &response);
         response
@@ -152,7 +155,7 @@ impl EokaServer {
         tool: &str,
         operation: Operation,
         needs: OperationNeeds,
-    ) -> Result<(eoka_protocol::Response, Option<eoka_server::eoka::Page>), ErrorData> {
+    ) -> Result<(eoka_protocol::Answer, Option<eoka_server::eoka::Page>), ErrorData> {
         let engine = self.engine.clone();
         let spoken = tool.to_owned();
         #[cfg(test)]
@@ -165,7 +168,7 @@ impl EokaServer {
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
                 return Err(invalid("No tab open. Use navigate first."));
             }
-            let response = Box::pin(engine.handle_as(Some(&spoken), operation)).await;
+            let response = Box::pin(engine.answer_as(Some(&spoken), operation)).await;
             Ok((response, engine.current_page()))
         })
         .await
@@ -173,21 +176,23 @@ impl EokaServer {
         let (mut response, page) = answered?;
         #[cfg(test)]
         decoded::record(cmd, &response);
-        let failure = response.error.clone().unwrap_or_default();
-        let answered_late = failure.to_ascii_lowercase().contains("timed out")
-            && page
-                .as_ref()
-                .is_some_and(|page| !page.session().transport().is_closed());
-        if !response.ok && is_transport_error_msg(&failure) && !answered_late {
-            eprintln!("[eoka-mcp] connection lost, marking unhealthy: {failure}");
-            self.unhealthy
-                .store(true, std::sync::atomic::Ordering::Release);
-            let lost = " (connection lost - will relaunch on next call)";
-            if let Some(error) = response.error.as_mut() {
-                error.push_str(lost);
-            }
-            if let Some(detail) = response.error_detail.as_mut() {
+        if let Err(error) = response.as_mut() {
+            let answered_late = error.message.to_ascii_lowercase().contains("timed out")
+                && page
+                    .as_ref()
+                    .is_some_and(|page| !page.session().transport().is_closed());
+            if is_transport_error_msg(&error.message) && !answered_late {
+                eprintln!(
+                    "[eoka-mcp] connection lost, marking unhealthy: {}",
+                    error.message
+                );
+                self.unhealthy
+                    .store(true, std::sync::atomic::Ordering::Release);
+                let lost = " (connection lost - will relaunch on next call)";
+                let mut detail = error.detail();
                 detail.message.push_str(lost);
+                error.message.push_str(lost);
+                error.data.get_or_insert_with(Default::default).detail = Some(detail);
             }
         }
         Ok((response, page))

@@ -1,4 +1,4 @@
-use eoka_protocol::Response;
+use eoka_protocol::{Answer, Response};
 use rmcp::model::{CallToolResult, ContentBlock, ErrorData};
 use serde_json::Value;
 
@@ -21,7 +21,11 @@ pub(super) fn unparsed(error: impl std::fmt::Display) -> CallToolResult {
     tool_error(format!("failed to deserialize parameters: {error}"))
 }
 
-pub(super) fn envelope(response: Response) -> Result<CallToolResult, ErrorData> {
+pub(super) fn envelope(answer: Answer) -> Result<CallToolResult, ErrorData> {
+    sent(Response::answered(answer))
+}
+
+fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
     let text = serde_json::to_string(&response).map_err(internal)?;
     if ok {
@@ -31,10 +35,7 @@ pub(super) fn envelope(response: Response) -> Result<CallToolResult, ErrorData> 
     }
 }
 
-fn data(
-    response: Response,
-    page: Option<&eoka_server::eoka::Page>,
-) -> Result<Value, CallToolResult> {
+fn data(response: Answer, page: Option<&eoka_server::eoka::Page>) -> Result<Value, CallToolResult> {
     let error = match eoka_server::state::catalog_result(response, page) {
         Ok(data) => return Ok(data),
         Err(error) => error,
@@ -48,7 +49,7 @@ fn data(
 }
 
 pub(super) fn unwrapped(
-    response: Response,
+    response: Answer,
     page: Option<&eoka_server::eoka::Page>,
 ) -> Result<CallToolResult, ErrorData> {
     match data(response, page) {
@@ -59,7 +60,7 @@ pub(super) fn unwrapped(
 }
 
 pub(super) fn image(
-    response: Response,
+    response: Answer,
     page: Option<&eoka_server::eoka::Page>,
 ) -> Result<CallToolResult, ErrorData> {
     let captured = match data(response, page) {
@@ -80,8 +81,9 @@ pub(super) fn image(
     ]))
 }
 
-pub(super) fn action(response: Response, unverified: bool) -> Result<CallToolResult, ErrorData> {
-    envelope(if unverified {
+pub(super) fn action(answer: Answer, unverified: bool) -> Result<CallToolResult, ErrorData> {
+    let response = Response::answered(answer);
+    sent(if unverified {
         as_unverified_success(response)
     } else {
         with_action_hint(response)

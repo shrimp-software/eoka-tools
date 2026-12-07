@@ -4,7 +4,8 @@ thread_local! {
     static DECODED: RefCell<Vec<(String, Result<(), String>)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(super) fn record(cmd: &str, response: &eoka_protocol::Response) {
+pub(super) fn record(cmd: &str, answer: &eoka_protocol::Answer) {
+    let response = eoka_protocol::Response::answered(answer.clone());
     let Some(data) = response.data.as_ref() else {
         return;
     };

@@ -413,7 +413,7 @@ fn an_action_result_is_its_record_plus_a_status() {
         "preparation_intent": false, "started_at_ms": 1, "finished_at_ms": 2,
         "receipt": null, "error_code": null, "error": null
     });
-    let response = Response::action_result(serde_json::from_value(record.clone()).unwrap());
+    let response = Reply::Action(serde_json::from_value(record.clone()).unwrap()).into_response();
     let data = response.data.unwrap();
     assert_eq!(data["status"], "not_dispatched");
     decode_result_for_cmd("reload", &data).unwrap();

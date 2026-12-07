@@ -297,50 +297,54 @@ pub fn limit(policy: Policy, arguments: &Value) -> Option<Duration> {
     }
 }
 
-pub async fn guard<E>(
+pub async fn guard(
     page: Option<&Page>,
     remedies: Remedies<'_>,
     command: &str,
     policy: Policy,
     limit: Option<Duration>,
-    work: impl Future<Output = Result<Response, E>>,
-) -> Result<Response, E> {
+    work: impl Future<Output = Answer>,
+) -> Answer {
     let Some(page) = page.filter(|_| policy != Policy::Free) else {
         return tokio::select! {
             biased;
             result = work => result,
-            () = abandoned() => Ok(abandoned_response(command)),
+            () = abandoned() => Err(caller_left(command)),
         };
     };
     tokio::select! {
         biased;
         raced = race(page, policy, limit, true, work) => match raced {
             Ok(result) => result,
-            Err(stop) => Ok(Response::err_detail(stop.detail(
+            Err(stop) => Err(ServerError::from_detail(stop.detail(
                 &remedies,
                 command,
                 policy.interrupted(),
             ))),
         },
-        () = abandoned() => Ok(abandoned_response(command)),
+        () = abandoned() => Err(caller_left(command)),
     }
 }
 
-pub fn explain(response: &mut Response, remedies: &Remedies<'_>) {
-    let Some(detail) = response.error_detail.as_mut() else {
-        return;
+pub fn explain(answer: Answer, remedies: &Remedies<'_>) -> Answer {
+    let mut error = match answer {
+        Ok(reply) => return Ok(reply),
+        Err(error) => error,
     };
+    let mut detail = error.detail();
     let default = eoka_protocol::codes::hint_for(&detail.code);
     if detail.hint.as_deref().is_some_and(|hint| hint != default) {
-        return;
+        return Err(error);
     }
     let hint = match detail.code.as_str() {
-        "expectation_required" if remedies.surface == Surface::Mcp => return,
+        "expectation_required" if remedies.surface == Surface::Mcp => return Err(error),
         "expectation_required" => match remedies.surface {
             Surface::Cli => "Nothing was sent to the page. State the result you expect and run it again, for example `--expect '{\"kind\":\"url\",\"value\":\"/next\",\"contains\":true}'` (or `\"expect\":{...}` inside `step`). For deliberate unverified input use `step` with `\"mode\":\"explore\"`, then read the page with `view`.".to_owned(),
             _ => "Nothing was sent to the page. Pass an `expect` condition that is false now and true after the action, or use explore mode for deliberate unverified input and observe afterwards.".to_owned(),
         },
-        _ => return,
+        _ => return Err(error),
     };
     detail.hint = Some(hint);
+    error.data.get_or_insert_with(Default::default).detail = Some(detail);
+    Err(error)
 }

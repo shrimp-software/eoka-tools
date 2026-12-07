@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use eoka::cdp::{CdpMessage, Transport};
 use eoka::Page;
-use eoka_protocol::{ActionStatus, ErrorContext, ErrorDetail, Response};
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{ActionStatus, Answer, ErrorContext, ErrorDetail};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, watch};
 

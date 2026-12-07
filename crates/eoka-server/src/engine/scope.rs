@@ -53,7 +53,7 @@ pub struct OpenPlan {
 }
 
 impl OpenPlan {
-    pub(super) fn new(args: &OpenArgs) -> Result<Self, EngineError> {
+    pub(super) fn new(args: &OpenArgs) -> Result<Self, ServerError> {
         let saved = args
             .load_state
             .as_deref()
@@ -76,12 +76,12 @@ impl OpenPlan {
 
 pub enum Prepared {
     Nothing,
-    Action(Result<Option<bool>, EngineError>),
-    Open(Result<Box<OpenPlan>, EngineError>),
+    Action(Result<Option<bool>, ServerError>),
+    Open(Result<Box<OpenPlan>, ServerError>),
 }
 
 pub enum Begun {
-    Answered(Response),
+    Answered(Box<Answer>),
     Scoped(Box<PageScope>, Request, Prepared),
     NetworkWait(Guard, Option<NetworkRecorder>, NetworkWaitArgs),
     Downloads(Guard, crate::downloads::DownloadManager, Request),
@@ -97,12 +97,9 @@ enum Work {
 }
 
 impl Detached {
-    async fn run(self) -> Response {
+    async fn run(self) -> Answer {
         match self.0 {
-            Work::LoadState(tab, plan) => plan
-                .run(tab)
-                .await
-                .unwrap_or_else(EngineError::into_response),
+            Work::LoadState(tab, plan) => plan.run(tab).await,
             #[cfg(feature = "datadome")]
             Work::Datadome(run) => run.run().await,
         }
@@ -110,9 +107,9 @@ impl Detached {
 }
 
 impl Begun {
-    pub async fn finish(self) -> Response {
+    pub async fn finish(self) -> Answer {
         match self {
-            Begun::Answered(response) => response,
+            Begun::Answered(answer) => *answer,
             Begun::Scoped(scope, request, prepared) => scope.handle(request, prepared).await,
             Begun::NetworkWait(guard, recorder, args) => {
                 let request = Request::NetworkWait(args.clone());
@@ -124,19 +121,15 @@ impl Begun {
                             network_ops::wait(recorder.as_ref(), &args),
                         )
                         .await
-                        .unwrap_or_else(EngineError::into_response)
                 })
                 .await
             }
             Begun::Downloads(guard, downloads, request) => {
                 guarded(&guard, &request, async {
-                    match downloads.query(&request).await {
-                        Some(response) => response,
-                        None => Response::coded(
-                            eoka_protocol::DetailCode::UnknownCommand,
-                            format!("Unknown command: {}", request.cmd()),
-                        ),
-                    }
+                    downloads
+                        .query(&request)
+                        .await
+                        .unwrap_or_else(|| Err(super::unknown_command(request.cmd())))
                 })
                 .await
             }
@@ -148,17 +141,16 @@ impl Begun {
 async fn guarded(
     guard: &Guard,
     request: &Request,
-    work: impl std::future::Future<Output = Response>,
-) -> Response {
+    work: impl std::future::Future<Output = Answer>,
+) -> Answer {
     let command = request.cmd();
     let args = &request.args_json();
     let policy = blockers::policy(command, args);
     if let Some(refusal) = guard.refuse(command, args, policy).await {
-        return refusal;
+        return Err(refusal);
     }
-    let mut response = work.await;
-    guard.diagnose(command, args, policy, &mut response).await;
-    response
+    let answer = work.await;
+    guard.diagnose(command, args, policy, answer).await
 }
 
 impl Engine {
@@ -184,7 +176,7 @@ impl Engine {
         &mut self,
         cmd: &str,
         args: &Value,
-    ) -> Result<Option<bool>, EngineError> {
+    ) -> Result<Option<bool>, ServerError> {
         let reloads = cmd == "reload" || args["action"]["kind"] == "reload";
         if !reloads || !self.script_policy.is_active() {
             return Ok(None);
@@ -212,10 +204,10 @@ impl Engine {
                 | Request::CaptchaDatadome(_)
         ) && !request.is_convenience_action()
         {
-            return Begun::Answered(self.handle_on(tab_id, request, spoken).await);
+            return Begun::Answered(Box::new(self.handle_on(tab_id, request, spoken).await));
         }
         if let Err(error) = self.select(tab_id).await {
-            return Begun::Answered(error.into_response());
+            return Begun::Answered(Box::new(Err(error)));
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
@@ -230,7 +222,7 @@ impl Engine {
             }
             Request::LoadState(args) => match self.detach_load_state(&args) {
                 Ok(work) => Begun::Detached(self.guard(), Request::LoadState(args), work),
-                Err(error) => Begun::Answered(error.into_response()),
+                Err(error) => Begun::Answered(Box::new(Err(error))),
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
             Request::Open(args) => {
@@ -255,10 +247,10 @@ impl Engine {
 }
 
 impl Engine {
-    fn detach_load_state(&self, args: &LoadStateArgs) -> Result<Detached, EngineError> {
+    fn detach_load_state(&self, args: &LoadStateArgs) -> Result<Detached, ServerError> {
         crate::url_policy::ensure_args_allowed(&serde_json::to_value(args).unwrap_or_default())
             .map_err(|error| {
-                EngineError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
+                ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
             })?;
         let plan = super::storage::LoadStatePlan::new(args)?;
         Ok(Detached(Work::LoadState(
@@ -276,14 +268,14 @@ impl Engine {
                 request,
                 Detached(Work::Datadome(Box::new(run))),
             ),
-            Err(refusal) => Begun::Answered(*refusal),
+            Err(refusal) => Begun::Answered(Box::new(Err(refusal))),
         }
     }
 
     #[cfg(not(feature = "datadome"))]
     #[expect(clippy::unused_self, reason = "same signature as the datadome build")]
     fn detach_datadome(&self, _args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
-        Begun::Answered(crate::features::unavailable("datadome"))
+        Begun::Answered(Box::new(Err(crate::features::unavailable("datadome"))))
     }
 }
 
@@ -309,11 +301,11 @@ impl PageScope {
         matches!(request, scoped_request!())
     }
 
-    pub(super) fn require_tab(&self) -> Result<Arc<Tab>, EngineError> {
+    pub(super) fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
         self.tab.clone().ok_or_else(super::no_tab)
     }
 
-    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), EngineError> {
+    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), ServerError> {
         Ok((self.require_tab()?, self.viewport_only))
     }
 
@@ -327,7 +319,7 @@ impl PageScope {
         }
     }
 
-    pub async fn handle(&self, request: Request, prepared: Prepared) -> Response {
+    pub async fn handle(&self, request: Request, prepared: Prepared) -> Answer {
         if let Some(tab) = &self.tab {
             tab.invalidate();
         }
@@ -336,30 +328,26 @@ impl PageScope {
         let policy = blockers::policy(cmd, args);
         let guard = self.guard();
         if let Some(refusal) = guard.refuse(cmd, args, policy).await {
-            return refusal;
+            return Err(refusal);
         }
-        let mut response = match crate::url_policy::ensure_args_allowed(args) {
-            Err(error) => Response::coded(eoka_protocol::DetailCode::FileUrlBlocked, error),
+        let answer = match crate::url_policy::ensure_args_allowed(args) {
+            Err(error) => Err(ServerError::coded(
+                eoka_protocol::DetailCode::FileUrlBlocked,
+                error,
+            )),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
                 Prepared::Open(plan) => {
                     let opened = async { self.open(*plan?).await };
-                    match Box::pin(opened).await {
-                        Ok(record) => Response::action_result(record),
-                        Err(error) => error.into_response(),
-                    }
+                    Box::pin(opened).await.map(Reply::Action)
                 }
-                Prepared::Nothing => guard
-                    .run(cmd, args, Box::pin(self.dispatch(request)))
-                    .await
-                    .unwrap_or_else(EngineError::into_response),
+                Prepared::Nothing => guard.run(cmd, args, Box::pin(self.dispatch(request))).await,
             },
         };
-        guard.diagnose(cmd, args, policy, &mut response).await;
-        response
+        guard.diagnose(cmd, args, policy, answer).await
     }
 
-    pub(super) async fn dispatch(&self, request: Request) -> Result<Response, EngineError> {
+    pub(super) async fn dispatch(&self, request: Request) -> Answer {
         match request {
             Request::Snapshot(args) => self.cmd_snapshot(&args).await,
             Request::Observe(args) => self.cmd_observe(&args).await,
@@ -390,10 +378,7 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
-            other => Err(EngineError::coded(
-                eoka_protocol::DetailCode::UnknownCommand,
-                format!("Unknown command: {}", other.cmd()),
-            )),
+            other => Err(super::unknown_command(other.cmd())),
         }
     }
 
@@ -401,20 +386,16 @@ impl PageScope {
         &self,
         cmd: &str,
         args: &Value,
-        script: Result<Option<bool>, EngineError>,
-    ) -> Response {
+        script: Result<Option<bool>, ServerError>,
+    ) -> Answer {
         let args = &with_operation_id(args);
         let operation_id = || args["operation_id"].as_str().map(str::to_owned);
-        let intercept = match nav_intercept(cmd, args) {
-            Ok(intercept) => intercept,
-            Err(error) => return commands::failure(error, operation_id()),
-        };
+        let intercept =
+            nav_intercept(cmd, args).map_err(|error| commands::failure(error, operation_id()))?;
         let result: anyhow::Result<_> = async {
-            let tab = self
-                .require_tab()
-                .map_err(|error| anyhow::Error::new(error.0))?;
+            let tab = self.require_tab()?;
             let page = &tab.page;
-            if let Some(enabled) = script.map_err(|error| anyhow::Error::new(error.0))? {
+            if let Some(enabled) = script? {
                 page.set_javascript_enabled(enabled).await?;
             }
             if let Some(allow) = intercept {
@@ -443,16 +424,15 @@ impl PageScope {
             }
         }
         .await;
-        match result {
-            Ok(record) => Response::action_result(record),
-            Err(error) => commands::failure(error, operation_id()),
-        }
+        result
+            .map(Reply::Action)
+            .map_err(|error| commands::failure(error, operation_id()))
     }
 
     pub(super) async fn open(
         &self,
         plan: OpenPlan,
-    ) -> Result<eoka_protocol::OperationRecord, EngineError> {
+    ) -> Result<eoka_protocol::OperationRecord, ServerError> {
         let OpenPlan {
             args,
             url,
@@ -493,7 +473,7 @@ impl PageScope {
                 .is_some_and(|e| e.eq_ignore_ascii_case("js"))
             {
                 std::fs::read_to_string(js).map_err(|e| {
-                    EngineError::coded(
+                    ServerError::coded(
                         eoka_protocol::DetailCode::InvalidInput,
                         format!("inject_js read error: {e}"),
                     )

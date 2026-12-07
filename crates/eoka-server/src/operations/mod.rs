@@ -136,7 +136,7 @@ impl OperationManager {
         &self,
         cmd: &str,
         args: &serde_json::Value,
-    ) -> Option<eoka_protocol::Response> {
+    ) -> Option<eoka_protocol::Answer> {
         crate::script::answer(&self.inner.script, cmd, args)
     }
 

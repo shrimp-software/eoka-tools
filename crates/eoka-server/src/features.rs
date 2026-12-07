@@ -1,4 +1,4 @@
-use eoka_protocol::{ErrorDetail, OperationSpec, Response};
+use eoka_protocol::{ErrorDetail, OperationSpec};
 
 pub fn built(feature: &str) -> bool {
     (feature == "anti-captcha" && cfg!(feature = "anti-captcha"))
@@ -19,10 +19,10 @@ pub fn unavailable_message(feature: &str) -> String {
     )
 }
 
-pub fn unavailable(feature: &str) -> Response {
-    Response::err_detail(
-        ErrorDetail::new("feature_unavailable", unavailable_message(feature)).retryable(false),
-    )
+pub fn unavailable(feature: &str) -> eoka_protocol::sidecar::ServerError {
+    ErrorDetail::new("feature_unavailable", unavailable_message(feature))
+        .retryable(false)
+        .into()
 }
 
 #[cfg(test)]
@@ -43,9 +43,7 @@ mod tests {
 
     #[test]
     fn a_missing_plugin_names_its_feature() {
-        let response = unavailable("datadome");
-        assert!(!response.ok);
-        let detail = response.error_detail.unwrap();
+        let detail = unavailable("datadome").detail();
         assert_eq!(detail.code, "feature_unavailable");
         assert!(detail.message.contains("--features datadome"));
     }

@@ -132,7 +132,7 @@ pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()
     Ok(())
 }
 
-pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::EngineError> {
+pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::ServerError> {
     use super::Coded;
     use eoka_protocol::launch_spec::resolve_cdp_spec;
     use eoka_protocol::DetailCode;
@@ -145,7 +145,7 @@ pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::
         .iter()
         .find(|t| !t.url.starts_with("devtools://") && !t.url.starts_with("chrome-extension://"))
         .ok_or_else(|| {
-            super::EngineError::coded(
+            super::ServerError::coded(
                 DetailCode::NoActiveTab,
                 "No user-page tab found in the running Chrome",
             )

@@ -86,63 +86,89 @@ pub struct Response {
     pub meta: Option<ResponseMeta>,
 }
 
-impl Response {
-    #[expect(clippy::expect_used, reason = "results are plain data")]
-    pub fn action_result(record: crate::OperationRecord) -> Self {
-        let detail = record.error.clone().or_else(|| {
-            record
-                .error_code
-                .as_ref()
-                .map(|code| ErrorDetail::new(code, "Historical operation detail unavailable"))
-        });
-        let result = crate::ActionResult::from(record);
-        let status = result.status;
-        let data = serde_json::to_value(result).expect("operation record is JSON serializable");
-        Self::completion(status, data, detail)
+#[derive(Debug, Clone)]
+pub enum Reply {
+    Data(serde_json::Value),
+    Action(crate::OperationRecord),
+    Agent(crate::AgentStepResult),
+    Script(crate::ScriptRunResult, Option<ErrorDetail>),
+}
+
+pub type Answer = Result<Reply, crate::sidecar::ServerError>;
+
+impl Reply {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Data(serde_json::Value::String(text.into()))
     }
 
-    pub fn agent_result(result: crate::AgentStepResult) -> Self {
-        Self::completion(
-            result.status,
-            serde_json::json!(result),
-            result.operation_error.clone(),
-        )
+    pub fn json(value: impl Serialize) -> Answer {
+        Ok(Self::Data(serde_json::to_value(value)?))
     }
 
-    #[expect(clippy::expect_used, reason = "results are plain data")]
-    pub fn script_result(result: crate::ScriptRunResult, detail: Option<ErrorDetail>) -> Self {
-        let status = result.status;
-        let data = serde_json::to_value(result).expect("script result is JSON serializable");
-        Self::completion(status, data, detail)
-    }
-
-    fn completion(
-        status: crate::OperationStatus,
-        data: serde_json::Value,
-        detail: Option<ErrorDetail>,
-    ) -> Self {
-        let ok = status == crate::OperationStatus::VerifiedComplete;
-        let detail = detail.or_else(|| {
-            (!ok).then(|| {
-                ErrorDetail::new(
-                    match status {
-                        crate::OperationStatus::Running => "operation_pending",
-                        crate::OperationStatus::NotDispatched => "not_dispatched",
-                        _ => "outcome_unknown",
-                    },
-                    "Inspect the operation ID and dispatch evidence; do not repeat the action",
-                )
-                .retryable(false)
-            })
-        });
-        let detail = detail.map(ErrorDetail::explained);
-        Self {
-            ok,
-            data: Some(data),
-            error: detail.as_ref().map(|e| e.message.clone()),
-            error_detail: detail,
-            meta: None,
+    pub fn into_value(self) -> Result<serde_json::Value, serde_json::Error> {
+        match self {
+            Self::Data(value) => Ok(value),
+            Self::Action(record) => serde_json::to_value(crate::ActionResult::from(record)),
+            Self::Agent(result) => serde_json::to_value(result),
+            Self::Script(result, _) => serde_json::to_value(result),
         }
+    }
+
+    fn status(&self) -> (crate::OperationStatus, Option<ErrorDetail>) {
+        match self {
+            Self::Data(_) => (crate::OperationStatus::VerifiedComplete, None),
+            Self::Action(record) => (
+                record.status(),
+                record.error.clone().or_else(|| {
+                    record.error_code.as_ref().map(|code| {
+                        ErrorDetail::new(code, "Historical operation detail unavailable")
+                    })
+                }),
+            ),
+            Self::Agent(result) => (result.status, result.operation_error.clone()),
+            Self::Script(result, detail) => (result.status, detail.clone()),
+        }
+    }
+
+    pub fn failure(&self) -> Option<ErrorDetail> {
+        let (status, detail) = self.status();
+        let code = match status {
+            crate::OperationStatus::VerifiedComplete => return None,
+            crate::OperationStatus::Running => "operation_pending",
+            crate::OperationStatus::NotDispatched => "not_dispatched",
+            crate::OperationStatus::OutcomeUnknown => "outcome_unknown",
+        };
+        let detail = detail.unwrap_or_else(|| {
+            ErrorDetail::new(
+                code,
+                "Inspect the operation ID and dispatch evidence; do not repeat the action",
+            )
+            .retryable(false)
+        });
+        Some(detail.explained())
+    }
+
+    pub fn into_response(self) -> Response {
+        let failure = self.failure();
+        let detail = failure
+            .clone()
+            .or_else(|| self.status().1.map(ErrorDetail::explained));
+        match self.into_value() {
+            Ok(data) => Response {
+                ok: failure.is_none(),
+                data: Some(data),
+                error: detail.as_ref().map(|detail| detail.message.clone()),
+                error_detail: detail,
+                meta: None,
+            },
+            Err(error) => Response::coded(crate::DetailCode::Serialization, error.to_string()),
+        }
+    }
+}
+
+impl Response {
+    pub fn answered(answer: Answer) -> Self {
+        answer.map_or_else(Self::server_error, Reply::into_response)
     }
 
     pub fn exit_code(&self) -> i32 {
@@ -190,10 +216,9 @@ impl Response {
 
     pub fn server_error(error: crate::sidecar::ServerError) -> Self {
         let mut response = Self::err_detail(error.detail());
-        response.data = error
-            .data
-            .as_deref()
-            .and_then(crate::sidecar::ErrorData::evidence);
+        response.data = error.data.as_deref().and_then(|data| {
+            crate::sidecar::ErrorData::evidence(data).or_else(|| data.result.clone())
+        });
         response.error = Some(error.message);
         response
     }
