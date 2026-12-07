@@ -365,7 +365,7 @@ export class Page implements InvokeClient {
     await this.invoke('wait', { ...condition, pageId: this.id, timeout: waitTimeoutMs }, localOptions);
   }
 
-  evaluate<R>(fn: PageFunction<R>, args?: unknown[], options?: CallOptions): Promise<Awaited<R>>;
+  evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
   evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<unknown>;
   async evaluate(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<unknown> {
     return this.invoke('eval', { pageId: this.id, code: functionSource(fn, 'page.evaluate'), function: true, arguments: args }, options);
@@ -375,6 +375,8 @@ export class Page implements InvokeClient {
     return this.invoke('eval', { pageId: this.id, code: js, raw: true, json: true }, options);
   }
 
+  execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
+  execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
   async execute(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<void> {
     await this.invoke('exec', { pageId: this.id, code: functionSource(fn, 'page.execute'), function: true, arguments: args }, options);
   }

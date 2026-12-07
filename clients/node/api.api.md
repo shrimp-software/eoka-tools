@@ -972,13 +972,15 @@ export class Page implements InvokeClient {
     // (undocumented)
     drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
-    evaluate<R>(fn: PageFunction<R>, args?: unknown[], options?: CallOptions): Promise<Awaited<R>>;
+    evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
     // (undocumented)
     evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<unknown>;
     // (undocumented)
     evaluateRaw(js: string, options?: CallOptions): Promise<unknown>;
     // (undocumented)
-    execute(fn: string | PageFunction, args?: unknown[], options?: CallOptions): Promise<void>;
+    execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
+    // (undocumented)
+    execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
     // (undocumented)
     executeRaw(js: string, options?: CallOptions): Promise<void>;
     // (undocumented)
