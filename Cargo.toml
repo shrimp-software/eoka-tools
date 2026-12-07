@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.28.16"
+version = "0.28.17"
 edition = "2021"
 # Lowest Rust the workspace builds on; CI checks it (job "MSRV").
 rust-version = "1.94"
@@ -15,14 +15,14 @@ authors = ["cbxss"]
 # eoka and the workspace crates. Every workspace crate shares the
 # [workspace.package] version; scripts/bump-release.mjs writes it here too.
 # eoka-server pins eoka exactly so its release binaries match qualification.
-eoka = "0.24.2"
-eoka-solvers = { version = "0.28.16", path = "crates/eoka-solvers", default-features = false }
-eoka-email = { version = "0.28.16", path = "crates/eoka-email" }
-eoka-protocol = { version = "0.28.16", path = "crates/eoka-protocol" }
-eoka-runner = { version = "0.28.16", path = "crates/eoka-runner" }
-eoka-sdk = { version = "0.28.16", path = "crates/eoka-sdk" }
-eoka-server = { version = "0.28.16", path = "crates/eoka-server", default-features = false }
-eoka-tack = { version = "0.28.16", path = "crates/eoka-tack" }
+eoka = "0.25.0"
+eoka-solvers = { version = "0.28.17", path = "crates/eoka-solvers", default-features = false }
+eoka-email = { version = "0.28.17", path = "crates/eoka-email" }
+eoka-protocol = { version = "0.28.17", path = "crates/eoka-protocol" }
+eoka-runner = { version = "0.28.17", path = "crates/eoka-runner" }
+eoka-sdk = { version = "0.28.17", path = "crates/eoka-sdk" }
+eoka-server = { version = "0.28.17", path = "crates/eoka-server", default-features = false }
+eoka-tack = { version = "0.28.17", path = "crates/eoka-tack" }
 anyhow = "1"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
