@@ -24,12 +24,11 @@ impl Engine {
         command: &str,
         script: Script,
     ) -> Result<Response, EngineError> {
-        let drain = self.start_fetch_drain();
         let page = self.current_page();
         let session = self.session_name.clone();
         let remedies = super::blockers::Remedies::new(Some(&session));
         let name = self.named(&remedies, command, &Value::Null);
-        let result = super::blockers::guard(
+        super::blockers::guard(
             page.as_ref(),
             remedies,
             &name,
@@ -53,11 +52,7 @@ impl Engine {
                 }
             },
         )
-        .await;
-        if !self.stop_fetch_drain(drain).await {
-            return Err("Request interception cleanup failed".into());
-        }
-        result
+        .await
     }
 
     async fn cmd_frame_eval(&mut self, args: &FrameEvalArgs) -> Result<Response, EngineError> {

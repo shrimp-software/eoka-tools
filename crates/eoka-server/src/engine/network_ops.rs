@@ -225,7 +225,6 @@ impl Engine {
     }
 
     pub(super) async fn cmd_intercept_list(&mut self) -> Result<Response, EngineError> {
-        self.drain_fetch_events().await;
         Ok(typed(self.intercept.list()))
     }
 
@@ -253,7 +252,7 @@ impl Engine {
         &mut self,
         args: &ClearFlagArgs,
     ) -> Result<Response, EngineError> {
-        self.drain_fetch_events().await;
+        self.settle_fetch_worker().await;
         if let Some(recorder) = self.network.clone() {
             self.intercept
                 .resolve_network_links(|session_id, network_id, url, method| {

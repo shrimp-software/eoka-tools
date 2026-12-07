@@ -39,7 +39,11 @@ struct Manager {
 struct ActiveOperation {
     target_id: String,
     cancel: watch::Sender<bool>,
+    done: watch::Sender<Option<OperationRecord>>,
 }
+
+const POLL_FIRST: Duration = Duration::from_millis(25);
+const POLL_MAX: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub(crate) struct Execution {
@@ -247,18 +251,9 @@ impl OperationManager {
         }
         blockers::watch(&page);
         self.release_interrupted_input(&page).await;
-        let (cancel, mut canceled) = watch::channel(false);
-        self.inner
-            .jobs
-            .lock()
-            .map_err(|_| commands::uncertain(anyhow!("Operation registry unavailable")))?
-            .insert(
-                id.clone(),
-                ActiveOperation {
-                    target_id: page.target_id().into(),
-                    cancel,
-                },
-            );
+        let mut canceled = self
+            .register(&id, page.target_id())
+            .map_err(commands::uncertain)?;
         let dispatched = Arc::new(AtomicBool::new(false));
         options.observer = Some(Arc::new(TrackedIntent {
             intent: Intent {
@@ -338,14 +333,50 @@ impl OperationManager {
                     }
                 })
                 .await;
-            if let Err(error) = finish {
+            if let Err(error) = &finish {
                 tracing::error!(operation_id = %id, %error, "Could not persist operation completion; outcome remains uncertain");
             }
-            if let Ok(mut jobs) = manager.inner.jobs.lock() {
-                jobs.remove(&id);
-            }
+            manager.complete(&id, finish.ok());
         });
         Ok(record)
+    }
+
+    fn register(&self, id: &str, target_id: &str) -> Result<watch::Receiver<bool>> {
+        let (cancel, canceled) = watch::channel(false);
+        self.inner
+            .jobs
+            .lock()
+            .map_err(|_| anyhow!("Operation registry unavailable"))?
+            .insert(
+                id.to_owned(),
+                ActiveOperation {
+                    target_id: target_id.to_owned(),
+                    cancel,
+                    done: watch::channel(None).0,
+                },
+            );
+        Ok(canceled)
+    }
+
+    fn complete(&self, id: &str, finished: Option<OperationRecord>) {
+        let active = self
+            .inner
+            .jobs
+            .lock()
+            .ok()
+            .and_then(|mut jobs| jobs.remove(id));
+        if let (Some(active), Some(record)) = (active, finished) {
+            active.done.send_replace(Some(record));
+        }
+    }
+
+    fn completion(&self, id: &str) -> Option<watch::Receiver<Option<OperationRecord>>> {
+        self.inner
+            .jobs
+            .lock()
+            .ok()?
+            .get(id)
+            .map(|active| active.done.subscribe())
     }
     pub async fn get(&self, id: &str) -> Result<OperationRecord> {
         let store = self.store().await?;
@@ -374,17 +405,34 @@ impl OperationManager {
             return Err(anyhow!("Wait timeout exceeds 24 hours"));
         }
         let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+        let mut pause = POLL_FIRST;
         loop {
+            let completion = self.completion(id);
             let record = self.get(id).await?;
             if !matches!(record.state, OperationState::Running)
                 || tokio::time::Instant::now() >= deadline
             {
                 return Ok(record);
             }
-            tokio::time::sleep_until(
-                deadline.min(tokio::time::Instant::now() + Duration::from_millis(25)),
-            )
-            .await;
+            if let Some(mut completion) = completion {
+                let signalled = tokio::time::timeout_at(deadline, async {
+                    completion
+                        .wait_for(Option::is_some)
+                        .await
+                        .ok()
+                        .and_then(|done| done.clone())
+                })
+                .await;
+                match signalled {
+                    Ok(Some(record)) if !matches!(record.state, OperationState::Running) => {
+                        return Ok(record)
+                    }
+                    Err(_) => continue,
+                    Ok(_) => {}
+                }
+            }
+            tokio::time::sleep_until(deadline.min(tokio::time::Instant::now() + pause)).await;
+            pause = (pause * 2).min(POLL_MAX);
         }
     }
     pub async fn cancel(&self, id: &str) -> Result<OperationRecord> {

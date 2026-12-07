@@ -45,7 +45,6 @@ impl Engine {
         } else {
             None
         };
-        let drain = self.start_fetch_drain();
         let result = async {
             let state = self
                 .state
@@ -60,7 +59,6 @@ impl Engine {
                 .await
         }
         .await;
-        self.stop_fetch_drain(drain).await;
         start_response(result)
     }
 }
