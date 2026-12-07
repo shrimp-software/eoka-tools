@@ -69,7 +69,7 @@ macro_rules! actions {
 }
 
 actions! {
-    Perform(eoka_protocol::ActionPerformArgs) => "perform",
+    Perform(PerformAction) => "perform",
     Goto(GotoAction) => "goto",
     Back => "back",
     Forward => "forward",
@@ -174,6 +174,10 @@ impl<'de> Visitor<'de> for ActionVisitor {
             .next_key()?
             .ok_or_else(|| de::Error::custom("expected action type key"))?;
         let action = action_from_map(&key, &mut map)?;
+        if let Action::Perform(perform) = &action {
+            eoka_protocol::check_script_frame(&perform.request, perform.frame.as_ref())
+                .map_err(|problem| de::Error::custom(format!("`perform`: {problem}")))?;
+        }
         match map.next_key::<String>()? {
             Some(extra) => Err(de::Error::custom(keys::single_key_map_error(
                 "action", &key, &extra,
@@ -181,6 +185,14 @@ impl<'de> Visitor<'de> for ActionVisitor {
             None => Ok(action),
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct PerformAction {
+    #[serde(default)]
+    pub frame: Option<eoka_protocol::ScriptFrame>,
+    #[serde(flatten)]
+    pub request: eoka_protocol::ActionPerformArgs,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

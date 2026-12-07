@@ -146,8 +146,9 @@ impl OperationManager {
         origin: Option<&crate::script::Origin>,
         action: &Action,
         options: &ActionOptions,
+        frames: &[eoka_protocol::FrameSummary],
     ) {
-        self.script().record(origin, action, options);
+        self.script().record(origin, action, options, frames);
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
             self.script().landed(url);
         }
@@ -299,6 +300,11 @@ impl OperationManager {
             let sensitive = action_values(&action);
             let navigation = navigates(&action);
             let kind = action.kind();
+            let addressed = if crate::script::framed(&action, &options, origin.as_ref()) {
+                recorded_frames(&page).await
+            } else {
+                Vec::new()
+            };
             let frames = crate::capture::Frames::hold(&page);
             let mut dialog = None;
             let result = tokio::select! {
@@ -335,7 +341,7 @@ impl OperationManager {
             if matches!(&result, Some(Ok(receipt)) if receipt.outcome == ActionOutcome::VerifiedComplete)
             {
                 manager
-                    .record_verified(&page, origin.as_ref(), &recorded.0, &recorded.1)
+                    .record_verified(&page, origin.as_ref(), &recorded.0, &recorded.1, &addressed)
                     .await;
             }
             let finish = store
@@ -601,6 +607,21 @@ fn unconfirmed(record: &mut OperationRecord, code: &str) {
 
 const INTERRUPTED_INPUT_RELEASE: Duration = Duration::from_secs(5);
 const LANDED_URL_LIMIT: Duration = Duration::from_millis(500);
+const FRAME_ADDRESS_LIMIT: Duration = Duration::from_millis(2000);
+
+async fn recorded_frames(page: &Page) -> Vec<eoka_protocol::FrameSummary> {
+    match tokio::time::timeout(FRAME_ADDRESS_LIMIT, page.frames()).await {
+        Ok(Ok(frames)) => frames
+            .into_iter()
+            .map(|frame| eoka_protocol::FrameSummary {
+                id: frame.id,
+                url: frame.url,
+                name: frame.name,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 const FRAME_PROBE: Duration = Duration::from_millis(1500);
 const FRAME_PROBE_SCRIPT: &str = "(()=>Promise.race([new Promise(resolve=>requestAnimationFrame(()=>resolve(true))),new Promise(resolve=>setTimeout(()=>resolve(false),500))]).then(frame=>({frame,hidden:document.visibilityState==='hidden'})))()";
 

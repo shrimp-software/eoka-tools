@@ -23,6 +23,7 @@ fn through_view(command: &str, id: i64) -> Origin {
         (15, "button", ""),
     ]
     .map(|(backend, role, name)| Control {
+        frame: None,
         backend,
         role: role.into(),
         name: name.into(),
@@ -40,6 +41,7 @@ fn recorded() -> Recorder {
             referrer: None,
         },
         &defaults,
+        &[],
     );
     recorder.landed("https://shop.test/login".into());
     for (id, value) in [(11, "ada@example.com"), (12, "hunter2-secret")] {
@@ -51,6 +53,7 @@ fn recorded() -> Recorder {
                 input_mode: InputMode::Sequential,
             },
             &defaults,
+            &[],
         );
     }
     let typed = expecting(serde_json::json!({
@@ -67,6 +70,7 @@ fn recorded() -> Recorder {
             input_mode: InputMode::Sequential,
         },
         &typed,
+        &[],
     );
     recorder.record(
         Some(&through_view("click", 14)),
@@ -76,6 +80,7 @@ fn recorded() -> Recorder {
             double: false,
         },
         &expecting(serde_json::json!({"kind": "url", "value": "/account", "contains": true})),
+        &[],
     );
     recorder
 }
@@ -109,8 +114,8 @@ fn a_saved_script_is_an_eoka_runner_config_with_required_params() {
         .actions
         .iter()
         .find_map(|action| match action {
-            eoka_runner::Action::Perform(request) if request.action.kind() == "type" => {
-                Some(request.clone())
+            eoka_runner::Action::Perform(perform) if perform.request.action.kind() == "type" => {
+                Some(perform.request.clone())
             }
             _ => None,
         })
@@ -143,4 +148,61 @@ fn a_saved_script_is_an_eoka_runner_config_with_required_params() {
     )
     .unwrap();
     Config::parse(&tail.yaml).unwrap();
+}
+
+#[test]
+fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
+    let frames = [
+        ("T", "https://shop.test/checkout"),
+        ("F", "https://pay.test/card?session=4"),
+    ]
+    .map(|(id, url)| eoka_protocol::FrameSummary {
+        id: id.into(),
+        url: url.into(),
+        name: None,
+    });
+    let mut target = LocatorSpec::new(LocatorQuery::Label {
+        text: "Card number".into(),
+        exact: false,
+    });
+    target.frame_id = Some("F".into());
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &Action::Navigate {
+            url: "https://shop.test/checkout".into(),
+            referrer: None,
+        },
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        Some(&Origin::new("fill")),
+        &Action::Fill {
+            target,
+            value: "4242".into(),
+            input_mode: InputMode::Sequential,
+        },
+        &ActionOptions::default(),
+        &frames,
+    );
+    let saved = save(
+        &recorder.steps(),
+        &ScriptSaveArgs::default(),
+        Remedies::new(None),
+    )
+    .unwrap();
+    let config =
+        Config::parse_with_params(&saved.yaml, &Params::new().set("card_number", "5555")).unwrap();
+    let eoka_runner::Action::Perform(perform) = &config.actions[0] else {
+        panic!("not a perform step");
+    };
+    assert_eq!(
+        perform.frame.as_ref().unwrap().url.as_deref(),
+        Some("https://pay.test/card")
+    );
+    assert_eq!(
+        perform.request.action.target().unwrap().frame_id.as_deref(),
+        Some("@frame")
+    );
 }

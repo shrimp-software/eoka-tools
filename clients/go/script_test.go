@@ -76,7 +76,7 @@ func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {
 			"status": "outcome_unknown", "name": "Join", "total": 3, "completed": 1,
 			"steps": []any{map[string]any{"index": 1, "action": "goto"}},
 			"failed_step": map[string]any{
-				"index": 2, "action": "click", "locator": `role:button "Join"`, "operation_id": "op-2", "status": "outcome_unknown",
+				"index": 2, "action": "click", "locator": `role:button "Join"`, "frame": "iframe (url https://auth.example.test/login)", "operation_id": "op-2", "status": "outcome_unknown",
 				"error": map[string]any{"code": "expectation_failed", "message": "The expected text never appeared"},
 			},
 			"remaining": []any{map[string]any{"index": 3, "action": "fill"}},
@@ -88,7 +88,7 @@ func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {
 	if !errors.As(err, &failed) {
 		t.Fatalf("expected ScriptRunError, got %v", err)
 	}
-	if failed.Code() != "expectation_failed" || failed.OperationID() != "op-2" || result.FailedStep == nil || *result.FailedStep.Locator != `role:button "Join"` || len(result.Remaining) != 1 {
+	if failed.Code() != "expectation_failed" || failed.OperationID() != "op-2" || result.FailedStep == nil || *result.FailedStep.Locator != `role:button "Join"` || *result.FailedStep.Frame != "iframe (url https://auth.example.test/login)" || len(result.Remaining) != 1 {
 		t.Fatalf("%#v %#v", failed, result)
 	}
 	if !strings.Contains(err.Error(), "step 2 (click) after 1 of 3 steps") || !strings.Contains(err.Error(), "agent.step") {
@@ -113,7 +113,7 @@ func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 		if method == OpScriptShow {
 			return map[string]any{"dropped": 0, "steps": []any{
 				map[string]any{"index": 1, "command": "open", "step": "goto", "url": "https://example.test/"},
-				map[string]any{"index": 2, "command": "click", "step": "perform", "action": map[string]any{"kind": "click"}},
+				map[string]any{"index": 2, "command": "click", "step": "perform", "action": map[string]any{"kind": "click"}, "frame": map[string]any{"url": "https://auth.example.test/login", "index": 1}},
 			}}, nil
 		}
 		return map[string]any{"cleared": 2}, nil
@@ -121,6 +121,9 @@ func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 	trace, err := page.ShowScript(context.Background())
 	if err != nil || len(trace.Steps) != 2 || trace.Steps[0].URL != "https://example.test/" || trace.Steps[1].Action["kind"] != "click" {
 		t.Fatalf("%#v %v", trace, err)
+	}
+	if frame := trace.Steps[1].Frame; trace.Steps[0].Frame != nil || frame == nil || *frame.URL != "https://auth.example.test/login" || frame.Name != nil || *frame.Index != 1 {
+		t.Fatalf("frame %#v", trace.Steps[1].Frame)
 	}
 	cleared, err := page.ClearScript(context.Background())
 	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{OpScriptShow, OpScriptClear}) {

@@ -44,26 +44,43 @@ impl Engine {
     }
 
     pub(super) async fn settle_fetch_worker(&self) -> bool {
-        match &self.fetch_worker {
-            Some(worker) => worker.settle().await,
-            None => true,
-        }
+        self.fetch_settler().settle().await
     }
 
-    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), String> {
+    pub(super) fn fetch_settler(&self) -> FetchSettler {
+        self.fetch_worker
+            .as_ref()
+            .map_or(FetchSettler(None), FetchWorker::settler)
+    }
+
+    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
         if self.intercept.is_empty() {
             self.disable_all_fetch_sessions().await;
             return Ok(());
         }
 
         self.ensure_browser().await?;
-        let patterns = self.intercept.fetch_patterns_json();
-        let session = {
-            let tab = self.require_tab()?;
-            tab.page.session().clone()
-        };
-        let session_id = session.session_id().to_string();
-        self.disable_stale_fetch_sessions(Some(&session_id)).await;
+        let current = self.require_tab()?.page.session().clone();
+        let mut sessions = vec![current.clone()];
+        sessions.extend(
+            self.open_pages()
+                .iter()
+                .map(|page| page.session().clone())
+                .filter(|session| session.session_id() != current.session_id()),
+        );
+        let stale: Vec<CdpSession> = self
+            .fetch_sessions
+            .iter()
+            .filter(|(id, _)| {
+                !sessions
+                    .iter()
+                    .any(|session| session.session_id() == id.as_str())
+            })
+            .map(|(_, session)| session.clone())
+            .collect();
+        for session in stale {
+            self.disable_fetch_session(&session).await;
+        }
         if self.fetch_worker.is_none() {
             for existing in self.fetch_sessions.values() {
                 existing
@@ -72,37 +89,62 @@ impl Engine {
             }
             self.fetch_sessions.clear();
             self.fetch_worker = Some(FetchWorker::spawn(FetchContext {
-                transport: session.transport().clone(),
+                transport: current.transport().clone(),
                 failures: self.fetch_dropped.clone(),
                 intercept: self.intercept.shared(),
             }));
         }
-        let worker = self.fetch_worker.as_ref().unwrap();
+        let patterns = self
+            .intercept
+            .fetch_patterns_json()
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let sender = self.fetch_worker.as_ref().unwrap().sender.clone();
+        if let Err(error) = self
+            .enable_fetch_session(&current, &patterns, &sender)
+            .await
+        {
+            self.intercept.enabled = false;
+            return Err(error);
+        }
+        for session in &sessions[1..] {
+            if self
+                .enable_fetch_session(session, &patterns, &sender)
+                .await
+                .is_err()
+            {
+                self.disable_fetch_session(session).await;
+            }
+        }
+        self.intercept.enabled = true;
+        Ok(())
+    }
+
+    async fn enable_fetch_session(
+        &mut self,
+        session: &CdpSession,
+        patterns: &[Value],
+        sender: &tokio::sync::mpsc::Sender<RequestPause>,
+    ) -> Result<(), EngineError> {
+        let session_id = session.session_id().to_string();
         if !self.fetch_sessions.contains_key(&session_id) {
-            session
-                .transport()
-                .install_request_route(
-                    &session_id,
-                    worker.sender.clone(),
-                    self.fetch_dropped.clone(),
-                )
-                .map_err(|error| error.to_string())?;
+            session.transport().install_request_route(
+                &session_id,
+                sender.clone(),
+                self.fetch_dropped.clone(),
+            )?;
         }
         if let Err(error) = session
             .transport()
-            .set_request_interception(
-                &session_id,
-                Some(patterns.as_array().cloned().unwrap_or_default()),
-            )
+            .set_request_interception(&session_id, Some(patterns.to_vec()))
             .await
         {
             session.transport().remove_request_route(&session_id);
             self.fetch_sessions.remove(&session_id);
-            self.intercept.enabled = false;
-            return Err(error.to_string());
+            return Err(error.into());
         }
-        self.intercept.enabled = true;
-        self.fetch_sessions.insert(session_id, session);
+        self.fetch_sessions.insert(session_id, session.clone());
         Ok(())
     }
 
@@ -131,6 +173,31 @@ impl FetchContext {
 
 type SettleRequest = tokio::sync::oneshot::Sender<()>;
 
+pub(super) struct FetchSettler(
+    Option<(
+        tokio::sync::mpsc::UnboundedSender<SettleRequest>,
+        FetchContext,
+    )>,
+);
+
+impl FetchSettler {
+    pub(super) async fn settle(&self) -> bool {
+        let Some((control, context)) = &self.0 else {
+            return true;
+        };
+        let (ack, settled) = tokio::sync::oneshot::channel();
+        let confirmed = control.send(ack).is_ok()
+            && matches!(
+                tokio::time::timeout(WORKER_SETTLE, settled).await,
+                Ok(Ok(()))
+            );
+        if !confirmed {
+            context.count_failure();
+        }
+        confirmed
+    }
+}
+
 pub(super) struct FetchWorker {
     pub(super) sender: tokio::sync::mpsc::Sender<RequestPause>,
     control: tokio::sync::mpsc::UnboundedSender<SettleRequest>,
@@ -156,17 +223,8 @@ impl FetchWorker {
         }
     }
 
-    pub(super) async fn settle(&self) -> bool {
-        let (ack, settled) = tokio::sync::oneshot::channel();
-        let confirmed = self.control.send(ack).is_ok()
-            && matches!(
-                tokio::time::timeout(WORKER_SETTLE, settled).await,
-                Ok(Ok(()))
-            );
-        if !confirmed {
-            self.context.count_failure();
-        }
-        confirmed
+    pub(super) fn settler(&self) -> FetchSettler {
+        FetchSettler(Some((self.control.clone(), self.context.clone())))
     }
 
     pub(super) async fn stop(self) {

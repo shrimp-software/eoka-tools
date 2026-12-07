@@ -13,10 +13,11 @@ fn step(action: AgentAction) -> AgentStepArgs {
 }
 
 async fn browser() -> Browser {
-    Browser::launch_with_config(StealthConfig {
-        headless: true,
-        geo_align: false,
-        ..Default::default()
+    Browser::launch_with_config({
+        let mut c = StealthConfig::default();
+        c.headless = true;
+        c.geo_align = false;
+        c
     })
     .await
     .unwrap()
@@ -30,7 +31,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
     page.eval("document.body.innerHTML='<h1>Reports</h1><button id=go>Generate report</button><label>Name<input id=name></label><p role=status id=status>Ready</p>';window.hits=0;document.querySelector('#go').onclick=()=>{window.hits++;document.querySelector('#status').textContent='Generated'}").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -170,7 +171,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -293,7 +294,7 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     page.eval("document.body.innerHTML='<button id=go disabled>Go</button>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -376,7 +377,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let wanted = [
         "Top action",
         "Accept cookies",
@@ -533,7 +534,7 @@ async fn shadow_controls_are_observed_and_clicked_by_reference() {
     page.eval("window.hits=0;const host=document.createElement('div');document.body.append(host);host.attachShadow({mode:'open'}).innerHTML='<button>Shadow go</button>';host.addEventListener('click',()=>window.hits++);const closed=document.createElement('div');document.body.append(closed);closed.attachShadow({mode:'closed'}).innerHTML='<button>Closed go</button>'").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -613,7 +614,7 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
     let page = browser.new_page(&format!("{origin}/")).await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await

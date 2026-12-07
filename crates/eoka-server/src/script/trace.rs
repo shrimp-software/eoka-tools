@@ -1,10 +1,13 @@
 use std::collections::VecDeque;
 
 use eoka::{Action, ActionOptions};
-use eoka_protocol::{ScriptStep, ScriptStepKind, ScriptTrace, ScriptTraceStep, SCRIPT_MAX_STEPS};
+use eoka_protocol::{
+    rebind_script_frame, script_frame_ids, FrameSummary, ScriptFrame, ScriptStep, ScriptStepKind,
+    ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
+};
 use serde_json::{json, Value};
 
-use super::locator::{self, Replayable};
+use super::locator::Replayable;
 
 #[derive(Debug, Clone)]
 pub struct Origin {
@@ -86,14 +89,7 @@ fn flag_unstable(value: &Value, reasons: &mut Vec<String>) {
                     map["query"]["id"]
                 )),
                 Some("node") => reasons.push("a DOM node id cannot be replayed".into()),
-                Some(_) => {
-                    if map.get("frame_id").is_some_and(|frame| !frame.is_null()) {
-                        reasons.push(format!(
-                            "{} names a frame id, which changes between page loads",
-                            locator::describe_value(value)
-                        ));
-                    }
-                }
+                Some(_) => {}
                 None => map
                     .values()
                     .for_each(|child| flag_unstable(child, reasons)),
@@ -102,6 +98,58 @@ fn flag_unstable(value: &Value, reasons: &mut Vec<String>) {
         Value::Array(items) => items.iter().for_each(|item| flag_unstable(item, reasons)),
         _ => {}
     }
+}
+
+pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>) -> bool {
+    let mut ids = Vec::new();
+    script_frame_ids(&serde_json::to_value(action).unwrap_or_default(), &mut ids);
+    script_frame_ids(&options_value(options), &mut ids);
+    if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
+        ids.extend(target.locator.frame_id.clone());
+    }
+    !ids.is_empty()
+}
+
+fn address(
+    action: &mut Value,
+    options: &mut Value,
+    frames: &[FrameSummary],
+    reasons: &mut Vec<String>,
+) -> Option<ScriptFrame> {
+    let mut ids = Vec::new();
+    script_frame_ids(action, &mut ids);
+    script_frame_ids(options, &mut ids);
+    if let Some(top) = frames.first() {
+        if ids.contains(&top.id) {
+            rebind_script_frame(action, &top.id, None);
+            rebind_script_frame(options, &top.id, None);
+            ids.retain(|id| *id != top.id);
+        }
+    }
+    let id = match ids.as_slice() {
+        [] => return None,
+        [id] => id,
+        many => {
+            reasons.push(format!(
+                "the step acts in {} different iframes, and a saved step addresses one",
+                many.len()
+            ));
+            return None;
+        }
+    };
+    let Some(frame) = ScriptFrame::of(id, frames) else {
+        reasons.push(match frames.iter().find(|frame| frame.id == *id) {
+            Some(frame) => format!(
+                "its iframe ({}) has neither a stable URL nor a name to find it by",
+                frame.url.chars().take(100).collect::<String>()
+            ),
+            None => format!("frame {id} was not on the page when the step ran"),
+        });
+        return None;
+    };
+    rebind_script_frame(action, id, Some(SCRIPT_FRAME_MARKER));
+    rebind_script_frame(options, id, Some(SCRIPT_FRAME_MARKER));
+    Some(frame)
 }
 
 pub fn recordable(action: &Action) -> bool {
@@ -135,7 +183,13 @@ impl Recorder {
         cleared
     }
 
-    pub fn record(&mut self, origin: Option<&Origin>, action: &Action, options: &ActionOptions) {
+    pub fn record(
+        &mut self,
+        origin: Option<&Origin>,
+        action: &Action,
+        options: &ActionOptions,
+        frames: &[FrameSummary],
+    ) {
         if !recordable(action) {
             return;
         }
@@ -153,13 +207,18 @@ impl Recorder {
                     action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
                     reasons.extend(target.unstable.clone());
                 }
-                let options = options_value(options);
+                let mut options = options_value(options);
+                let frame = address(&mut action, &mut options, frames, &mut reasons);
                 flag_unstable(&action, &mut reasons);
                 flag_unstable(&options, &mut reasons);
                 return self.push(ScriptStep {
                     command,
                     page_url: self.url.clone(),
-                    kind: ScriptStepKind::Perform { action, options },
+                    kind: ScriptStepKind::Perform {
+                        action,
+                        options,
+                        frame,
+                    },
                     unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
                 });
             }

@@ -2,7 +2,7 @@ use crate::config::actions::{
     EmailAction, EmailExtractAction, EmailFilterAction, ImapConfigAction, ScrollDirection,
     WaitForEmailAction,
 };
-use crate::config::{Action, Config, Params};
+use crate::config::{Action, Config, Params, PerformAction};
 use crate::{Error, Result};
 use eoka::Page;
 use eoka_email::{
@@ -96,7 +96,13 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (request, optional) = super::operations::prepare(action)?;
+            let (mut request, optional) = super::operations::prepare(action)?;
+            if let Action::Perform(PerformAction {
+                frame: Some(frame), ..
+            }) = action
+            {
+                request = super::operations::framed(page, frame, request).await?;
+            }
             super::operations::run(page, ctx, request, optional).await?;
         }
         Action::Wait(a) => {
@@ -277,22 +283,24 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
         Some(EmailAction::OpenLink(_)) => {
             let link =
                 link.ok_or_else(|| Error::ActionFailed("no link extracted from email".into()))?;
-            info!("email link: {}", link);
+            info!("opening the link from the email");
             page.goto(&link).await?;
         }
         Some(EmailAction::Fill(fill)) => {
             let code =
                 code.ok_or_else(|| Error::ActionFailed("no code extracted from email".into()))?;
-            info!("email code: {}", code);
+            info!(
+                "filling the code from the email ({} chars)",
+                code.chars().count()
+            );
             page.fill(&fill.selector, &code).await?;
         }
         None => {
-            if let Some(link) = link {
-                info!("email link: {}", link);
-            }
-            if let Some(code) = code {
-                info!("email code: {}", code);
-            }
+            info!(
+                link = link.is_some(),
+                code = code.is_some(),
+                "email values extracted"
+            );
         }
     }
 

@@ -1,0 +1,9 @@
+# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.
+name: download
+params:
+  base:
+    required: true
+    description: Fixture origin and run prefix, such as http://127.0.0.1:PORT/RUN
+target:
+  url: ${base}/download
+actions: []

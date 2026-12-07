@@ -130,8 +130,6 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let result = agent
-                .lock()
-                .await
                 .observe(&browser, &page, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
@@ -143,8 +141,6 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let mut result = agent
-                .lock()
-                .await
                 .step(&browser, state, &page, &state.operations, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;

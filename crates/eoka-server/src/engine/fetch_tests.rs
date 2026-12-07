@@ -254,7 +254,7 @@ async fn settling_the_worker_resolves_and_logs_every_pause_already_delivered() {
     state.add_rule("*/accepted".into(), None, None, 200);
     peer.events.send("second".into()).await.unwrap();
     assert_eq!(peer.next().await["params"]["requestId"], "second");
-    assert!(worker.settle().await);
+    assert!(worker.settler().settle().await);
     let logs = state.log();
     assert_eq!(
         logs.len(),

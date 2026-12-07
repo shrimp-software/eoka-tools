@@ -67,11 +67,10 @@ impl SavedCookie {
     }
 }
 
-pub async fn capture_state(page: &Page) -> Result<SavedState, String> {
+pub async fn capture_state(page: &Page) -> eoka::Result<SavedState> {
     let cookies: Vec<SavedCookie> = page
         .cookies()
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
         .into_iter()
         .map(SavedCookie::from)
         .collect();
@@ -79,29 +78,13 @@ pub async fn capture_state(page: &Page) -> Result<SavedState, String> {
     const LOCAL_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(localStorage)) } catch(e) { return {} } })()";
     const SESSION_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(sessionStorage)) } catch(e) { return {} } })()";
 
-    let local_storage: HashMap<String, String> = page
-        .eval(LOCAL_STORAGE)
-        .no_await()
-        .await
-        .map_err(|e| e.to_string())?;
+    let local_storage: HashMap<String, String> = page.eval(LOCAL_STORAGE).no_await().await?;
 
-    let session_storage: HashMap<String, String> = page
-        .eval(SESSION_STORAGE)
-        .no_await()
-        .await
-        .map_err(|e| e.to_string())?;
+    let session_storage: HashMap<String, String> = page.eval(SESSION_STORAGE).no_await().await?;
 
-    let url: String = page
-        .eval("location.href")
-        .no_await()
-        .await
-        .map_err(|e| e.to_string())?;
+    let url: String = page.eval("location.href").no_await().await?;
 
-    let user_agent: String = page
-        .eval("navigator.userAgent")
-        .no_await()
-        .await
-        .map_err(|e| e.to_string())?;
+    let user_agent: String = page.eval("navigator.userAgent").no_await().await?;
 
     let saved_at = {
         let d = std::time::SystemTime::now()
@@ -120,10 +103,7 @@ pub async fn capture_state(page: &Page) -> Result<SavedState, String> {
     })
 }
 
-pub async fn restore_state(
-    page: &Page,
-    state: &SavedState,
-) -> Result<StorageRestoreReport, String> {
+pub async fn restore_state(page: &Page, state: &SavedState) -> eoka::Result<StorageRestoreReport> {
     restore_cookies(page, state).await?;
     crate::saved_state::restore_storage(
         page,
@@ -132,48 +112,46 @@ pub async fn restore_state(
         &state.session_storage,
     )
     .await
-    .map_err(|e| e.to_string())
 }
 
-pub async fn restore_cookies(page: &Page, state: &SavedState) -> Result<(), String> {
+pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()> {
     crate::saved_state::clear_covered_cookies(
         page,
         &state.url,
         state.cookies.iter().map(|c| c.domain.as_str()),
     )
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
     let set_cookies: Vec<eoka::SessionCookie> = state
         .cookies
         .iter()
         .map(|c| c.to_session_cookie())
         .collect();
     if !set_cookies.is_empty() {
-        page.set_cookies_bulk(set_cookies)
-            .await
-            .map_err(|e| e.to_string())?;
+        page.set_cookies_bulk(set_cookies).await?;
     }
     Ok(())
 }
 
-pub async fn clone_state_from_source(source: &str) -> Result<SavedState, String> {
+pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::EngineError> {
+    use super::Coded;
     use eoka_protocol::launch_spec::resolve_cdp_spec;
+    use eoka_protocol::DetailCode;
 
-    let ws_url = resolve_cdp_spec(source)?;
-    let browser = eoka::Browser::connect(&ws_url)
-        .await
-        .map_err(|e| format!("connect: {}", e))?;
+    let ws_url = resolve_cdp_spec(source).coded(DetailCode::InvalidInput)?;
+    let browser = eoka::Browser::connect(&ws_url).await?;
 
-    let tabs = browser.tabs().await.map_err(|e| e.to_string())?;
+    let tabs = browser.tabs().await?;
     let target = tabs
         .iter()
         .find(|t| !t.url.starts_with("devtools://") && !t.url.starts_with("chrome-extension://"))
-        .ok_or_else(|| "No user-page tab found in the running Chrome".to_string())?;
+        .ok_or_else(|| {
+            super::EngineError::coded(
+                DetailCode::NoActiveTab,
+                "No user-page tab found in the running Chrome",
+            )
+        })?;
 
-    let page = browser
-        .attach_page(&target.id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let page = browser.attach_page(&target.id).await?;
 
     let state = capture_state(&page).await?;
     if let Err(e) = browser.disconnect().await {
@@ -187,13 +165,11 @@ pub async fn clone_state_from_source(source: &str) -> Result<SavedState, String>
 
 const CONSOLE_CAPTURE_JS: &str = include_str!("js/console_capture.js");
 
-pub async fn ensure_console_capture(tab: &Tab) -> Result<(), String> {
+pub async fn ensure_console_capture(tab: &Tab) -> eoka::Result<()> {
     if tab.console_injected() {
         return Ok(());
     }
-    super::target::add_init_script(&tab.page, CONSOLE_CAPTURE_JS)
-        .await
-        .map_err(|e| e.to_string())?;
+    super::target::add_init_script(&tab.page, CONSOLE_CAPTURE_JS).await?;
     let _: String = tab
         .page
         .eval(CONSOLE_CAPTURE_JS)

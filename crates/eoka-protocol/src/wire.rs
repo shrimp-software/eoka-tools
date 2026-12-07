@@ -1,9 +1,7 @@
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::sidecar::{
-    core_error_code, ErrorCode, ErrorData, ServerError, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-};
+use crate::sidecar::{ErrorCode, ErrorData, ServerError, MAX_MESSAGE_BYTES, PROTOCOL_VERSION};
 use crate::{ErrorDetail, Request, Response};
 
 pub const HELLO: &str = "server.hello";
@@ -141,12 +139,9 @@ pub fn reply_frame(id: &Value, response: &Response) -> Value {
         return json!({"id": id, "result": response.data.clone().unwrap_or(Value::Null)});
     }
     let detail = response.error_detail.clone();
-    let code = detail
-        .as_ref()
-        .and_then(|detail| {
-            core_error_code(&detail.code).or_else(|| ErrorCode::for_blocker_detail(&detail.code))
-        })
-        .unwrap_or(ErrorCode::Operation);
+    let code = detail.as_ref().map_or(ErrorCode::Operation, |detail| {
+        ErrorCode::for_detail(&detail.code)
+    });
     let message = response
         .error
         .clone()
@@ -175,15 +170,9 @@ pub fn response(reply: Value) -> Response {
             "Session reply has neither result nor error",
         ));
     };
+    let detail = error.detail();
     let data = error.data.map(|data| *data).unwrap_or_default();
-    let code = serde_json::to_value(error.code)
-        .ok()
-        .and_then(|code| code.as_str().map(str::to_owned))
-        .unwrap_or_else(|| "operation".to_owned());
-    let mut response = Response::err_detail(
-        data.detail
-            .unwrap_or_else(|| ErrorDetail::new(code, error.message.clone())),
-    );
+    let mut response = Response::err_detail(detail);
     response.error = Some(error.message);
     response.data = data.result;
     response

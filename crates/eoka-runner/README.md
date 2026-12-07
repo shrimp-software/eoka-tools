@@ -127,7 +127,7 @@ their target into view), and `fill`/`type` have no `human` (use
 ## Action Types
 
 ### Durable actions
-- `perform: { operation_id?, action, options? }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md); without `operation_id` each run generates a fresh one
+- `perform: { operation_id?, frame?, action, options? }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md); without `operation_id` each run generates a fresh one. `frame: { url?, name?, index? }` addresses an iframe: the runner waits up to the step's `timeout_ms` for the first frame whose URL without query or fragment equals `url` and whose name equals `name` (`index` picks a later match, counted from 0 in page order), and locators with `frame_id: '@frame'` run in it. `eoka script save` writes this for steps taken inside an iframe.
 
 ### Navigation
 - `goto: { url }` — Navigate to URL

@@ -844,12 +844,53 @@ fn perform_without_an_operation_id_gets_a_fresh_one_each_run() {
         "name: t\ntarget:\n  url: https://example.com\nactions:\n  - perform:\n      action: { kind: fill, target: { query: { kind: label, text: Email } }, value: a }\n",
     )
     .unwrap();
-    let Action::Perform(request) = &config.actions[0] else {
+    let Action::Perform(perform) = &config.actions[0] else {
         panic!("perform was not parsed");
     };
-    assert!(request.operation_id.is_empty());
+    assert!(perform.request.operation_id.is_empty());
+    assert!(perform.frame.is_none());
     let (first, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
     let (second, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
     assert!(uuid::Uuid::parse_str(&first.operation_id).is_ok());
     assert_ne!(first.operation_id, second.operation_id);
+}
+
+#[test]
+fn a_perform_step_can_address_an_iframe() {
+    let config = Config::parse(
+        "name: t\ntarget:\n  url: https://example.com\nactions:\n  - perform:\n      frame: { url: https://pay.test/card, index: 1 }\n      action: { kind: fill, target: { query: { kind: label, text: Card }, frame_id: '@frame' }, value: a }\n      options: { expect: { kind: value, target: { query: { kind: label, text: Card }, frame_id: '@frame' }, value: a } }\n",
+    )
+    .unwrap();
+    let Action::Perform(perform) = &config.actions[0] else {
+        panic!("perform was not parsed");
+    };
+    let frame = perform.frame.as_ref().unwrap();
+    assert_eq!(frame.url.as_deref(), Some("https://pay.test/card"));
+    assert_eq!(frame.index, Some(1));
+    let bound = eoka_protocol::bind_script_frame(perform.request.clone(), "F7").unwrap();
+    let bound = serde_json::to_value(bound).unwrap();
+    assert_eq!(bound["action"]["target"]["frame_id"], "F7");
+    assert_eq!(bound["options"]["expect"]["target"]["frame_id"], "F7");
+
+    for (step, expected) in [
+        (
+            "frame: { url: https://pay.test/card }\n      action: { kind: click, target: { query: { kind: css, selector: a } } }",
+            "no locator names frame_id",
+        ),
+        (
+            "action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } }",
+            "no frame address",
+        ),
+        (
+            "frame: { url: https://pay.test/card, selector: iframe }\n      action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } }",
+            "selector",
+        ),
+    ] {
+        let error = Config::parse(&format!(
+            "name: t\ntarget:\n  url: https://example.com\nactions:\n  - perform:\n      {step}\n"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains(expected), "{step}: {error}");
+    }
 }

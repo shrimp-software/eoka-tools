@@ -84,7 +84,10 @@ never start a replacement action merely because the sidecar connection ended.
 
 Runner YAML accepts `perform` with the same request shape; without
 `operation_id` each run generates a fresh one, which is how `eoka script save`
-writes its steps. Existing click,
+writes its steps. A `perform` step may add `frame: { url?, name?, index? }`: the
+runner waits up to the step's `timeout_ms` for the first iframe whose URL without
+query or fragment and whose name match (`index` picks a later match) and runs
+every locator that names `frame_id: '@frame'` in it. Existing click,
 fill, type, select, key and navigation steps use the operation manager; click,
 type and key steps require `expect`. Optional `operation_id` and `timeout_ms`
 fields apply to action steps. Generated IDs are logged. `try_click_any` assigns

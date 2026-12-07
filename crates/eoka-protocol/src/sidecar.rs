@@ -150,7 +150,7 @@ impl Response {
     pub fn err(id: impl Into<Value>, error: ServerError) -> Self {
         Self::Failure {
             id: response_id(id.into()),
-            error,
+            error: error.explained(),
         }
     }
 }
@@ -196,32 +196,27 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     pub fn blocker_detail_code(self) -> Option<&'static str> {
-        detail_code_in(BLOCKER_ERROR_DETAIL_CODES, self)
+        BLOCKER_ERROR_CODES
+            .contains(&self)
+            .then(|| self.detail_code().as_str())
     }
 
     pub fn for_blocker_detail(detail_code: &str) -> Option<Self> {
-        error_code_in(BLOCKER_ERROR_DETAIL_CODES, detail_code)
+        own_code(BLOCKER_ERROR_CODES, detail_code)
     }
 }
 
-fn detail_code_in(table: &[(ErrorCode, &'static str)], code: ErrorCode) -> Option<&'static str> {
-    table
+fn own_code(codes: &[ErrorCode], detail_code: &str) -> Option<ErrorCode> {
+    codes
         .iter()
-        .find(|(candidate, _)| *candidate == code)
-        .map(|(_, detail)| *detail)
+        .copied()
+        .find(|code| code.detail_code().as_str() == detail_code)
 }
 
-fn error_code_in(table: &[(ErrorCode, &str)], detail_code: &str) -> Option<ErrorCode> {
-    table
-        .iter()
-        .find(|(_, candidate)| *candidate == detail_code)
-        .map(|(code, _)| *code)
-}
-
-const BLOCKER_ERROR_DETAIL_CODES: &[(ErrorCode, &str)] = &[
-    (ErrorCode::DialogOpen, "dialog_open"),
-    (ErrorCode::NavigationPending, "navigation_pending"),
-    (ErrorCode::PageUnresponsive, "page_unresponsive"),
+const BLOCKER_ERROR_CODES: &[ErrorCode] = &[
+    ErrorCode::DialogOpen,
+    ErrorCode::NavigationPending,
+    ErrorCode::PageUnresponsive,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -275,6 +270,41 @@ pub struct ErrorData {
     pub result: Option<Value>,
 }
 
+const EVIDENCE_KEYS: &[&str] = &[
+    "operation_id",
+    "receipt",
+    "cdp",
+    "source",
+    "recordingId",
+    "recording",
+    "path",
+    "partialPath",
+    "blocker",
+];
+
+impl ErrorData {
+    pub fn evidence(&self) -> Option<Value> {
+        let mut value = serde_json::to_value(self).ok()?;
+        let fields = value.as_object_mut()?;
+        fields.retain(|key, _| EVIDENCE_KEYS.contains(&key.as_str()));
+        fields
+            .keys()
+            .any(|key| key != "operation_id")
+            .then_some(value)
+    }
+
+    pub fn from_evidence(value: &Value) -> Option<Self> {
+        let fields = value.as_object()?;
+        let evidence = fields
+            .keys()
+            .all(|key| EVIDENCE_KEYS.contains(&key.as_str()))
+            && fields.keys().any(|key| key != "operation_id");
+        evidence
+            .then(|| serde_json::from_value(value.clone()).ok())
+            .flatten()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ServerError {
     pub code: ErrorCode,
@@ -296,10 +326,29 @@ impl ServerError {
         self
     }
     pub fn from_detail(detail: crate::ErrorDetail) -> Self {
-        Self::new(ErrorCode::Operation, detail.message.clone()).with_data(ErrorData {
-            detail: Some(detail),
-            ..Default::default()
-        })
+        Self::new(ErrorCode::for_detail(&detail.code), detail.message.clone()).with_data(
+            ErrorData {
+                detail: Some(detail),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn coded(code: crate::DetailCode, message: impl Into<String>) -> Self {
+        Self::from_detail(crate::ErrorDetail::coded(code, message))
+    }
+    pub fn detail(&self) -> crate::ErrorDetail {
+        self.data
+            .as_ref()
+            .and_then(|data| data.detail.clone())
+            .unwrap_or_else(|| {
+                crate::ErrorDetail::new(self.code.detail_code(), self.message.clone())
+            })
+            .explained()
+    }
+    pub fn explained(mut self) -> Self {
+        let detail = self.detail();
+        self.data.get_or_insert_with(Default::default).detail = Some(detail);
+        self
     }
     pub fn invalid_params(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InvalidParams, message)
@@ -337,21 +386,23 @@ impl std::fmt::Display for ServerError {
 }
 impl std::error::Error for ServerError {}
 
-const CORE_ERROR_DETAIL_CODES: &[(ErrorCode, &str)] = &[
-    (ErrorCode::ElementNotFound, "element_not_found"),
-    (ErrorCode::ElementNotVisible, "element_not_visible"),
-    (ErrorCode::Timeout, "timeout"),
-    (ErrorCode::RetryExhausted, "retry_exhausted"),
-    (ErrorCode::Cdp, "cdp_error"),
-    (ErrorCode::MessageTooLarge, "message_too_large"),
+const CORE_ERROR_CODES: &[ErrorCode] = &[
+    ErrorCode::ElementNotFound,
+    ErrorCode::ElementNotVisible,
+    ErrorCode::Timeout,
+    ErrorCode::RetryExhausted,
+    ErrorCode::Cdp,
+    ErrorCode::MessageTooLarge,
 ];
 
 pub fn core_error_detail_code(code: ErrorCode) -> Option<&'static str> {
-    detail_code_in(CORE_ERROR_DETAIL_CODES, code)
+    CORE_ERROR_CODES
+        .contains(&code)
+        .then(|| code.detail_code().as_str())
 }
 
 pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
-    error_code_in(CORE_ERROR_DETAIL_CODES, detail_code)
+    own_code(CORE_ERROR_CODES, detail_code)
 }
 
 impl From<eoka::Error> for ServerError {
@@ -359,53 +410,38 @@ impl From<eoka::Error> for ServerError {
         let message = error.to_string();
         if let eoka::Detail::Action { receipt, cause } = error.detail() {
             return Self::new(ErrorCode::Action, message).with_data(ErrorData {
-                detail: Some(crate::ErrorDetail::new(error.code(), cause.to_string())),
+                detail: Some(crate::ErrorDetail::new(error.code(), cause.to_string()).explained()),
                 receipt: Some(eoka::ActionReceipt::clone(receipt)),
                 source: Some(Box::new(Self::from(eoka::Error::clone(cause)))),
                 ..Default::default()
             });
         }
-        if let Some((method, code)) = error.cdp_context() {
-            return Self::new(ErrorCode::Cdp, message).with_data(ErrorData {
-                cdp: Some(CdpErrorDetail {
-                    method: method.map(str::to_owned),
-                    code,
-                    message: error.message().to_owned(),
-                }),
-                ..Default::default()
-            });
-        }
-        match error.code() {
-            eoka::ErrorCode::ElementNotFound => Self::new(ErrorCode::ElementNotFound, message),
-            eoka::ErrorCode::ElementNotVisible => Self::new(ErrorCode::ElementNotVisible, message),
-            eoka::ErrorCode::ResultTooLarge
-                if matches!(error.detail(), eoka::Detail::TooLarge { .. }) =>
-            {
-                Self::new(ErrorCode::MessageTooLarge, message)
-            }
-            eoka::ErrorCode::RetryExhausted => Self::new(ErrorCode::RetryExhausted, message),
-            eoka::ErrorCode::Timeout => Self::new(ErrorCode::Timeout, message),
-            eoka::ErrorCode::InvalidArgument => Self::new(ErrorCode::InvalidParams, message),
-            eoka::ErrorCode::LaunchFailed
-            | eoka::ErrorCode::NavigationFailed
-            | eoka::ErrorCode::InputState
-            | eoka::ErrorCode::DecodeFailed
-            | eoka::ErrorCode::Transport
-            | eoka::ErrorCode::Io
-            | eoka::ErrorCode::Serialization
-            | eoka::ErrorCode::Patching
-            | eoka::ErrorCode::InvalidUrl
-            | eoka::ErrorCode::ChromeNotFound
-            | eoka::ErrorCode::ValueMismatch => Self::internal(message),
-            _ => Self::new(ErrorCode::Cdp, message.clone()).with_data(ErrorData {
-                cdp: Some(CdpErrorDetail {
+        let detail = crate::ErrorDetail::new(error.code(), message.clone()).explained();
+        let cdp = |method: Option<&str>, code: Option<i64>| CdpErrorDetail {
+            method: method.map(str::to_owned),
+            code,
+            message: error.message().to_owned(),
+        };
+        let (code, cdp) = match (
+            error.cdp_context(),
+            crate::DetailCode::parse(error.code().as_str()),
+        ) {
+            (Some((method, code)), _) => (ErrorCode::Cdp, Some(cdp(method, code))),
+            (None, Some(known)) => (known.wire(), None),
+            (None, None) => (
+                ErrorCode::Cdp,
+                Some(CdpErrorDetail {
                     method: None,
                     code: None,
-                    message,
+                    message: message.clone(),
                 }),
-                ..Default::default()
-            }),
-        }
+            ),
+        };
+        Self::new(code, message).with_data(ErrorData {
+            detail: Some(detail),
+            cdp,
+            ..Default::default()
+        })
     }
 }
 

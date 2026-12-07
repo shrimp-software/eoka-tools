@@ -1,0 +1,102 @@
+{
+  "pricing": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 0.106,
+    "median_driven_s": 0.122,
+    "median_total_s": 0.445,
+    "steps": 2
+  },
+  "form": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 0.237,
+    "median_driven_s": 0.237,
+    "median_total_s": 0.55,
+    "steps": 5
+  },
+  "tabs": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 0,
+    "handed_back": 0,
+    "median_script_s": 0.127,
+    "median_driven_s": 0.184,
+    "median_total_s": 0.507,
+    "steps": 2
+  },
+  "download": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 0,
+    "handed_back": 0,
+    "median_script_s": 0.046,
+    "median_driven_s": 0.125,
+    "median_total_s": 0.468,
+    "steps": 1
+  },
+  "dynamic": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 1.381,
+    "median_driven_s": 1.382,
+    "median_total_s": 1.734,
+    "steps": 3
+  },
+  "pagination": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 0.161,
+    "median_driven_s": 0.172,
+    "median_total_s": 0.5,
+    "steps": 3
+  },
+  "dialog": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 0,
+    "handed_back": 5,
+    "median_script_s": 0.556,
+    "median_driven_s": 0.591,
+    "median_total_s": 0.944,
+    "steps": 3
+  },
+  "silent": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 0.108,
+    "median_driven_s": 0.123,
+    "median_total_s": 0.444,
+    "steps": 2
+  },
+  "login": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 5,
+    "handed_back": 0,
+    "median_script_s": 0.189,
+    "median_driven_s": 0.2,
+    "median_total_s": 0.526,
+    "steps": 4
+  },
+  "leave": {
+    "runs": 5,
+    "passed": 5,
+    "pure_replays": 0,
+    "handed_back": 5,
+    "median_script_s": 0.534,
+    "median_driven_s": 0.59,
+    "median_total_s": 0.913,
+    "steps": 3
+  }
+}

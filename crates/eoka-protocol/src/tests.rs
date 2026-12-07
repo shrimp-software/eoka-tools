@@ -469,3 +469,124 @@ fn network_rows_keep_their_compact_or_full_shape() {
         decode_result_for_cmd("network_show", &json!({"meta": meta, "entry": entry})).unwrap();
     }
 }
+
+fn summary(id: &str, url: &str, name: Option<&str>) -> FrameSummary {
+    FrameSummary {
+        id: id.into(),
+        url: url.into(),
+        name: name.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_frame_url_keeps_scheme_host_and_path_only() {
+    assert_eq!(
+        frame_url("https://pay.test:8443/card?session=1#top").as_deref(),
+        Some("https://pay.test:8443/card")
+    );
+    assert_eq!(frame_url("about:srcdoc").as_deref(), Some("about:srcdoc"));
+    for unstable in [
+        "about:blank",
+        "blob:https://a.test/0f1e",
+        "data:text/html,x",
+        "",
+    ] {
+        assert_eq!(frame_url(unstable), None, "{unstable}");
+    }
+}
+
+#[test]
+fn a_frame_address_is_as_short_as_the_page_allows_and_finds_the_same_frame_again() {
+    let recorded = [
+        summary("T", "https://shop.test/", None),
+        summary("A", "https://auth.test/login?state=1", Some("auth")),
+        summary("B", "https://pay.test/card?k=1", Some("card")),
+        summary("C", "https://pay.test/card?k=2", Some("cvc")),
+        summary("D", "https://ads.test/x", Some("ad")),
+        summary("E", "https://ads.test/x", Some("ad")),
+        summary("F", "about:blank", Some("widget")),
+        summary("G", "about:blank", None),
+    ];
+    let address = |id| ScriptFrame::of(id, &recorded);
+    let only_url = |url: &str| ScriptFrame {
+        url: Some(url.into()),
+        name: None,
+        index: None,
+    };
+    assert_eq!(address("A"), Some(only_url("https://auth.test/login")));
+    assert_eq!(
+        address("C"),
+        Some(ScriptFrame {
+            name: Some("cvc".into()),
+            ..only_url("https://pay.test/card")
+        })
+    );
+    assert_eq!(
+        address("E"),
+        Some(ScriptFrame {
+            index: Some(1),
+            ..only_url("https://ads.test/x")
+        })
+    );
+    assert_eq!(
+        address("F"),
+        Some(ScriptFrame {
+            url: None,
+            name: Some("widget".into()),
+            index: None,
+        })
+    );
+    assert_eq!(address("G"), None);
+    assert_eq!(address("T"), None);
+    assert_eq!(address("missing"), None);
+
+    let later: Vec<FrameSummary> = recorded
+        .iter()
+        .map(|frame| FrameSummary {
+            id: format!("{}2", frame.id),
+            url: frame.url.replace("k=", "k=9"),
+            ..frame.clone()
+        })
+        .collect();
+    for id in ["A", "B", "C", "D", "E", "F"] {
+        let found = address(id)
+            .unwrap()
+            .find(&later)
+            .map(|frame| frame.id.clone());
+        assert_eq!(found, Some(format!("{id}2")), "{id}");
+    }
+    assert_eq!(only_url("https://shop.test/").find(&later), None);
+    assert_eq!(
+        ScriptFrame {
+            url: None,
+            name: None,
+            index: Some(0)
+        }
+        .find(&later),
+        None
+    );
+    assert_eq!(
+        ScriptFrame {
+            index: Some(5),
+            ..only_url("https://ads.test/x")
+        }
+        .find(&later),
+        None
+    );
+}
+
+#[test]
+fn the_frame_marker_is_bound_only_in_locators() {
+    let mut value = serde_json::json!({
+        "action": {"kind": "fill", "value": "@frame", "target": {"query": {"kind": "css", "selector": "#a"}, "frame_id": "@frame"}},
+        "options": {"expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#b"}, "frame_id": "X"}}}
+    });
+    let mut ids = Vec::new();
+    script_frame_ids(&value, &mut ids);
+    assert_eq!(ids, ["@frame", "X"]);
+    rebind_script_frame(&mut value, SCRIPT_FRAME_MARKER, Some("F9"));
+    rebind_script_frame(&mut value, "X", None);
+    assert_eq!(value["action"]["target"]["frame_id"], "F9");
+    assert_eq!(value["action"]["value"], "@frame");
+    assert!(value["options"]["expect"]["target"]["frame_id"].is_null());
+}

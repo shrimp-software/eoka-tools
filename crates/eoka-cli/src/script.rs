@@ -66,11 +66,15 @@ fn trace_text(trace: &ScriptTrace) -> String {
     for entry in &trace.steps {
         let line = match &entry.step.kind {
             ScriptStepKind::Goto { url } => format!("goto {url}"),
-            ScriptStepKind::Perform { action, .. } => {
+            ScriptStepKind::Perform { action, frame, .. } => {
                 let (kind, detail) = eoka_server::script::summary(action);
-                match detail {
+                let line = match detail {
                     Some(detail) => format!("{kind} {detail}"),
                     None => kind,
+                };
+                match frame {
+                    Some(frame) => format!("{line} in {}", frame.describe()),
+                    None => line,
                 }
             }
         };
@@ -130,10 +134,14 @@ fn failure_text(data: &Value) -> String {
         .unwrap_or_default();
     let _ = writeln!(
         text,
-        "Step {} of {} failed: {} {target}",
+        "Step {} of {} failed: {} {target}{}",
         failed["index"],
         data["total"],
-        failed["action"].as_str().unwrap_or_default()
+        failed["action"].as_str().unwrap_or_default(),
+        failed["frame"]
+            .as_str()
+            .map(|frame| format!(" in {frame}"))
+            .unwrap_or_default()
     );
     if let Some(error) = failed["error"].as_object() {
         let _ = writeln!(

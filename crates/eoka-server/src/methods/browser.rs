@@ -33,17 +33,18 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
 
 pub(crate) fn stealth_config(params: LaunchParams) -> Result<StealthConfig, ServerError> {
     let proxy = resolve_proxy(params.proxy)?;
-    let mut config = StealthConfig {
-        headless: params.headless,
-        user_agent: params.user_agent,
-        timezone: params.timezone,
-        user_data_dir: params.user_data_dir,
-        chrome_path: params.executable_path,
-        runtime_dir: params.runtime_dir,
-        sandbox: params.sandbox,
-        geo_align: params.geo_align,
-        device_scale_factor: params.device_scale_factor.unwrap_or(1.0),
-        ..StealthConfig::default()
+    let mut config = {
+        let mut c = StealthConfig::default();
+        c.headless = params.headless;
+        c.user_agent = params.user_agent;
+        c.timezone = params.timezone;
+        c.user_data_dir = params.user_data_dir;
+        c.chrome_path = params.executable_path;
+        c.runtime_dir = params.runtime_dir;
+        c.sandbox = params.sandbox;
+        c.geo_align = params.geo_align;
+        c.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
+        c
     };
     if !params.extra_args.is_empty() {
         config.extra_args = params.extra_args;

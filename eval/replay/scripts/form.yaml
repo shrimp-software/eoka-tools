@@ -1,0 +1,59 @@
+# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.
+name: form
+params:
+  base:
+    required: true
+    description: Fixture origin and run prefix, such as http://127.0.0.1:PORT/RUN
+  name:
+    required: true
+    description: Text entered into role:textbox:Name
+  email:
+    required: true
+    description: Text entered into role:textbox:Email
+target:
+  url: ${base}/form
+actions:
+- perform:
+    action:
+      kind: fill
+      target:
+        query:
+          kind: role
+          name: Name
+          role: textbox
+      value: ${name}
+- perform:
+    action:
+      kind: fill
+      target:
+        query:
+          kind: role
+          name: Email
+          role: textbox
+      value: ${email}
+- perform:
+    action:
+      kind: select_option
+      target:
+        query:
+          kind: role
+          name: Role
+          role: combobox
+      value: analyst
+- perform:
+    action:
+      kind: click
+      target:
+        query:
+          kind: role
+          name: Send request
+          role: button
+    options:
+      expect:
+        kind: text
+        contains: true
+        target:
+          query:
+            kind: role
+            role: status
+        value: Request received

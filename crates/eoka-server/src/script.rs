@@ -13,7 +13,7 @@ use crate::engine::blockers::Remedies;
 pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
 pub use replay::{plan, replay, Driver, Plan, Planned, Sent};
 pub use save::{build as save, DEFAULT_NAME};
-pub use trace::{is_absolute, redacted, Origin, Recorder};
+pub use trace::{framed, is_absolute, redacted, Origin, Recorder};
 
 pub fn refused(code: &str, message: impl Into<String>) -> Response {
     Response::err_detail(ErrorDetail::new(code, message).retryable(false))

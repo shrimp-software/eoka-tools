@@ -53,6 +53,7 @@ fn login_controls() -> Vec<Control> {
     ]
     .into_iter()
     .map(|(backend, role, name)| Control {
+        frame: None,
         backend,
         role: role.into(),
         name: name.into(),
@@ -93,7 +94,9 @@ fn click(target: LocatorSpec) -> Action {
 
 fn perform(step: &ScriptStep) -> (&Value, &Value) {
     match &step.kind {
-        ScriptStepKind::Perform { action, options } => (action, options),
+        ScriptStepKind::Perform {
+            action, options, ..
+        } => (action, options),
         other => panic!("not a perform step: {other:?}"),
     }
 }
@@ -105,17 +108,20 @@ fn login_trace() -> Vec<ScriptStep> {
         Some(&Origin::new("open")),
         &navigate("https://shop.test/login"),
         &defaults,
+        &[],
     );
     recorder.landed("https://shop.test/login".into());
     recorder.record(
         Some(&through_view("fill", 11)),
         &fill(backend(11), "ada@example.com"),
         &defaults,
+        &[],
     );
     recorder.record(
         Some(&through_view("fill", 12)),
         &fill(backend(12), "hunter2-secret"),
         &defaults,
+        &[],
     );
     recorder.record(
         Some(&Origin::new("step")),
@@ -124,12 +130,13 @@ fn login_trace() -> Vec<ScriptStep> {
             text: "ada@example.com".into(),
             input_mode: InputMode::Sequential,
         },
-        &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})),
+        &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
     );
     recorder.record(
         Some(&through_view("click", 13)),
         &click(backend(13)),
         &expect(json!({"kind":"url","value":"/account","contains":true})),
+        &[],
     );
     recorder.record(
         Some(&Origin::new("select")),
@@ -138,6 +145,7 @@ fn login_trace() -> Vec<ScriptStep> {
             value: "pro".into(),
         },
         &defaults,
+        &[],
     );
     recorder.steps()
 }
@@ -156,12 +164,14 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
         Some(&Origin::new("open")),
         &navigate("https://shop.test/login"),
         &ActionOptions::default(),
+        &[],
     );
-    recorder.record(None, &click(css("#save")), &saved_status());
+    recorder.record(None, &click(css("#save")), &saved_status(), &[]);
     recorder.record(
         Some(&Origin::new("back")),
         &Action::Back,
         &ActionOptions::default(),
+        &[],
     );
     recorder.record(
         None,
@@ -170,6 +180,7 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
             headers: [("authorization".into(), "secret".into())].into(),
         },
         &ActionOptions::default(),
+        &[],
     );
     let steps = recorder.steps();
     assert_eq!(steps.len(), 3);
@@ -217,6 +228,7 @@ fn view_targets_become_role_and_name_locators() {
         Some(&through_view("step", 12)),
         &click(backend(12)),
         &saved_status(),
+        &[],
     );
     let step = &recorder.steps()[0];
     assert_eq!(perform(step).0["target"]["query"]["name"], "Password");
@@ -241,27 +253,30 @@ fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
         None,
         &navigate("https://shop.test/login"),
         &ActionOptions::default(),
+        &[],
     );
     recorder.record(
         Some(&Origin::new("click").with_target(Some(nameless))),
         &click(backend(15)),
         &saved_status(),
+        &[],
     );
     recorder.record(
         Some(&Origin::new("perform")),
         &click(backend(40)),
         &saved_status(),
+        &[],
     );
     let mut framed = css("#pay");
     framed.frame_id = Some("F1".into());
-    recorder.record(None, &click(framed), &saved_status());
+    recorder.record(None, &click(framed), &saved_status(), &[]);
     let steps = recorder.steps();
     assert!(steps[2]
         .unstable
         .as_deref()
         .unwrap()
         .contains("backend node 40"));
-    assert!(steps[3].unstable.as_deref().unwrap().contains("frame id"));
+    assert!(steps[3].unstable.as_deref().unwrap().contains("frame F1"));
 
     let refused = save(&steps, &options("flow"), remedies()).unwrap_err();
     for step in ["step 2:", "step 3:", "step 4:", "--allow-unstable"] {
@@ -305,16 +320,18 @@ fn typed_values_become_params_and_passwords_are_never_written() {
         None,
         &navigate("https://shop.test/"),
         &ActionOptions::default(),
+        &[],
     );
     recorder.record(
         None,
         &fill(css("#q"), "secret words"),
         &ActionOptions::default(),
+        &[],
     );
     recorder.record(
         None,
         &click(css("#go")),
-        &expect(json!({"kind":"text","target":{"query":{"kind":"css","selector":"#echo"}},"value":"secret words"})),
+        &expect(json!({"kind":"text","target":{"query":{"kind":"css","selector":"#echo"}},"value":"secret words"})), &[],
     );
     let later = save(&recorder.steps(), &options("echo"), remedies()).unwrap();
     assert!(!later.yaml.contains("secret words"), "{}", later.yaml);
@@ -339,13 +356,16 @@ fn typed_values_become_params_and_passwords_are_never_written() {
 fn the_trace_redacts_typed_text() {
     let mut recorder = Recorder::default();
     for step in login_trace() {
-        let ScriptStepKind::Perform { action, options } = step.kind else {
+        let ScriptStepKind::Perform {
+            action, options, ..
+        } = step.kind
+        else {
             continue;
         };
         if action["kind"] == "fill" {
             let action: Action = serde_json::from_value(action).unwrap();
             let options: ActionOptions = serde_json::from_value(options).unwrap();
-            recorder.record(Some(&Origin::new("fill")), &action, &options);
+            recorder.record(Some(&Origin::new("fill")), &action, &options, &[]);
         }
     }
     let trace = serde_json::to_value(recorder.trace()).unwrap();
@@ -406,7 +426,7 @@ fn every_saved_script_plans_for_replay() {
     assert!(
         matches!(&planned.steps[0], Planned::Goto(open) if open.url == "https://shop.test/login")
     );
-    let Planned::Perform(fill) = &planned.steps[2] else {
+    let Planned::Perform(fill, None) = &planned.steps[2] else {
         panic!("not a perform step");
     };
     assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
@@ -609,9 +629,9 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
 #[test]
 fn a_relative_navigation_is_saved_as_the_url_it_reached() {
     let mut recorder = Recorder::default();
-    recorder.record(None, &navigate("/login"), &ActionOptions::default());
+    recorder.record(None, &navigate("/login"), &ActionOptions::default(), &[]);
     recorder.landed("https://shop.test/login".into());
-    recorder.record(None, &fill(css("#q"), "x"), &ActionOptions::default());
+    recorder.record(None, &fill(css("#q"), "x"), &ActionOptions::default(), &[]);
     recorder.landed("https://shop.test/login".into());
     let steps = recorder.steps();
     assert_eq!(
@@ -634,6 +654,7 @@ fn the_trace_is_bounded() {
             None,
             &navigate("https://a.test/"),
             &ActionOptions::default(),
+            &[],
         );
     }
     let trace = recorder.trace();
@@ -648,6 +669,7 @@ fn the_operation_manager_answers_script_queries_without_a_browser() {
         None,
         &navigate("https://a.test/"),
         &ActionOptions::default(),
+        &[],
     );
     let shown = answer(&recorder, "script_show", &Value::Null).unwrap();
     assert_eq!(shown.data.unwrap()["steps"][0]["url"], "https://a.test/");
@@ -662,4 +684,340 @@ fn the_operation_manager_answers_script_queries_without_a_browser() {
     let cleared = answer(&recorder, "script_clear", &Value::Null).unwrap();
     assert_eq!(cleared.data.unwrap()["cleared"], 1);
     assert!(answer(&recorder, "operation_get", &Value::Null).is_none());
+}
+
+fn frame(id: &str, url: &str, name: Option<&str>) -> eoka_protocol::FrameSummary {
+    eoka_protocol::FrameSummary {
+        id: id.into(),
+        url: url.into(),
+        name: name.map(str::to_owned),
+    }
+}
+
+fn checkout_frames(ids: [&str; 4]) -> Vec<eoka_protocol::FrameSummary> {
+    vec![
+        frame(ids[0], "https://shop.test/checkout", None),
+        frame(ids[1], "https://pay.test:8443/card?session=1#x", None),
+        frame(ids[2], "https://pay.test:8443/card?session=2", None),
+        frame(ids[3], "about:srcdoc", None),
+    ]
+}
+
+fn in_frame(mut locator: LocatorSpec, frame_id: &str) -> LocatorSpec {
+    locator.frame_id = Some(frame_id.into());
+    locator
+}
+
+fn framed_trace() -> Vec<ScriptStep> {
+    let frames = checkout_frames(["T", "F1", "F2", "F3"]);
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &navigate("https://shop.test/checkout"),
+        &ActionOptions::default(),
+        &[],
+    );
+    let mut options = expect(json!({"kind": "all", "conditions": [
+        {"kind": "value", "target": {"query": {"kind": "label", "text": "Card", "exact": false}, "frame_id": "F2"}, "value": "4242"},
+        {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#total"}}}
+    ]}));
+    options.timeout_ms = 150;
+    recorder.record(
+        Some(
+            &Origin::new("step").with_target(Some(Replayable::live(in_frame(label("Card"), "F2")))),
+        ),
+        &fill(in_frame(backend(7), "F2"), "4242"),
+        &options,
+        &frames,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#pay"), "T")),
+        &ActionOptions::default(),
+        &frames,
+    );
+    recorder.steps()
+}
+
+#[test]
+fn a_step_inside_an_iframe_records_the_frame_address_instead_of_its_id() {
+    let steps = framed_trace();
+    let ScriptStepKind::Perform {
+        action,
+        options,
+        frame,
+    } = &steps[1].kind
+    else {
+        panic!("not a perform step");
+    };
+    assert!(steps[1].unstable.is_none(), "{:?}", steps[1].unstable);
+    assert_eq!(
+        frame,
+        &Some(eoka_protocol::ScriptFrame {
+            url: Some("https://pay.test:8443/card".into()),
+            name: None,
+            index: Some(1),
+        })
+    );
+    assert_eq!(action["target"]["frame_id"], "@frame");
+    assert_eq!(action["target"]["query"]["kind"], "label");
+    let expectations = &options["expect"]["conditions"];
+    assert_eq!(expectations[0]["target"]["frame_id"], "@frame");
+    assert!(expectations[1]["target"]["frame_id"].is_null());
+    let (top, _) = perform(&steps[2]);
+    assert!(top["target"]["frame_id"].is_null());
+    assert!(steps[2].unstable.is_none());
+    assert!(!serde_json::to_string(&steps).unwrap().contains("F2"));
+}
+
+#[test]
+fn frames_without_an_address_stay_unstable() {
+    let frames = checkout_frames(["T", "F1", "F2", "F3"]);
+    let mut blank = frames.clone();
+    blank[3] = frame("F3", "about:blank", None);
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F3")),
+        &ActionOptions::default(),
+        &blank,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F1")),
+        &expect(json!({"kind": "visible", "target": {"query": {"kind": "css", "selector": "#b"}, "frame_id": "F3"}})),
+        &frames,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "GONE")),
+        &ActionOptions::default(),
+        &frames,
+    );
+    let steps = recorder.steps();
+    let reasons: Vec<&str> = steps
+        .iter()
+        .map(|step| step.unstable.as_deref().unwrap())
+        .collect();
+    assert!(
+        reasons[0].contains("neither a stable URL nor a name"),
+        "{}",
+        reasons[0]
+    );
+    assert!(reasons[1].contains("2 different iframes"), "{}", reasons[1]);
+    assert!(reasons[2].contains("frame GONE"), "{}", reasons[2]);
+    let mut named = blank;
+    named[3].name = Some("widget".into());
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F3")),
+        &ActionOptions::default(),
+        &named,
+    );
+    let ScriptStepKind::Perform { frame, .. } = &recorder.steps()[0].kind else {
+        panic!("not a perform step");
+    };
+    assert_eq!(
+        frame.as_ref().unwrap(),
+        &eoka_protocol::ScriptFrame {
+            url: None,
+            name: Some("widget".into()),
+            index: None,
+        }
+    );
+}
+
+#[test]
+fn a_framed_step_saves_its_address_and_plans_with_it() {
+    let saved = save(&framed_trace(), &options("pay"), remedies()).unwrap();
+    assert!(
+        saved
+            .yaml
+            .contains("- perform:\n    frame:\n      url: https://pay.test:8443/card\n      index: 1\n    action:"),
+        "{}",
+        saved.yaml
+    );
+    assert!(saved.yaml.contains("frame_id: '@frame'"), "{}", saved.yaml);
+    assert!(!saved.yaml.contains("F2"), "{}", saved.yaml);
+    let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
+    let Planned::Perform(_, Some(frame)) = &planned.steps[1] else {
+        panic!("the frame address was not planned");
+    };
+    assert_eq!(frame.index, Some(1));
+    assert_eq!(
+        planned.steps[1].summary(2).frame.as_deref(),
+        Some("iframe (url https://pay.test:8443/card, match 2)")
+    );
+    for (yaml, expected) in [
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { url: https://b.test/ }, action: { kind: click, target: { query: { kind: css, selector: a } } } }\n",
+            "no locator names frame_id",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "no frame address",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { selector: iframe }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "unknown field `selector`",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { index: 1 }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "url or a name",
+        ),
+    ] {
+        let error = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        assert!(error.contains(expected), "{yaml}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn replay_finds_the_frame_again_and_sends_its_current_id() {
+    let saved = save(&framed_trace(), &options("pay"), remedies()).unwrap();
+    let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |request: &Request, count| match request {
+            Request::Frames if count < 3 => {
+                Response::ok(json!([frame("N0", "https://shop.test/checkout", None)]))
+            }
+            Request::Frames => Response::ok(
+                serde_json::to_value(checkout_frames(["N0", "N1", "N2", "N3"])).unwrap(),
+            ),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none(), "{detail:?}");
+    assert_eq!(result.completed, 3);
+    let sent = sent.lock().unwrap().clone();
+    let performed: Vec<Value> = sent
+        .iter()
+        .filter_map(|request| match request {
+            Request::ActionPerform(perform) => Some(serde_json::to_value(perform).unwrap()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(performed[0]["action"]["target"]["frame_id"], "N2");
+    assert_eq!(performed[0]["action"]["value"], "5555");
+    assert_eq!(
+        performed[0]["options"]["expect"]["conditions"][0]["target"]["frame_id"],
+        "N2"
+    );
+    assert!(performed[0]["options"]["expect"]["conditions"][1]["target"]["frame_id"].is_null());
+    assert!(performed[1]["action"]["target"]["frame_id"].is_null());
+    assert_eq!(
+        sent.iter()
+            .filter(|request| matches!(request, Request::Frames))
+            .count(),
+        2
+    );
+
+    let mut missing = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, _| match request {
+            Request::Frames => Response::ok(json!([
+                frame("N0", "https://shop.test/checkout", None),
+                frame("N1", "https://ads.test/banner", None)
+            ])),
+            Request::AgentObserve(_) => Response::ok(observation()),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut missing, 60_000, remedies()).await;
+    let response = Response::script_result(result, detail);
+    let data = response.data.unwrap();
+    assert_eq!(data["completed"], 1);
+    assert_eq!(data["status"], "not_dispatched");
+    let failed = &data["failed_step"];
+    assert_eq!(failed["index"], 2);
+    assert_eq!(failed["error"]["code"], "frame_not_found");
+    assert_eq!(
+        failed["frame"],
+        "iframe (url https://pay.test:8443/card, match 2)"
+    );
+    let message = failed["error"]["message"].as_str().unwrap();
+    assert!(message.contains("https://ads.test/banner"), "{message}");
+    assert!(failed["operation_id"].is_null());
+    assert!(response
+        .error_detail
+        .unwrap()
+        .message
+        .contains("No iframe (url https://pay.test:8443/card"));
+}
+
+#[tokio::test]
+async fn replay_follows_a_step_into_the_tab_it_opened() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "a@b.c"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |_: &Request, count| match count {
+            2 => Response::ok(json!({
+                "id": "11111111-1111-4111-8111-111111111111",
+                "status": "verified_complete",
+                "target_id": "first",
+                "receipt": {"destination_target_id": "second"}
+            })),
+            _ => verified(),
+        },
+    };
+    let (_, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none());
+    let sent = sent.lock().unwrap().clone();
+    assert!(
+        matches!(&sent[2], Request::TabSwitch(args) if args.tab_id == "second"),
+        "{:?}",
+        sent[2]
+    );
+    assert_eq!(
+        sent.iter()
+            .filter(|request| matches!(request, Request::TabSwitch(_)))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_step_that_opened_a_dialog_is_not_resent() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "a@b.c"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    let mut driver = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, count| match (request, count) {
+            (Request::AgentObserve(_), _) => Response::ok(observation()),
+            (_, 1..=4) => verified(),
+            _ => {
+                let mut response = Response::err_detail(ErrorDetail::new(
+                    "dialog_open",
+                    "a confirm dialog is open",
+                ));
+                response.data = Some(
+                    json!({"id": "11111111-1111-4111-8111-111111111111", "status": "outcome_unknown"}),
+                );
+                response
+            }
+        },
+    };
+    let (result, _) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    let next = result.next.unwrap();
+    assert!(
+        next.contains("Step 5 was sent and a dialog is open"),
+        "{next}"
+    );
+    assert!(next.contains("do not repeat step 5"), "{next}");
+    assert!(next.contains("continue from step 6"), "{next}");
 }
