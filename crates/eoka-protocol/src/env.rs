@@ -40,6 +40,7 @@ variables! {
     ALLOW_FILE_URLS = "EOKA_ALLOW_FILE_URLS", ["eoka-server"], "Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts";
     PATCH_BINARY = "EOKA_PATCH_BINARY", ["eoka-server"], "Patch the Chrome binary when the launch does not decide (`1` or `true`; default off)";
     CHROME_ARGS = "EOKA_CHROME_ARGS", ["eoka-server"], "Extra Chrome command-line arguments, separated by `:`";
+    WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0)";
 }
 
 #[cfg(test)]

@@ -181,4 +181,5 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_ALLOW_FILE_URLS` | eoka-server | Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts |
 | `EOKA_PATCH_BINARY` | eoka-server | Patch the Chrome binary when the launch does not decide (`1` or `true`; default off) |
 | `EOKA_CHROME_ARGS` | eoka-server | Extra Chrome command-line arguments, separated by `:` |
+| `EOKA_WARM_BROWSERS` | eoka-server | Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0) |
 <!-- /generated:env -->
