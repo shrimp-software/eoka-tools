@@ -7,7 +7,7 @@ import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
-import { ConfigurationError, EokaError, type ErrorDetails } from './errors.js';
+import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
   Action, ActionOptions as WireActionOptions, ActionReceipt, AgentAction, AgentMode, AgentObservation,
   AgentStepResult, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
@@ -78,6 +78,11 @@ export interface ViewportOptions { width: number; height: number; deviceScaleFac
 export interface ScreenshotOptions { format?: ScreenshotFormat | null; quality?: number | null; clip?: ScreenshotClip | null; fullPage?: boolean | null }
 export type ScreenshotFileOptions = ScreenshotOptions & { path: string } & CallOptions;
 export type ScreenshotFile = Artifact & { size: number };
+export interface ScriptSaveOptions extends CallOptions { name?: string; fromStep?: number; inlineValues?: boolean; allowUnstable?: boolean }
+export interface ScriptRunOptions extends CallOptions { params?: Record<string, string>; runTimeoutMs?: number }
+export type ScriptSaveResult = MethodResults['script.save'];
+export type ScriptRunResult = MethodResults['script.run'];
+export type ScriptTrace = MethodResults['script.show'];
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
 
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -511,6 +516,43 @@ export class Page implements InvokeClient {
     } catch (error) {
       throw operationFailure(error, operationId);
     }
+  }
+
+  /**
+   * Turn the verified steps recorded in this browser session into eoka-runner
+   * YAML. Typed values become `{{params}}` unless `inlineValues` is set.
+   */
+  saveScript(options: ScriptSaveOptions = {}): Promise<ScriptSaveResult> {
+    const { name, fromStep, inlineValues, allowUnstable, ...localOptions } = options;
+    const params: MethodParams['script.save'] = { pageId: this.id };
+    if (name !== undefined) params.name = name;
+    if (fromStep !== undefined) params.from_step = fromStep;
+    if (inlineValues !== undefined) params.inline_values = inlineValues;
+    if (allowUnstable !== undefined) params.allow_unstable = allowUnstable;
+    return this.invoke('script.save', params, localOptions);
+  }
+
+  /**
+   * Replay saved script YAML in this browser session. Resolves when every step
+   * verified; otherwise throws `ScriptRunError`, whose `result` names the
+   * failed step, the steps left and the page as it stands.
+   */
+  async runScript(yaml: string, options: ScriptRunOptions = {}): Promise<ScriptRunResult> {
+    const { params: values, runTimeoutMs, ...localOptions } = options;
+    const params: MethodParams['script.run'] = { pageId: this.id, yaml };
+    if (values !== undefined) params.params = values;
+    if (runTimeoutMs !== undefined) params.timeout_ms = runTimeoutMs;
+    const result = await this.invoke('script.run', params, localOptions);
+    if (result.status !== 'verified_complete') throw new ScriptRunError(result);
+    return result;
+  }
+
+  showScript(options?: CallOptions): Promise<ScriptTrace> {
+    return this.invoke('script.show', { pageId: this.id }, options);
+  }
+
+  async clearScript(options?: CallOptions): Promise<number> {
+    return (await this.invoke('script.clear', { pageId: this.id }, options)).cleared;
   }
 
   async close(options?: CallOptions): Promise<void> {

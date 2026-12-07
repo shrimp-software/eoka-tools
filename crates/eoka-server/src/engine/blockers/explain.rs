@@ -227,6 +227,10 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::CaptchaInject
         | Id::DownloadStart => Policy::Gate,
         Id::SessionHello
+        | Id::ScriptSave
+        | Id::ScriptRun
+        | Id::ScriptShow
+        | Id::ScriptClear
         | Id::OperationGet
         | Id::OperationList
         | Id::OperationWait

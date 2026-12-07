@@ -644,3 +644,85 @@ async fn a_batch_cannot_navigate_to_a_local_file() {
     assert!(reply.contains("file: URLs are blocked"), "{reply}");
     let _ = client.cancel().await;
 }
+
+#[tokio::test]
+async fn script_tools_answer_before_any_browser_exists() {
+    let client = connect(EokaServer::listing(false)).await;
+    let shown = data(&done(&client, "script_show", json!({})).await);
+    assert_eq!(shown, json!({"steps": [], "dropped": 0}));
+    let refused = failed(&client, "script_save", json!({})).await;
+    assert!(refused.contains("Nothing is recorded"), "{refused}");
+    assert!(refused.contains("script_not_saved"), "{refused}");
+    let cleared = data(&done(&client, "script_clear", json!({})).await);
+    assert_eq!(cleared["cleared"], 0);
+    let _ = client.cancel().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; MCP steps are recorded, saved and replayed"]
+async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
+    let client = connect(EokaServer::listing(false)).await;
+    let page = "data:text/html,<label>Name<input id=name></label><button id=go onclick=\"document.querySelector('%23out').textContent=document.querySelector('%23name').value\">Join</button><p id=out></p>";
+    done(&client, "navigate", json!({"url": page})).await;
+    done(&client, "fill", json!({"target": "Name", "text": "Ada"})).await;
+    done(&client, "click", json!({"target": "Join"})).await;
+    done(
+        &client,
+        "exec",
+        json!({"code": "() => { document.querySelector('#out').textContent = '' }"}),
+    )
+    .await;
+    let joined = json!({"kind": "text", "target": {"query": {"kind": "css", "selector": "#out"}}, "value": "Ada"});
+    done(
+        &client,
+        "click",
+        json!({"target": "Join", "expect": joined, "timeout_ms": 3000}),
+    )
+    .await;
+
+    let shown = data(&done(&client, "script_show", json!({})).await);
+    let steps = shown["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3, "{shown}");
+    assert_eq!(steps[1]["command"], "fill");
+    assert_eq!(
+        steps[1]["action"]["target"]["query"],
+        json!({"kind": "role", "role": "textbox", "name": "Name", "exact": false})
+    );
+    let saved = data(&done(&client, "script_save", json!({"name": "join"})).await);
+    assert_eq!(saved["params"], json!(["name"]), "{saved}");
+    let yaml = saved["yaml"].as_str().unwrap().to_owned();
+    assert!(!yaml.contains("Ada"), "{yaml}");
+
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    let replayed = data(
+        &done(
+            &client,
+            "script_run",
+            json!({"yaml": yaml, "params": {"name": "Grace"}}),
+        )
+        .await,
+    );
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    let joined = page_value(&client, "() => document.querySelector('#out').textContent").await;
+    assert_eq!(joined, "Grace");
+
+    let missing = failed(&client, "script_run", json!({"yaml": yaml})).await;
+    assert!(missing.contains("script_invalid"), "{missing}");
+    assert!(missing.contains("`params`"), "{missing}");
+    let broken = yaml.replace("text: Join", "text: Leave");
+    assert_ne!(broken, yaml, "{yaml}");
+    let report = failed(
+        &client,
+        "script_run",
+        json!({"yaml": broken, "params": {"name": "Grace"}}),
+    )
+    .await;
+    let envelope: Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(envelope["error_detail"]["code"], "script_step_failed");
+    let stopped = &envelope["data"];
+    assert_eq!(stopped["completed"], 2, "{report}");
+    assert_eq!(stopped["failed_step"]["locator"], "text:Leave");
+    assert!(stopped["observation"]["controls"].is_array(), "{report}");
+    assert!(stopped["next"].as_str().unwrap().contains("`script_save`"));
+    finish(client).await;
+}

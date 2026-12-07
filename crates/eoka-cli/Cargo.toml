@@ -38,6 +38,8 @@ flate2 = "1"
 tar = "0.4"
 
 [dev-dependencies]
+eoka-runner = { path = "../eoka-runner" }
+serde_yaml = "0.9"
 tempfile = "3"
 shlex = "2.0"
 eoka-solvers = { workspace = true, features = ["test-fixtures"] }

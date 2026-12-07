@@ -256,6 +256,7 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         | Command::Skill { .. }
         | Command::CdpUrl { .. }
         | Command::Batch { .. }
+        | Command::Script { .. }
         | Command::Tack { .. }
         | Command::Tools { .. } => {
             unreachable!("main handles this command without a daemon request")

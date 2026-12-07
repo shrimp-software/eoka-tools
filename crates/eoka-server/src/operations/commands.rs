@@ -189,7 +189,7 @@ impl super::OperationManager {
                 Ok(args) => response(self.list(args).await),
                 Err(error) => Response::err(error.to_string()),
             },
-            _ => return None,
+            _ => return self.script_query(cmd, args),
         })
     }
 }

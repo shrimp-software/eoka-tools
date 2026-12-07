@@ -14,6 +14,7 @@ mod network;
 mod operations;
 mod response;
 mod results;
+mod script;
 pub mod sidecar;
 mod turnstile;
 pub mod wire;
@@ -32,6 +33,7 @@ pub use network::*;
 pub use operations::*;
 pub use response::{ErrorDetail, Response, ResponseMeta};
 pub use results::*;
+pub use script::*;
 pub use turnstile::*;
 
 #[cfg(test)]

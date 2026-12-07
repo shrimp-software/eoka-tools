@@ -177,6 +177,28 @@ impl<'a> Remedies<'a> {
         self.command("status", "list_tabs", "tab.list")
     }
 
+    pub fn option(&self, name: &str) -> String {
+        match self.surface {
+            Surface::Cli => format!("--{}", name.replace('_', "-")),
+            Surface::Mcp | Surface::Catalog | Surface::Sidecar => format!("`{name}`"),
+        }
+    }
+
+    pub fn param(&self) -> String {
+        match self.surface {
+            Surface::Cli => "--param NAME=VALUE".into(),
+            Surface::Mcp | Surface::Catalog | Surface::Sidecar => "`params`".into(),
+        }
+    }
+
+    pub fn step(&self) -> String {
+        self.command("step", "agent_step", "agent.step")
+    }
+
+    pub fn script_save(&self) -> String {
+        self.command("script save FILE", "script_save", "script.save")
+    }
+
     pub fn operation(&self, id: &str) -> String {
         self.command(
             &format!("operations get {id}"),

@@ -23,6 +23,11 @@ pub fn catalog_result(
     }) {
         return Ok(record.clone());
     }
+    if let Some(run) = response.data.as_ref().filter(|data| {
+        serde_json::from_value::<eoka_protocol::ScriptRunResult>((*data).clone()).is_ok()
+    }) {
+        return Ok(run.clone());
+    }
     let mut error = match response.error_detail {
         Some(detail) if ErrorCode::for_blocker_detail(&detail.code).is_some() => match page {
             Some(page) => crate::methods::blocked::blocked_detail(detail, page),

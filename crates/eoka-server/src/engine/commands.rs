@@ -105,7 +105,7 @@ impl Engine {
                 }
                 tab.invalidate();
                 let record = operations
-                    .submit(
+                    .submit_with(
                         tab.page.clone(),
                         operation_id.clone(),
                         eoka::Action::Navigate {
@@ -113,6 +113,10 @@ impl Engine {
                             referrer: None,
                         },
                         options,
+                        crate::operations::Execution {
+                            origin: Some(crate::script::Origin::new("open")),
+                            ..Default::default()
+                        },
                     )
                     .await
                     .map_err(|e| e.to_string())?;
