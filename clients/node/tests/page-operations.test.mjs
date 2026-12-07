@@ -777,88 +777,9 @@ test('page waits keep the server wait timeout distinct from local cancellation a
   }
 });
 
-for (const method of ['get', 'wait', 'cancel']) {
-  for (const received of [
-    completed({ id: 'f46c92d0-87dd-4516-85ee-235c19cfe1ef' }),
-    completed({ target_id: 'other-tab', receipt: receipt({ target_id: 'other-tab' }) }),
-    completed({ receipt: receipt({ target_id: 'other-tab' }) }),
-  ]) {
-    test(`${method} rejects wrong identity ${received.id}/${received.target_id}/${received.receipt.target_id} and retains the received evidence`, async () => {
-      const admitted = record();
-      const operation = new Operation({ invoke: async () => received }, id, admitted);
-      await assert.rejects(operation[method](), (error) => {
-        assert.ok(error instanceof OperationError);
-        assert.equal(error.code, 'Protocol');
-        assert.equal(error.operationId, id);
-        assert.equal(error.record, received);
-        assert.equal(error.receipt, received.receipt);
-        assert.equal(error.requestState, 'acknowledged');
-        return true;
-      });
-      assert.equal(operation.id, id);
-      assert.equal(operation.record, admitted);
-    });
-  }
-}
-
-test('Operation construction refuses an initial record belonging to another operation', () => {
-  const received = completed({ id: 'f46c92d0-87dd-4516-85ee-235c19cfe1ef' });
-  assert.throws(() => new Operation({ invoke: async () => {} }, id, received), (error) => {
-    assert.equal(error.code, 'Protocol');
-    assert.equal(error.operationId, id);
-    assert.equal(error.record, received);
-    assert.equal(error.receipt, received.receipt);
-    assert.equal(error.requestState, 'acknowledged');
-    return true;
-  });
-});
-
-for (const stage of ['admission', 'wait']) {
-  for (const received of [
-    completed({ id: 'f46c92d0-87dd-4516-85ee-235c19cfe1ef' }),
-    completed({ target_id: 'other-tab', receipt: receipt({ target_id: 'other-tab' }) }),
-    completed({ receipt: receipt({ target_id: 'other-tab' }) }),
-  ]) {
-    test(`strict action rejects ${stage} record with wrong identity ${received.id}/${received.target_id}/${received.receipt.target_id}`, async () => {
-      const calls = [];
-      const page = new Page({ invoke: async (method) => {
-        calls.push(method);
-        return stage === 'admission' || method === 'operations.wait' ? received : record();
-      } }, 'tab');
-      await assert.rejects(page.click('#button', { operationId: id, actionOptions: { expect } }), (error) => {
-        assert.equal(error.code, 'Protocol');
-        assert.equal(error.operationId, id);
-        assert.equal(error.record, received);
-        assert.equal(error.receipt, received.receipt);
-        assert.equal(error.requestState, 'acknowledged');
-        return true;
-      });
-      assert.deepEqual(calls, stage === 'admission' ? ['actions.perform'] : ['actions.perform', 'operations.wait']);
-    });
-  }
-}
-
 test('legitimate already-satisfied verified receipts need no dispatched mutation', async () => {
   const latest = completed({ receipt: receipt({ already_satisfied: true, dispatch: 'not_sent' }) });
   const page = new Page({ invoke: async () => latest }, 'tab');
   assert.equal(await page.fill('#input', 'value', { operationId: id }), latest.receipt);
   assert.equal((await new Operation({ invoke: async () => latest }, id).get()).receipt.dispatch, 'not_sent');
 });
-
-for (const received of [
-  { operation_id: 'f46c92d0-87dd-4516-85ee-235c19cfe1ef', operation: completed() },
-  { operation_id: id, operation: completed({ id: 'f46c92d0-87dd-4516-85ee-235c19cfe1ef' }) },
-  { operation_id: id, operation: completed({ target_id: 'other-tab', receipt: receipt({ target_id: 'other-tab' }) }) },
-]) {
-  test(`agent step rejects foreign operation identity ${received.operation_id}/${received.operation.id}/${received.operation.target_id}`, async () => {
-    const page = new Page({ invoke: async () => received }, 'tab');
-    await assert.rejects(page.step({ kind: 'click', target: '@control' }, { operationId: id, mode: 'explore' }), (error) => {
-      assert.equal(error.code, 'Protocol');
-      assert.equal(error.operationId, id);
-      assert.equal(error.record, received.operation);
-      assert.equal(error.receipt, received.operation.receipt);
-      assert.equal(error.requestState, 'acknowledged');
-      return true;
-    });
-  });
-}

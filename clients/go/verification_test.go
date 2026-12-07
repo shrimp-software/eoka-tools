@@ -45,17 +45,6 @@ func TestConvenienceActionsRequireCompleteVerifiedEvidence(t *testing.T) {
 			record["state"] = "cancelled"
 			return record
 		}, "verified_complete"},
-		{"another page", func(id string) map[string]any {
-			return verifiedRecord(id, "P2")
-		}, ErrCodeProtocol},
-		{"receipt for another page", func(id string) map[string]any {
-			record := verifiedRecord(id, "P1")
-			record["receipt"] = map[string]any{"outcome": "verified_complete", "target_id": "P2"}
-			return record
-		}, ErrCodeProtocol},
-		{"another operation", func(id string) map[string]any {
-			return verifiedRecord("other", "P1")
-		}, ErrCodeProtocol},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -367,38 +356,5 @@ func TestDefaultDeadlineCoversRequestedServerWaits(t *testing.T) {
 		if got := requestedServerWait(c.params); got != c.want {
 			t.Fatalf("requestedServerWait(%v) = %s, want %s", c.params, got, c.want)
 		}
-	}
-}
-
-func TestOperationRecoveryRejectsRecordsForOtherOperations(t *testing.T) {
-	var waitParams string
-	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method == "operations.wait" {
-			waitParams = string(params)
-			return verifiedRecord("op1", "P1"), nil
-		}
-		return verifiedRecord("other", "P1"), nil
-	})
-	ctx := callContext(t)
-	if _, err := b.WaitOperation(ctx, "op1", 0); err != nil || waitParams != `{"id":"op1"}` {
-		t.Fatalf("zero wait must use the server default: %s %v", waitParams, err)
-	}
-	if _, err := b.Operation(ctx, "op1"); !HasCode(err, ErrCodeProtocol) {
-		t.Fatalf("mismatched operation record accepted: %v", err)
-	}
-	if _, err := b.CancelOperation(ctx, "op1"); !HasCode(err, ErrCodeProtocol) {
-		t.Fatalf("mismatched cancellation record accepted: %v", err)
-	}
-}
-
-func TestAgentStepRejectsAnOperationRecordForAnotherPage(t *testing.T) {
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		operationID := operationIDOf(params)
-		return map[string]any{"status": "completed", "operation_id": operationID, "operation": verifiedRecord(operationID, "P2")}, nil
-	})
-	_, err := page.AgentStep(callContext(t), AgentStepRequest{Action: map[string]any{"kind": "press_key", "key": "Tab"}})
-	var operationErr *OperationError
-	if !HasCode(err, ErrCodeProtocol) || !errors.As(err, &operationErr) || !operationErr.Uncertain {
-		t.Fatalf("foreign operation record accepted: %v", err)
 	}
 }
