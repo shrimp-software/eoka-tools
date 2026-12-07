@@ -376,7 +376,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let wanted = [
         "Top action",
         "Accept cookies",
