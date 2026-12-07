@@ -88,6 +88,7 @@ export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps'
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const actionOptionKeys = Object.keys(bundle.types.ActionOptions.properties);
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
+const defaultMissingTargetMs = 5_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const defaultBoundedFetchBytes = 8192;
@@ -215,7 +216,11 @@ export class Page implements InvokeClient {
   private async verified(action: Action, options: PerformOptions = {}): Promise<ActionReceipt> {
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
-    const actionOptions = budget.actionMs === undefined ? options.actionOptions : { ...options.actionOptions, timeout_ms: budget.actionMs };
+    const chosen = options.timeoutMs !== undefined || options.actionOptions?.timeout_ms !== undefined;
+    const missingTargetMs = chosen && options.actionOptions?.missing_target_ms === undefined && budget.actionMs !== undefined
+      ? { missing_target_ms: Math.max(defaultMissingTargetMs, budget.actionMs) }
+      : {};
+    const actionOptions = budget.actionMs === undefined ? options.actionOptions : { ...options.actionOptions, timeout_ms: budget.actionMs, ...missingTargetMs };
     const operation = await this.perform(action, { ...options, ...(actionOptions === undefined ? {} : { actionOptions }), timeoutMs: budget.localMs });
     let record = operation.record;
     const remaining = deadline - performance.now();

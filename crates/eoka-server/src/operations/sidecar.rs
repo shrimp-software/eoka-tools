@@ -57,15 +57,7 @@ fn operation_error(error: anyhow::Error, id: Option<String>) -> ServerError {
 }
 
 pub async fn perform(state: &AppState, params: Value) -> Result<Value, ServerError> {
-    let explicit_timeout = params["options"]
-        .get("missing_target_ms")
-        .is_none()
-        .then(|| params["options"]["timeout_ms"].as_u64())
-        .flatten();
-    let mut args: ActionPerformParams = parse_params(params)?;
-    if let Some(timeout) = explicit_timeout {
-        args.options.missing_target_ms = args.options.missing_target_ms.max(timeout);
-    }
+    let args: ActionPerformParams = parse_params(params)?;
     let page = state.page(&args.page_id)?;
     let id = args.operation_id;
     let record = state
