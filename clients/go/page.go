@@ -218,9 +218,9 @@ func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) 
 	return result, err
 }
 
-func EvaluateAs[T any](ctx context.Context, page *Page, js string) (T, error) {
+func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error) {
 	var out T
-	raw, err := page.Evaluate(ctx, js)
+	raw, err := page.Evaluate(ctx, function, arguments...)
 	if err != nil {
 		return out, err
 	}
@@ -242,19 +242,7 @@ func functionCall(function string, arguments []any) map[string]any {
 }
 
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error) {
-	params := map[string]any{"url": url}
-	if options.Method != "" {
-		params["method"] = options.Method
-	}
-	if len(options.Headers) != 0 {
-		params["headers"] = options.Headers
-	}
-	if options.Body != "" {
-		params["body"] = options.Body
-	}
-	if options.Redirect != "" {
-		params["redirect"] = options.Redirect
-	}
+	params := fetchParams(url, options)
 	params["max_body"] = maxFetchBytes
 	var response struct {
 		URL         string            `json:"url"`
@@ -440,4 +428,60 @@ func orSequential(inputMode string) string {
 		return inputModeSequential
 	}
 	return inputMode
+}
+
+func (p *Page) SelectValues(ctx context.Context, selector string, values []string, options ...ActionOptions) error {
+	if values == nil {
+		values = []string{}
+	}
+	return p.performAndWait(ctx, map[string]any{"kind": "select", "target": cssTarget(selector), "values": values}, options)
+}
+
+func (p *Page) Submit(ctx context.Context, selector string, options ...ActionOptions) error {
+	return p.performAndWait(ctx, map[string]any{"kind": "submit", "target": cssTarget(selector)}, options)
+}
+
+func (p *Page) Drag(ctx context.Context, selector string, dx, dy float64, options ...ActionOptions) error {
+	return p.performAndWait(ctx, map[string]any{"kind": "drag", "target": cssTarget(selector), "dx": dx, "dy": dy}, options)
+}
+
+type BoundedFetchResponse struct {
+	URL         string            `json:"url"`
+	Status      int               `json:"status"`
+	StatusText  string            `json:"statusText"`
+	Type        string            `json:"type"`
+	Redirected  bool              `json:"redirected"`
+	Headers     map[string]string `json:"headers"`
+	Body        string            `json:"body"`
+	Truncated   bool              `json:"truncated"`
+	BytesRead   int               `json:"bytesRead"`
+	BodyOmitted *string           `json:"bodyOmitted"`
+}
+
+func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error) {
+	var response BoundedFetchResponse
+	if maxBytes < 0 || maxBytes > maxFetchBytes {
+		return response, invalidArgument("fetch maxBytes must be between 0 and %d", maxFetchBytes)
+	}
+	params := fetchParams(url, options)
+	params["max_body"] = maxBytes
+	err := p.call(ctx, OpFetch, params, &response)
+	return response, err
+}
+
+func fetchParams(url string, options FetchOptions) map[string]any {
+	params := map[string]any{"url": url}
+	if options.Method != "" {
+		params["method"] = options.Method
+	}
+	if len(options.Headers) != 0 {
+		params["headers"] = options.Headers
+	}
+	if options.Body != "" {
+		params["body"] = options.Body
+	}
+	if options.Redirect != "" {
+		params["redirect"] = options.Redirect
+	}
+	return params
 }

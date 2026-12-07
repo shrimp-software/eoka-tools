@@ -60,7 +60,6 @@ type options struct {
 	deviceScaleFactor    float64
 	deviceScaleFactorSet bool
 	viewportSet          bool
-	launchOnly           bool
 	autoSolveCloudflare  bool
 	cloudflareInterval   time.Duration
 	cloudflareTimeout    time.Duration
@@ -83,93 +82,101 @@ func (b *Browser) SessionInfo() BrowserSessionInfo {
 	return b.session
 }
 
-type Option func(*options)
+type LaunchOption interface {
+	applyLaunch(*options)
+}
 
-func WithHeadless(headless bool) Option {
-	return func(o *options) {
+type ConnectOption interface {
+	LaunchOption
+	applyConnect(*options)
+}
+
+type Option = LaunchOption
+
+type launchOption func(*options)
+
+func (f launchOption) applyLaunch(o *options) { f(o) }
+
+type sessionOption func(*options)
+
+func (f sessionOption) applyLaunch(o *options)  { f(o) }
+func (f sessionOption) applyConnect(o *options) { f(o) }
+
+func WithHeadless(headless bool) LaunchOption {
+	return launchOption(func(o *options) {
 		o.headless = headless
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithUserAgent(userAgent string) Option {
-	return func(o *options) {
+func WithUserAgent(userAgent string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.userAgent = userAgent
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithTimezone(timezone string) Option {
-	return func(o *options) {
+func WithTimezone(timezone string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.timezone = timezone
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithViewport(width, height int) Option {
-	return func(o *options) {
+func WithViewport(width, height int) LaunchOption {
+	return launchOption(func(o *options) {
 		o.viewportWidth = width
 		o.viewportHeight = height
 		o.viewportSet = true
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithProxy(proxyURL string) Option {
-	return func(o *options) {
+func WithProxy(proxyURL string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.proxy = proxyURL
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithUserDataDir(path string) Option {
-	return func(o *options) {
+func WithUserDataDir(path string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.userDataDir = path
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithExecutablePath(path string) Option {
-	return func(o *options) {
+func WithExecutablePath(path string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.executablePath = path
 		o.executablePathSet = true
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithRuntimeDir(path string) Option {
-	return func(o *options) {
+func WithRuntimeDir(path string) LaunchOption {
+	return launchOption(func(o *options) {
 		o.runtimeDir = path
 		o.runtimeDirSet = true
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithSandbox(enabled bool) Option {
-	return func(o *options) {
+func WithSandbox(enabled bool) LaunchOption {
+	return launchOption(func(o *options) {
 		o.sandbox = enabled
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithDeviceScaleFactor(scale float64) Option {
-	return func(o *options) {
+func WithDeviceScaleFactor(scale float64) LaunchOption {
+	return launchOption(func(o *options) {
 		o.deviceScaleFactor = scale
 		o.deviceScaleFactorSet = true
-		o.launchOnly = true
-	}
+	})
 }
 
-func WithVisible() Option {
+func WithVisible() LaunchOption {
 	return WithHeadless(false)
 }
 
-func WithAutoSolveCloudflare(interval, timeout time.Duration) Option {
-	return func(o *options) {
+func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption {
+	return sessionOption(func(o *options) {
 		o.autoSolveCloudflare = true
 		o.cloudflareInterval = interval
 		o.cloudflareTimeout = timeout
-	}
+	})
 }
 
 func (o options) addCloudflareParams(params map[string]any) error {
@@ -200,20 +207,20 @@ func validateTurnstileTimeout(timeout time.Duration) error {
 	return nil
 }
 
-func WithDefaultTimeout(timeout time.Duration) Option {
-	return func(o *options) { o.defaultTimeout = timeout }
+func WithDefaultTimeout(timeout time.Duration) ConnectOption {
+	return sessionOption(func(o *options) { o.defaultTimeout = timeout })
 }
 
-func WithServerPath(path string) Option {
-	return func(o *options) { o.serverPath = path }
+func WithServerPath(path string) ConnectOption {
+	return sessionOption(func(o *options) { o.serverPath = path })
 }
 
-func WithStderr(w io.Writer) Option {
-	return func(o *options) { o.stderr = w }
+func WithStderr(w io.Writer) ConnectOption {
+	return sessionOption(func(o *options) { o.stderr = w })
 }
 
-func WithNoAutoDownload() Option {
-	return func(o *options) { o.noAutoDownload = true }
+func WithNoAutoDownload() ConnectOption {
+	return sessionOption(func(o *options) { o.noAutoDownload = true })
 }
 
 func resolveServerPath(ctx context.Context, explicit string, allowDownload bool) (string, error) {
@@ -232,10 +239,10 @@ func resolveServerPath(ctx context.Context, explicit string, allowDownload bool)
 	return ensureServerBinary(ctx)
 }
 
-func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
+func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error) {
 	o := options{headless: true, sandbox: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
-		opt(&o)
+		opt.applyLaunch(&o)
 	}
 	launchParams, err := o.launchParams()
 	if err != nil {
@@ -244,13 +251,10 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	return startBrowser(ctx, o, "browser.launch", launchParams)
 }
 
-func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, error) {
+func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error) {
 	o := options{headless: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
-		opt(&o)
-	}
-	if o.launchOnly {
-		return nil, invalidArgument("Connect does not accept browser launch options")
+		opt.applyConnect(&o)
 	}
 	endpoint, err := url.Parse(wsEndpoint)
 	if err != nil || endpoint.Scheme != "ws" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || !strings.HasPrefix(endpoint.Path, "/devtools/browser/") || strings.TrimPrefix(endpoint.Path, "/devtools/browser/") == "" || strings.Contains(strings.TrimPrefix(endpoint.Path, "/devtools/browser/"), "/") {

@@ -188,7 +188,7 @@ var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (se
 
 FUNCTIONS
 
-func EvaluateAs[T any](ctx context.Context, page *Page, js string) (T, error)
+func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error)
 func HasCode(err error, code Code) bool
 func NewOperationID() (string, error)
 
@@ -257,13 +257,33 @@ type AgentStepResult struct {
 	ObservationError *string           `json:"observation_error"`
 }
 
+type Artifact struct {
+	Path      string `json:"path"`
+	Bytes     uint64 `json:"bytes"`
+	MimeType  string `json:"mimeType"`
+	Container string `json:"container,omitempty"`
+}
+
+type BoundedFetchResponse struct {
+	URL         string            `json:"url"`
+	Status      int               `json:"status"`
+	StatusText  string            `json:"statusText"`
+	Type        string            `json:"type"`
+	Redirected  bool              `json:"redirected"`
+	Headers     map[string]string `json:"headers"`
+	Body        string            `json:"body"`
+	Truncated   bool              `json:"truncated"`
+	BytesRead   int               `json:"bytesRead"`
+	BodyOmitted *string           `json:"bodyOmitted"`
+}
+
 type Browser struct {
 	// Has unexported fields.
 }
 
-func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, error)
+func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error)
 
-func Launch(ctx context.Context, opts ...Option) (*Browser, error)
+func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error)
 
 func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error)
 
@@ -516,6 +536,21 @@ const (
 const ErrCodeScriptStepFailed Code = "script_step_failed"
 func (c Code) Error() string
 
+type ConnectOption interface {
+	LaunchOption
+	// Has unexported methods.
+}
+
+func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption
+
+func WithDefaultTimeout(timeout time.Duration) ConnectOption
+
+func WithNoAutoDownload() ConnectOption
+
+func WithServerPath(path string) ConnectOption
+
+func WithStderr(w io.Writer) ConnectOption
+
 type CookiePartitionKey struct {
 	TopLevelSite         string `json:"top_level_site"`
 	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
@@ -592,6 +627,32 @@ type FetchResponse struct {
 	Body    string            `json:"body"`
 }
 
+type LaunchOption interface {
+	// Has unexported methods.
+}
+
+func WithDeviceScaleFactor(scale float64) LaunchOption
+
+func WithExecutablePath(path string) LaunchOption
+
+func WithHeadless(headless bool) LaunchOption
+
+func WithProxy(proxyURL string) LaunchOption
+
+func WithRuntimeDir(path string) LaunchOption
+
+func WithSandbox(enabled bool) LaunchOption
+
+func WithTimezone(timezone string) LaunchOption
+
+func WithUserAgent(userAgent string) LaunchOption
+
+func WithUserDataDir(path string) LaunchOption
+
+func WithViewport(width, height int) LaunchOption
+
+func WithVisible() LaunchOption
+
 type MouseButton string
 
 const (
@@ -626,39 +687,7 @@ type OperationRecord struct {
 	ErrorCode         Code            `json:"error_code"`
 }
 
-type Option func(*options)
-
-func WithAutoSolveCloudflare(interval, timeout time.Duration) Option
-
-func WithDefaultTimeout(timeout time.Duration) Option
-
-func WithDeviceScaleFactor(scale float64) Option
-
-func WithExecutablePath(path string) Option
-
-func WithHeadless(headless bool) Option
-
-func WithNoAutoDownload() Option
-
-func WithProxy(proxyURL string) Option
-
-func WithRuntimeDir(path string) Option
-
-func WithSandbox(enabled bool) Option
-
-func WithServerPath(path string) Option
-
-func WithStderr(w io.Writer) Option
-
-func WithTimezone(timezone string) Option
-
-func WithUserAgent(userAgent string) Option
-
-func WithUserDataDir(path string) Option
-
-func WithViewport(width, height int) Option
-
-func WithVisible() Option
+type Option = LaunchOption
 
 type Page struct {
 	// Has unexported fields.
@@ -680,6 +709,8 @@ func (p *Page) Close(ctx context.Context) error
 
 func (p *Page) Content(ctx context.Context) (string, error)
 
+func (p *Page) Drag(ctx context.Context, selector string, dx, dy float64, options ...ActionOptions) error
+
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error)
 
 func (p *Page) EvaluateRaw(ctx context.Context, js string) (json.RawMessage, error)
@@ -691,6 +722,8 @@ func (p *Page) ExecuteRaw(ctx context.Context, js string) error
 func (p *Page) Exists(ctx context.Context, selector string) (bool, error)
 
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error)
+
+func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error)
 
 func (p *Page) Fill(ctx context.Context, selector, value string, options ...ActionOptions) error
 
@@ -728,6 +761,8 @@ func (p *Page) Perform(ctx context.Context, id string, action map[string]any, op
 
 func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOptions) error
 
+func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
+
 func (p *Page) ReleaseAllInputs(ctx context.Context) error
 
 func (p *Page) ResetViewport(ctx context.Context) error
@@ -740,7 +775,13 @@ func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (Scrip
 
 func (p *Page) Screenshot(ctx context.Context) ([]byte, error)
 
+func (p *Page) ScreenshotToFile(ctx context.Context, path string, options ScreenshotOptions) (Artifact, error)
+
+func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error)
+
 func (p *Page) Select(ctx context.Context, selector, value string, options ...ActionOptions) error
+
+func (p *Page) SelectValues(ctx context.Context, selector string, values []string, options ...ActionOptions) error
 
 func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64) error
 
@@ -749,6 +790,8 @@ func (p *Page) ShowScript(ctx context.Context) (ScriptTrace, error)
 func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error)
 
 func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error)
+
+func (p *Page) Submit(ctx context.Context, selector string, options ...ActionOptions) error
 
 func (p *Page) Text(ctx context.Context) (string, error)
 
@@ -769,6 +812,71 @@ func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time
 type ProtocolVersion struct {
 	Major uint32 `json:"major"`
 	Minor uint32 `json:"minor"`
+}
+
+type RecordOptions struct {
+	FPS       int
+	MaxWidth  int
+	MaxHeight int
+}
+
+type Recording struct {
+	// Has unexported fields.
+}
+
+func (r *Recording) Cancel(ctx context.Context) (RecordingRecord, error)
+
+func (r *Recording) ID() string
+
+func (r *Recording) Status(ctx context.Context) (RecordingRecord, error)
+
+func (r *Recording) Stop(ctx context.Context) (Artifact, error)
+
+type RecordingFailure struct {
+	Stage            string  `json:"stage"`
+	Code             Code    `json:"code"`
+	Message          string  `json:"message"`
+	PartialPath      *string `json:"partialPath"`
+	CleanupUncertain *bool   `json:"cleanupUncertain"`
+}
+
+type RecordingRecord struct {
+	RecordingID string            `json:"recordingId"`
+	PageID      string            `json:"pageId"`
+	Path        string            `json:"path"`
+	State       RecordingState    `json:"state"`
+	Artifact    *Artifact         `json:"artifact"`
+	Failure     *RecordingFailure `json:"failure"`
+}
+
+type RecordingState string
+
+const (
+	RecordingRunning    RecordingState = "running"
+	RecordingFinalizing RecordingState = "finalizing"
+	RecordingCompleted  RecordingState = "completed"
+	RecordingCancelled  RecordingState = "cancelled"
+	RecordingFailed     RecordingState = "failed"
+)
+type ScreenshotClip struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type ScreenshotFormat string
+
+const (
+	ScreenshotPNG  ScreenshotFormat = "png"
+	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	ScreenshotWebP ScreenshotFormat = "webp"
+)
+type ScreenshotOptions struct {
+	Format   ScreenshotFormat
+	Quality  int
+	Clip     *ScreenshotClip
+	FullPage bool
 }
 
 type ScriptFailedStep struct {

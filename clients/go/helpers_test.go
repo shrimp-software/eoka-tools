@@ -75,10 +75,11 @@ func fakeServerInfo() ServerInfo {
 			"mouse.down", "mouse.move", "mouse.up",
 			"key.down", "key.up", "release_all_inputs", "emulate",
 			"script.save", "script.run", "script.show", "script.clear",
+			"recording.start", "recording.get", "recording.stop", "recording.cancel",
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",
-			"cloudflareAutoSolve"},
+			"cloudflareAutoSolve", "screenshotOptions", "screenshotFile", "nativeRecording"},
 		Limits: TransportLimits{MaxMessageBytes: maxMessageBytes, MaxInFlight: maxInFlight},
 	}
 }

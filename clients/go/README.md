@@ -47,6 +47,11 @@ text, err := page.Text(ctx)
 png, err := page.Screenshot(ctx)
 ```
 
+`Fetch(ctx, url, FetchOptions{...})` runs `fetch` in the page and fails with
+`CodeFetchBodyTruncated` or `CodeFetchBinaryBody` when the body can't be returned
+whole; `FetchBounded(ctx, url, options, maxBytes)` returns at most `maxBytes` and
+reports `Truncated` instead.
+
 `CaptureState` and `RestoreState` preserve a complete authenticated browser
 session. They include CDP cookies (including HttpOnly cookies), local storage,
 session storage, the user agent, and the current URL. The SDK returns the
@@ -96,7 +101,8 @@ the resulting server.
 
 ## Verified actions
 
-`Goto`, `Click`, `Fill`, `TypeInto`, `Select`, `Hover`, `PressKey` and the other
+`Goto`, `Click`, `Fill`, `TypeInto`, `Select`, `SelectValues`, `Hover`, `PressKey`,
+`Submit`, `Drag` and the other
 convenience actions return `nil` only when the operation record is `finished`,
 its outcome and its receipt's outcome are both `verified_complete`, it carries
 no `error_code`, and the record and receipt belong to the requested operation
@@ -218,9 +224,10 @@ ID when a page method is called. Attachment does not alter existing viewports.
 and reaps its sidecar without closing external Chrome or deleting the user profile.
 `CloseTab` and `Page.Close` remain deliberate destructive tab operations.
 
-Only `WithServerPath`, `WithStderr` and `WithNoAutoDownload` are accepted by
-`Connect`. All launch-only options are rejected before starting a sidecar, even
-when an option supplies the default value.
+`Launch` takes `LaunchOption`s and `Connect` takes `ConnectOption`s, so a
+launch-only option such as `WithHeadless` passed to `Connect` is a compile
+error. `WithServerPath`, `WithStderr`, `WithNoAutoDownload`,
+`WithDefaultTimeout` and `WithAutoSolveCloudflare` work with both.
 
 ## Page viewport control
 
@@ -321,13 +328,16 @@ Every convenience API requires its method to be advertised before transmission.
 Optional capabilities are interpreted: durable actions/recovery require
 `durableActions`; explicit operation cancellation requires `operationCancellation`.
 
-`Page.Screenshot(ctx)` still requests default PNG and decodes the unchanged
-`{dataBase64}` result. The server bounds raw screenshots at 16 MiB and returns
-`ErrCodeScreenshotTooLarge` with direct-file guidance. Typed screenshot options,
-direct file capture and recording handles are exposed by the Node SDK, not new
-Go conveniences. Go errors preserve raw `Error.Data`, including recording ID,
-terminal record, failure stage, retained partial path and cleanup uncertainty;
-stable recording/file error constants are available for classification.
+`Page.Screenshot(ctx)` returns a viewport PNG. `ScreenshotWith(ctx,
+ScreenshotOptions{Format, Quality, Clip, FullPage})` returns other formats and
+regions, and `ScreenshotToFile(ctx, path, options)` writes the image itself and
+returns an `Artifact`; use it past the 16 MiB inline limit
+(`ErrCodeScreenshotTooLarge`). `Page.Record(ctx, path, RecordOptions{FPS})`
+starts a silent MP4 recording; `Stop` returns its `Artifact`, `Status` and
+`Cancel` read or end it. These need the `screenshotOptions`, `screenshotFile`
+and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,
+including recording ID, terminal record, failure stage, retained partial path
+and cleanup uncertainty.
 
 `Page.Invoke(ctx, method, params, &result)` calls any page-scoped server method
 by name and adds the page ID. The server serves every `eoka` CLI operation this
