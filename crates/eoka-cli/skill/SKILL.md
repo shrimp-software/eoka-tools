@@ -72,7 +72,10 @@ fresh state. Both `step` and convenience commands like `click` and `fill` accept
 | Role | `role:button`, or with an accessible name `role:button:Save` |
 
 Scoped references stay bound to their node; observe again after navigation.
-Live locators resolve at action time and can match a replacement node. Never act
+Live locators resolve at action time and can match a replacement node. They reach
+where `view` reaches: when nothing matches in the top document they search its
+closed shadow roots, then each iframe in order, so `text:Claim coupon` and an
+expectation on `text:Claimed!` work inside a frame too. Never act
 on a snapshot `@e1` label or an observe index. Expectations use typed locator
 objects, not target strings; see [references/actions.md](references/actions.md).
 
