@@ -205,3 +205,44 @@ func TestResolveServerPathPrecedence(t *testing.T) {
 		}
 	})
 }
+
+func TestInstallExecutableLeavesOnlyThePrivateBinary(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "eoka-server")
+	if err := installExecutable(dest, []byte("binary")); err != nil {
+		t.Fatalf("installExecutable: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "eoka-server" {
+		t.Fatalf("expected only the installed binary, found %v", entries)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("installed binary mode = %v, want 0700", info.Mode().Perm())
+	}
+}
+
+func TestFetchReleaseRefusesAnOversizedAsset(t *testing.T) {
+	limit := maxReleaseAssetBytes
+	maxReleaseAssetBytes = 1024
+	t.Cleanup(func() { maxReleaseAssetBytes = limit })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(maxReleaseAssetBytes+1))
+		_, _ = w.Write(make([]byte, maxReleaseAssetBytes+1))
+	}))
+	t.Cleanup(srv.Close)
+	withFakeReleaseServer(t, srv)
+
+	if _, err := fetchRelease(context.Background(), "SHA256SUMS"); err == nil {
+		t.Fatal("expected an oversized asset to be refused")
+	}
+}

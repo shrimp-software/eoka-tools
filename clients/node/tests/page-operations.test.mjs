@@ -409,6 +409,7 @@ test('expectation and failure descriptions cover every kind without leaking subm
   const cases = [
     [{ kind: 'text', target, value: 'Saved' }, 'text of "#button" equals "Saved"'],
     [{ kind: 'visible', target }, '"#button" is visible'],
+    [{ kind: 'hidden', target: 'css:#row' }, '"css:#row" is hidden'],
     [{ kind: 'enabled', target, enabled: false }, '"#button" is disabled'],
     [{ kind: 'checked', target, checked: true }, '"#button" is checked'],
     [{ kind: 'value', target: input, value: 'hunter2' }, '"#secret" has the expected value'],
