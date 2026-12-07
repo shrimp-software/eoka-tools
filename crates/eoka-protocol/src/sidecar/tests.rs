@@ -383,21 +383,14 @@ fn response_requires_exactly_one_outcome_and_preserves_null() {
 
 #[test]
 fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
-    let receipt = crate::ActionReceipt {
-        started_at_ms: 1,
-        finished_at_ms: 2,
-        download_guid: None,
-        destination_target_id: None,
-        action: "click".into(),
-        target_id: "target".into(),
-        outcome: crate::ActionOutcome::OutcomeUnknown,
-        dispatch: crate::DispatchState::MayHaveBeenSent,
-        preparation_may_have_executed: true,
-        verification: None,
-        elapsed_ms: 1,
-        already_satisfied: false,
-        cleanup_pending: true,
-    };
+    let mut receipt = crate::ActionReceipt::new("click", "target");
+    receipt.started_at_ms = 1;
+    receipt.finished_at_ms = 2;
+    receipt.outcome = crate::ActionOutcome::OutcomeUnknown;
+    receipt.dispatch = crate::DispatchState::MayHaveBeenSent;
+    receipt.preparation_may_have_executed = true;
+    receipt.elapsed_ms = 1;
+    receipt.cleanup_pending = true;
     let error = ServerError::from(eoka::Error::action(
         eoka::ErrorCode::ActionFailed,
         receipt,

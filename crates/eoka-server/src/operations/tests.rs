@@ -283,21 +283,10 @@ fn redaction_leaves_a_value_embedded_in_a_longer_word_alone() {
 }
 
 fn receipt(dispatch: DispatchState) -> ActionReceipt {
-    ActionReceipt {
-        destination_target_id: None,
-        started_at_ms: 0,
-        finished_at_ms: 0,
-        download_guid: None,
-        action: "navigate".into(),
-        target_id: "target".into(),
-        outcome: ActionOutcome::OutcomeUnknown,
-        dispatch,
-        preparation_may_have_executed: false,
-        verification: None,
-        elapsed_ms: 0,
-        already_satisfied: false,
-        cleanup_pending: false,
-    }
+    let mut receipt = ActionReceipt::new("navigate", "target");
+    receipt.outcome = ActionOutcome::OutcomeUnknown;
+    receipt.dispatch = dispatch;
+    receipt
 }
 
 fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {

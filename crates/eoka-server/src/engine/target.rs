@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 pub async fn click_once(page: &Page, target: &str) -> Result<String, String> {
     let target = crate::operations::commands::live_locator(target).map_err(|e| e.to_string())?;
-    let click = page.act(
+    let click = page.explore(
         eoka::Action::Click {
             target,
             human: false,
@@ -11,10 +11,13 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, String> {
         },
         Default::default(),
     );
-    crate::capture::painting(page, click)
+    let receipt = crate::capture::painting(page, click)
         .await
         .map_err(|e| e.to_string())?;
-    Ok("Click dispatched".into())
+    Ok(match receipt.effect.as_deref() {
+        Some(effect) => format!("Click dispatched; observed effect: {effect}"),
+        None => "Click dispatched".into(),
+    })
 }
 
 pub async fn wait_for_stable(page: &Page) -> Result<(), String> {

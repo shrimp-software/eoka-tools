@@ -48,12 +48,12 @@ impl Pinned {
     }
 
     fn locator(self) -> LocatorSpec {
-        LocatorSpec {
-            query: LocatorQuery::BackendNode {
-                id: self.backend_node_id,
-            },
-            frame_id: self.frame_id,
-            index: None,
+        let spec = LocatorSpec::new(LocatorQuery::BackendNode {
+            id: self.backend_node_id,
+        });
+        match self.frame_id {
+            Some(frame_id) => spec.in_frame(frame_id),
+            None => spec,
         }
     }
 }
@@ -581,12 +581,10 @@ impl AgentSession {
                             page.clone(),
                             id.clone(),
                             action,
-                            ActionOptions {
-                                destination: args.destination,
-                                timeout_ms: args.action_timeout_ms,
-                                expect: args.expect.clone(),
-                                ..Default::default()
-                            },
+                            ActionOptions::default()
+                                .with_destination(args.destination)
+                                .with_timeout_ms(args.action_timeout_ms)
+                                .with_expect(args.expect.clone()),
                             Execution {
                                 canonical: Some(canonical),
                                 exploratory: matches!(args.mode, AgentMode::Explore),
