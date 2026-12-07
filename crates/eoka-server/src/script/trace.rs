@@ -158,7 +158,7 @@ fn address(
 }
 
 pub fn recordable(action: &Action) -> bool {
-    !matches!(action, Action::NavigateWithHeaders { .. })
+    !matches!(action, Action::Navigate { headers, .. } if !headers.is_empty())
 }
 
 impl Recorder {
@@ -266,7 +266,10 @@ impl Recorder {
             Action::Navigate {
                 url,
                 referrer: None,
-            } if options.expect.is_none() => ScriptStepKind::Goto { url: url.clone() },
+                headers,
+            } if headers.is_empty() && options.expect.is_none() => {
+                ScriptStepKind::Goto { url: url.clone() }
+            }
             _ => {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();

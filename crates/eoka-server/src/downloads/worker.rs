@@ -68,14 +68,11 @@ pub(super) enum Trigger {
 impl Trigger {
     async fn run(&self, page: &Page, job: &DownloadJob, timeout: Duration) -> eoka::Result<()> {
         let action = match self {
-            Self::Click { selector } => eoka::Action::Click {
-                target: selector.clone(),
-                human: false,
-                double: false,
-            },
+            Self::Click { selector } => eoka::Action::click(selector.clone()),
             Self::Navigate { url, referrer } => eoka::Action::Navigate {
                 url: url.clone(),
                 referrer: referrer.clone(),
+                headers: std::collections::HashMap::new(),
             },
         };
         let mut options = eoka::ActionOptions::expecting(eoka::Expectation::DownloadStarted);

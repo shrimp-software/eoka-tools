@@ -13,7 +13,7 @@ async fn open(html: &str) -> (Browser, Page) {
     .await
     .unwrap();
     let page = browser.new_blank_page().await.unwrap();
-    page.goto(&format!("data:text/html,{html}")).await.unwrap();
+    page.goto(format!("data:text/html,{html}")).await.unwrap();
     (browser, page)
 }
 

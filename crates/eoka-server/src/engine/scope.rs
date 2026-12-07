@@ -535,10 +535,7 @@ impl PageScope {
             .submit_with(
                 tab.page.clone(),
                 operation_id.clone(),
-                eoka::Action::Navigate {
-                    url,
-                    referrer: None,
-                },
+                eoka::Action::navigate(url),
                 options,
                 crate::operations::Execution {
                     origin: Some(crate::script::Origin::new("open")),

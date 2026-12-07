@@ -200,7 +200,7 @@ export class Page implements InvokeClient {
   async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
     const id = options.operationId ?? randomUUID();
     if (options.actionOptions != null && typeof options.actionOptions === 'object') rejectUnknownActionOptions(options.actionOptions, id);
-    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag' || action.kind === 'insert_text') && options.actionOptions?.expect == null) {
+    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag') && options.actionOptions?.expect == null) {
       throw new OperationError('expectation_required', 'This action requires actionOptions.expect before dispatch.', id, undefined, { requestState: 'not_sent' });
     }
     try {

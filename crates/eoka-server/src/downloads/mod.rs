@@ -590,7 +590,7 @@ pub async fn resolve_click(
             )
         })?;
         let state = page
-            .locator_spec(locator.clone())
+            .locator(locator.clone())
             .state()
             .await
             .map_err(|error| failure("download_target_resolution_failed", error.to_string()))?;

@@ -108,10 +108,7 @@ fn an_unanswered_navigation_is_isolated_then_abandoned_so_the_page_answers_again
     let mut server = Sidecar::start(&state, &scratch);
     let (stuck, other) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
     let mut inbox = Inbox::default();
-    let navigate = eoka_server::eoka::Action::Navigate {
-        url: format!("{origin}/hang"),
-        referrer: None,
-    };
+    let navigate = eoka_server::eoka::Action::navigate(format!("{origin}/hang"));
     let timed_out = uuid::Uuid::new_v4().to_string();
     let record = server.request(
         10,
@@ -191,11 +188,7 @@ fn closing_one_tab_leaves_an_operation_on_another_tab_running() {
     let (acting, closing) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
     let operation = uuid::Uuid::new_v4().to_string();
     let target = eoka_server::eoka::LocatorSpec::css("#go");
-    let action = eoka_server::eoka::Action::Click {
-        target: target.clone(),
-        human: false,
-        double: false,
-    };
+    let action = eoka_server::eoka::Action::click(target.clone());
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),

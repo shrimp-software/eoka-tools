@@ -164,10 +164,7 @@ impl Runner {
         info!("Navigating to: {}", config.target.url);
         let navigate = eoka_protocol::ActionPerformArgs {
             operation_id: uuid::Uuid::new_v4().to_string(),
-            action: eoka::Action::Navigate {
-                url: config.target.url.clone(),
-                referrer: None,
-            },
+            action: eoka::Action::navigate(config.target.url.clone()),
             options: Default::default(),
             exploratory: false,
         };
