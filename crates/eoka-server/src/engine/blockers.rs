@@ -3,7 +3,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use eoka::cdp::{CdpMessage, Transport};
+use eoka::cdp::{CdpEvent, Transport};
 use eoka::Page;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{ActionStatus, Answer, ErrorContext, ErrorDetail};
@@ -432,15 +432,11 @@ fn watcher(page: &Page) -> Arc<Watcher> {
     watcher
 }
 
-async fn follow(
-    key: usize,
-    watcher: Arc<Watcher>,
-    mut events: broadcast::Receiver<Arc<CdpMessage>>,
-) {
+async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiver<Arc<CdpEvent>>) {
     loop {
         let message = events.recv().await;
         match message.as_deref() {
-            Ok(CdpMessage::Event {
+            Ok(CdpEvent {
                 method,
                 params,
                 session_id,
@@ -460,7 +456,6 @@ async fn follow(
                 watcher.sessions().lost_events();
                 watcher.bump();
             }
-            Ok(_) => {}
             Err(broadcast::error::RecvError::Closed) => break,
         }
     }

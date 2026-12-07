@@ -862,6 +862,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -1023,36 +1054,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2293,6 +2305,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -2454,36 +2497,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3428,6 +3452,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -3589,36 +3644,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4991,6 +5027,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -5152,36 +5219,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           },
           "NavIntercept": {
             "description": "Install a history.pushState/replaceState diagnostic before the click and record the attempted navigation in window.__eoka_nav. block keeps the page where it is; allow lets the history change through. Requires expect; location navigation cannot be intercepted.",
@@ -6270,6 +6318,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -6431,36 +6510,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9345,6 +9405,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -9506,36 +9597,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -10292,6 +10364,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -10453,36 +10556,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -11369,6 +11453,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -11530,36 +11645,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -12791,6 +12887,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -12952,36 +13079,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -16339,6 +16447,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -16500,36 +16639,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21720,6 +21840,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -21881,36 +22032,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22643,6 +22775,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -22804,36 +22967,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -23931,6 +24075,37 @@
               }
             ]
           },
+          "LocatorObject": {
+            "properties": {
+              "frame_id": {
+                "default": null,
+                "description": "Pinned frame identifier, or the main frame when absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "default": null,
+                "description": "Explicit zero-based match index; absence requires a unique match.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "query": {
+                "$ref": "#/$defs/LocatorQuery",
+                "description": "Query used to resolve the target."
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
           "LocatorQuery": {
             "description": "A query evaluated afresh immediately before an action.",
             "oneOf": [
@@ -24092,36 +24267,17 @@
             ]
           },
           "LocatorSpec": {
-            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-            "properties": {
-              "frame_id": {
-                "default": null,
-                "description": "Pinned frame identifier, or the main frame when absent.",
-                "type": [
-                  "string",
-                  "null"
-                ]
+            "anyOf": [
+              {
+                "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+                "type": "string"
               },
-              "index": {
-                "default": null,
-                "description": "Explicit zero-based match index; absence requires a unique match.",
-                "format": "uint",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "$ref": "#/$defs/LocatorQuery",
-                "description": "Query used to resolve the target."
+              {
+                "$ref": "#/$defs/LocatorObject",
+                "description": "Object form."
               }
-            },
-            "required": [
-              "query"
             ],
-            "type": "object"
+            "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
           },
           "WaitSelectorState": {
             "description": "The condition a `wait` selector must reach.",
@@ -24439,6 +24595,37 @@
             }
           ]
         },
+        "LocatorObject": {
+          "properties": {
+            "frame_id": {
+              "default": null,
+              "description": "Pinned frame identifier, or the main frame when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "index": {
+              "default": null,
+              "description": "Explicit zero-based match index; absence requires a unique match.",
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "query": {
+              "$ref": "#/$defs/LocatorQuery",
+              "description": "Query used to resolve the target."
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
         "LocatorQuery": {
           "description": "A query evaluated afresh immediately before an action.",
           "oneOf": [
@@ -24600,36 +24787,17 @@
           ]
         },
         "LocatorSpec": {
-          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-          "properties": {
-            "frame_id": {
-              "default": null,
-              "description": "Pinned frame identifier, or the main frame when absent.",
-              "type": [
-                "string",
-                "null"
-              ]
+          "anyOf": [
+            {
+              "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+              "type": "string"
             },
-            "index": {
-              "default": null,
-              "description": "Explicit zero-based match index; absence requires a unique match.",
-              "format": "uint",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "query": {
-              "$ref": "#/$defs/LocatorQuery",
-              "description": "Query used to resolve the target."
+            {
+              "$ref": "#/$defs/LocatorObject",
+              "description": "Object form."
             }
-          },
-          "required": [
-            "query"
           ],
-          "type": "object"
+          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -25349,6 +25517,37 @@
             }
           ]
         },
+        "LocatorObject": {
+          "properties": {
+            "frame_id": {
+              "default": null,
+              "description": "Pinned frame identifier, or the main frame when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "index": {
+              "default": null,
+              "description": "Explicit zero-based match index; absence requires a unique match.",
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "query": {
+              "$ref": "#/$defs/LocatorQuery",
+              "description": "Query used to resolve the target."
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
         "LocatorQuery": {
           "description": "A query evaluated afresh immediately before an action.",
           "oneOf": [
@@ -25510,36 +25709,17 @@
           ]
         },
         "LocatorSpec": {
-          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-          "properties": {
-            "frame_id": {
-              "default": null,
-              "description": "Pinned frame identifier, or the main frame when absent.",
-              "type": [
-                "string",
-                "null"
-              ]
+          "anyOf": [
+            {
+              "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+              "type": "string"
             },
-            "index": {
-              "default": null,
-              "description": "Explicit zero-based match index; absence requires a unique match.",
-              "format": "uint",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "query": {
-              "$ref": "#/$defs/LocatorQuery",
-              "description": "Query used to resolve the target."
+            {
+              "$ref": "#/$defs/LocatorObject",
+              "description": "Object form."
             }
-          },
-          "required": [
-            "query"
           ],
-          "type": "object"
+          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -28013,6 +28193,37 @@
     },
     "Expectation": {
       "$defs": {
+        "LocatorObject": {
+          "properties": {
+            "frame_id": {
+              "default": null,
+              "description": "Pinned frame identifier, or the main frame when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "index": {
+              "default": null,
+              "description": "Explicit zero-based match index; absence requires a unique match.",
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "query": {
+              "$ref": "#/$defs/LocatorQuery",
+              "description": "Query used to resolve the target."
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
         "LocatorQuery": {
           "description": "A query evaluated afresh immediately before an action.",
           "oneOf": [
@@ -28174,36 +28385,17 @@
           ]
         },
         "LocatorSpec": {
-          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-          "properties": {
-            "frame_id": {
-              "default": null,
-              "description": "Pinned frame identifier, or the main frame when absent.",
-              "type": [
-                "string",
-                "null"
-              ]
+          "anyOf": [
+            {
+              "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+              "type": "string"
             },
-            "index": {
-              "default": null,
-              "description": "Explicit zero-based match index; absence requires a unique match.",
-              "format": "uint",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "query": {
-              "$ref": "#/$defs/LocatorQuery",
-              "description": "Query used to resolve the target."
+            {
+              "$ref": "#/$defs/LocatorObject",
+              "description": "Object form."
             }
-          },
-          "required": [
-            "query"
           ],
-          "type": "object"
+          "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form."
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -28764,6 +28956,37 @@
     },
     "LocatorSpec": {
       "$defs": {
+        "LocatorObject": {
+          "properties": {
+            "frame_id": {
+              "default": null,
+              "description": "Pinned frame identifier, or the main frame when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "index": {
+              "default": null,
+              "description": "Explicit zero-based match index; absence requires a unique match.",
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "query": {
+              "$ref": "#/$defs/LocatorQuery",
+              "description": "Query used to resolve the target."
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
         "LocatorQuery": {
           "description": "A query evaluated afresh immediately before an action.",
           "oneOf": [
@@ -28926,37 +29149,18 @@
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.",
-      "properties": {
-        "frame_id": {
-          "default": null,
-          "description": "Pinned frame identifier, or the main frame when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+      "anyOf": [
+        {
+          "description": "One-line form, such as `css:#save`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search` or `id:login`.",
+          "type": "string"
         },
-        "index": {
-          "default": null,
-          "description": "Explicit zero-based match index; absence requires a unique match.",
-          "format": "uint",
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "query": {
-          "$ref": "#/$defs/LocatorQuery",
-          "description": "Query used to resolve the target."
+        {
+          "$ref": "#/$defs/LocatorObject",
+          "description": "Object form."
         }
-      },
-      "required": [
-        "query"
       ],
-      "title": "LocatorSpec",
-      "type": "object"
+      "description": "A serializable locator. Frame identifiers and backend nodes are pinned identities.\n\nIt deserializes from its object form or from the one-line form that\n[`str::parse`] reads (`css:#id`, `text:Save`, `role:button:Save`,\n`label:Email`, `placeholder:Search`, `id:login`), and always serializes\nas the object. `Display` writes the one-line form.",
+      "title": "LocatorSpec"
     },
     "OperationRecord": {
       "$defs": {
