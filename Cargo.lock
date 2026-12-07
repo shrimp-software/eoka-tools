@@ -699,6 +699,7 @@ version = "0.28.12"
 dependencies = [
  "anyhow",
  "eoka-protocol",
+ "eoka-runner",
  "eoka-server",
  "eoka-solvers",
  "rmcp",

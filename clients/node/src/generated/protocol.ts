@@ -882,7 +882,7 @@ export type MethodScriptClearParams = { "pageId": string; };
 
 export type MethodScriptClearResult = { "cleared": number; [key: string]: unknown; };
 
-export type MethodScriptRunParams = { "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml": string; [key: string]: unknown; };
+export type MethodScriptRunParams = { "base_dir"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml": string; [key: string]: unknown; };
 
 export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; [key: string]: unknown; };
 export type MethodScriptRunResult__ActionStatus = (("not_attempted" | "may_have_executed") & string);

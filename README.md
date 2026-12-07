@@ -95,7 +95,7 @@ await browser.close();
 
 **Rust:** see the [Rust SDK](crates/eoka-sdk/README.md).
 
-**YAML runner** (`cargo install eoka-runner`, then `eoka-runner automation.yaml`):
+**YAML runner** (`eoka script run automation.yaml`, or standalone with its own browser: `cargo install eoka-runner`, then `eoka-runner automation.yaml`):
 
 ```yaml
 name: Example

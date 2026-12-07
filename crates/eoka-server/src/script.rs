@@ -12,9 +12,18 @@ use serde_json::Value;
 use crate::engine::blockers::Remedies;
 
 pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
-pub use replay::{plan, replay, Driver, Plan, Planned, Sent};
+pub use replay::{plan, replay, Driver, Plan, Planned, Refusal, Sent};
 pub use save::{build as save, DEFAULT_NAME};
 pub use trace::{framed, is_absolute, redacted, Origin, Recorder};
+
+pub type RunnerHook = std::sync::Arc<
+    dyn Fn(
+            eoka::Page,
+            eoka_protocol::ScriptRunArgs,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>>
+        + Send
+        + Sync,
+>;
 
 pub fn refused(code: &str, message: impl Into<String>) -> ServerError {
     ErrorDetail::new(code, message).retryable(false).into()

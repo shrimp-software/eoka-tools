@@ -271,11 +271,11 @@ pub enum ScriptAction {
     )]
     Save(ScriptSave),
     #[command(
-        about = "Replay a saved script in this session, stopping at the first failed step",
-        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nStarts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. Other runner actions are refused; run those scripts with eoka-runner."
+        about = "Run a saved script or any eoka-runner YAML in this session, stopping at the first failed step",
+        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nStarts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. Any other eoka-runner YAML (waits, screenshots, conditionals, success checks) runs through the runner on the session's current tab; the runner's `browser` settings do not apply there. With no session running, this starts one."
     )]
     Run {
-        #[arg(help = "Script file written by `script save`")]
+        #[arg(help = "Script file: one written by `script save`, or any eoka-runner YAML")]
         path: PathBuf,
         #[arg(
             long = "param",

@@ -193,8 +193,12 @@ text instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
 
 `script run FILE --param NAME=VALUE` checks the whole file first: every required
-param must be given, and only `goto` and `perform` steps are replayed (other
-runner actions say to use eoka-runner). It clears the recording, opens
+param must be given. With no session running it starts one. A file holding
+only `goto` and `perform` steps (what `script save` writes) is replayed step by
+step as below; any other eoka-runner YAML runs through the runner on the
+session's current tab (its `browser` settings are ignored, the session's apply),
+and a failure reports the step, its operation record and a fresh `view` the
+same way. For a saved script, `script run` clears the recording, opens
 `target.url` and performs each step with a fresh operation ID and its recorded
 expectation. A step with a `frame` first waits, up to its own `timeout_ms`, for a
 matching iframe and sends the action with that iframe's current frame ID; if

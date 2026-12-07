@@ -46,6 +46,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
         _ => 30_000,
     };
     let mut handler = Engine::new(session_name, spec);
+    handler.run_configs_with(eoka_runner::in_session());
     let mut last_activity = Instant::now();
     let mut waiters = tokio::task::JoinSet::new();
 

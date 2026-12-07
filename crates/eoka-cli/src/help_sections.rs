@@ -117,7 +117,7 @@ fn listing(command: &Command) -> String {
                 format!(
                     "  {:<20}{}\n",
                     sub.get_name(),
-                    sub.get_about().map(ToString::to_string).unwrap_or_default()
+                    sub.get_about().map_or_default(ToString::to_string)
                 )
             })
             .collect();

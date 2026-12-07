@@ -645,7 +645,7 @@ async fn send_command_once(
     let stream = match connect_session(session_name).await {
         Ok(s) => s,
         Err(_)
-            if matches!(request, Request::Open(_))
+            if matches!(request, Request::Open(_) | Request::ScriptRun(_))
                 || (matches!(request, Request::TabAttach(_))
                     && matches!(spec, LaunchSpec::Connect { .. })) =>
         {
