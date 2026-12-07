@@ -21,7 +21,7 @@ pub fn catalog_result(
         return Ok(response.data.unwrap_or(serde_json::Value::Null));
     }
     if let Some(record) = response.data.as_ref().filter(|data| {
-        data.get("id").is_some_and(|id| id.is_string()) && data.get("state").is_some()
+        data.get("id").is_some_and(serde_json::Value::is_string) && data.get("state").is_some()
     }) {
         return Ok(record.clone());
     }
@@ -356,15 +356,14 @@ impl AppState {
             self.operations.stop().await;
             self.cleanup_browser().await
         };
-        match tokio::time::timeout(Duration::from_secs(5), cleanup).await {
-            Ok(result) => result,
-            Err(_) => {
-                self.abandon_cleanup();
-                Err(noted(
-                    self.recordings.shutdown_timeout_error(),
-                    "browser cleanup exceeded the 5 second deadline",
-                ))
-            }
+        if let Ok(result) = tokio::time::timeout(Duration::from_secs(5), cleanup).await {
+            result
+        } else {
+            self.abandon_cleanup();
+            Err(noted(
+                self.recordings.shutdown_timeout_error(),
+                "browser cleanup exceeded the 5 second deadline",
+            ))
         }
     }
 }

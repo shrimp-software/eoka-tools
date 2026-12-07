@@ -319,6 +319,10 @@ fn shutdown_during_launch_does_not_abandon_the_owned_browser() {
     }
 }
 
+#[cfg_attr(
+    target_os = "linux",
+    expect(unsafe_code, reason = "kill with signal 0 only probes")
+)]
 #[test]
 #[ignore = "requires Chrome"]
 fn borrowed_browser_survives_sidecar_shutdown() {

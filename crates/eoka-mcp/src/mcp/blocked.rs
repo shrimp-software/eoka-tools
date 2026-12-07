@@ -57,50 +57,55 @@ fn timed_out(text: &str) -> bool {
 
 impl EokaServer {
     pub(super) fn started(&self, tool: &str) {
-        *self.running.lock().unwrap_or_else(|e| e.into_inner()) =
+        *self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
             Some((tool.to_owned(), Instant::now()));
     }
 
     pub(super) fn finished(&self) {
-        *self.running.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub(super) async fn take_turn(
         &self,
         tool: &str,
     ) -> Result<tokio::sync::OwnedMutexGuard<()>, CallToolResult> {
-        match tokio::time::timeout(self.busy_limit, self.turn.clone().lock_owned()).await {
-            Ok(turn) => Ok(turn),
-            Err(_) => {
-                let occupant = self
-                    .running
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .map_or_else(
-                        || "another tool call holds the browser".to_owned(),
-                        |(running, since)| {
-                            format!(
-                                "`{running}` has been running for {} s",
-                                since.elapsed().as_secs()
-                            )
-                        },
-                    );
-                Err(refusal(
-                    eoka_protocol::ErrorDetail::new(
-                        "daemon_busy",
+        if let Ok(turn) =
+            tokio::time::timeout(self.busy_limit, self.turn.clone().lock_owned()).await
+        {
+            Ok(turn)
+        } else {
+            let occupant = self
+                .running
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+                .map_or_else(
+                    || "another tool call holds the browser".to_owned(),
+                    |(running, since)| {
                         format!(
-                            "The browser session is busy: {occupant}. `{tool}` was not started."
-                        ),
-                    )
-                    .retryable(true)
-                    .hint("Call it again once the running tool call returns.")
-                    .context(eoka_protocol::ErrorContext {
-                        action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
-                        ..Default::default()
-                    }),
-                ))
-            }
+                            "`{running}` has been running for {} s",
+                            since.elapsed().as_secs()
+                        )
+                    },
+                );
+            Err(refusal(
+                eoka_protocol::ErrorDetail::new(
+                    "daemon_busy",
+                    format!("The browser session is busy: {occupant}. `{tool}` was not started."),
+                )
+                .retryable(true)
+                .hint("Call it again once the running tool call returns.")
+                .context(eoka_protocol::ErrorContext {
+                    action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
+                    ..Default::default()
+                }),
+            ))
         }
     }
 

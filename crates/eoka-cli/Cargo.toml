@@ -43,3 +43,6 @@ serde_yaml = "0.9"
 tempfile = "3"
 shlex = "2.0"
 eoka-solvers = { workspace = true, features = ["test-fixtures"] }
+
+[lints]
+workspace = true

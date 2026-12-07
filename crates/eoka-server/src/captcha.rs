@@ -5,9 +5,9 @@ pub struct CaptchaInfo {
 }
 
 pub async fn detect_captcha_on_page(page: &crate::eoka::Page) -> Option<CaptchaInfo> {
-    let hcaptcha_script = r#"
+    let hcaptcha_script = r"
         (() => document.querySelector('[data-sitekey]')?.getAttribute('data-sitekey') || null)()
-    "#;
+    ";
     if let Ok(result) = page.eval::<serde_json::Value>(hcaptcha_script).await {
         if let Some(sitekey) = result.as_str().filter(|key| !key.is_empty()) {
             return Some(CaptchaInfo {

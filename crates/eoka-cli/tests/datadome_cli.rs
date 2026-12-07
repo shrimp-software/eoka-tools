@@ -1,3 +1,10 @@
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
 mod support;
 
 use eoka_solvers::datadome::fixture::Fixture;
@@ -65,6 +72,7 @@ impl Session {
         serde_json::from_str(&encoded).unwrap()
     }
 
+    #[expect(clippy::unused_self, reason = "kept beside the methods that use self")]
     fn children(&self, pid: &str) -> Vec<u32> {
         let mut children = Vec::new();
         for task in std::fs::read_dir(format!("/proc/{}/task", pid.trim()))
@@ -183,7 +191,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
             "--no-proxy-server".into(),
             "--disable-features=AutomationControlled".into(),
             "--site-per-process".into(),
-        ])
+        ]);
     })
     .await
     .unwrap();
@@ -227,7 +235,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
         .unwrap();
     let auth_id = format!("id:{}", auth["id"].as_str().unwrap());
     let child_id = format!("id:{}", child["id"].as_str().unwrap());
-    let result = cli.ok(&["frame-eval", "iframe", r#"(() => {const input=document.createElement('input');input.id='fixture-email';input.value='fixture@example.invalid';document.body.appendChild(input);return {host:location.hostname,email:input.value,embedded:window!==window.top}})()"#]).await;
+    let result = cli.ok(&["frame-eval", "iframe", r"(() => {const input=document.createElement('input');input.id='fixture-email';input.value='fixture@example.invalid';document.body.appendChild(input);return {host:location.hostname,email:input.value,embedded:window!==window.top}})()"]).await;
     let result: Value = serde_json::from_str(result.as_str().unwrap()).unwrap();
     assert_eq!(
         result,
@@ -371,7 +379,7 @@ async fn datadome_cli_preserves_owned_session_and_reports_outcomes() {
             );
         }
         cli.ok(&["snapshot"]).await;
-        cli.ok(&["click", "Continue", "--expect", r##"{"kind":"visible","target":{"query":{"kind":"css","selector":"body[data-continued=true]"}}}"##]).await;
+        cli.ok(&["click", "Continue", "--expect", r#"{"kind":"visible","target":{"query":{"kind":"css","selector":"body[data-continued=true]"}}}"#]).await;
         assert_eq!(
             cli.eval("document.body.dataset.continued==='true'").await,
             true
@@ -481,7 +489,7 @@ async fn accepted_request_finishes_after_cli_disconnect_without_replay() {
         .spawn()
         .unwrap();
     tokio::select! {
-        _ = fixture.started.notified() => {}
+        () = fixture.started.notified() => {}
         status = child.wait() => {
             let mut output = String::new();
             for stream in [
@@ -498,7 +506,7 @@ async fn accepted_request_finishes_after_cli_disconnect_without_replay() {
             }
             panic!("captcha exited before pressing the slider: {status:?}\n{output}");
         }
-        _ = tokio::time::sleep(Duration::from_secs(20)) => {
+        () = tokio::time::sleep(Duration::from_secs(20)) => {
             panic!("captcha did not press the slider within its 20 s timeout");
         }
     }
@@ -535,7 +543,7 @@ async fn accepted_request_finishes_after_cli_disconnect_without_replay() {
         cli.ok(&["captcha", "datadome"]).await["outcome"],
         "not_present"
     );
-    cli.ok(&["click", "Continue", "--expect", r##"{"kind":"visible","target":{"query":{"kind":"css","selector":"body[data-continued=true]"}}}"##]).await;
+    cli.ok(&["click", "Continue", "--expect", r#"{"kind":"visible","target":{"query":{"kind":"css","selector":"body[data-continued=true]"}}}"#]).await;
     cli.ok(&["close"]).await;
 }
 
@@ -551,7 +559,7 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
             "--site-per-process".into(),
-        ])
+        ]);
     })
     .await
     .unwrap();

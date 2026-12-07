@@ -38,11 +38,11 @@ async fn main() {
     let spec = launch::resolve_launch_spec(&cli);
     if cli.daemon {
         let spec = spec.unwrap_or_else(|e| {
-            eprintln!("[eoka] {}", e);
+            eprintln!("[eoka] {e}");
             std::process::exit(1);
         });
         if let Err(e) = daemon::run(&cli.session, spec, daemon::idle_timeout()).await {
-            eprintln!("[eoka] daemon error: {}", e);
+            eprintln!("[eoka] daemon error: {e}");
             std::process::exit(1);
         }
         return;
@@ -54,7 +54,7 @@ async fn main() {
             if json_mode {
                 output::print_response(&response, true);
             } else if let Some(error) = response.error {
-                eprintln!("Error: {}", error);
+                eprintln!("Error: {error}");
             }
             std::process::exit(1);
         }
@@ -64,7 +64,7 @@ async fn main() {
     let Some(command) = &cli.command else {
         use clap::CommandFactory;
         if let Err(e) = Cli::command().print_help() {
-            eprintln!("Error: failed to print help: {}", e);
+            eprintln!("Error: failed to print help: {e}");
             std::process::exit(1);
         }
         println!();
@@ -245,10 +245,10 @@ fn report<T, E: std::fmt::Display>(
 ) {
     match &result {
         Ok(value) if !json_mode => println!("{}", text(value)),
-        Err(error) if !json_mode => eprintln!("Error: {}", error),
+        Err(error) if !json_mode => eprintln!("Error: {error}"),
         Ok(value) => output::print_response(&Response::ok(data(value)).with_meta(meta), true),
         Err(error) => {
-            output::print_response(&Response::err(error.to_string()).with_meta(meta), true)
+            output::print_response(&Response::err(error.to_string()).with_meta(meta), true);
         }
     }
     if result.is_err() {
@@ -274,8 +274,7 @@ fn tack_filter(all_tools: bool, capabilities: &[String]) -> Result<EokaToolFilte
     for capability in capabilities {
         let parsed = OperationCapability::parse(capability).ok_or_else(|| {
             format!(
-                "Unknown capability '{}'. Use navigation, observation, interaction, javascript, browser-state, tabs, spa, wasm, network, policy, media, or captcha.",
-                capability
+                "Unknown capability '{capability}'. Use navigation, observation, interaction, javascript, browser-state, tabs, spa, wasm, network, policy, media, or captcha."
             )
         })?;
         filter = filter.include_capability(parsed);

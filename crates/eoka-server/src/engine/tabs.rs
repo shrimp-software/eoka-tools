@@ -60,8 +60,7 @@ impl Engine {
         }
         self.sync_current_target_features().await?;
         Ok(Response::ok_text(format!(
-            "Opened new tab [{}]\nURL: {}\nTitle: {}",
-            tab_id, url, title
+            "Opened new tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
@@ -78,8 +77,7 @@ impl Engine {
         };
         self.sync_current_target_features().await?;
         Ok(Response::ok_text(format!(
-            "Switched to tab [{}]\nURL: {}\nTitle: {}",
-            tab_id, url, title
+            "Switched to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
@@ -97,8 +95,7 @@ impl Engine {
         };
         self.sync_current_target_features().await?;
         Ok(Response::ok_text(format!(
-            "Attached to tab [{}]\nURL: {}\nTitle: {}",
-            tab_id, url, title
+            "Attached to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
     }
 
@@ -127,10 +124,10 @@ impl Engine {
         self.ensure_browser().await?;
         let state = self.require_state_mut()?;
         let url = saved.url.clone();
-        let tab = if !url.is_empty() {
-            state.ensure_tab(&url).await?
-        } else {
+        let tab = if url.is_empty() {
             state.ensure_blank_tab().await?
+        } else {
+            state.ensure_tab(&url).await?
         };
         let _ = wait_for_stable(&tab.page).await;
         let restored =
@@ -164,6 +161,6 @@ impl Engine {
             self.disable_fetch_session(&session).await;
         }
         self.sync_current_target_features().await?;
-        Ok(Response::ok_text(format!("Closed tab [{}]", tab_id)))
+        Ok(Response::ok_text(format!("Closed tab [{tab_id}]")))
     }
 }

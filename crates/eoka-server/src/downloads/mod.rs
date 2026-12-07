@@ -277,7 +277,7 @@ impl DownloadManager {
             .map_err(|e| failure("download_admission_failed", e.to_string()))?;
         if existing.is_none() {
             return Ok(None);
-        };
+        }
         self.restore().await?;
         self.get(id).map(|job| Some(job.snapshot()))
     }
@@ -727,19 +727,20 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
-        .min(u64::MAX as u128) as u64
+        .min(u128::from(u64::MAX)) as u64
 }
 
 fn redact_url(value: &str) -> String {
-    url::Url::parse(value)
-        .map(|mut url| {
+    url::Url::parse(value).map_or_else(
+        |_| "[unavailable]".into(),
+        |mut url| {
             let _ = url.set_username("");
             let _ = url.set_password(None);
             url.set_query(None);
             url.set_fragment(None);
             url.to_string().chars().take(4096).collect()
-        })
-        .unwrap_or_else(|_| "[unavailable]".into())
+        },
+    )
 }
 
 fn canonical_request(args: &DownloadStartArgs) -> Result<Vec<u8>, ErrorDetail> {

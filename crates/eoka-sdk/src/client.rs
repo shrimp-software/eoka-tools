@@ -848,6 +848,7 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     Ok(killed)
 }
 
+#[expect(unsafe_code, reason = "kill has no memory-safety preconditions")]
 fn signal(pid: libc::pid_t, signal: libc::c_int) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
 }
@@ -861,8 +862,7 @@ async fn send_operation(
     let args = request.args_json();
     let id = args["operation_id"]
         .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
     let wire = if request.is_convenience_action() {
         wire::request_frame(
             "action_command",

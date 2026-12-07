@@ -87,6 +87,7 @@ pub struct Response {
 }
 
 impl Response {
+    #[expect(clippy::expect_used, reason = "results are plain data")]
     pub fn action_result(record: crate::OperationRecord) -> Self {
         let detail = record.error.clone().or_else(|| {
             record
@@ -108,6 +109,7 @@ impl Response {
         )
     }
 
+    #[expect(clippy::expect_used, reason = "results are plain data")]
     pub fn script_result(result: crate::ScriptRunResult, detail: Option<ErrorDetail>) -> Self {
         let status = result.status;
         let data = serde_json::to_value(result).expect("script result is JSON serializable");

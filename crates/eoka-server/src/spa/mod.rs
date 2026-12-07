@@ -70,7 +70,7 @@ impl std::fmt::Display for SpaRouterInfo {
             if self.can_navigate { "yes" } else { "no" }
         )?;
         if let Some(ref details) = self.details {
-            writeln!(f, "Details: {}", details)?;
+            writeln!(f, "Details: {details}")?;
         }
         Ok(())
     }

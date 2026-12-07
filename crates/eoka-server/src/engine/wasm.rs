@@ -13,10 +13,10 @@ fn parse_addr(s: &str) -> Result<usize, EngineError> {
     let invalid = |message: String| EngineError::coded(DetailCode::InvalidInput, message);
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         usize::from_str_radix(hex, 16)
-            .map_err(|e| invalid(format!("Invalid hex address '{}': {}", s, e)))
+            .map_err(|e| invalid(format!("Invalid hex address '{s}': {e}")))
     } else {
         s.parse()
-            .map_err(|e| invalid(format!("Invalid address '{}': {}", s, e)))
+            .map_err(|e| invalid(format!("Invalid address '{s}': {e}")))
     }
 }
 
@@ -24,7 +24,7 @@ fn wasm_memory_expr(memory: Option<&str>) -> String {
     match memory {
         Some(expr) => expr.to_string(),
         None => {
-            r#"(window.__ft?.mem || window.Module?.wasmMemory || window.Module?.HEAPU8?.buffer && {buffer: window.Module.HEAPU8.buffer} || (() => { for (const k of Object.keys(window)) { try { if (window[k] instanceof WebAssembly.Memory) return window[k]; } catch(e){} } return null; })())"#.to_string()
+            r"(window.__ft?.mem || window.Module?.wasmMemory || window.Module?.HEAPU8?.buffer && {buffer: window.Module.HEAPU8.buffer} || (() => { for (const k of Object.keys(window)) { try { if (window[k] instanceof WebAssembly.Memory) return window[k]; } catch(e){} } return null; })())".to_string()
         }
     }
 }
@@ -61,25 +61,18 @@ impl super::scope::PageScope {
         while offset < len {
             let chunk_len = (len - offset).min(chunk_size);
             let js = format!(
-                r#"(() => {{
-                    const mem = {mem};
+                r"(() => {{
+                    const mem = {mem_expr};
                     if (!mem || !mem.buffer) return null;
                     const buf = new Uint8Array(mem.buffer, {addr} + {offset}, {chunk_len});
                     return Array.from(buf).map(b => b.toString(16).padStart(2, '0')).join('');
-                }})()"#,
-                mem = mem_expr,
-                addr = addr,
-                offset = offset,
-                chunk_len = chunk_len,
+                }})()",
             );
             let chunk: String = tab.page.eval(&js).no_await().await?;
             if chunk == "null" || chunk.is_empty() {
                 return Err(EngineError::coded(
                     DetailCode::WasmMemoryUnavailable,
-                    format!(
-                        "WASM memory not found or address out of bounds (tried {})",
-                        mem_expr
-                    ),
+                    format!("WASM memory not found or address out of bounds (tried {mem_expr})"),
                 ));
             }
             hex_output.push_str(&chunk);
@@ -96,7 +89,7 @@ impl super::scope::PageScope {
                 )
             })?;
             use std::fmt::Write;
-            let _ = write!(formatted, "{:08x}  ", line_addr);
+            let _ = write!(formatted, "{line_addr:08x}  ");
             for (j, pair) in chunk.chunks(2).enumerate() {
                 if j == 8 {
                     formatted.push(' ');
@@ -119,7 +112,7 @@ impl super::scope::PageScope {
         let hex = args.hex.as_str();
         let memory = args.memory.as_deref();
 
-        let hex_clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        let hex_clean: String = hex.chars().filter(char::is_ascii_hexdigit).collect();
         if !hex_clean.len().is_multiple_of(2) {
             return Err(EngineError::coded(
                 DetailCode::InvalidInput,
@@ -129,13 +122,13 @@ impl super::scope::PageScope {
 
         let mem_expr = wasm_memory_expr(memory);
         let js = format!(
-            r#"(() => {{
+            r"(() => {{
                 const mem = {mem};
                 if (!mem || !mem.buffer) return 'error: WASM memory not found';
                 const bytes = new Uint8Array([{byte_array}]);
                 new Uint8Array(mem.buffer).set(bytes, {addr});
                 return 'ok';
-            }})()"#,
+            }})()",
             mem = mem_expr,
             addr = addr,
             byte_array = hex_to_byte_array(&hex_clean),
@@ -169,7 +162,7 @@ impl super::scope::PageScope {
             .unwrap_or(0);
         let end = args.end.as_deref().map(parse_addr).transpose()?;
 
-        let pattern_clean: String = pattern.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        let pattern_clean: String = pattern.chars().filter(char::is_ascii_hexdigit).collect();
         if !pattern_clean.len().is_multiple_of(2) || pattern_clean.is_empty() {
             return Err(EngineError::coded(
                 DetailCode::InvalidInput,
@@ -179,12 +172,12 @@ impl super::scope::PageScope {
 
         let mem_expr = wasm_memory_expr(memory);
         let end_expr = match end {
-            Some(e) => format!("{}", e),
+            Some(e) => format!("{e}"),
             None => "buf.length".to_string(),
         };
 
         let js = format!(
-            r#"(() => {{
+            r"(() => {{
                 const mem = {mem};
                 if (!mem || !mem.buffer) return JSON.stringify({{error: 'WASM memory not found'}});
                 const buf = new Uint8Array(mem.buffer);
@@ -202,7 +195,7 @@ impl super::scope::PageScope {
                     }}
                 }}
                 return JSON.stringify({{matches: results, searched: end - {start}}});
-            }})()"#,
+            }})()",
             mem = mem_expr,
             byte_array = hex_to_byte_array(&pattern_clean),
             start = start,
@@ -219,7 +212,10 @@ impl super::scope::PageScope {
         }
 
         let matches = parsed.get("matches").and_then(|v| v.as_array());
-        let searched = parsed.get("searched").and_then(|v| v.as_u64()).unwrap_or(0);
+        let searched = parsed
+            .get("searched")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
 
         match matches {
             Some(addrs) if !addrs.is_empty() => {
@@ -231,14 +227,13 @@ impl super::scope::PageScope {
                 for a in addrs {
                     if let Some(addr) = a.as_u64() {
                         use std::fmt::Write;
-                        let _ = writeln!(out, "  0x{:08x}", addr);
+                        let _ = writeln!(out, "  0x{addr:08x}");
                     }
                 }
                 Ok(Response::ok_text(out))
             }
             _ => Ok(Response::ok_text(format!(
-                "No matches found (searched {} bytes)",
-                searched
+                "No matches found (searched {searched} bytes)"
             ))),
         }
     }

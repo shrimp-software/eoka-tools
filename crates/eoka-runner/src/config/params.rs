@@ -19,7 +19,7 @@ impl Params {
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.values.get(key).map(|s| s.as_str())
+        self.values.get(key).map(std::string::String::as_str)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -30,7 +30,7 @@ impl Params {
         let mut params = Self::new();
         for arg in args {
             let (key, value) = arg.split_once('=').ok_or_else(|| {
-                Error::Config(format!("invalid param '{}', expected key=value", arg))
+                Error::Config(format!("invalid param '{arg}', expected key=value"))
             })?;
             params.values.insert(key.to_string(), value.to_string());
         }
@@ -49,6 +49,10 @@ pub struct ParamDef {
     pub description: Option<String>,
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "indices come from find on ASCII delimiters"
+)]
 pub fn substitute(
     template: &str,
     params: &Params,
@@ -73,8 +77,7 @@ pub fn substitute(
                 default.clone()
             } else if def.required {
                 return Err(Error::Config(format!(
-                    "missing required parameter: {}",
-                    var_name
+                    "missing required parameter: {var_name}"
                 )));
             } else {
                 String::new()

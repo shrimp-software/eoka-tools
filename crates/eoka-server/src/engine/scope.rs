@@ -281,6 +281,7 @@ impl Engine {
     }
 
     #[cfg(not(feature = "datadome"))]
+    #[expect(clippy::unused_self, reason = "same signature as the datadome build")]
     fn detach_datadome(&self, _args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
         Begun::Answered(crate::features::unavailable("datadome"))
     }
@@ -487,11 +488,14 @@ impl PageScope {
             tab.page.set_extra_headers(h.clone()).await?;
         }
         if let Some(js) = args.inject_js.as_deref() {
-            let source = if js.ends_with(".js") {
+            let source = if std::path::Path::new(js)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("js"))
+            {
                 std::fs::read_to_string(js).map_err(|e| {
                     EngineError::coded(
                         eoka_protocol::DetailCode::InvalidInput,
-                        format!("inject_js read error: {}", e),
+                        format!("inject_js read error: {e}"),
                     )
                 })?
             } else {
@@ -574,7 +578,7 @@ pub(super) fn nav_intercept(cmd: &str, args: &Value) -> anyhow::Result<Option<bo
 
 fn nav_intercept_script(allow: bool) -> String {
     format!(
-        r#"(() => {{
+        r"(() => {{
             window.__eoka_nav = null;
             window.__eoka_allow_nav = {allow};
             if (window.__eoka_nav_installed) return;
@@ -586,6 +590,6 @@ fn nav_intercept_script(allow: bool) -> String {
                     if (window.__eoka_allow_nav) return original(state, title, url);
                 }};
             }}
-        }})()"#
+        }})()"
     )
 }

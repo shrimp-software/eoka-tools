@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+
 use eoka_protocol::{ActionOutcome, AgentAction, AgentMode, AgentObserveArgs, AgentStepArgs};
 use eoka_server::{
     agent::{AgentSession, AttachTab},

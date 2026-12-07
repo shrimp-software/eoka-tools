@@ -116,14 +116,14 @@ async fn handle_network_event(
     };
     match method {
         "Network.requestWillBeSent" => {
-            request_will_be_sent(store, params, session_id, notify).await
+            request_will_be_sent(store, params, session_id, notify).await;
         }
         "Network.responseReceived" => response_received(store, params, session_id, notify).await,
         "Network.requestWillBeSentExtraInfo" => {
-            request_extra_info(store, params, session_id, notify).await
+            request_extra_info(store, params, session_id, notify).await;
         }
         "Network.responseReceivedExtraInfo" => {
-            response_extra_info(store, params, session_id, notify).await
+            response_extra_info(store, params, session_id, notify).await;
         }
         "Network.loadingFinished" => {
             loading_finished(
@@ -134,7 +134,7 @@ async fn handle_network_event(
                 params,
                 session_id,
             )
-            .await
+            .await;
         }
         "Network.loadingFailed" => loading_failed(store, params, session_id, notify).await,
         _ => {}
@@ -189,7 +189,7 @@ async fn request_will_be_sent(
             store.config.capture_bodies,
         )
     });
-    let body_bytes = body.as_ref().map(BodyCaptureExt::len).unwrap_or(0);
+    let body_bytes = body.as_ref().map_or(0, BodyCaptureExt::len);
     let hop = store
         .entries
         .values()
@@ -446,7 +446,7 @@ async fn capture_response_body(
         .await;
     let body = match result {
         Ok(value) => decode_response_body(value, max_body_bytes),
-        Err(error) => BodyCapture::omitted(format!("body unavailable: {}", error)),
+        Err(error) => BodyCapture::omitted(format!("body unavailable: {error}")),
     };
     let size = body.len();
     let mut store = store.lock().await;

@@ -242,7 +242,7 @@ impl Transfer {
                     if let Some(dispatched) = self.dispatched.take() { let _ = dispatched.send(()); }
                     continue;
                 },
-                _ = tokio::time::sleep_until(deadline), if guid.is_none() => {
+                () = tokio::time::sleep_until(deadline), if guid.is_none() => {
                     let error = match trigger_result.as_ref() {
                         Some(Err(error)) if error.receipt().is_some() && error.code()=="action_timeout" => failure("download_not_started","No native download started before the deadline; the action was not replayed"),
                         Some(Err(error)) => failure("download_trigger_failed", format!("No native download started; trigger failed: {error}")),
@@ -370,10 +370,10 @@ impl Transfer {
                                 )
                             }));
                         }
-                        _ => {}
+                        NativeDownloadState::InProgress | NativeDownloadState::Completed => {}
                     }
                 }
-                _ => {}
+                DownloadEvent::Progress(_) => {}
             }
         }
     }

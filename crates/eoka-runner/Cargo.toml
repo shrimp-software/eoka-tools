@@ -33,3 +33,5 @@ eoka-server = { workspace = true }
 eoka-protocol = { workspace = true }
 uuid = { version = "1", features = ["v4", "v5"] }
 
+[lints]
+workspace = true

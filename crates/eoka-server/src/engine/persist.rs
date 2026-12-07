@@ -124,7 +124,7 @@ pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()
     let set_cookies: Vec<eoka::SessionCookie> = state
         .cookies
         .iter()
-        .map(|c| c.to_session_cookie())
+        .map(SavedCookie::to_session_cookie)
         .collect();
     if !set_cookies.is_empty() {
         page.set_cookies_bulk(set_cookies).await?;
@@ -155,10 +155,7 @@ pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::
 
     let state = capture_state(&page).await?;
     if let Err(e) = browser.disconnect().await {
-        eprintln!(
-            "[eoka] warning: failed to disconnect from cloned Chrome session: {}",
-            e
-        );
+        eprintln!("[eoka] warning: failed to disconnect from cloned Chrome session: {e}");
     }
     Ok(state)
 }
@@ -250,7 +247,7 @@ mod tests {
             .iter()
             .map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap()))
             .collect();
-        cookies.sort();
+        cookies.sort_unstable();
         assert_eq!(cookies, [("session", "saved"), ("sso", "keep-me")]);
 
         let transport = page.session().transport();

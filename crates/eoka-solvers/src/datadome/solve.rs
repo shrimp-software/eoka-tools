@@ -22,7 +22,7 @@ fn edge_map(img: &RgbaImage) -> Vec<u8> {
     let mut gray = vec![0u8; w_us * h_us];
     for (x, y, p) in img.enumerate_pixels() {
         let l = if p.0[3] > ALPHA_THRESHOLD {
-            (299u32 * p.0[0] as u32 + 587 * p.0[1] as u32 + 114 * p.0[2] as u32) / 1000
+            (299u32 * u32::from(p.0[0]) + 587 * u32::from(p.0[1]) + 114 * u32::from(p.0[2])) / 1000
         } else {
             0
         };
@@ -32,17 +32,20 @@ fn edge_map(img: &RgbaImage) -> Vec<u8> {
     for y in 1..h.saturating_sub(1) {
         for x in 1..w.saturating_sub(1) {
             let i = y as usize * w_us + x as usize;
-            let gx = gray[i - w_us + 1] as i32 + 2 * gray[i + 1] as i32 + gray[i + w_us + 1] as i32
-                - gray[i - w_us - 1] as i32
-                - 2 * gray[i - 1] as i32
-                - gray[i + w_us - 1] as i32;
-            let gy =
-                gray[i + w_us - 1] as i32 + 2 * gray[i + w_us] as i32 + gray[i + w_us + 1] as i32
-                    - gray[i - w_us - 1] as i32
-                    - 2 * gray[i - w_us] as i32
-                    - gray[i - w_us + 1] as i32;
-            let mag = ((gx * gx + gy * gy) as f64).sqrt();
-            edges[i] = if mag > EDGE_THRESHOLD as f64 {
+            let gx = i32::from(gray[i - w_us + 1])
+                + 2 * i32::from(gray[i + 1])
+                + i32::from(gray[i + w_us + 1])
+                - i32::from(gray[i - w_us - 1])
+                - 2 * i32::from(gray[i - 1])
+                - i32::from(gray[i + w_us - 1]);
+            let gy = i32::from(gray[i + w_us - 1])
+                + 2 * i32::from(gray[i + w_us])
+                + i32::from(gray[i + w_us + 1])
+                - i32::from(gray[i - w_us - 1])
+                - 2 * i32::from(gray[i - w_us])
+                - i32::from(gray[i - w_us + 1]);
+            let mag = f64::from(gx * gx + gy * gy).sqrt();
+            edges[i] = if mag > f64::from(EDGE_THRESHOLD) {
                 mag.min(255.0) as u8
             } else {
                 0
@@ -58,7 +61,7 @@ fn integral_squares(data: &[u8], w: u32, h: u32) -> Vec<f64> {
     for y in 0..h_us {
         let mut row = 0f64;
         for x in 0..w_us {
-            let v = data[y * w_us + x] as f64;
+            let v = f64::from(data[y * w_us + x]);
             row += v * v;
             sat[(y + 1) * (w_us + 1) + x + 1] = sat[y * (w_us + 1) + x + 1] + row;
         }
@@ -126,7 +129,7 @@ fn find_gap_until_cancelled(
         .iter()
         .enumerate()
         .filter(|(_, &v)| v > 0)
-        .map(|(i, &v)| ((i % pw_us) as u32, (i / pw_us) as u32, v as f64))
+        .map(|(i, &v)| ((i % pw_us) as u32, (i / pw_us) as u32, f64::from(v)))
         .collect();
     if sparse.len() < 8 {
         return None;
@@ -145,7 +148,7 @@ fn find_gap_until_cancelled(
             }
             let mut num = 0f64;
             for &(px, py, v) in &sparse {
-                num += v * bg_edges[(y + py) as usize * bw_us + (x + px) as usize] as f64;
+                num += v * f64::from(bg_edges[(y + py) as usize * bw_us + (x + px) as usize]);
             }
             if num <= 0.0 {
                 continue;

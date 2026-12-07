@@ -23,7 +23,7 @@ impl fmt::Display for InteractiveElement {
         write!(f, "[{}] <{}", self.index, self.tag)?;
         if let Some(ref t) = self.input_type {
             if t != "text" {
-                write!(f, " type=\"{}\"", t)?;
+                write!(f, " type=\"{t}\"")?;
             }
         }
         f.write_str(">")?;
@@ -34,17 +34,17 @@ impl fmt::Display for InteractiveElement {
             write!(f, " \"{}\"", self.text)?;
         }
         if let Some(ref v) = self.value {
-            write!(f, " value=\"{}\"", v)?;
+            write!(f, " value=\"{v}\"")?;
         }
         if let Some(ref p) = self.placeholder {
-            write!(f, " placeholder=\"{}\"", p)?;
+            write!(f, " placeholder=\"{p}\"")?;
         }
         if let Some(ref r) = self.role {
             let redundant = (r == "button" && self.tag == "button")
                 || (r == "link" && self.tag == "a")
                 || (r == "menuitem" && self.tag == "a");
             if !redundant {
-                write!(f, " role=\"{}\"", r)?;
+                write!(f, " role=\"{r}\"")?;
             }
         }
         Ok(())

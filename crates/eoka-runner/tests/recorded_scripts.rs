@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+
 use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
 use eoka_protocol::ScriptSaveArgs;
 use eoka_runner::{Config, Params};

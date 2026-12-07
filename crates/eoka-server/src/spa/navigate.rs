@@ -25,13 +25,13 @@ pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> 
     let js = format!(
         "{}({}, {})",
         NAVIGATE_JS,
-        serde_json::to_string(router_str).unwrap(),
-        serde_json::to_string(path).unwrap()
+        serde_json::Value::from(router_str),
+        serde_json::Value::from(path)
     );
 
     let json: String = page.eval(&js).await?;
     let result: NavResult = serde_json::from_str(&json).map_err(|e| {
-        crate::eoka::Error::cdp_msg(format!("Failed to parse navigation result: {}", e))
+        crate::eoka::Error::cdp_msg(format!("Failed to parse navigation result: {e}"))
     })?;
 
     if result.success {

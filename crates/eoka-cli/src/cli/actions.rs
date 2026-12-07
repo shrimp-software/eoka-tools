@@ -59,7 +59,7 @@ pub enum NetworkRecordAction {
 }
 
 #[derive(Clone, Subcommand)]
-#[allow(clippy::large_enum_variant)]
+
 pub enum CaptchaAction {
     #[command(about = "Detect an hCaptcha or reCAPTCHA widget and report its type and site key")]
     Detect,

@@ -118,6 +118,10 @@ pub struct ScriptFrame {
     pub index: Option<usize>,
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "the index comes from find on an ASCII delimiter"
+)]
 pub fn frame_url(url: &str) -> Option<String> {
     let end = url.find(['?', '#']).unwrap_or(url.len());
     let stable = &url[..end];
@@ -207,10 +211,14 @@ pub fn script_frame_ids(value: &serde_json::Value, ids: &mut Vec<String>) {
                     }
                 }
             }
-            map.values().for_each(|child| script_frame_ids(child, ids));
+            for child in map.values() {
+                script_frame_ids(child, ids);
+            }
         }
         serde_json::Value::Array(items) => {
-            items.iter().for_each(|item| script_frame_ids(item, ids))
+            for item in items {
+                script_frame_ids(item, ids);
+            }
         }
         _ => {}
     }

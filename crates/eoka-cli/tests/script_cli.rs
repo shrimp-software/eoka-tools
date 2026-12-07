@@ -1,3 +1,9 @@
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
 mod support;
 
 use serde_json::{json, Value};
@@ -12,7 +18,7 @@ const LOGIN: &str = r#"<html><head><title>Login</title></head><body>
 </body></html>"#;
 
 const ACCOUNT: &str =
-    r#"<html><head><title>Account</title></head><body><h1>Welcome</h1></body></html>"#;
+    r"<html><head><title>Account</title></head><body><h1>Welcome</h1></body></html>";
 
 fn route(path: &str) -> Option<Reply> {
     if path == "/login" {

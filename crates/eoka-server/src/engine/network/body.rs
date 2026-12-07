@@ -61,7 +61,7 @@ pub(super) fn decode_response_body(value: Value, limit: usize) -> BodyCapture {
     let bytes = if encoded {
         match base64::engine::general_purpose::STANDARD.decode(text) {
             Ok(bytes) => bytes,
-            Err(error) => return BodyCapture::omitted(format!("decode failed: {}", error)),
+            Err(error) => return BodyCapture::omitted(format!("decode failed: {error}")),
         }
     } else {
         text.as_bytes().to_vec()

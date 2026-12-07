@@ -244,7 +244,7 @@ impl AgentSession {
             blocker = blockers::interrupted(page, true) => {
                 bail!("{}: {}; no fresh targets were issued", blocker.code(), blocker.describe())
             }
-            _ = blockers::abandoned() => bail!("caller_left: no fresh targets were issued"),
+            () = blockers::abandoned() => bail!("caller_left: no fresh targets were issued"),
         }
     }
 
@@ -276,7 +276,7 @@ impl AgentSession {
                     || uuid::Uuid::new_v4().to_string(),
                     |view| view.namespace.clone(),
                 ),
-                previous.map(|view| view.frames.clone()).unwrap_or_default(),
+                previous.map_or_default(|view| view.frames.clone()),
             )
         };
         let mut targets = HashMap::new();
@@ -469,16 +469,13 @@ impl AgentSession {
                 }
             }
         }
-        match crate::Target::parse(target) {
-            crate::Target::Ref(label) => {
-                let (pinned, controls) = self.reference(page, &label).await?;
-                let replayable = replayable(&controls, &pinned, &label);
-                Ok((pinned.locator(), replayable))
-            }
-            _ => {
-                let locator = self.resolve_target(page, target).await?;
-                Ok((locator.clone(), script::Replayable::live(locator)))
-            }
+        if let crate::Target::Ref(label) = crate::Target::parse(target) {
+            let (pinned, controls) = self.reference(page, &label).await?;
+            let replayable = replayable(&controls, &pinned, &label);
+            Ok((pinned.locator(), replayable))
+        } else {
+            let locator = self.resolve_target(page, target).await?;
+            Ok((locator.clone(), script::Replayable::live(locator)))
         }
     }
 
@@ -694,7 +691,7 @@ impl AgentSession {
             biased;
             waited = timeout_at(operation_deadline, execution) => Some(waited),
             _ = blockers::interrupted(page, false) => None,
-            _ = blockers::abandoned() => None,
+            () = blockers::abandoned() => None,
         };
         let pending = || {
             ErrorDetail::new("operation_pending", "Response budget reached; inspect this operation ID. Admission or execution may still be running; do not repeat the action.").retryable(false)
@@ -857,14 +854,14 @@ mod command_key_tests {
                 "click",
                 json!({"operation_id":id,"target":"css:#save"}),
                 format!(
-                    r##"{{"command":"click","input_mode":"sequential","key":null,{plain},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"##
+                    r#"{{"command":"click","input_mode":"sequential","key":null,{plain},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"#
                 ),
             ),
             (
                 "click",
                 json!({"operation_id":id,"target":"css:#save","expect":{"kind":"url","value":"/next","contains":true},"timeout_ms":5000}),
                 format!(
-                    r##"{{"command":"click","input_mode":"sequential","key":null,{},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"##,
+                    r#"{{"command":"click","input_mode":"sequential","key":null,{},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"#,
                     options(r#"{"contains":true,"kind":"url","value":"/next"}"#, 5000)
                 ),
             ),
@@ -872,7 +869,7 @@ mod command_key_tests {
                 "click",
                 json!({"operation_id":id,"target":"css:#save","options":{"timeout_ms":900},"exploratory":true}),
                 format!(
-                    r##"{{"command":"click","input_mode":"sequential","key":null,{},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"##,
+                    r#"{{"command":"click","input_mode":"sequential","key":null,{},"target":"css:#save","target_id":"TAB","text":null,"value":null}}"#,
                     options("null", 900)
                 ),
             ),

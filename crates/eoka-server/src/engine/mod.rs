@@ -273,7 +273,11 @@ impl Engine {
     }
 
     pub async fn handle_as(&mut self, spoken: Option<&str>, request: Request) -> Response {
-        if let Some(tab) = self.state.as_ref().and_then(|state| state.current_tab()) {
+        if let Some(tab) = self
+            .state
+            .as_ref()
+            .and_then(state::BrowserState::current_tab)
+        {
             tab.invalidate();
         }
         self.spoken = spoken.map(str::to_owned);
@@ -344,10 +348,10 @@ impl Engine {
                 if let Some(source) = clone_state_from {
                     let saved = persist::clone_state_from_source(source).await?;
                     let url = saved.url.clone();
-                    let tab = if !url.is_empty() {
-                        s.ensure_tab(&url).await?
-                    } else {
+                    let tab = if url.is_empty() {
                         s.ensure_blank_tab().await?
+                    } else {
+                        s.ensure_tab(&url).await?
                     };
                     let _ = wait_for_stable(&tab.page).await;
                     let restored =
@@ -428,15 +432,14 @@ impl Engine {
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
-        match self.guard().refuse(cmd, args, policy).await {
-            Some(refusal) => refusal,
-            None => {
-                let mut response = Box::pin(self.handle_command(request, args)).await;
-                self.guard()
-                    .diagnose(cmd, args, policy, &mut response)
-                    .await;
-                response
-            }
+        if let Some(refusal) = self.guard().refuse(cmd, args, policy).await {
+            refusal
+        } else {
+            let mut response = Box::pin(self.handle_command(request, args)).await;
+            self.guard()
+                .diagnose(cmd, args, policy, &mut response)
+                .await;
+            response
         }
     }
 
@@ -559,8 +562,13 @@ impl Engine {
             Request::Eval(args) => self.script("eval", eval::Script::Eval(args)).await,
             Request::Exec(args) => self.script("exec", eval::Script::Exec(args)).await,
             Request::CaptchaInject(args) => self.cmd_captcha_inject(&args).await,
-            Request::DialogAccept(args) => self.cmd_dialog(Some(args.prompt_text.as_deref())).await,
-            Request::DialogDismiss => self.cmd_dialog(None).await,
+            Request::DialogAccept(args) => {
+                self.cmd_dialog(blockers::DialogAnswer::Accept {
+                    prompt_text: args.prompt_text.as_deref(),
+                })
+                .await
+            }
+            Request::DialogDismiss => self.cmd_dialog(blockers::DialogAnswer::Dismiss).await,
             Request::Fetch(args) => self.cmd_fetch(args).await,
             Request::LoadState(args) => self.cmd_load_state(&args).await,
             Request::TabList => self.cmd_tab_list().await,

@@ -30,12 +30,14 @@ fn default_sandbox() -> bool {
     true
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 pub(super) fn positive_scale_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"type":"number","exclusiveMinimum":0})
         .try_into()
         .unwrap()
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 fn optional_positive_scale_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"type":["number","null"],"exclusiveMinimum":0})
         .try_into()

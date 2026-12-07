@@ -32,9 +32,10 @@ async fn existing(
     let response = eoka_sdk::send_command(session, request, spec)
         .await
         .unwrap_or_else(|error| failure("transport_error", error.to_string()));
-    match response.ok {
-        true => Ok(response.data.unwrap_or_default()),
-        false => Err(Box::new(response)),
+    if response.ok {
+        Ok(response.data.unwrap_or_default())
+    } else {
+        Err(Box::new(response))
     }
 }
 
@@ -140,8 +141,7 @@ fn failure_text(data: &Value) -> String {
         failed["action"].as_str().unwrap_or_default(),
         failed["frame"]
             .as_str()
-            .map(|frame| format!(" in {frame}"))
-            .unwrap_or_default()
+            .map_or_default(|frame| format!(" in {frame}"))
     );
     if let Some(error) = failed["error"].as_object() {
         let _ = writeln!(
@@ -181,15 +181,14 @@ fn failure_text(data: &Value) -> String {
             );
         }
     }
-    match data["observation"].is_object() {
-        true => text.push_str(&observation_text(&data["observation"])),
-        false => {
-            let _ = writeln!(
-                text,
-                "Page observation failed: {}",
-                data["observation_error"].as_str().unwrap_or("unknown")
-            );
-        }
+    if data["observation"].is_object() {
+        text.push_str(&observation_text(&data["observation"]));
+    } else {
+        let _ = writeln!(
+            text,
+            "Page observation failed: {}",
+            data["observation_error"].as_str().unwrap_or("unknown")
+        );
     }
     let _ = writeln!(text, "Next: {}", data["next"].as_str().unwrap_or_default());
     text

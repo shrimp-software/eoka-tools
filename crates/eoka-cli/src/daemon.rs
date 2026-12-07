@@ -19,6 +19,7 @@ pub fn idle_timeout() -> Duration {
     Duration::from_millis(ms)
 }
 
+#[expect(clippy::unwrap_used, reason = "signal handlers install on Unix")]
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
     let _session_lock = session::acquire_daemon_lock(session_name)?;
 
@@ -94,7 +95,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                             response = manager.wait(&args.id, args.timeout_ms) => {
                                 let _ = writer.send(&response).await;
                             },
-                            _ = frontdoor::hung_up(&mut reader) => {},
+                            () = frontdoor::hung_up(&mut reader) => {},
                         }
                     });
                     continue;

@@ -1,15 +1,21 @@
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
 mod support;
 
 use serde_json::{json, Value};
 use support::{Reply, Session, Site};
 
-const HAR_PAGE: &str = r#"<html><body><script>
+const HAR_PAGE: &str = r"<html><body><script>
 fetch('/api/data?from=page', {
   method: 'POST',
   headers: {'Content-Type': 'application/json'},
   body: JSON.stringify({from: 'page'})
 });
-</script></body></html>"#;
+</script></body></html>";
 
 fn har_route(path: &str) -> Option<Reply> {
     if path.starts_with("/api/data") {

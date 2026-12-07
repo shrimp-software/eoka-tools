@@ -38,3 +38,6 @@ required-features = ["datadome"]
 [[test]]
 name = "nested_fixture"
 required-features = ["test-fixtures"]
+
+[lints]
+workspace = true

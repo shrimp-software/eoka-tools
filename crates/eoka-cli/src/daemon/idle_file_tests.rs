@@ -34,7 +34,7 @@ async fn delayed_idle_file_operation_keeps_commands_and_shutdown_serviceable() {
                 super::run(
                     &daemon_name,
                     super::headless_launch(),
-                    Duration::from_secs(1800),
+                    Duration::from_mins(30),
                 )
                 .await
             });

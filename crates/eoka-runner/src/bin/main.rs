@@ -74,13 +74,13 @@ async fn run(cli: Cli) -> eoka_runner::Result<()> {
             for (name, def) in &config.params {
                 let req = if def.required { " (required)" } else { "" };
                 let desc = def.description.as_deref().unwrap_or("");
-                println!("    - {}{}: {}", name, req, desc);
+                println!("    - {name}{req}: {desc}");
             }
         }
         if let Some(ref success) = config.success {
-            let count = success.any.as_ref().map(|v| v.len()).unwrap_or(0)
-                + success.all.as_ref().map(|v| v.len()).unwrap_or(0);
-            println!("  Success conditions: {}", count);
+            let count = success.any.as_ref().map_or(0, std::vec::Vec::len)
+                + success.all.as_ref().map_or(0, std::vec::Vec::len);
+            println!("  Success conditions: {count}");
         }
         if let Some(ref on_failure) = config.on_failure {
             if let Some(ref retry) = on_failure.retry {
@@ -110,7 +110,7 @@ async fn run(cli: Cli) -> eoka_runner::Result<()> {
     } else {
         println!("✗ Failed");
         if let Some(ref error) = result.error {
-            println!("  Error: {}", error);
+            println!("  Error: {error}");
         }
     }
     println!("  Actions: {}", result.actions_executed);

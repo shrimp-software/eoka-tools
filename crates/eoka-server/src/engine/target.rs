@@ -36,7 +36,7 @@ pub async fn title_nonblocking(page: &Page) -> String {
 }
 
 pub fn json_str(s: &str) -> String {
-    serde_json::to_string(s).expect("string serialization is infallible")
+    serde_json::Value::from(s).to_string()
 }
 
 pub async fn add_init_script(page: &Page, source: &str) -> eoka::Result<Value> {

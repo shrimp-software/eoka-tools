@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses a subset")]
 
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
@@ -52,7 +52,8 @@ impl Session {
     }
 
     pub fn flags(mut self, flags: &[&str]) -> Self {
-        self.flags.extend(flags.iter().map(|flag| flag.to_string()));
+        self.flags
+            .extend(flags.iter().map(std::string::ToString::to_string));
         self
     }
 

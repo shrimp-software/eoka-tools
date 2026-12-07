@@ -11,10 +11,9 @@ use eoka_protocol::sidecar::{
 };
 
 fn close_tab_response(cleanup_error: Option<ServerError>) -> Value {
-    serde_json::to_value(CloseTabResult {
+    serde_json::json!(CloseTabResult {
         cleanup_error: cleanup_error.map(|error| error.message),
     })
-    .expect("close tab response is serializable")
 }
 
 pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerError> {

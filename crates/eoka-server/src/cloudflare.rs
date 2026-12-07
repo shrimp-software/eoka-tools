@@ -13,6 +13,7 @@ const RETRY_INTERVAL: Duration = Duration::from_millis(500);
 pub const DEFAULT_SOLVE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_WATCH_INTERVAL: Duration = Duration::from_millis(500);
 
+#[expect(clippy::string_slice, reason = "the index comes from find")]
 pub fn is_challenge_title(title: &str) -> bool {
     let title = title.to_lowercase();
     [
@@ -67,9 +68,7 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
             None => {}
         }
         if Instant::now() + RETRY_INTERVAL >= deadline {
-            let cause = last_error
-                .map(|error| format!("; last click failed: {error}"))
-                .unwrap_or_default();
+            let cause = last_error.map_or_default(|error| format!("; last click failed: {error}"));
             return Err(eoka::Error::timeout(format!(
                 "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
                 timeout.as_millis()

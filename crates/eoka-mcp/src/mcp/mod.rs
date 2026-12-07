@@ -41,15 +41,13 @@ pub struct EokaServer {
 impl EokaServer {
     pub fn new() -> Self {
         let include_opt_in = std::env::var(eoka_protocol::env::MCP_ALL_TOOLS)
-            .map(|v| v != "false" && v != "0")
-            .unwrap_or(false);
+            .is_ok_and(|v| v != "false" && v != "0");
         Self::listing(include_opt_in)
     }
 
     fn listing(include_opt_in: bool) -> Self {
-        let headless = std::env::var(eoka_protocol::env::HEADLESS)
-            .map(|v| v != "false" && v != "0")
-            .unwrap_or(true);
+        let headless =
+            std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
         let mut engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
         engine.patch_binary(true);
@@ -226,11 +224,7 @@ impl ServerHandler for EokaServer {
             let context = ToolCallContext::new(self, request, context);
             return self.tool_router.call(context).await;
         }
-        let arguments = request
-            .arguments
-            .clone()
-            .map(Value::Object)
-            .unwrap_or(Value::Null);
+        let arguments = request.arguments.clone().map_or(Value::Null, Value::Object);
         let policy = blocked::policy_for_tool(&tool, &arguments);
         let _turn = match self.take_turn(&tool).await {
             Ok(turn) => turn,
@@ -319,8 +313,7 @@ fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
     }
     let index = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos() as usize % lines.len())
-        .unwrap_or(0);
+        .map_or(0, |duration| duration.as_nanos() as usize % lines.len());
     Ok(Some(lines[index].to_owned()))
 }
 
@@ -342,6 +335,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
     }
 }
 
+#[expect(clippy::expect_used, reason = "signal handlers install on Unix")]
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
 

@@ -170,14 +170,13 @@ impl OperationManager {
         self.inner
             .interrupted_targets
             .lock()
-            .map(|mut targets| {
+            .is_ok_and(|mut targets| {
                 if interrupted {
                     targets.insert(target_id.to_owned())
                 } else {
                     targets.remove(target_id)
                 }
             })
-            .unwrap_or(false)
     }
 
     async fn release_interrupted_input(&self, page: &Page) {
@@ -327,7 +326,7 @@ impl OperationManager {
             if dialog.is_some() {
                 manager.note_interrupted(page.target_id(), true);
             } else if navigation
-                && navigation_unanswered(&result, dispatched.load(Ordering::Acquire))
+                && navigation_unanswered(result.as_ref(), dispatched.load(Ordering::Acquire))
             {
                 abandon_navigation(&page).await;
             }
@@ -533,11 +532,7 @@ impl OperationManager {
         }
     }
     pub fn is_active(&self) -> bool {
-        self.inner
-            .jobs
-            .lock()
-            .map(|j| !j.is_empty())
-            .unwrap_or(true)
+        self.inner.jobs.lock().map_or(true, |j| !j.is_empty())
     }
 }
 
@@ -759,6 +754,10 @@ fn echoed_forms(value: &str) -> Vec<String> {
     forms
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "indices come from find and char boundaries"
+)]
 fn redact_standalone(message: &str, value: &str) -> String {
     let mut redacted = String::with_capacity(message.len());
     let mut rest = 0;
@@ -806,7 +805,7 @@ fn navigates(action: &Action) -> bool {
     )
 }
 
-fn navigation_unanswered(result: &Option<eoka::Result<ActionReceipt>>, dispatched: bool) -> bool {
+fn navigation_unanswered(result: Option<&eoka::Result<ActionReceipt>>, dispatched: bool) -> bool {
     match result {
         None => dispatched,
         Some(Err(error)) => error

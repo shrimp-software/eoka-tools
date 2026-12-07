@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a test fixture fails loudly")]
+
 use std::hash::{BuildHasher, RandomState};
 use std::io::Cursor;
 

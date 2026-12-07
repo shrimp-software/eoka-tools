@@ -437,7 +437,7 @@ fn start_tls(mut tcp: SharedTcp) -> Result<SharedTcp> {
         match starttls_reply(&line) {
             Some(true) => return Ok(tcp),
             Some(false) => return Err(Error::Imap(imap::Error::StartTlsNotAvailable)),
-            None => continue,
+            None => {}
         }
     }
 }
@@ -586,7 +586,7 @@ fn parse_message(uid: u32, raw: Vec<u8>) -> Result<EmailMessage> {
             body_text = Some(body);
         }
     } else {
-        for part in parsed.subparts.iter() {
+        for part in &parsed.subparts {
             let ct = part.ctype.mimetype.to_lowercase();
             if ct == "text/plain" && body_text.is_none() {
                 body_text = Some(part.get_body()?);
@@ -621,6 +621,7 @@ pub fn extract_first_link(msg: &EmailMessage, filter: &LinkFilter) -> Option<Str
         .map(str::to_string)
 }
 
+#[expect(clippy::expect_used, reason = "a literal pattern")]
 static LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"https?://[^\s"'<>)]+"#).expect("valid link pattern"));
 

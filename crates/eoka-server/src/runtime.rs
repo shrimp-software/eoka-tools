@@ -214,7 +214,7 @@ async fn execute<B: Backend>(
         tokio::pin!(dispatch);
         tokio::select! {
             biased;
-            _ = cancelled(&mut shutdown) => {
+            () = cancelled(&mut shutdown) => {
                 if protected {
                     match tokio::time::timeout(SHUTDOWN_GRACE, &mut dispatch).await {
                         Ok(result) => result,
@@ -230,6 +230,7 @@ async fn execute<B: Backend>(
     (ticket, Outgoing::result(job, result))
 }
 
+#[expect(clippy::panic, reason = "a request task always answers")]
 fn settled(finished: Result<(u64, Outgoing), tokio::task::JoinError>) -> (u64, Outgoing) {
     match finished {
         Ok(settled) => settled,
@@ -252,7 +253,7 @@ async fn worker<B: Backend>(
     loop {
         tokio::select! {
             biased;
-            _ = cancelled(&mut shutdown) => break,
+            () = cancelled(&mut shutdown) => break,
             Some(finished) = running.join_next(), if !running.is_empty() => {
                 let (ticket, response) = settled(finished);
                 lanes.finish(ticket);
@@ -340,7 +341,7 @@ where
     loop {
         tokio::select! {
             biased;
-            _ = cancelled(&mut intake_shutdown) => break,
+            () = cancelled(&mut intake_shutdown) => break,
             result = &mut writer => {
                 writer_result = Some(result);
                 break;
@@ -392,16 +393,13 @@ where
                         },
                     }
                 }
-                let permit = match pending.clone().try_acquire_owned() {
-                    Ok(permit) => permit,
-                    Err(_) => {
-                        let id = operation_id(&request);
-                        if let Err(error) = emit(&responses, Outgoing::new(request.id, Err(ServerError::new(ErrorCode::ServerBusy, "maxInFlight pending requests exceeded")), id, None)) {
-                            intake_error = Some(error);
-                            break;
-                        }
-                        continue;
-                    },
+                let Ok(permit) = pending.clone().try_acquire_owned() else {
+                    let id = operation_id(&request);
+                    if let Err(error) = emit(&responses, Outgoing::new(request.id, Err(ServerError::new(ErrorCode::ServerBusy, "maxInFlight pending requests exceeded")), id, None)) {
+                        intake_error = Some(error);
+                        break;
+                    }
+                    continue;
                 };
                 let mut job = Job { operation_id: operation_id(&request), request, permit };
                 if method == Some(Method::RecordingStart) {
@@ -431,7 +429,7 @@ where
                     waiters.spawn(async move {
                         let result = tokio::select! {
                             biased;
-                            _ = cancelled(&mut shutdown) => Some(Err(ServerError::new(ErrorCode::ShuttingDown, "wait ended because the server is shutting down; cancelling a waiter does not cancel its operation or recording"))),
+                            () = cancelled(&mut shutdown) => Some(Err(ServerError::new(ErrorCode::ShuttingDown, "wait ended because the server is shutting down; cancelling a waiter does not cancel its operation or recording"))),
                             result = async {
                                 match waiter {
                                     Waiter::Operation(control @ (OperationControl::Get | OperationControl::Cancel)) => {
@@ -498,16 +496,17 @@ where
     drop(responses);
     let written = match writer_result {
         Some(result) => result.map_err(anyhow::Error::from)?,
-        None => match tokio::time::timeout(Duration::from_secs(2), &mut writer).await {
-            Ok(result) => result.map_err(anyhow::Error::from)?,
-            Err(_) => {
+        None => {
+            if let Ok(result) = tokio::time::timeout(Duration::from_secs(2), &mut writer).await {
+                result.map_err(anyhow::Error::from)?
+            } else {
                 writer.abort();
                 let _ = writer.await;
                 Err(anyhow::anyhow!(
                     "response drain exceeded the 2 second deadline"
                 ))
             }
-        },
+        }
     };
     cleanup.map_err(|error| anyhow::anyhow!(error.message))?;
     let parent_lost = written.as_ref().err().is_some_and(|error| {

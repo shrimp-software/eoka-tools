@@ -297,9 +297,8 @@ async fn prepare_script(
     arguments: &[Value],
 ) -> Result<String, ServerError> {
     let callable = callable_script(source);
-    let callable_error = match syntax_error(page, &callable).await? {
-        None => return Ok(callable),
-        Some(error) => error,
+    let Some(callable_error) = syntax_error(page, &callable).await? else {
+        return Ok(callable);
     };
     if !arguments.is_empty() {
         return Err(ServerError::invalid_params(format!(
@@ -338,7 +337,7 @@ async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>,
 fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, ServerError> {
     if let Some(path) = file {
         std::fs::read_to_string(path).map_err(|e| {
-            ServerError::invalid_params(format!("Failed to read JS file '{}': {}", path, e))
+            ServerError::invalid_params(format!("Failed to read JS file '{path}': {e}"))
         })
     } else if let Some(code) = code {
         Ok(code.to_string())

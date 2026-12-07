@@ -329,6 +329,7 @@ mod tests {
         );
     }
 
+    #[expect(clippy::manual_let_else, reason = "the error arm reads the failure")]
     #[tokio::test]
     async fn existing_output_is_refused_with_its_absolute_path() {
         let root = tempfile::tempdir().unwrap();
