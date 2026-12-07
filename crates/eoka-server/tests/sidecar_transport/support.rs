@@ -471,7 +471,7 @@ impl Blocked {
         limit: u64,
     ) -> String {
         let operation = uuid::Uuid::new_v4().to_string();
-        let mut options = json!({"timeout_ms":limit});
+        let mut options = json!({"timeout_ms":limit,"missing_target_ms":limit});
         if let Some(expect) = expect {
             options["expect"] = expect;
         }

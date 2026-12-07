@@ -151,6 +151,7 @@ pub fn options(args: &Value) -> Result<ActionOptions> {
     }
     if let Some(timeout) = args["timeout_ms"].as_u64() {
         options.timeout_ms = timeout;
+        options.missing_target_ms = options.missing_target_ms.max(timeout);
     }
     Ok(options)
 }
@@ -193,6 +194,19 @@ impl super::OperationManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_explicit_timeout_also_waits_that_long_for_a_missing_target() {
+        let defaults = options(&serde_json::json!({})).unwrap();
+        assert_eq!(defaults.missing_target_ms, 5_000);
+        let longer = options(&serde_json::json!({"timeout_ms": 60_000})).unwrap();
+        assert_eq!(longer.missing_target_ms, 60_000);
+        let shorter = options(&serde_json::json!({"timeout_ms": 2_000})).unwrap();
+        assert_eq!(shorter.missing_target_ms, 5_000);
+        let explicit =
+            options(&serde_json::json!({"options": {"missing_target_ms": 9_000}})).unwrap();
+        assert_eq!(explicit.missing_target_ms, 9_000);
+    }
 
     #[test]
     fn history_go_is_a_history_action_by_delta() {

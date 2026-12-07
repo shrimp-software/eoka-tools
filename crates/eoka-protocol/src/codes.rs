@@ -138,7 +138,7 @@ detail_codes! {
     InvalidInputValue = "invalid_input_value", InvalidParams, NO, 1,
         "The control cannot hold this value. Pass a value in the control's own format.";
     TargetUnavailable = "target_unavailable", Operation, YES, 1,
-        "No element matched or it is not rendered. Observe the page and retry with a target that matches.";
+        "No element matched within 5 s, or it is not rendered. Observe the page and retry with a target that matches; for an element that appears later, raise the action timeout.";
     TargetStale = "target_stale", Operation, NO, 1,
         "The element was replaced. Find it again before acting on it.";
     TargetCrashed = "target_crashed", Operation, NO, 1,

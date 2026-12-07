@@ -126,10 +126,13 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
             )))
         }
     };
-    let options = ActionOptions::default()
+    let mut options = ActionOptions::default()
         .with_timeout_ms(settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS))
         .with_expect(settings.expect.clone())
         .with_wait_for_target(!optional);
+    if let Some(timeout) = settings.timeout_ms {
+        options.missing_target_ms = options.missing_target_ms.max(timeout);
+    }
     Ok((
         ActionPerformArgs {
             operation_id: settings
