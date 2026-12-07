@@ -17,6 +17,8 @@ const serverReleaseVersion = "0.28.20"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
+var maxReleaseAssetBytes = 512 << 20
+
 var releaseBaseURL = defaultReleaseBaseURL
 var userCacheDir = os.UserCacheDir
 
@@ -59,7 +61,14 @@ func fetchRelease(ctx context.Context, path string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("eoka: downloading %s: unexpected status %s", path, resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxReleaseAssetBytes)+1))
+	if err != nil {
+		return nil, fmt.Errorf("eoka: downloading %s: %w", path, err)
+	}
+	if len(data) > maxReleaseAssetBytes {
+		return nil, fmt.Errorf("eoka: downloading %s: larger than %d bytes", path, maxReleaseAssetBytes)
+	}
+	return data, nil
 }
 
 func checksumFor(checksums []byte, asset string) (string, error) {
@@ -109,16 +118,42 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("eoka: checksum mismatch for %s: got %s, want %s", asset, gotSum, wantSum)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return "", fmt.Errorf("eoka: creating cache dir: %w", err)
 	}
-	tmp := dest + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o755); err != nil {
-		return "", fmt.Errorf("eoka: writing downloaded binary: %w", err)
-	}
-	if err := os.Rename(tmp, dest); err != nil {
-		os.Remove(tmp)
+	if err := installExecutable(dest, data); err != nil {
 		return "", fmt.Errorf("eoka: installing downloaded binary: %w", err)
 	}
 	return dest, nil
+}
+
+func installExecutable(dest string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Chmod(0o700); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), dest); err != nil {
+		if info, statErr := os.Stat(dest); statErr == nil && info.Mode().IsRegular() {
+			return nil
+		}
+		return err
+	}
+	committed = true
+	return nil
 }

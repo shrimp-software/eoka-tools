@@ -172,7 +172,7 @@ export class Page implements InvokeClient {
   /**
    * Every operation the eoka CLI offers, bound to this page and generated from
    * the operation catalog: `page.ops.console()`, `page.ops.cookies()`,
-   * `page.ops.networkRecordStart()`. Results are not yet typed.
+   * `page.ops.networkRecordStart()`. Inputs and results are typed.
    */
   readonly ops: CatalogOperations;
 

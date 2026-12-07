@@ -44,7 +44,8 @@
     "example:install": "node examples/install-browser.mjs",
     "example:offline": "node examples/offline.mjs",
     "example:schema": "node examples/consume-schema.mjs",
-    "example:capture": "node examples/capture.mjs"
+    "example:capture": "node examples/capture.mjs",
+    "example:actions": "node examples/actions.mjs"
   },
   "dependencies": {
     "@puppeteer/browsers": "3.3.1",
