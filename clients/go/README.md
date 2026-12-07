@@ -9,8 +9,10 @@ newline-delimited JSON on stdin/stdout, per the contract in
 ## Install
 
 ```
-go get github.com/shrimp-software/eoka-tools/clients/go
+go get github.com/shrimp-software/eoka-tools/clients/go@latest
 ```
+
+Each eoka-tools release tags the client as `clients/go/vX.Y.Z`, so `@vX.Y.Z` pins a release.
 
 Import it as `eoka`:
 
@@ -27,7 +29,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.28.15`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.15).
+   [`v0.28.16`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.16).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation.

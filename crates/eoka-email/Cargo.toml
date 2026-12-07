@@ -2,6 +2,7 @@
 name = "eoka-email"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "IMAP helpers for email-based automation (OTP codes, verification links)"

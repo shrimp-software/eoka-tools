@@ -57,7 +57,9 @@ fn signature(variant: &Value) -> Option<String> {
     let kind = kind_of(variant)?;
     let required: Vec<&str> = variant["required"]
         .as_array()
-        .map_or_default(|names| names.iter().filter_map(Value::as_str).collect());
+        .map_or_else(Default::default, |names| {
+            names.iter().filter_map(Value::as_str).collect()
+        });
     let fields: Vec<String> = variant["properties"]
         .as_object()?
         .keys()

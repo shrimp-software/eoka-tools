@@ -72,6 +72,13 @@ jobs:
             git tag -a "$tag" -m "Release ${tag}"
             git push origin "$tag"
           fi
+          # Go resolves a module in a subdirectory only from a tag carrying
+          # that directory as a prefix, so the Go client gets its own tag.
+          go_tag="clients/go/${tag}"
+          if ! git ls-remote --exit-code origin "refs/tags/${go_tag}" >/dev/null; then
+            git tag -a "$go_tag" "${tag}^{commit}" -m "Go client ${tag}"
+            git push origin "$go_tag"
+          fi
 
       - name: Start the release
         env:

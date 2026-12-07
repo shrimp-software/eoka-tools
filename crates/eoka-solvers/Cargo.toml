@@ -2,6 +2,7 @@
 name = "eoka-solvers"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Optional CAPTCHA solvers for eoka: Anti-Captcha provider, local DataDome slider and token injection"
 repository.workspace = true

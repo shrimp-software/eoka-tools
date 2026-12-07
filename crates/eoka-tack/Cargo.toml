@@ -2,6 +2,7 @@
 name = "eoka-tack"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tack tool catalog adapter for eoka browser automation"
 repository.workspace = true

@@ -37,7 +37,7 @@ impl Engine {
     pub(super) fn open_pages(&self) -> Vec<eoka::Page> {
         self.state
             .as_ref()
-            .map_or_default(|state| state.tabs.pages())
+            .map_or_else(Default::default, |state| state.tabs.pages())
     }
 
     pub(super) async fn sync_current_target_features(&mut self) -> Result<(), ServerError> {

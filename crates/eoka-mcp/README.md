@@ -13,7 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 claude mcp add eoka -- eoka-mcp
 ```
 
-From source: `cargo install eoka-mcp`. `eoka update` keeps it current with the CLI. Rust programs can call `eoka_mcp::run_server()` to serve it themselves.
+From source (Rust 1.94 or newer): `cargo install --locked eoka-mcp`. `eoka update` keeps it current with the CLI. Rust programs can call `eoka_mcp::run_server()` to serve it themselves.
 
 Includes CAPTCHA tools. For AWS WAF, provide `website_key`, `iv`, and `context` from `window.gokuProps`; use the returned `token` as the `aws-waf-token` cookie and retain the returned `user_agent`.
 

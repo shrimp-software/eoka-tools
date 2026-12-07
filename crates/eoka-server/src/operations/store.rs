@@ -22,7 +22,10 @@ pub struct Store {
 pub fn timestamp() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or_default(|v| v.as_millis().min(u128::from(u64::MAX)) as u64)
+        .map_or_else(
+            |_| Default::default(),
+            |v| v.as_millis().min(u128::from(u64::MAX)) as u64,
+        )
 }
 
 pub fn state_directory() -> Result<PathBuf> {

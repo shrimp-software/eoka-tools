@@ -171,7 +171,7 @@ pub fn response(reply: Value) -> Response {
         ));
     };
     let detail = error.detail();
-    let data = error.data.map_or_default(|data| *data);
+    let data = error.data.map_or_else(Default::default, |data| *data);
     let mut response = Response::err_detail(detail);
     response.error = Some(error.message);
     response.data = data.result;
