@@ -1,43 +1,63 @@
 use super::*;
 
-impl Engine {
-    pub(super) async fn cmd_load_state(
-        &mut self,
-        args: &LoadStateArgs,
-    ) -> Result<Response, EngineError> {
-        let path = args.path.as_str();
-        let no_navigate = args.no_navigate;
+pub(super) struct LoadStatePlan {
+    path: String,
+    saved: SavedState,
+    navigate: bool,
+}
 
-        let saved = read_saved_state_file(path)?;
-        if !no_navigate && !saved.url.is_empty() {
+impl LoadStatePlan {
+    pub(super) fn new(args: &LoadStateArgs) -> Result<Self, EngineError> {
+        let saved = read_saved_state_file(&args.path)?;
+        let navigate = !args.no_navigate && !saved.url.is_empty();
+        if navigate {
             crate::url_policy::ensure_url_allowed(&saved.url)
                 .map_err(crate::url_policy::blocked)?;
         }
+        Ok(Self {
+            path: args.path.clone(),
+            saved,
+            navigate,
+        })
+    }
 
-        self.ensure_browser().await?;
-        let state = self.require_state_mut()?;
-
-        if !no_navigate && !saved.url.is_empty() {
-            let tab = state.ensure_tab(&saved.url).await?;
+    pub(super) async fn run(self, tab: Arc<Tab>) -> Result<Response, EngineError> {
+        let saved = &self.saved;
+        let reload_after_restore = if self.navigate {
+            tab.invalidate();
+            tab.page.goto(&saved.url).await?;
             let _ = wait_for_stable(&tab.page).await;
-        }
-
-        let tab = state.current_tab().ok_or_else(no_tab)?;
-        let reload_after_restore = if !no_navigate && !saved.url.is_empty() {
             state_url_can_reload(&saved.url)
         } else {
             page_url_can_reload_state(&tab.page).await
         };
-        let restored = restore_state_and_maybe_reload(&tab, &saved, reload_after_restore).await?;
+        let restored = restore_state_and_maybe_reload(&tab, saved, reload_after_restore).await?;
 
         Ok(Response::ok_text(format!(
             "Loaded state from {} ({} cookies, {} localStorage, {} sessionStorage).{}",
-            path,
+            self.path,
             saved.cookies.len(),
             restored.local_restored,
             restored.session_restored,
             restored.notice(&saved.url)
         )))
+    }
+}
+
+impl Engine {
+    pub(super) async fn cmd_load_state(
+        &mut self,
+        args: &LoadStateArgs,
+    ) -> Result<Response, EngineError> {
+        let plan = LoadStatePlan::new(args)?;
+        self.ensure_browser().await?;
+        let state = self.require_state_mut()?;
+        let tab = match state.current_tab() {
+            Some(tab) => tab,
+            None if plan.navigate => state.ensure_blank_tab().await?,
+            None => return Err(no_tab()),
+        };
+        plan.run(tab).await
     }
 }
 

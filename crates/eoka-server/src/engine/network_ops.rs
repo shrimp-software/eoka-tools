@@ -21,11 +21,24 @@ impl Engine {
         if !recorder.is_active().await {
             return Ok(());
         }
-        let session = self.require_tab()?.page.session().clone();
+        let current = self.require_tab()?.page.session().clone();
+        for page in self.open_pages() {
+            let session = page.session();
+            if session.session_id() != current.session_id() {
+                let _ = recorder.update_session(session).await;
+            }
+        }
         recorder
-            .update_session(&session)
+            .update_session(&current)
             .await
             .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)
+    }
+
+    pub(super) fn open_pages(&self) -> Vec<eoka::Page> {
+        self.state
+            .as_ref()
+            .map(|state| state.tabs.pages())
+            .unwrap_or_default()
     }
 
     pub(super) async fn sync_current_target_features(&mut self) -> Result<(), EngineError> {
@@ -67,12 +80,12 @@ impl Engine {
                 .await
                 .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
         }
-        Ok(typed(
-            recorder
-                .start(&session, config)
-                .await
-                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-        ))
+        recorder
+            .start(&session, config)
+            .await
+            .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
+        self.sync_network_recording().await?;
+        Ok(typed(recorder.status().await))
     }
 
     pub(super) async fn cmd_network_record_stop(&mut self) -> Result<Response, EngineError> {

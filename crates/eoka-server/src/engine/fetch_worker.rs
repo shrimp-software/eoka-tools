@@ -44,10 +44,13 @@ impl Engine {
     }
 
     pub(super) async fn settle_fetch_worker(&self) -> bool {
-        match &self.fetch_worker {
-            Some(worker) => worker.settle().await,
-            None => true,
-        }
+        self.fetch_settler().settle().await
+    }
+
+    pub(super) fn fetch_settler(&self) -> FetchSettler {
+        self.fetch_worker
+            .as_ref()
+            .map_or(FetchSettler(None), FetchWorker::settler)
     }
 
     pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
@@ -59,16 +62,12 @@ impl Engine {
         self.ensure_browser().await?;
         let current = self.require_tab()?.page.session().clone();
         let mut sessions = vec![current.clone()];
-        if let Some(state) = self.state.as_ref() {
-            sessions.extend(
-                state
-                    .tabs
-                    .pages()
-                    .iter()
-                    .map(|page| page.session().clone())
-                    .filter(|session| session.session_id() != current.session_id()),
-            );
-        }
+        sessions.extend(
+            self.open_pages()
+                .iter()
+                .map(|page| page.session().clone())
+                .filter(|session| session.session_id() != current.session_id()),
+        );
         let stale: Vec<CdpSession> = self
             .fetch_sessions
             .iter()
@@ -174,6 +173,31 @@ impl FetchContext {
 
 type SettleRequest = tokio::sync::oneshot::Sender<()>;
 
+pub(super) struct FetchSettler(
+    Option<(
+        tokio::sync::mpsc::UnboundedSender<SettleRequest>,
+        FetchContext,
+    )>,
+);
+
+impl FetchSettler {
+    pub(super) async fn settle(&self) -> bool {
+        let Some((control, context)) = &self.0 else {
+            return true;
+        };
+        let (ack, settled) = tokio::sync::oneshot::channel();
+        let confirmed = control.send(ack).is_ok()
+            && matches!(
+                tokio::time::timeout(WORKER_SETTLE, settled).await,
+                Ok(Ok(()))
+            );
+        if !confirmed {
+            context.count_failure();
+        }
+        confirmed
+    }
+}
+
 pub(super) struct FetchWorker {
     pub(super) sender: tokio::sync::mpsc::Sender<RequestPause>,
     control: tokio::sync::mpsc::UnboundedSender<SettleRequest>,
@@ -199,17 +223,8 @@ impl FetchWorker {
         }
     }
 
-    pub(super) async fn settle(&self) -> bool {
-        let (ack, settled) = tokio::sync::oneshot::channel();
-        let confirmed = self.control.send(ack).is_ok()
-            && matches!(
-                tokio::time::timeout(WORKER_SETTLE, settled).await,
-                Ok(Ok(()))
-            );
-        if !confirmed {
-            self.context.count_failure();
-        }
-        confirmed
+    pub(super) fn settler(&self) -> FetchSettler {
+        FetchSettler(Some((self.control.clone(), self.context.clone())))
     }
 
     pub(super) async fn stop(self) {

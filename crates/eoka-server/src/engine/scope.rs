@@ -85,6 +85,28 @@ pub enum Begun {
     Scoped(Box<PageScope>, Request, Prepared),
     NetworkWait(Guard, Option<NetworkRecorder>, NetworkWaitArgs),
     Downloads(Guard, crate::downloads::DownloadManager, Request),
+    Detached(Guard, Request, Detached),
+}
+
+pub struct Detached(Work);
+
+enum Work {
+    LoadState(Arc<Tab>, Box<super::storage::LoadStatePlan>),
+    #[cfg(feature = "datadome")]
+    Datadome(Box<super::captcha::DatadomeRun>),
+}
+
+impl Detached {
+    async fn run(self) -> Response {
+        match self.0 {
+            Work::LoadState(tab, plan) => plan
+                .run(tab)
+                .await
+                .unwrap_or_else(EngineError::into_response),
+            #[cfg(feature = "datadome")]
+            Work::Datadome(run) => run.run().await,
+        }
+    }
 }
 
 impl Begun {
@@ -118,6 +140,7 @@ impl Begun {
                 })
                 .await
             }
+            Begun::Detached(guard, request, work) => guarded(&guard, &request, work.run()).await,
         }
     }
 }
@@ -185,6 +208,8 @@ impl Engine {
                 | Request::DownloadGet(_)
                 | Request::DownloadWait(_)
                 | Request::DownloadCancel(_)
+                | Request::LoadState(_)
+                | Request::CaptchaDatadome(_)
         ) && !request.is_convenience_action()
         {
             return Begun::Answered(self.handle_on(tab_id, request, spoken).await);
@@ -203,6 +228,11 @@ impl Engine {
             | Request::DownloadCancel(_)) => {
                 Begun::Downloads(self.guard(), self.downloads.clone(), query)
             }
+            Request::LoadState(args) => match self.detach_load_state(&args) {
+                Ok(work) => Begun::Detached(self.guard(), Request::LoadState(args), work),
+                Err(error) => Begun::Answered(error.into_response()),
+            },
+            Request::CaptchaDatadome(args) => self.detach_datadome(args),
             Request::Open(args) => {
                 let plan = OpenPlan::new(&args).map(|mut plan| {
                     plan.script_enabled = self.open_script(&plan.url);
@@ -221,6 +251,38 @@ impl Engine {
         };
         self.spoken = None;
         begun
+    }
+}
+
+impl Engine {
+    fn detach_load_state(&self, args: &LoadStateArgs) -> Result<Detached, EngineError> {
+        crate::url_policy::ensure_args_allowed(&serde_json::to_value(args).unwrap_or_default())
+            .map_err(|error| {
+                EngineError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
+            })?;
+        let plan = super::storage::LoadStatePlan::new(args)?;
+        Ok(Detached(Work::LoadState(
+            self.require_tab()?,
+            Box::new(plan),
+        )))
+    }
+
+    #[cfg(feature = "datadome")]
+    fn detach_datadome(&self, args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
+        let request = Request::CaptchaDatadome(args.clone());
+        match self.prepare_datadome(args) {
+            Ok(run) => Begun::Detached(
+                self.guard(),
+                request,
+                Detached(Work::Datadome(Box::new(run))),
+            ),
+            Err(refusal) => Begun::Answered(*refusal),
+        }
+    }
+
+    #[cfg(not(feature = "datadome"))]
+    fn detach_datadome(&self, _args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
+        Begun::Answered(crate::features::unavailable("datadome"))
     }
 }
 
