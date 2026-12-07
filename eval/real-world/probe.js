@@ -15,6 +15,11 @@
   ];
   const lower = html.toLowerCase();
   const cells = (selector) => document.querySelectorAll(selector).length;
+  const creepjs = () => {
+    const lies = location.hostname === 'abrahamjuliot.github.io' && self.Fingerprint && self.Fingerprint.lies;
+    if (!lies || typeof lies.totalLies !== 'number') return null;
+    return { lies: lies.totalLies, lie_apis: Object.keys(lies.data || {}).slice(0, 40) };
+  };
   return {
     url: location.href,
     title: document.title || '',
@@ -29,6 +34,7 @@
       ? { passed: cells('td.passed'), failed: cells('td.failed'), warn: cells('td.warn') }
       : null,
     webdriver: navigator.webdriver === true,
-    user_agent: navigator.userAgent
+    user_agent: navigator.userAgent,
+    creepjs: creepjs()
   };
 })()

@@ -88,9 +88,15 @@ class ClassifyDetectors(unittest.TestCase):
         clean = page(text="chromium: true\n33% like headless: abc\n0% headless: def\n0% stealth: ghi")
         result = classify.classify(clean, site)
         self.assertEqual(result["verdict"], "pass")
-        self.assertEqual(result["score"], {"like_headless": 33, "headless": 0, "stealth": 0})
+        self.assertEqual(result["score"], {"like_headless": 33, "headless": 0, "stealth": 0, "lies": None, "lie_apis": []})
         flagged = page(text="67% like headless: abc\n100% headless: def\n0% stealth: ghi")
         self.assertEqual(classify.classify(flagged, site)["verdict"], "fail")
+        text = "0% headless: def\n0% stealth: ghi"
+        lying = classify.classify(page(text=text, creepjs={"lies": 4, "lie_apis": ["AudioBuffer"]}), site)
+        self.assertEqual(lying["verdict"], "fail")
+        self.assertEqual((lying["score"]["lies"], lying["score"]["lie_apis"]), (4, ["AudioBuffer"]))
+        honest = classify.classify(page(text=text, creepjs={"lies": 0, "lie_apis": []}), site)
+        self.assertEqual(honest["verdict"], "pass")
 
     def test_rebrowser(self):
         site = {"detector": "rebrowser"}
