@@ -111,6 +111,23 @@ jobs:
             cargo clippy --locked -p "$package" --all-targets --no-default-features -- -D warnings
           done
 
+  msrv:
+    name: MSRV
+    needs: changes
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'main') && needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read rust-version
+        id: msrv
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          cache-key: msrv
+          save-cache: ${{ github.event_name == 'push' }}
+      - run: cargo check --workspace --all-features --locked
+
   unit:
     name: Unit (${{ matrix.os }})
     needs: changes
@@ -288,7 +305,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, lint, deny, feature-builds, unit, go, node, browser-build, browser]
+    needs: [changes, lint, deny, feature-builds, msrv, unit, go, node, browser-build, browser]
     runs-on: ubuntu-latest
     steps:
       - env:

@@ -2,6 +2,7 @@
 name = "eoka-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Browser automation CLI for AI agents and pentesting"
 repository.workspace = true
