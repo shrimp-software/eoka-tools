@@ -126,6 +126,15 @@ fn catalog_operations_are_sidecar_methods_addressed_by_page() {
         &json!({"pageId":"p","selector":"b","timeout_ms":500})
     )
     .is_ok());
+    let fill = catalog_operation("fill").unwrap();
+    let (_, renamed) =
+        catalog_request(fill, &json!({"pageId":"p","target":"css:#q","text":"ada"})).unwrap();
+    assert_eq!(renamed.args_json()["value"], "ada");
+    assert!(validate_params(
+        "fill",
+        &json!({"pageId":"p","target":"css:#q","text":"ada"})
+    )
+    .is_ok());
     for absent in [
         "close",
         "shutdown",

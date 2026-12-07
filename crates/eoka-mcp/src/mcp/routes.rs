@@ -78,8 +78,6 @@ impl Alias {
     }
 }
 
-const RENAMED_ARGUMENTS: &[(&str, &str)] = &[("fill", "text")];
-
 pub(super) const CORE: &[&str] = &[
     "navigate",
     "back",
@@ -295,9 +293,7 @@ impl Route {
     }
 
     fn renamed(&self, key: &str) -> bool {
-        RENAMED_ARGUMENTS
-            .iter()
-            .any(|(cmd, old)| *cmd == self.operation.cmd && *old == key)
+        eoka_protocol::renamed_argument(self.operation, key)
     }
 
     pub(super) fn unknown_argument(&self, given: &Value) -> Option<String> {

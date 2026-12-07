@@ -234,7 +234,7 @@ fn steps_inside_iframes_are_saved_with_a_frame_address_and_replayed() {
             &mut server,
             id,
             "agent.step",
-            json!({"pageId":page,"action":{"kind":"fill","target":control(&view, name),"text":text}}),
+            json!({"pageId":page,"action":{"kind":"fill","target":control(&view, name),"value":text}}),
         );
         assert_eq!(filled["status"], "verified_complete", "{filled}");
     }

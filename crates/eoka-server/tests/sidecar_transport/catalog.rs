@@ -324,7 +324,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ),
         (
             "fill",
-            json!({"target":"css:#name","text":"ada","timeout_ms":5000}),
+            json!({"target":"css:#name","value":"ada","timeout_ms":5000}),
             true,
         ),
         (
