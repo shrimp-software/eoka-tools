@@ -15,6 +15,7 @@ pub fn describe(locator: &LocatorSpec) -> String {
         LocatorQuery::Css { selector } => format!("css:{selector}"),
         LocatorQuery::BackendNode { id } => format!("backend node {id}"),
         LocatorQuery::Node { id } => format!("DOM node {id}"),
+        other => serde_json::to_string(other).unwrap_or_else(|_| "locator".into()),
     };
     match locator.index {
         Some(index) => format!("{query} [match {}]", index + 1),
@@ -39,7 +40,7 @@ pub fn hint(value: &Value) -> Option<String> {
         | LocatorQuery::Placeholder { text }
         | LocatorQuery::Text { text, .. } => Some(text),
         LocatorQuery::Css { selector } => Some(selector),
-        LocatorQuery::BackendNode { .. } | LocatorQuery::Node { .. } => None,
+        _ => None,
     }
 }
 
@@ -83,10 +84,10 @@ fn squash(text: &str) -> String {
 }
 
 fn spec(query: LocatorQuery, index: Option<usize>) -> LocatorSpec {
-    LocatorSpec {
-        query,
-        frame_id: None,
-        index,
+    let spec = LocatorSpec::new(query);
+    match index {
+        Some(index) => spec.nth(index),
+        None => spec,
     }
 }
 

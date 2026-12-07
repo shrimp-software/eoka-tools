@@ -16,39 +16,24 @@ fn remedies() -> Remedies<'static> {
 }
 
 fn css(selector: &str) -> LocatorSpec {
-    LocatorSpec {
-        query: LocatorQuery::Css {
-            selector: selector.into(),
-        },
-        frame_id: None,
-        index: None,
-    }
+    LocatorSpec::css(selector)
 }
 
 fn label(text: &str) -> LocatorSpec {
-    LocatorSpec {
-        query: LocatorQuery::Label {
-            text: text.into(),
-            exact: false,
-        },
-        frame_id: None,
-        index: None,
-    }
+    LocatorSpec::new(LocatorQuery::Label {
+        text: text.into(),
+        exact: false,
+    })
 }
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec {
-        query: LocatorQuery::BackendNode { id },
-        frame_id: None,
-        index: None,
-    }
+    LocatorSpec::new(LocatorQuery::BackendNode { id })
 }
 
 fn expect(value: Value) -> ActionOptions {
-    ActionOptions {
-        expect: Some(serde_json::from_value(value).unwrap()),
-        ..Default::default()
-    }
+    let mut options = ActionOptions::default();
+    options.expect = Some(serde_json::from_value(value).unwrap());
+    options
 }
 
 fn saved_status() -> ActionOptions {

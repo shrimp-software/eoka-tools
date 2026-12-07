@@ -5,11 +5,13 @@ use eoka_server::engine::blockers::Remedies;
 use eoka_server::script::{replayable, save, Control, Origin, Recorder};
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec {
-        query: LocatorQuery::BackendNode { id },
-        frame_id: None,
-        index: None,
-    }
+    LocatorSpec::new(LocatorQuery::BackendNode { id })
+}
+
+fn expecting(expect: serde_json::Value) -> ActionOptions {
+    let mut options = ActionOptions::default();
+    options.expect = Some(serde_json::from_value(expect).unwrap());
+    options
 }
 
 fn through_view(command: &str, id: i64) -> Origin {
@@ -51,26 +53,16 @@ fn recorded() -> Recorder {
             &defaults,
         );
     }
-    let typed = ActionOptions {
-        expect: Some(
-            serde_json::from_value(serde_json::json!({
-                "kind": "value", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "ada@example.com"
-            }))
-            .unwrap(),
-        ),
-        ..Default::default()
-    };
+    let typed = expecting(serde_json::json!({
+        "kind": "value", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "ada@example.com"
+    }));
     recorder.record(
         Some(&Origin::new("step")),
         &Action::Type {
-            target: LocatorSpec {
-                query: LocatorQuery::Label {
-                    text: "Email".into(),
-                    exact: false,
-                },
-                frame_id: None,
-                index: None,
-            },
+            target: LocatorSpec::new(LocatorQuery::Label {
+                text: "Email".into(),
+                exact: false,
+            }),
             text: "ada@example.com".into(),
             input_mode: InputMode::Sequential,
         },
@@ -83,15 +75,7 @@ fn recorded() -> Recorder {
             human: false,
             double: false,
         },
-        &ActionOptions {
-            expect: Some(
-                serde_json::from_value(
-                    serde_json::json!({"kind": "url", "value": "/account", "contains": true}),
-                )
-                .unwrap(),
-            ),
-            ..Default::default()
-        },
+        &expecting(serde_json::json!({"kind": "url", "value": "/account", "contains": true})),
     );
     recorder
 }
