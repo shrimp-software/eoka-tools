@@ -34,12 +34,16 @@ jobs:
         run: |
           set -euo pipefail
           range=$(jq -er '.engines.node' clients/node/package.json)
-          if [[ ! "$range" =~ ^\^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error file=clients/node/package.json::engines.node is '$range'; this workflow needs a caret range with an exact minimum such as ^24.21.0"
+          if [[ "$range" =~ ^\^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            minimum="${range#^}" newest="${BASH_REMATCH[1]}"
+          elif [[ "$range" =~ ^\>=([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            minimum="${BASH_REMATCH[1]}" newest="latest"
+          else
+            echo "::error file=clients/node/package.json::engines.node is '$range'; this workflow needs an exact minimum such as >=22.12.0 or ^24.21.0"
             exit 1
           fi
-          matrix=$(jq -cn --arg minimum "${range#^}" --arg major "${BASH_REMATCH[1]}" \
-            '[{label: "minimum", request: $minimum}, {label: "newest", request: $major}]')
+          matrix=$(jq -cn --arg minimum "$minimum" --arg newest "$newest" \
+            '[{label: "minimum", request: $minimum}, {label: "newest", request: $newest}]')
           echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
   smoke:
@@ -61,7 +65,7 @@ jobs:
       - name: Resolve the exact Node release
         run: |
           set -euo pipefail
-          if [[ "$NODE_REQUEST" == *.*.* ]]; then exact="$NODE_REQUEST"; else exact=$(mise latest "node@$NODE_REQUEST"); fi
+          if [[ "$NODE_REQUEST" == *.*.* ]]; then exact="$NODE_REQUEST"; elif [[ "$NODE_REQUEST" == latest ]]; then exact=$(mise latest node); else exact=$(mise latest "node@$NODE_REQUEST"); fi
           [[ "$exact" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Could not resolve node@$NODE_REQUEST to a release (got '$exact')"; exit 1; }
           mise install "node@$exact"
           echo "NODE_EXACT=$exact" | tee -a "$GITHUB_ENV"

@@ -50,7 +50,7 @@ func run() error {
 	}
 	if err := page.Click(ctx, "button#submit", eoka.ActionOptions{Expect: map[string]any{
 		"kind":   "text",
-		"target": map[string]any{"query": map[string]any{"kind": "css", "selector": "#status"}},
+		"target": "css:#status",
 		"value":  "Saved",
 	}}); err != nil {
 		return fmt.Errorf("click: %w", err)

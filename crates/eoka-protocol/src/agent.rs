@@ -56,9 +56,6 @@ fn observe_timeout() -> u64 {
 fn step_timeout() -> u64 {
     10000
 }
-fn action_timeout() -> u64 {
-    30000
-}
 
 impl Default for AgentObserveArgs {
     fn default() -> Self {
@@ -143,11 +140,11 @@ pub struct AgentStepArgs {
     #[schemars(range(min = 50, max = 60000))]
     pub timeout_ms: u64,
     #[schemars(
-        description = "Independent action deadline, 1 through 300000 milliseconds. A shorter response wait never cancels or repeats the action."
+        description = "Action deadline, 1 through 300000 milliseconds. Omitted, the action ends when the response is due, so a missing target fails with its reason instead of returning operation_pending. Set it longer than timeout_ms for slow work; a shorter response wait never cancels or repeats the action."
     )]
-    #[serde(default = "action_timeout")]
+    #[serde(default)]
     #[schemars(range(min = 1, max = 300000))]
-    pub action_timeout_ms: u64,
+    pub action_timeout_ms: Option<u64>,
     #[serde(default = "control_limit")]
     #[schemars(range(min = 1, max = 200))]
     pub max_controls: usize,

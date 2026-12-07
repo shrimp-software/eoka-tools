@@ -31,10 +31,11 @@ function isSingleton(value: unknown, expected: string): boolean {
 // npm skips an optional dependency whose engines range rejects the running
 // Node, so a missing platform package often means the wrong Node version.
 export function nodeEngineMismatch(range: string, version: string): boolean {
-  const required = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range)?.slice(1).map(Number);
+  const bound = /^(\^|>=)(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  const required = bound?.slice(2).map(Number);
   const current = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
-  if (!required || !current || required[0] === 0) return false;
-  if (current[0] !== required[0]) return true;
+  if (!bound || !required || !current || required[0] === 0) return false;
+  if (current[0] !== required[0]) return bound[1] === '^' || current[0]! < required[0]!;
   return current[1]! < required[1]! || (current[1] === required[1] && current[2]! < required[2]!);
 }
 
@@ -46,7 +47,7 @@ function unsupportedNodeHint(): string {
     return '';
   }
   if (typeof range !== 'string' || !nodeEngineMismatch(range, process.versions.node)) return '';
-  return ` npm skips it on unsupported Node versions: this is Node ${process.versions.node}, but @cbxss/eoka requires ${range}. Switch Node (for example \`mise use node@24\` or \`nvm install 24\`) and reinstall.`;
+  return ` npm skips it on unsupported Node versions: this is Node ${process.versions.node}, but @cbxss/eoka requires ${range}. Switch Node (for example \`mise use node@lts\` or \`nvm install --lts\`) and reinstall.`;
 }
 
 export async function resolveServerBinary(options: ServerBinaryOptions = {}): Promise<ServerBinaryResolution> {

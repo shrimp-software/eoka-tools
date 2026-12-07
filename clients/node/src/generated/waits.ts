@@ -9,7 +9,7 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
     "timeout_ms": 3000
   },
   "agent.step": {
-    "action_timeout_ms": 30000,
+    "action_timeout_ms": 0,
     "timeout_ms": 10000
   },
   "back": {

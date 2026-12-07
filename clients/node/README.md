@@ -6,7 +6,7 @@ Node.js SDK for eoka, a stealth Chrome automation sidecar.
 npm install @cbxss/eoka@latest
 ```
 
-Requires Node.js 24.21+ (ESM only). Supported platforms: Linux x64/arm64 (glibc 2.35+), macOS x64/arm64, Windows x64.
+Requires Node.js 22.12 or newer (ESM only). Supported platforms: Linux x64/arm64 (glibc 2.35+), macOS x64/arm64, Windows x64.
 
 ## Quick start
 
@@ -14,15 +14,19 @@ Requires Node.js 24.21+ (ESM only). Supported platforms: Linux x64/arm64 (glibc 
 import { writeFile } from "node:fs/promises";
 import { Browser } from "@cbxss/eoka";
 
-await using browser = await Browser.launch();
-const page = await browser.newPage("https://example.com");
-console.log(await page.title());
-await writeFile("example.png", await page.screenshot());
+const browser = await Browser.launch();
+try {
+  const page = await browser.newPage("https://example.com");
+  console.log(await page.title());
+  await writeFile("example.png", await page.screenshot());
+} finally {
+  await browser.close();
+}
 ```
 
 The first launch downloads a pinned Chrome for Testing build (about 200 MB) into a per-user cache. Later launches reuse it.
 
-`await using` closes the browser when the script or the enclosing block ends, including when it throws. Without it, call `await browser.close()` in a `finally`. A browser that is never closed keeps Chrome and your Node.js process running.
+A browser that is never closed keeps Chrome and your Node.js process running. On Node.js 24, `await using browser = await Browser.launch();` closes it when the enclosing block ends, including when it throws.
 
 ## Pages
 
@@ -118,7 +122,7 @@ The message keeps the server's own text, including the dialog's message or the p
 ```js
 try {
   await page.click("#delete", {
-    actionOptions: { expect: { kind: "hidden", target: { query: { kind: "css", selector: "#row" } } } },
+    actionOptions: { expect: { kind: "hidden", target: "css:#row" } },
   });
 } catch (error) {
   if (!(error instanceof EokaError) || error.code !== "dialog_open") throw error;

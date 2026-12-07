@@ -46,8 +46,13 @@ The script installs the latest `eoka` and `eoka-mcp` release binaries for Linux 
 ```sh
 eoka --session demo open https://example.com
 eoka --session demo view
-eoka --session demo step '{"action":{"kind":"hover","target":"REFERENCE_FROM_VIEW"}}'
+eoka --session demo step '{"action":{"kind":"click","target":"role:link"},"expect":{"kind":"url","value":"iana.org","contains":true}}'
 ```
+
+A target is a reference from `view` or a locator: `text:Sign in` (or bare
+text), `role:button:Save`, `label:Email`, `placeholder:Search`, `css:#id` or
+`id:login`. Expectations take the same locators, such as
+`{"kind":"text","target":"css:#status","value":"Saved"}`.
 
 An agent can save what it just did and replay it later without a model. The
 browser session records verified navigations and actions (never `eval`,
@@ -80,9 +85,10 @@ claude mcp add eoka -- eoka-mcp
 ```js
 import { Browser } from "@cbxss/eoka";
 
-await using browser = await Browser.launch();
+const browser = await Browser.launch();
 const page = await browser.newPage("https://example.com");
 console.log(await page.title());
+await browser.close();
 ```
 
 **Go:** `go get github.com/shrimp-software/eoka-tools/clients/go`. See the [Go client](clients/go/README.md).

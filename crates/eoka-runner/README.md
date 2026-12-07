@@ -244,7 +244,7 @@ target:
 actions:
   - try_click_any:
       texts: ["Accept", "Accept All", "OK", "Got it"]
-      expect: { kind: hidden, target: { query: { kind: css, selector: "#cookie-banner" } } }
+      expect: { kind: hidden, target: "css:#cookie-banner" }
 ```
 
 ```yaml
