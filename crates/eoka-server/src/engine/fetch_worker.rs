@@ -57,13 +57,31 @@ impl Engine {
         }
 
         self.ensure_browser().await?;
-        let patterns = self.intercept.fetch_patterns_json();
-        let session = {
-            let tab = self.require_tab()?;
-            tab.page.session().clone()
-        };
-        let session_id = session.session_id().to_string();
-        self.disable_stale_fetch_sessions(Some(&session_id)).await;
+        let current = self.require_tab()?.page.session().clone();
+        let mut sessions = vec![current.clone()];
+        if let Some(state) = self.state.as_ref() {
+            sessions.extend(
+                state
+                    .tabs
+                    .pages()
+                    .iter()
+                    .map(|page| page.session().clone())
+                    .filter(|session| session.session_id() != current.session_id()),
+            );
+        }
+        let stale: Vec<CdpSession> = self
+            .fetch_sessions
+            .iter()
+            .filter(|(id, _)| {
+                !sessions
+                    .iter()
+                    .any(|session| session.session_id() == id.as_str())
+            })
+            .map(|(_, session)| session.clone())
+            .collect();
+        for session in stale {
+            self.disable_fetch_session(&session).await;
+        }
         if self.fetch_worker.is_none() {
             for existing in self.fetch_sessions.values() {
                 existing
@@ -72,34 +90,62 @@ impl Engine {
             }
             self.fetch_sessions.clear();
             self.fetch_worker = Some(FetchWorker::spawn(FetchContext {
-                transport: session.transport().clone(),
+                transport: current.transport().clone(),
                 failures: self.fetch_dropped.clone(),
                 intercept: self.intercept.shared(),
             }));
         }
-        let worker = self.fetch_worker.as_ref().unwrap();
+        let patterns = self
+            .intercept
+            .fetch_patterns_json()
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let sender = self.fetch_worker.as_ref().unwrap().sender.clone();
+        if let Err(error) = self
+            .enable_fetch_session(&current, &patterns, &sender)
+            .await
+        {
+            self.intercept.enabled = false;
+            return Err(error);
+        }
+        for session in &sessions[1..] {
+            if self
+                .enable_fetch_session(session, &patterns, &sender)
+                .await
+                .is_err()
+            {
+                self.disable_fetch_session(session).await;
+            }
+        }
+        self.intercept.enabled = true;
+        Ok(())
+    }
+
+    async fn enable_fetch_session(
+        &mut self,
+        session: &CdpSession,
+        patterns: &[Value],
+        sender: &tokio::sync::mpsc::Sender<RequestPause>,
+    ) -> Result<(), EngineError> {
+        let session_id = session.session_id().to_string();
         if !self.fetch_sessions.contains_key(&session_id) {
             session.transport().install_request_route(
                 &session_id,
-                worker.sender.clone(),
+                sender.clone(),
                 self.fetch_dropped.clone(),
             )?;
         }
         if let Err(error) = session
             .transport()
-            .set_request_interception(
-                &session_id,
-                Some(patterns.as_array().cloned().unwrap_or_default()),
-            )
+            .set_request_interception(&session_id, Some(patterns.to_vec()))
             .await
         {
             session.transport().remove_request_route(&session_id);
             self.fetch_sessions.remove(&session_id);
-            self.intercept.enabled = false;
             return Err(error.into());
         }
-        self.intercept.enabled = true;
-        self.fetch_sessions.insert(session_id, session);
+        self.fetch_sessions.insert(session_id, session.clone());
         Ok(())
     }
 
