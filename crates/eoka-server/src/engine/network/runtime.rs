@@ -73,6 +73,7 @@ async fn apply_control(store: &Arc<Mutex<NetworkStore>>, command: NetworkControl
             config,
         } => {
             store.active = true;
+            store.recorded.insert(session_id.clone(), target_id.clone());
             store.session_id = Some(session_id);
             store.target_id = Some(target_id);
             store.config = config;
@@ -85,12 +86,14 @@ async fn apply_control(store: &Arc<Mutex<NetworkStore>>, command: NetworkControl
             target_id,
         } => {
             if store.active {
+                store.recorded.insert(session_id.clone(), target_id.clone());
                 store.session_id = Some(session_id);
                 store.target_id = Some(target_id);
             }
         }
         NetworkControl::Stop => {
             store.active = false;
+            store.recorded.clear();
             store.session_id = None;
             store.target_id = None;
         }
@@ -160,9 +163,12 @@ async fn request_will_be_sent(
         .unwrap_or("GET")
         .to_string();
     let mut store = store.lock().await;
-    if !store.active || store.session_id.as_deref() != Some(session_id) {
+    if !store.active {
         return;
     }
+    let Some(target_id) = store.recorded.get(session_id).cloned() else {
+        return;
+    };
     if !store
         .config
         .patterns
@@ -192,7 +198,7 @@ async fn request_will_be_sent(
     let entry = NetworkEntry {
         id: 0,
         session_id: session_id.to_owned(),
-        target_id: store.target_id.clone().unwrap_or_default(),
+        target_id,
         request_id: request_id.clone(),
         hop,
         url,
@@ -491,4 +497,64 @@ fn value_object(value: Option<&Value>) -> Map<String, Value> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn send(store: &Arc<Mutex<NetworkStore>>, session_id: &str, request_id: &str) {
+        let params = json!({
+            "requestId": request_id,
+            "request": {"url": format!("https://fixture.invalid/{request_id}"), "method": "GET"},
+        });
+        request_will_be_sent(store, &params, session_id, &Notify::new()).await;
+    }
+
+    #[tokio::test]
+    async fn every_recorded_tab_keeps_its_own_target_and_stop_forgets_them() {
+        let store = Arc::new(Mutex::new(NetworkStore::default()));
+        let notify = Notify::new();
+        let control = |session: &str, target: &str| NetworkControl::SetSession {
+            session_id: session.into(),
+            target_id: target.into(),
+        };
+        apply_control(
+            &store,
+            NetworkControl::Start {
+                session_id: "first".into(),
+                target_id: "tab-1".into(),
+                config: NetworkConfig::default(),
+            },
+            &notify,
+        )
+        .await;
+        apply_control(&store, control("second", "tab-2"), &notify).await;
+        send(&store, "first", "a").await;
+        send(&store, "second", "b").await;
+        send(&store, "unrecorded", "c").await;
+        {
+            let store = store.lock().await;
+            let targets: Vec<_> = store
+                .entries
+                .values()
+                .map(|entry| (entry.request_id.as_str(), entry.target_id.as_str()))
+                .collect();
+            assert_eq!(targets, [("a", "tab-1"), ("b", "tab-2")]);
+            assert_eq!(store.status().target_id.as_deref(), Some("tab-2"));
+        }
+        apply_control(&store, NetworkControl::Stop, &notify).await;
+        apply_control(
+            &store,
+            NetworkControl::Start {
+                session_id: "third".into(),
+                target_id: "tab-3".into(),
+                config: NetworkConfig::default(),
+            },
+            &notify,
+        )
+        .await;
+        send(&store, "second", "d").await;
+        assert_eq!(store.lock().await.entries.len(), 2);
+    }
 }

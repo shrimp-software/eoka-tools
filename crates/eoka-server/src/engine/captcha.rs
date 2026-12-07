@@ -67,23 +67,66 @@ impl Engine {
 
     #[cfg(feature = "datadome")]
     pub(super) async fn cmd_captcha_datadome(&mut self, args: CaptchaDatadomeArgs) -> Response {
+        match self.prepare_datadome(args) {
+            Ok(run) => run.run().await,
+            Err(refusal) => *refusal,
+        }
+    }
+
+    #[cfg(feature = "datadome")]
+    pub(super) fn prepare_datadome(
+        &self,
+        args: CaptchaDatadomeArgs,
+    ) -> Result<DatadomeRun, Box<Response>> {
         let started = Instant::now();
         let prior_failures = self
             .fetch_dropped
             .load(std::sync::atomic::Ordering::Relaxed);
         let Ok(tab) = self.require_tab() else {
-            return failure(
+            return Err(Box::new(failure(
                 "no_active_tab",
                 "No active browser tab; open the intended page first. No browser was launched.",
-            );
+            )));
         };
-        let page = tab.page.clone();
         if !self.fetch_interception_healthy() {
-            return failure(
+            return Err(Box::new(failure(
                 "datadome_interception_unavailable",
                 "Request interception is not healthy; repair its configuration before solving.",
-            );
+            )));
         }
+        Ok(DatadomeRun {
+            args,
+            started,
+            prior_failures,
+            failures: self.fetch_dropped.clone(),
+            settler: self.fetch_settler(),
+            tab,
+        })
+    }
+}
+
+#[cfg(feature = "datadome")]
+pub(super) struct DatadomeRun {
+    args: CaptchaDatadomeArgs,
+    started: Instant,
+    prior_failures: u64,
+    failures: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    settler: super::FetchSettler,
+    tab: std::sync::Arc<crate::tabs::Tab>,
+}
+
+#[cfg(feature = "datadome")]
+impl DatadomeRun {
+    pub(super) async fn run(self) -> Response {
+        let Self {
+            args,
+            started,
+            prior_failures,
+            failures,
+            settler,
+            tab,
+        } = self;
+        let page = tab.page.clone();
         let tab_id = page.target_id().to_string();
         let solver = DataDomeSolver {
             max_attempts: args.max_attempts,
@@ -113,19 +156,15 @@ impl Engine {
         })
         .await;
         let (drained, normal_cleanup, horizontal_cleanup) = tokio::join!(
-            self.settle_fetch_worker(),
+            settler.settle(),
             normal.finish_drag_cleanup(),
             horizontal.finish_drag_cleanup(),
         );
         if !matches!(result, Ok(Ok(SolveOutcome::NotPresent))) {
-            if let Ok(tab) = self.require_tab() {
-                tab.invalidate();
-            }
+            tab.invalidate();
         }
-        let interception_intact = self
-            .fetch_dropped
-            .load(std::sync::atomic::Ordering::Relaxed)
-            == prior_failures;
+        let interception_intact =
+            failures.load(std::sync::atomic::Ordering::Relaxed) == prior_failures;
         if !drained
             || normal_cleanup.is_err()
             || horizontal_cleanup.is_err()
