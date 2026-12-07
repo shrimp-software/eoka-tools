@@ -176,7 +176,7 @@ mod tests {
     fn normal_pages_with_turnstile_widgets_are_ignored() {
         for title in [
             "Sign in",
-            "Torrent Search Engine | 1337x.to",
+            "Search Engine | example.com",
             "Cloudflare, please wait",
             "",
         ] {
