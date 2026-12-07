@@ -103,8 +103,11 @@ def detector_creepjs(snapshot):
     stealth = _pct(r"(\d+)%\s*stealth", text)
     if like is None and headless is None and stealth is None:
         return None
-    ok = (headless or 0) == 0 and (stealth or 0) == 0
-    return {"verdict": "pass" if ok else "fail", "score": {"like_headless": like, "headless": headless, "stealth": stealth}}
+    creep = snapshot.get("creepjs") or {}
+    lies = creep.get("lies")
+    ok = (headless or 0) == 0 and (stealth or 0) == 0 and (lies or 0) == 0
+    score = {"like_headless": like, "headless": headless, "stealth": stealth, "lies": lies, "lie_apis": creep.get("lie_apis") or []}
+    return {"verdict": "pass" if ok else "fail", "score": score}
 
 
 def detector_rebrowser(snapshot):

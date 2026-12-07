@@ -72,6 +72,10 @@ const (
 	OpReload              = "reload"
 	OpSaveState           = "save_state"
 	OpScreenshot          = "screenshot"
+	OpScriptClear         = "script.clear"
+	OpScriptRun           = "script.run"
+	OpScriptSave          = "script.save"
+	OpScriptShow          = "script.show"
 	OpScroll              = "scroll"
 	OpSelect              = "select"
 	OpSetCookie           = "set_cookie"
@@ -158,6 +162,10 @@ var CatalogMethods = []string{
 	OpReload,
 	OpSaveState,
 	OpScreenshot,
+	OpScriptClear,
+	OpScriptRun,
+	OpScriptSave,
+	OpScriptShow,
 	OpScroll,
 	OpSelect,
 	OpSetCookie,

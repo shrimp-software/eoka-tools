@@ -74,6 +74,15 @@ const logs = await page.ops.console({ clear: true });
 const cookies = await page.ops.cookies();
 ```
 
+### Save and replay
+
+The browser session records verified navigations and actions. `saveScript()` returns them as eoka-runner YAML, with typed text turned into required params unless `inlineValues` is set, and `runScript(yaml, { params })` replays it. A run that stops early throws `ScriptRunError`; its `result` names the failed step, the steps left and a fresh observation, so you can continue with `step` and save again. `showScript()` and `clearScript()` read and reset the recording.
+
+```js
+const saved = await page.saveScript({ name: "Log in" });
+await page.runScript(saved.yaml, { params: { email: "ada@example.com", password: process.env.PASSWORD ?? "" } });
+```
+
 ### Timeouts
 
 For an action, `timeoutMs` is how long the server keeps trying. The default is 30 seconds.

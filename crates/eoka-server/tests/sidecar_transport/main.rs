@@ -4,4 +4,5 @@ mod framing;
 mod lifecycle;
 mod pages;
 mod pointer;
+mod script;
 mod support;

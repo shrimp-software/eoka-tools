@@ -10,6 +10,7 @@ mod download_cmd;
 mod help_coverage;
 mod launch;
 mod output;
+mod script;
 mod sessions;
 mod skill;
 #[cfg(test)]
@@ -183,6 +184,10 @@ async fn main() {
                     .unwrap_or_else(Response::err)
                     .with_meta(meta("batch"));
             return finish(&response, json_mode);
+        }
+        Command::Script { action } => {
+            let code = script::run(action, session, spec, json_mode, meta("script")).await;
+            std::process::exit(code);
         }
         Command::Download(args) => {
             let response =

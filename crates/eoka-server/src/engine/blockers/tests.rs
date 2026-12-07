@@ -259,3 +259,32 @@ fn a_missing_expectation_says_how_to_supply_one() {
     assert!(hint.contains("--expect"));
     assert!(hint.contains("explore"));
 }
+
+#[test]
+fn lost_events_make_every_session_unverified_until_a_probe_answers() {
+    let mut sessions = Sessions::default();
+    assert!(!sessions.unverified("session"));
+    event(
+        &mut sessions,
+        "Page.javascriptDialogOpening",
+        json!({"type":"alert","message":"Hi","url":"https://example.test/"}),
+    );
+    sessions.reverified("session", false, Instant::now());
+    assert!(sessions.probed_recently("session").is_some());
+    sessions.lost_events();
+    assert!(sessions.unverified("session"));
+    assert!(sessions.unverified("unseen"));
+    assert!(sessions.probed_recently("session").is_none());
+    sessions.reverified("session", false, Instant::now());
+    assert!(sessions.unverified("session"));
+    assert!(matches!(
+        sessions.current("session", "top"),
+        Some(Blocker::Dialog(_))
+    ));
+    sessions.reverified("session", true, Instant::now());
+    assert!(!sessions.unverified("session"));
+    assert!(sessions.current("session", "top").is_none());
+    assert!(sessions.unverified("unseen"));
+    sessions.lost_events();
+    assert!(sessions.unverified("session"));
+}

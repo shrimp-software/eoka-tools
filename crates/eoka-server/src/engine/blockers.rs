@@ -177,6 +177,28 @@ impl<'a> Remedies<'a> {
         self.command("status", "list_tabs", "tab.list")
     }
 
+    pub fn option(&self, name: &str) -> String {
+        match self.surface {
+            Surface::Cli => format!("--{}", name.replace('_', "-")),
+            Surface::Mcp | Surface::Catalog | Surface::Sidecar => format!("`{name}`"),
+        }
+    }
+
+    pub fn param(&self) -> String {
+        match self.surface {
+            Surface::Cli => "--param NAME=VALUE".into(),
+            Surface::Mcp | Surface::Catalog | Surface::Sidecar => "`params`".into(),
+        }
+    }
+
+    pub fn step(&self) -> String {
+        self.command("step", "agent_step", "agent.step")
+    }
+
+    pub fn script_save(&self) -> String {
+        self.command("script save FILE", "script_save", "script.save")
+    }
+
     pub fn operation(&self, id: &str) -> String {
         self.command(
             &format!("operations get {id}"),
@@ -199,24 +221,59 @@ struct SessionState {
     navigations: HashMap<String, Navigation>,
     ended: Option<Ended>,
     probed: Option<Instant>,
+    verified: u64,
 }
 
 #[derive(Default)]
-struct Sessions(HashMap<String, SessionState>);
+struct Sessions {
+    states: HashMap<String, SessionState>,
+    lost: u64,
+}
 
 impl Sessions {
+    fn lost_events(&mut self) {
+        self.lost = self.lost.wrapping_add(1);
+        for state in self.states.values_mut() {
+            state.probed = None;
+        }
+    }
+
+    fn unverified(&self, session: &str) -> bool {
+        self.lost != self.states.get(session).map_or(0, |state| state.verified)
+    }
+
+    fn reverified(&mut self, session: &str, responsive: bool, now: Instant) {
+        let lost = self.lost;
+        let state = self.states.entry(session.to_owned()).or_default();
+        if responsive {
+            state.verified = lost;
+            state.probed = None;
+            state.dialog = None;
+        } else {
+            state.probed = Some(now);
+        }
+    }
+
+    fn probed_recently(&self, session: &str) -> Option<Duration> {
+        self.states
+            .get(session)
+            .and_then(|state| state.probed)
+            .map(|probed| probed.elapsed())
+            .filter(|elapsed| *elapsed < PROBE_REUSE)
+    }
+
     fn apply(&mut self, session: Option<&str>, method: &str, params: &Value, now: Instant) -> bool {
         if method == "Target.detachedFromTarget" {
             return params["sessionId"]
                 .as_str()
-                .is_some_and(|detached| self.0.remove(detached).is_some());
+                .is_some_and(|detached| self.states.remove(detached).is_some());
         }
         let Some(session) = session else {
             return false;
         };
         let changed = self.record(session, method, params, now);
         if changed {
-            if let Some(state) = self.0.get_mut(session) {
+            if let Some(state) = self.states.get_mut(session) {
                 state.probed = None;
             }
         }
@@ -226,7 +283,7 @@ impl Sessions {
     fn record(&mut self, session: &str, method: &str, params: &Value, now: Instant) -> bool {
         match method {
             "Page.javascriptDialogOpening" => {
-                self.0.entry(session.to_owned()).or_default().dialog = Some(Dialog {
+                self.states.entry(session.to_owned()).or_default().dialog = Some(Dialog {
                     kind: params["type"].as_str().unwrap_or("alert").to_owned(),
                     message: params["message"].as_str().unwrap_or_default().to_owned(),
                     url: params["url"].as_str().unwrap_or_default().to_owned(),
@@ -235,7 +292,7 @@ impl Sessions {
                 true
             }
             "Page.javascriptDialogClosed" => self
-                .0
+                .states
                 .get_mut(session)
                 .is_some_and(|state| state.dialog.take().is_some()),
             "Page.frameStartedLoading" | "Page.frameStartedNavigating" => {
@@ -248,7 +305,7 @@ impl Sessions {
                 {
                     return false;
                 }
-                let state = self.0.entry(session.to_owned()).or_default();
+                let state = self.states.entry(session.to_owned()).or_default();
                 if state.navigations.len() >= TRACKED_FRAMES
                     && !state.navigations.contains_key(frame)
                 {
@@ -283,7 +340,7 @@ impl Sessions {
         committed: bool,
         now: Instant,
     ) -> bool {
-        let (Some(frame), Some(state)) = (frame, self.0.get_mut(session)) else {
+        let (Some(frame), Some(state)) = (frame, self.states.get_mut(session)) else {
             return false;
         };
         let Some(navigation) = state.navigations.remove(frame) else {
@@ -299,7 +356,7 @@ impl Sessions {
     }
 
     fn stopped(&self, session: &str, target: &str, within: Duration) -> Option<Navigation> {
-        self.0
+        self.states
             .get(session)?
             .ended
             .as_ref()
@@ -310,7 +367,7 @@ impl Sessions {
     }
 
     fn current(&self, session: &str, target: &str) -> Option<Blocker> {
-        let state = self.0.get(session)?;
+        let state = self.states.get(session)?;
         if let Some(dialog) = &state.dialog {
             return Some(Blocker::Dialog(dialog.clone()));
         }
@@ -322,7 +379,7 @@ impl Sessions {
     }
 
     fn clear(&mut self, session: &str, target: &str) {
-        if let Some(state) = self.0.get_mut(session) {
+        if let Some(state) = self.states.get_mut(session) {
             state.dialog = None;
             state.navigations.remove(target);
         }
@@ -398,7 +455,11 @@ async fn follow(
                     watcher.bump();
                 }
             }
-            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                watcher.sessions().lost_events();
+                watcher.bump();
+            }
+            Ok(_) => {}
             Err(broadcast::error::RecvError::Closed) => break,
         }
     }
@@ -447,19 +508,41 @@ async fn responsive(page: &Page) -> bool {
     .is_ok_and(|answer| answer.is_ok())
 }
 
+async fn reverify(page: &Page) {
+    let watcher = watcher(page);
+    let session = page.session().session_id();
+    {
+        let sessions = watcher.sessions();
+        if !sessions.unverified(session) || sessions.probed_recently(session).is_some() {
+            return;
+        }
+    }
+    let responsive = responsive(page).await;
+    watcher
+        .sessions()
+        .reverified(session, responsive, Instant::now());
+    if responsive {
+        watcher.bump();
+    }
+}
+
+pub async fn dialog(page: &Page) -> Option<Dialog> {
+    reverify(page).await;
+    match current(page)? {
+        Blocker::Dialog(dialog) => Some(dialog),
+        Blocker::Navigation(_) => None,
+    }
+}
+
 pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
+    reverify(page).await;
     let blocker = match current(page)? {
         Blocker::Navigation(navigation) if navigation.since.elapsed() < grace => return None,
         blocker => blocker,
     };
     let session = page.session().session_id();
     let watcher = watcher(page);
-    let fresh = watcher
-        .sessions()
-        .0
-        .get(session)
-        .and_then(|state| state.probed)
-        .is_some_and(|probed| probed.elapsed() < PROBE_REUSE);
+    let fresh = watcher.sessions().probed_recently(session).is_some();
     if fresh {
         return Some(blocker);
     }
@@ -467,7 +550,7 @@ pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
         clear(page);
         return None;
     }
-    if let Some(state) = watcher.sessions().0.get_mut(session) {
+    if let Some(state) = watcher.sessions().states.get_mut(session) {
         state.probed = Some(Instant::now());
     }
     Some(blocker)
@@ -483,7 +566,16 @@ pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
                 Some(NAVIGATION_GRACE.saturating_sub(pending.since.elapsed()))
             }
             _ => None,
-        };
+        }
+        .or_else(|| {
+            let sessions = watcher.sessions();
+            let session = page.session().session_id();
+            sessions.unverified(session).then(|| {
+                sessions
+                    .probed_recently(session)
+                    .map_or(Duration::ZERO, |elapsed| PROBE_REUSE - elapsed)
+            })
+        });
         let due = async {
             match pause {
                 Some(pause) => tokio::time::sleep(pause).await,

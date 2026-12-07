@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: [main, master, "sdk/**"]
   merge_group:
-  # Main runs only the cached jobs, to write the caches every pull request
-  # and merge group restores; caches saved on other refs are not shared.
+  # Main writes the caches every pull request and merge group restores
+  # (caches saved on other refs are not shared) and runs the browser suites.
   push:
     branches: [main]
   workflow_dispatch:
@@ -183,7 +183,8 @@ jobs:
 
   # Builds once for every browser job: the server and CLI, the Node SDK, and
   # a nextest archive of all Rust test binaries. Pull requests into main skip
-  # the browser suites; the merge queue runs them before anything lands.
+  # the browser suites; the merge queue runs them before anything lands, and
+  # pushes to main run them too, so a merge that bypassed the queue is tested.
   browser-build:
     name: Browser build
     needs: changes
@@ -210,7 +211,6 @@ jobs:
           mise run node-build
           tar --zstd -cf browser-build.tar.zst nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name != 'push'
         with:
           name: browser-build
           path: browser-build.tar.zst
@@ -222,7 +222,6 @@ jobs:
   browser:
     name: Browser (${{ matrix.suite }})
     needs: browser-build
-    if: github.event_name != 'push'
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     strategy:

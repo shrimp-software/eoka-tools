@@ -250,7 +250,7 @@ fn shared_mcp_inputs_keep_schema_descriptions() {
     let click_schema = input_schema_for_cmd("click");
     assert_eq!(
         click_schema["properties"]["target"]["description"],
-        "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search."
+        "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search."
     );
 
     let tab_schema = input_schema_for_cmd("tab_switch");
@@ -274,6 +274,9 @@ impl OperationSpec {
                 serde_json::json!({"id":"operation"})
             }
             "open" => serde_json::json!({"url":"about:blank"}),
+            "script_run" => {
+                serde_json::json!({"yaml":"name: t\ntarget: { url: about:blank }\n"})
+            }
             "find" => serde_json::json!({"text":"needle"}),
             "recording_start" => serde_json::json!({"path":"/tmp/recording.mp4"}),
             "recording_get" | "recording_stop" | "recording_cancel" => {

@@ -68,8 +68,9 @@ receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-
 `observe` now includes the selected page URL/title, document readiness, visible
 headings and status/alert messages, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
-Context is best effort, limited to the top document, and excludes hidden text and
-form values; a context collection failure leaves element observation usable.
+Context is best effort; it covers the top document, its open shadow roots and up
+to eight iframes with visible text (each under a `Frame:` line), and excludes
+hidden text, closed shadow roots and form values; a context collection failure leaves element observation usable.
 
 `--agent` and `observe --structured` retain `text` and `elements` and add `page`
 (`null` when unavailable). Unstructured JSON retains string-valued `data`. MCP
@@ -136,6 +137,47 @@ successful no-op. Blocks, bans, failed clearance and errors exit nonzero. No
 session is launched/restarted and no preceding application action is replayed.
 See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
+## Save and replay
+
+The browser session keeps the last 500 verified steps in memory, whichever
+surface sent them (the CLI, MCP or a sidecar SDK):
+`open` navigations and actions sent through `step`, `action`, `click`, `fill`,
+`select`, `hover`, `key`, `dblclick`, `back`, `forward` and `reload` whose
+outcome is `verified_complete`. Raw JavaScript, coordinate and held input, and
+failed or uncertain steps are never recorded. `script show` prints the
+recording with typed text redacted; `script clear` forgets it. The CLI commands
+are clients of the catalog operations `script.save`, `script.run`,
+`script.show` and `script.clear`, which return the YAML text and the run report
+to MCP and the SDKs as well.
+
+`script save FILE` writes the recording as eoka-runner YAML: `target.url` is the
+first URL, and every later step is a `goto` or a `perform` without an
+`operation_id`, so each run uses fresh IDs. Targets are made replayable:
+
+- A reference from `view` becomes `role:<role>:<name>` from that view, with a
+  match index when the name is shared.
+- `fill`/`select` text targets that the daemon resolved by field name become the
+  matching field's role and name, or `label:<text>`.
+- Live targets (`label:`, `role:`, `placeholder:`, `css:`, `text:`) are kept.
+
+A step whose target cannot be replayed (an unknown reference, an unnamed control
+among several, a frame ID) is listed and refused; `--allow-unstable` saves it
+anyway. Filled and typed text becomes a required param named after the field
+(`${email}`), also where an expectation repeats it; `--inline-values` writes the
+text instead, and the file is then created owner-only. `--from-step N` starts at
+a later step, taking the page it ran on as `target.url`.
+
+`script run FILE --param NAME=VALUE` checks the whole file first: every required
+param must be given, and only `goto` and `perform` steps are replayed (other
+runner actions say to use eoka-runner). It clears the recording, opens
+`target.url` and performs each step with a fresh operation ID and its recorded
+expectation. At the first step that is not verified it stops and reports
+`failed_step` (index, action, locator, operation ID, status, error and the
+operation record), `completed`, the `remaining` steps and a fresh `view`
+observation; the exit code is the failed step's (1 not dispatched, 4 outcome
+unknown). Continue by hand from that step and `script save` again.
+`script.run` also bounds the whole run with `timeout_ms` (default 300000).
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:
@@ -180,4 +222,5 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_ALLOW_FILE_URLS` | eoka-server | Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts |
 | `EOKA_PATCH_BINARY` | eoka-server | Patch the Chrome binary when the launch does not decide (`1` or `true`; default off) |
 | `EOKA_CHROME_ARGS` | eoka-server | Extra Chrome command-line arguments, separated by `:` |
+| `EOKA_WARM_BROWSERS` | eoka-server | Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0) |
 <!-- /generated:env -->

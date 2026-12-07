@@ -1,5 +1,9 @@
 {
   "catalogMethods": [
+    "script.save",
+    "script.run",
+    "script.show",
+    "script.clear",
     "open",
     "back",
     "forward",
@@ -853,7 +857,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -942,20 +946,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -1095,6 +1135,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -1262,6 +1310,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -1273,6 +1358,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -1476,6 +1567,12 @@
               "focused": {
                 "type": "boolean"
               },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "invalid": {
                 "type": "boolean"
               },
@@ -1537,8 +1634,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -2148,7 +2288,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -2237,20 +2377,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -2432,6 +2608,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -2516,6 +2700,12 @@
               },
               "focused": {
                 "type": "boolean"
+              },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "invalid": {
                 "type": "boolean"
@@ -2741,6 +2931,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationRecord": {
             "properties": {
               "action": {
@@ -2843,6 +3070,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -3279,20 +3512,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -3442,6 +3711,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -3609,6 +3886,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -3629,6 +3943,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -4755,20 +5075,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -4870,7 +5226,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -4941,6 +5297,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -5108,6 +5472,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -5128,6 +5529,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -5947,20 +6354,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -6044,7 +6487,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -6115,6 +6558,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -6282,6 +6733,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -6302,6 +6790,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -6552,8 +7046,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -6829,8 +7366,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7206,8 +7786,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7414,8 +8037,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7698,8 +8364,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -8631,7 +9340,7 @@
               },
               {
                 "const": "human",
-                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+                "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
                 "type": "string"
               }
             ]
@@ -8720,20 +9429,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -8821,7 +9566,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target input. Supports scoped refs from view, text:Email, placeholder:Enter code, css:input.search, id:email-field, or plain text search.",
+            "description": "Target input. Supports scoped refs from view, text:Email, label:Email, placeholder:Enter code, role:textbox:Email, css:input.search, id:email-field, or plain text search.",
             "type": "string"
           },
           "text": {
@@ -8897,6 +9642,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -9064,6 +9817,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -9084,6 +9874,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -9580,20 +10376,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -9743,6 +10575,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -9910,6 +10750,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -9930,6 +10807,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -10570,20 +11453,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -10667,7 +11586,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -10738,6 +11657,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -10905,6 +11832,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -10925,6 +11889,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -11905,20 +12875,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -12073,6 +13079,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -12240,6 +13254,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -12260,6 +13311,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -14832,6 +15889,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "ObservedElement": {
             "properties": {
               "bbox": {
@@ -14900,6 +15994,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -15323,20 +16423,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -15518,6 +16654,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -15680,6 +16824,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -15700,6 +16881,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -15903,6 +17090,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -16065,6 +17260,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -16076,6 +17308,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -16275,6 +17513,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -16437,6 +17683,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -16448,6 +17731,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -16660,6 +17949,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -16822,6 +18119,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationRecord": {
             "properties": {
               "action": {
@@ -16915,6 +18249,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -17045,6 +18385,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -17207,6 +18555,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -17218,6 +18603,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -18675,6 +20066,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -18837,6 +20236,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -18857,6 +20293,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -19187,6 +20629,785 @@
           }
         ],
         "title": "ScreenshotResult"
+      }
+    },
+    "script.clear": {
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "cleared": {
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cleared"
+        ],
+        "title": "ScriptClearResult",
+        "type": "object"
+      }
+    },
+    "script.run": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the script's ${name} params, for example {\"email\":\"ada@example.com\",\"password\":\"...\"}. Every required param needs a value.",
+            "type": "object"
+          },
+          "timeout_ms": {
+            "default": 300000,
+            "description": "Deadline for the whole replay in milliseconds. Defaults to 300000. Each step also keeps its own recorded timeout.",
+            "format": "uint64",
+            "maximum": 3600000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "yaml": {
+            "description": "Script YAML text, as script_save returned it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml",
+          "pageId"
+        ],
+        "title": "ScriptRunArgs",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ActionStatus": {
+            "enum": [
+              "not_attempted",
+              "may_have_executed"
+            ],
+            "type": "string"
+          },
+          "AgentControl": {
+            "properties": {
+              "checked": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "editable": {
+                "type": "boolean"
+              },
+              "expanded": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "focused": {
+                "type": "boolean"
+              },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "invalid": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "readonly": {
+                "type": "boolean"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "role": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "validation_message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "target",
+              "role",
+              "name",
+              "disabled",
+              "focused",
+              "editable",
+              "readonly",
+              "required",
+              "invalid"
+            ],
+            "type": "object"
+          },
+          "AgentObservation": {
+            "properties": {
+              "controls": {
+                "items": {
+                  "$ref": "#/$defs/AgentControl"
+                },
+                "type": "array"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "observation_id": {
+                "type": "string"
+              },
+              "page": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PageContext"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tab_id": {
+                "type": "string"
+              },
+              "tabs": {
+                "items": {
+                  "$ref": "#/$defs/AgentTab"
+                },
+                "type": "array"
+              },
+              "total_controls": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "warnings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "observation_id",
+              "tab_id",
+              "tabs",
+              "controls",
+              "truncated",
+              "total_controls",
+              "warnings"
+            ],
+            "type": "object"
+          },
+          "AgentTab": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "selected": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "title",
+              "selected"
+            ],
+            "type": "object"
+          },
+          "ErrorContext": {
+            "properties": {
+              "action_status": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ActionStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "download_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "page": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PageContext"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "ErrorDetail": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "context": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ErrorContext"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
+          "OperationStatus": {
+            "enum": [
+              "running",
+              "verified_complete",
+              "not_dispatched",
+              "outcome_unknown"
+            ],
+            "type": "string"
+          },
+          "PageContext": {
+            "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ready_state": {
+                "type": "string"
+              },
+              "tab_id": {
+                "type": "string"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tab_id",
+              "url",
+              "title",
+              "ready_state",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
+          "ScriptFailedStep": {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ErrorDetail"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "index": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "locator": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "description": "The step's own reply data, such as its operation record."
+              },
+              "status": {
+                "$ref": "#/$defs/OperationStatus"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "index",
+              "action",
+              "status"
+            ],
+            "type": "object"
+          },
+          "ScriptStepSummary": {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "index": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "locator": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "index",
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "completed": {
+            "description": "Steps replayed and verified before the run stopped.",
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_step": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScriptFailedStep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first step that was not verified. Do not repeat it blindly: read observation first."
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {
+            "description": "What to do next after a failure.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observation": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AgentObservation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh page observation taken after the failure, with targets to continue by hand."
+          },
+          "observation_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining": {
+            "description": "Steps after the failed one, not run.",
+            "items": {
+              "$ref": "#/$defs/ScriptStepSummary"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/$defs/OperationStatus",
+            "description": "verified_complete when every step was verified; otherwise the failed step's status."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/$defs/ScriptStepSummary"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "name",
+          "total",
+          "completed",
+          "steps",
+          "remaining"
+        ],
+        "title": "ScriptRunResult",
+        "type": "object"
+      }
+    },
+    "script.save": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "allow_unstable": {
+            "default": false,
+            "description": "Save steps whose target has no replayable locator. Off by default: such steps are refused with the reason, so act on them again with a role:, label:, placeholder: or css: target first.",
+            "type": "boolean"
+          },
+          "from_step": {
+            "default": 1,
+            "description": "First recorded step to save, numbered as script_show lists them. Defaults to 1.",
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "inline_values": {
+            "default": false,
+            "description": "Write filled and typed text literally, passwords included. Off by default: each typed value becomes a required ${param} and never appears in the YAML.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Script name written to the YAML. Defaults to \"Recorded flow\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "title": "ScriptSaveArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "description": "Required params script_run needs values for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "steps": {
+            "description": "Steps in the script, the starting navigation included.",
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "description": "URL the script starts at.",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Unstable steps saved because allow_unstable was set.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "yaml": {
+            "description": "eoka-runner YAML. Pass it to script_run, or store it; it holds no typed values unless inline_values was set.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml",
+          "name",
+          "url",
+          "steps",
+          "params",
+          "warnings"
+        ],
+        "title": "ScriptSaveResult",
+        "type": "object"
+      }
+    },
+    "script.show": {
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ScriptTraceStep": {
+            "oneOf": [
+              {
+                "properties": {
+                  "step": {
+                    "const": "goto",
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "url"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": true,
+                  "options": {
+                    "default": null
+                  },
+                  "step": {
+                    "const": "perform",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "action"
+                ],
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "command": {
+                "description": "Command that performed the step, such as open, click, step or perform.",
+                "type": "string"
+              },
+              "index": {
+                "description": "Step number, as script_save from_step counts it.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_url": {
+                "description": "Page URL before the step, when known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unstable": {
+                "description": "Why the step has no replayable locator; script_save refuses it unless allow_unstable is set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "index",
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "dropped": {
+            "description": "Older steps dropped because the session keeps at most 500.",
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "steps": {
+            "description": "Recorded steps, oldest first. Filled and typed text is shown as a character count.",
+            "items": {
+              "$ref": "#/$defs/ScriptTraceStep"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "dropped"
+        ],
+        "title": "ScriptTrace",
+        "type": "object"
       }
     },
     "scroll": {
@@ -19528,20 +21749,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -19625,7 +21882,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -19696,6 +21953,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -19949,6 +22214,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -19969,6 +22271,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -20364,20 +22672,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -20537,6 +22881,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -20704,6 +23056,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -20724,6 +23113,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -21565,20 +23960,56 @@
                 "type": "object"
               },
               {
-                "description": "Match an explicit ARIA role.",
+                "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
                 "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole accessible name, with case.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "const": "role",
                     "type": "string"
                   },
+                  "name": {
+                    "default": null,
+                    "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "role": {
-                    "description": "Explicit ARIA role to match.",
+                    "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                     "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "role"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+                "properties": {
+                  "exact": {
+                    "default": false,
+                    "description": "Require the whole label text, with case.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "label",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
                 ],
                 "type": "object"
               },
@@ -21948,7 +24379,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
               "type": "string"
             }
           ]
@@ -22037,20 +24468,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -22911,20 +25378,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -23120,6 +25623,14 @@
             "null"
           ]
         },
+        "effect": {
+          "default": null,
+          "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "elapsed_ms": {
           "description": "Elapsed wall-clock time in milliseconds.",
           "format": "uint64",
@@ -23193,7 +25704,7 @@
             },
             {
               "const": "human",
-              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+              "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
               "type": "string"
             }
           ]
@@ -23437,6 +25948,12 @@
             "focused": {
               "type": "boolean"
             },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "invalid": {
               "type": "boolean"
             },
@@ -23498,8 +26015,51 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -23664,6 +26224,14 @@
                 "null"
               ]
             },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "elapsed_ms": {
               "description": "Elapsed wall-clock time in milliseconds.",
               "format": "uint64",
@@ -23748,6 +26316,12 @@
             },
             "focused": {
               "type": "boolean"
+            },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "invalid": {
               "type": "boolean"
@@ -23973,6 +26547,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "OperationRecord": {
           "properties": {
             "action": {
@@ -24075,6 +26686,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -24513,6 +27130,14 @@
                 "null"
               ]
             },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "elapsed_ms": {
               "description": "Elapsed wall-clock time in milliseconds.",
               "format": "uint64",
@@ -24771,6 +27396,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -24833,6 +27495,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -25161,8 +27829,51 @@
           },
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -25331,20 +28042,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -25792,7 +28539,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular 50–150ms intervals.",
+          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
           "type": "string"
         }
       ],
@@ -25883,20 +28630,56 @@
           "type": "object"
         },
         {
-          "description": "Match an explicit ARIA role.",
+          "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
           "properties": {
+            "exact": {
+              "default": false,
+              "description": "Require the whole accessible name, with case.",
+              "type": "boolean"
+            },
             "kind": {
               "const": "role",
               "type": "string"
             },
+            "name": {
+              "default": null,
+              "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "role": {
-              "description": "Explicit ARIA role to match.",
+              "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
               "type": "string"
             }
           },
           "required": [
             "kind",
             "role"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+          "properties": {
+            "exact": {
+              "default": false,
+              "description": "Require the whole label text, with case.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "label",
+              "type": "string"
+            },
+            "text": {
+              "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
           ],
           "type": "object"
         },
@@ -26010,20 +28793,56 @@
               "type": "object"
             },
             {
-              "description": "Match an explicit ARIA role.",
+              "description": "Match an ARIA role, explicit or implicit (a `<button>` is a button),\namong elements exposed to assistive technology.",
               "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole accessible name, with case.",
+                  "type": "boolean"
+                },
                 "kind": {
                   "const": "role",
                   "type": "string"
                 },
+                "name": {
+                  "default": null,
+                  "description": "Accessible name to match, case-insensitively as a substring unless `exact`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "role": {
-                  "description": "Explicit ARIA role to match.",
+                  "description": "ARIA role to match, such as `button`, `link` or `textbox`.",
                   "type": "string"
                 }
               },
               "required": [
                 "kind",
                 "role"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Match a form control by its `<label>`, `aria-label` or `aria-labelledby` text.",
+              "properties": {
+                "exact": {
+                  "default": false,
+                  "description": "Require the whole label text, with case.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "label",
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Label text to match, case-insensitively as a substring unless `exact`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
               ],
               "type": "object"
             },
@@ -26135,6 +28954,14 @@
             },
             "download_guid": {
               "description": "Native GUID observed for a download expectation.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
               "type": [
                 "string",
                 "null"
@@ -26302,6 +29129,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "OperationState": {
           "enum": [
             "running",
@@ -26313,6 +29177,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -26977,6 +29847,14 @@
                 "null"
               ]
             },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "elapsed_ms": {
               "description": "Elapsed wall-clock time in milliseconds.",
               "format": "uint64",
@@ -27325,6 +30203,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -27387,6 +30302,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -27717,6 +30638,14 @@
             },
             "download_guid": {
               "description": "Native GUID observed for a download expectation.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
               "type": [
                 "string",
                 "null"
@@ -28070,6 +30999,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -28132,6 +31098,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"

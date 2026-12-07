@@ -1,0 +1,129 @@
+package eoka
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSaveScriptSendsSnakeCaseOptionsForThePage(t *testing.T) {
+	var sent map[string]any
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		if method != OpScriptSave {
+			t.Fatalf("unexpected method %s", method)
+		}
+		if err := json.Unmarshal(params, &sent); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"yaml": "name: Join\n", "name": "Join", "url": "https://example.test/", "steps": 2, "params": []string{"email"}, "warnings": []string{}}, nil
+	})
+	result, err := page.SaveScript(context.Background(), ScriptSaveOptions{Name: "Join", FromStep: 2, AllowUnstable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"pageId": page.ID(), "name": "Join", "from_step": float64(2), "allow_unstable": true}
+	if !reflect.DeepEqual(sent, want) {
+		t.Fatalf("params %#v", sent)
+	}
+	if result.YAML != "name: Join\n" || result.Steps != 2 || !reflect.DeepEqual(result.Params, []string{"email"}) {
+		t.Fatalf("result %#v", result)
+	}
+}
+
+func TestRunScriptSendsParamsAndTheRunDeadline(t *testing.T) {
+	var sent map[string]any
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		if err := json.Unmarshal(params, &sent); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"status": "verified_complete", "name": "Join", "total": 1, "completed": 1, "steps": []any{map[string]any{"index": 1, "action": "goto"}}, "remaining": []any{}}, nil
+	})
+	result, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Params: map[string]string{"email": "a@example.test"}, Timeout: time.Minute})
+	if err != nil || result.Completed != 1 {
+		t.Fatalf("%#v %v", result, err)
+	}
+	if sent["timeout_ms"] != float64(60000) || sent["yaml"] != "name: Join\n" || !reflect.DeepEqual(sent["params"], map[string]any{"email": "a@example.test"}) {
+		t.Fatalf("params %#v", sent)
+	}
+}
+
+func TestRunScriptDefaultsTheRunDeadline(t *testing.T) {
+	var sent map[string]any
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		if err := json.Unmarshal(params, &sent); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"status": "verified_complete", "name": "Join", "total": 0, "completed": 0, "steps": []any{}, "remaining": []any{}}, nil
+	})
+	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if sent["timeout_ms"] != float64(300000) {
+		t.Fatalf("params %#v", sent)
+	}
+	if _, present := sent["params"]; present {
+		t.Fatalf("empty params sent %#v", sent)
+	}
+}
+
+func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		return map[string]any{
+			"status": "outcome_unknown", "name": "Join", "total": 3, "completed": 1,
+			"steps": []any{map[string]any{"index": 1, "action": "goto"}},
+			"failed_step": map[string]any{
+				"index": 2, "action": "click", "locator": `role:button "Join"`, "operation_id": "op-2", "status": "outcome_unknown",
+				"error": map[string]any{"code": "expectation_failed", "message": "The expected text never appeared"},
+			},
+			"remaining": []any{map[string]any{"index": 3, "action": "fill"}},
+			"next":      "Continue from step 2 by hand (agent.observe, then agent.step).",
+		}, nil
+	})
+	result, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{})
+	var failed *ScriptRunError
+	if !errors.As(err, &failed) {
+		t.Fatalf("expected ScriptRunError, got %v", err)
+	}
+	if failed.Code() != "expectation_failed" || failed.OperationID() != "op-2" || result.FailedStep == nil || *result.FailedStep.Locator != `role:button "Join"` || len(result.Remaining) != 1 {
+		t.Fatalf("%#v %#v", failed, result)
+	}
+	if !strings.Contains(err.Error(), "step 2 (click) after 1 of 3 steps") || !strings.Contains(err.Error(), "agent.step") {
+		t.Fatalf("message %q", err.Error())
+	}
+}
+
+func TestRunScriptRefusesASubMillisecondDeadline(t *testing.T) {
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		t.Fatalf("unexpected call %s", method)
+		return nil, nil
+	})
+	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Timeout: time.Microsecond}); !HasCode(err, ErrCodeInvalidParams) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
+	var methods []string
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		methods = append(methods, method)
+		if method == OpScriptShow {
+			return map[string]any{"dropped": 0, "steps": []any{
+				map[string]any{"index": 1, "command": "open", "step": "goto", "url": "https://example.test/"},
+				map[string]any{"index": 2, "command": "click", "step": "perform", "action": map[string]any{"kind": "click"}},
+			}}, nil
+		}
+		return map[string]any{"cleared": 2}, nil
+	})
+	trace, err := page.ShowScript(context.Background())
+	if err != nil || len(trace.Steps) != 2 || trace.Steps[0].URL != "https://example.test/" || trace.Steps[1].Action["kind"] != "click" {
+		t.Fatalf("%#v %v", trace, err)
+	}
+	cleared, err := page.ClearScript(context.Background())
+	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{OpScriptShow, OpScriptClear}) {
+		t.Fatalf("%d %v %v", cleared, err, methods)
+	}
+}

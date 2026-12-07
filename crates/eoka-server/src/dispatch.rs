@@ -145,7 +145,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let mut result = agent
                 .lock()
                 .await
-                .step(&browser, &page, &state.operations, args.args)
+                .step(&browser, state, &page, &state.operations, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
             drop(browser);

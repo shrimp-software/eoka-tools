@@ -27,7 +27,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.28.6`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.6).
+   [`v0.28.8`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.8).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation.
@@ -164,6 +164,13 @@ typed state; applications should persist it with owner-only permissions.
 `WithProxy` accepts authenticated `socks5://` and `http://` URLs. Credentials
 are split from the browser proxy endpoint before the JSON-RPC request and are
 never included in client validation errors.
+
+The browser session records verified navigations and actions. `SaveScript`
+returns them as eoka-runner YAML (typed text becomes required params unless
+`InlineValues` is set), and `RunScript(ctx, yaml, eoka.ScriptRunOptions{Params: ...})`
+replays it, returning a `*ScriptRunError` whose `Result` names the failed step,
+the steps left and a fresh observation when a step is not verified.
+`ShowScript` and `ClearScript` read and reset the recording.
 
 See [`example/main.go`](example/main.go) for a full runnable program
 (`go run ./example`) — it requires a real `eoka-server` binary and Chrome,

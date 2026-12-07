@@ -817,7 +817,7 @@ fn actions_take_exactly_one_key() {
 
 #[test]
 fn readme_yaml_examples_parse() {
-    let readme = include_str!("../../README.md");
+    let readme = include_str!("../../README.md").replace("\r\n", "\n");
     let params = Params::new()
         .set("email", "a@example.com")
         .set("password", "secret");
@@ -836,4 +836,20 @@ fn readme_yaml_examples_parse() {
         Config::parse_with_params(&yaml, &params)
             .unwrap_or_else(|error| panic!("{error}\n{block}"));
     }
+}
+
+#[test]
+fn perform_without_an_operation_id_gets_a_fresh_one_each_run() {
+    let config = Config::parse(
+        "name: t\ntarget:\n  url: https://example.com\nactions:\n  - perform:\n      action: { kind: fill, target: { query: { kind: label, text: Email } }, value: a }\n",
+    )
+    .unwrap();
+    let Action::Perform(request) = &config.actions[0] else {
+        panic!("perform was not parsed");
+    };
+    assert!(request.operation_id.is_empty());
+    let (first, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
+    let (second, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
+    assert!(uuid::Uuid::parse_str(&first.operation_id).is_ok());
+    assert_ne!(first.operation_id, second.operation_id);
 }

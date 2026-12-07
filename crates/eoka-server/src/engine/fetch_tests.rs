@@ -134,6 +134,12 @@ impl PausePeer {
     }
 }
 
+fn intercept_at(respond: Option<std::path::PathBuf>) -> SharedIntercept {
+    let mut state = InterceptState::new();
+    state.add_rule("*/accepted".into(), None, respond, 200);
+    state.shared()
+}
+
 #[tokio::test]
 async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
     for respond in [true, false] {
@@ -149,19 +155,13 @@ async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
             let mut peer = PausePeer::start(mode).await;
             let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
             let queue = peer.queue(&failures).await;
-            let config = FetchDrainConfig {
+            let context = FetchContext {
                 transport: peer.transport.clone(),
                 failures: failures.clone(),
-                rules: vec![InterceptRule {
-                    id: 1,
-                    url_pattern: "*/accepted".into(),
-                    capture_path: None,
-                    respond_path: respond.then_some(path),
-                    respond_status: 200,
-                }],
+                intercept: intercept_at(respond.then_some(path)),
             };
-            let (stop, stop_rx) = tokio::sync::oneshot::channel();
-            let worker = tokio::spawn(fetch_drain_until_stopped(queue, config, stop_rx));
+            let (stop, settles) = tokio::sync::mpsc::unbounded_channel();
+            let worker = tokio::spawn(run_fetch_worker(queue, context, settles));
             let first = peer.next().await;
             assert_eq!(first["params"]["requestId"], "first");
             assert_eq!(
@@ -175,7 +175,7 @@ async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
             if cancel {
                 worker.abort();
             } else {
-                stop.send(()).unwrap();
+                drop(stop);
             }
             let result = tokio::time::timeout(Duration::from_secs(4), worker)
                 .await
@@ -183,7 +183,7 @@ async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
             if cancel {
                 assert!(result.err().unwrap().is_cancelled());
             } else {
-                assert!(result.ok().unwrap().0.receiver.is_empty());
+                assert!(result.ok().unwrap().receiver.is_empty());
             }
             assert_ne!(failures.load(Ordering::Relaxed), 0);
             peer.assert_progress_without_duplicate_resolution().await;
@@ -211,19 +211,13 @@ async fn cancellation_before_resolution_dispatch_hands_off_owned_and_queued_paus
     .await
     .is_ok()
     {}
-    let config = FetchDrainConfig {
+    let context = FetchContext {
         transport: peer.transport.clone(),
         failures: failures.clone(),
-        rules: vec![InterceptRule {
-            id: 1,
-            url_pattern: "*/accepted".into(),
-            capture_path: None,
-            respond_path: Some(path),
-            respond_status: 200,
-        }],
+        intercept: intercept_at(Some(path)),
     };
-    let (_stop, stop_rx) = tokio::sync::oneshot::channel();
-    let worker = tokio::spawn(fetch_drain_until_stopped(queue, config, stop_rx));
+    let (_stop, settles) = tokio::sync::mpsc::unbounded_channel();
+    let worker = tokio::spawn(run_fetch_worker(queue, context, settles));
     tokio::time::timeout(
         Duration::from_secs(2),
         intercept_files::FILE_READ_STARTED.notified(),
@@ -239,6 +233,37 @@ async fn cancellation_before_resolution_dispatch_hands_off_owned_and_queued_paus
         assert!(command["params"].get("headers").is_none());
     }
     assert_ne!(failures.load(Ordering::Relaxed), 0);
+    peer.assert_progress_without_duplicate_resolution().await;
+}
+
+#[tokio::test]
+async fn settling_the_worker_resolves_and_logs_every_pause_already_delivered() {
+    let mut peer = PausePeer::start("normal").await;
+    let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mut state = InterceptState::new();
+    let worker = FetchWorker::spawn(FetchContext {
+        transport: peer.transport.clone(),
+        failures: failures.clone(),
+        intercept: state.shared(),
+    });
+    peer.transport
+        .install_request_route("fixture-session", worker.sender.clone(), failures.clone())
+        .unwrap();
+    peer.events.send("first".into()).await.unwrap();
+    assert_eq!(peer.next().await["params"]["requestId"], "first");
+    state.add_rule("*/accepted".into(), None, None, 200);
+    peer.events.send("second".into()).await.unwrap();
+    assert_eq!(peer.next().await["params"]["requestId"], "second");
+    assert!(worker.settle().await);
+    let logs = state.log();
+    assert_eq!(
+        logs.len(),
+        1,
+        "only the pause after the rule was added matches"
+    );
+    assert_eq!(logs[0].action, "continued");
+    worker.stop().await;
+    assert_eq!(failures.load(Ordering::Relaxed), 0);
     peer.assert_progress_without_duplicate_resolution().await;
 }
 
@@ -289,7 +314,6 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     .await
     .is_ok()
     {}
-    handler.service_idle_fetch();
     page.eval("fetch('/idle').then(()=>document.body.dataset.idle='done'); void 0")
         .no_await()
         .discard()
@@ -329,4 +353,80 @@ fn a_command_is_small_enough_to_run_on_a_worker_thread_stack() {
     let mut engine = Engine::new("stack", LaunchSpec::Reuse);
     let command = engine.handle(Request::Info);
     assert!(std::mem::size_of_val(&command) < 16 * 1024);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn network_wait_sees_a_response_mocked_while_it_waits() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0u8; 2048];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                b"HTTP/1.1 500 Internal Server Error\r\ncontent-type: text/html\r\ncontent-length: 4\r\nconnection: close\r\n\r\nreal",
+            );
+        }
+    });
+    let port_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = port_listener.local_addr().unwrap().port();
+    drop(port_listener);
+    let browser = eoka::Browser::launch_with(|config| {
+        config.chrome_path = std::env::var("EOKA_TEST_CHROME_PATH").ok();
+        config.sandbox = false;
+        config.extra_args.extend([
+            format!("--remote-debugging-port={port}"),
+            "--no-proxy-server".into(),
+        ])
+    })
+    .await
+    .unwrap();
+    let page = browser.new_page("about:blank").await.unwrap();
+    let ws_url = eoka::cdp::discover_browser_ws("127.0.0.1", port).unwrap();
+    let mut engine = Engine::new("mocked-wait", LaunchSpec::Connect { ws_url });
+    for (command, arguments) in [
+        ("tab_attach", json!({"tab_id":page.target_id()})),
+        ("open", json!({"url":format!("{origin}/page")})),
+        ("network_record_start", json!({})),
+    ] {
+        let response = engine.handle(request(command, arguments)).await;
+        assert!(response.ok, "{command}: {response:?}");
+    }
+    let files = tempfile::tempdir().unwrap();
+    let mocked = files.path().join("mocked.json");
+    std::fs::write(&mocked, br#"{"mocked":true}"#).unwrap();
+    let added = engine
+        .handle(request(
+            "intercept_add",
+            json!({"url_pattern":"*/api/x*", "respond":mocked, "status":200}),
+        ))
+        .await;
+    assert!(added.ok, "{added:?}");
+    let scheduled = engine
+        .handle(request(
+            "exec",
+            json!({"code":"setTimeout(() => fetch('/api/x'), 300); void 0"}),
+        ))
+        .await;
+    assert!(scheduled.ok, "{scheduled:?}");
+    let started = std::time::Instant::now();
+    let waited = engine
+        .handle(request(
+            "network_wait",
+            json!({"pattern":"*/api/x*", "status":200, "timeout":5000}),
+        ))
+        .await;
+    assert!(waited.ok, "{waited:?} after {:?}", started.elapsed());
+    let log = engine.handle(request("intercept_log", json!({}))).await;
+    assert!(
+        serde_json::to_string(&log.data)
+            .unwrap()
+            .contains("responded"),
+        "{log:?}"
+    );
+    assert!(engine.handle(Request::Close).await.ok);
+    browser.close().await.unwrap();
 }

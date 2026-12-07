@@ -186,8 +186,8 @@ test('one launch deadline includes the real installer, hello and browser launch'
 test('deadline and caller cancellation during installation stop writers before rejecting and do not spawn a sidecar', { skip: !supported }, async t => {
   for (const cancellation of ['deadline', 'abort']) {
     await t.test(cancellation, async child => {
-      const f = await fixture(child, { delayMs: cancellation === 'deadline' ? 3000 : 0, chunks: cancellation === 'abort' });
-      const result = await f.launch(cancellation === 'deadline' ? { options: { timeoutMs: 1200 } } : { abortOnProgress: true });
+      const f = await fixture(child, { delayMs: cancellation === 'deadline' ? 8000 : 0, chunks: cancellation === 'abort' });
+      const result = await f.launch(cancellation === 'deadline' ? { options: { timeoutMs: 3000 } } : { abortOnProgress: true });
       assert.equal(result.code, cancellation === 'deadline' ? 'DeadlineExceeded' : 'Aborted');
       assert.ok(f.requests() > 0);
       assert.equal((await f.events()).some(event => event.event === 'spawn'), false);

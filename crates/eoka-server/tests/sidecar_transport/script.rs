@@ -1,0 +1,146 @@
+use crate::support::*;
+
+fn result(server: &mut Sidecar, id: u64, method: &str, params: Value) -> Value {
+    let reply = server.request(id, method, params);
+    assert!(reply.get("result").is_some(), "{method}: {reply}");
+    reply["result"].clone()
+}
+
+#[test]
+#[ignore = "requires Chrome; sidecar actions are recorded, saved and replayed"]
+fn sidecar_steps_are_recorded_saved_and_replayed() {
+    let (root, state, scratch) = directories();
+    let mut server = Sidecar::start(&state, &scratch);
+    let page = launch(&mut server, &root.path().join("profile"));
+    let url = format!("http://{}/page", fixture_server());
+    let clicked = json!({"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"clicked"});
+
+    let navigated = result(
+        &mut server,
+        10,
+        "actions.perform",
+        json!({"pageId":page,"operation_id":uuid(),"action":{"kind":"navigate","url":url}}),
+    );
+    wait(&mut server, 11, &navigated);
+    let view = result(&mut server, 12, "agent.observe", json!({"pageId":page}));
+    let name = view["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|control| control["name"] == "Name")
+        .unwrap_or_else(|| panic!("no Name field: {view}"))["target"]
+        .clone();
+    let filled = result(
+        &mut server,
+        13,
+        "agent.step",
+        json!({"pageId":page,"action":{"kind":"fill","target":name,"text":"ada"}}),
+    );
+    assert_eq!(filled["status"], "verified_complete", "{filled}");
+    let pressed = result(
+        &mut server,
+        14,
+        "actions.perform",
+        json!({"pageId":page,"operation_id":uuid(),"action":{"kind":"click","target":{"query":{"kind":"css","selector":"#go"}}},
+               "options":{"expect":clicked,"timeout_ms":3000}}),
+    );
+    wait(&mut server, 15, &pressed);
+    result(
+        &mut server,
+        16,
+        "eval",
+        json!({"pageId":page,"code":"() => document.title"}),
+    );
+
+    let shown = result(&mut server, 20, "script.show", json!({"pageId":page}));
+    let steps = shown["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3, "{shown}");
+    assert_eq!(steps[0]["step"], "goto");
+    assert_eq!(steps[0]["command"], "perform");
+    assert_eq!(steps[1]["command"], "step");
+    assert_eq!(steps[1]["action"]["value"], "<3 characters>");
+    assert_eq!(
+        steps[1]["action"]["target"]["query"],
+        json!({"kind":"role","role":"textbox","name":"Name","exact":false})
+    );
+
+    let saved = result(
+        &mut server,
+        21,
+        "script.save",
+        json!({"pageId":page,"name":"fixture"}),
+    );
+    assert_eq!(saved["params"], json!(["name"]), "{saved}");
+    let yaml = saved["yaml"].as_str().unwrap().to_owned();
+    assert!(!yaml.contains("ada"), "{yaml}");
+    assert!(yaml.contains("role: textbox"), "{yaml}");
+
+    result(
+        &mut server,
+        22,
+        "exec",
+        json!({"pageId":page,"code":"() => { location.href = 'about:blank' }"}),
+    );
+    let replayed = result(
+        &mut server,
+        23,
+        "script.run",
+        json!({"pageId":page,"yaml":yaml,"params":{"name":"grace"}}),
+    );
+    assert_eq!(replayed["status"], "verified_complete", "{replayed}");
+    assert_eq!(replayed["completed"], 3);
+    let value = result(
+        &mut server,
+        24,
+        "eval",
+        json!({"pageId":page,"code":"() => document.querySelector('#name').value + '/' + document.querySelector('#status').textContent"}),
+    );
+    assert_eq!(value, "grace/clicked");
+    let again = result(&mut server, 25, "script.show", json!({"pageId":page}));
+    assert_eq!(again["steps"].as_array().unwrap().len(), 3, "{again}");
+
+    let broken = yaml.replace("'#go'", "'#gone'");
+    assert_ne!(broken, yaml, "{yaml}");
+    let stopped = result(
+        &mut server,
+        26,
+        "script.run",
+        json!({"pageId":page,"yaml":broken,"params":{"name":"x"}}),
+    );
+    assert_eq!(stopped["status"], "not_dispatched", "{stopped}");
+    assert_eq!(stopped["completed"], 2);
+    assert_eq!(stopped["failed_step"]["index"], 3);
+    assert_eq!(stopped["failed_step"]["locator"], "css:#gone");
+    assert!(stopped["observation"]["controls"].is_array(), "{stopped}");
+    assert!(stopped["next"].as_str().unwrap().contains("script.save"));
+
+    let missing = server.request(27, "script.run", json!({"pageId":page,"yaml":yaml}));
+    assert!(
+        missing["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Missing required params: name"),
+        "{missing}"
+    );
+    let cleared = result(&mut server, 28, "script.clear", json!({"pageId":page}));
+    assert_eq!(cleared["cleared"], 2);
+    server.shutdown(29);
+}
+
+fn uuid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+fn wait(server: &mut Sidecar, id: u64, record: &Value) {
+    let finished = if record["state"] == "running" {
+        result(
+            server,
+            id,
+            "operations.wait",
+            json!({"id":record["id"],"timeout_ms":30000}),
+        )
+    } else {
+        record.clone()
+    };
+    assert_eq!(finished["outcome"], "verified_complete", "{finished}");
+}

@@ -82,7 +82,9 @@ operation IDs. `server.shutdown` and stdin EOF request bounded cleanup, not
 rollback of browser actions. Inspect the durable outcome after interruption;
 never start a replacement action merely because the sidecar connection ended.
 
-Runner YAML accepts `perform` with the same request shape. Existing click,
+Runner YAML accepts `perform` with the same request shape; without
+`operation_id` each run generates a fresh one, which is how `eoka script save`
+writes its steps. Existing click,
 fill, type, select, key and navigation steps use the operation manager; click,
 type and key steps require `expect`. Optional `operation_id` and `timeout_ms`
 fields apply to action steps. Generated IDs are logged. `try_click_any` assigns
@@ -188,6 +190,16 @@ uncertainty and possible output path, then incorporates late outcome evidence
 without changing into a completed record. Unacknowledged cleanup is uncertain,
 not complete. Retained partials, including late-created staging paths, remain
 inspectable and are not automatically deleted.
+
+## Warm browsers
+
+Set `EOKA_WARM_BROWSERS=n` on an `eoka-server` sidecar to launch `n` browsers
+when it starts (eoka's `BrowserPool`). A `browser.launch` with default
+parameters (only `autoSolveCloudflare` may be set) then takes a ready browser
+at once, and a replacement launches in the background. Any other parameters
+launch as before. Each warm browser is a fresh profile and fingerprint, is
+handed to one session and is never reused; idle ones close when the sidecar
+exits. The default, `0`, launches nothing ahead of time.
 
 ## Release dependencies
 
