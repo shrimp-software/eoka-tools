@@ -24,7 +24,7 @@ async fn nested_local_slider_and_block_notice() {
     ] {
         let fixture = Fixture::start(blocked, simple, reblock).await;
         let browser = Browser::launch_with(|c| {
-            c.extra_args.extend([
+            c.launch.extra_args.extend([
                 "--host-resolver-rules=MAP * 127.0.0.1".into(),
                 "--no-proxy-server".into(),
                 "--disable-features=AutomationControlled".into(),
@@ -102,7 +102,7 @@ async fn nested_local_slider_and_block_notice() {
 async fn adversarial_fixture(mode: &str) {
     let fixture = Fixture::scenario(mode).await;
     let browser = Browser::launch_with(|c| {
-        c.extra_args.extend([
+        c.launch.extra_args.extend([
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
             "--disable-features=AutomationControlled".into(),

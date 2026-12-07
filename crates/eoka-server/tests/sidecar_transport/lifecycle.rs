@@ -537,14 +537,17 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
     std::fs::create_dir(&profile).unwrap();
     std::fs::write(profile.join("caller-sentinel"), b"keep").unwrap();
     let owner = runtime
-        .block_on(eoka_server::eoka::Browser::launch_with(|config| {
-            config.patch_binary = false;
-            config.mode = eoka_server::eoka::Mode::Plain;
-            config.user_data_dir = Some(profile.to_string_lossy().into_owned());
-            config
-                .extra_args
-                .push(format!("--remote-debugging-port={port}"));
-        }))
+        .block_on(
+            eoka_server::eoka::Browser::launch_with(|config| {
+                config.mode = eoka_server::eoka::Mode::Plain;
+                config.launch.profile = eoka_server::eoka::Profile::durable(&profile);
+                config
+                    .launch
+                    .extra_args
+                    .push(format!("--remote-debugging-port={port}"));
+            })
+            .into_future(),
+        )
         .unwrap();
     let version = runtime.block_on(owner.version()).unwrap();
     let original = runtime
