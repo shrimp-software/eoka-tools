@@ -1140,6 +1140,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -2600,6 +2608,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -3695,6 +3711,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -5278,6 +5302,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -6526,6 +6558,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -9607,6 +9647,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -10527,6 +10575,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -11601,6 +11657,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -13015,6 +13079,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -16582,6 +16654,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -17010,6 +17090,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -17420,6 +17508,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -17853,6 +17949,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -18276,6 +18380,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -19949,6 +20061,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -21838,6 +21958,14 @@
                   "null"
                 ]
               },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "elapsed_ms": {
                 "description": "Elapsed wall-clock time in milliseconds.",
                 "format": "uint64",
@@ -22753,6 +22881,14 @@
               },
               "download_guid": {
                 "description": "Native GUID observed for a download expectation.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effect": {
+                "default": null,
+                "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -25487,6 +25623,14 @@
             "null"
           ]
         },
+        "effect": {
+          "default": null,
+          "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "elapsed_ms": {
           "description": "Elapsed wall-clock time in milliseconds.",
           "format": "uint64",
@@ -26075,6 +26219,14 @@
             },
             "download_guid": {
               "description": "Native GUID observed for a download expectation.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
               "type": [
                 "string",
                 "null"
@@ -26973,6 +27125,14 @@
             },
             "download_guid": {
               "description": "Native GUID observed for a download expectation.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
               "type": [
                 "string",
                 "null"
@@ -28799,6 +28959,14 @@
                 "null"
               ]
             },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "elapsed_ms": {
               "description": "Elapsed wall-clock time in milliseconds.",
               "format": "uint64",
@@ -29679,6 +29847,14 @@
                 "null"
               ]
             },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "elapsed_ms": {
               "description": "Elapsed wall-clock time in milliseconds.",
               "format": "uint64",
@@ -30462,6 +30638,14 @@
             },
             "download_guid": {
               "description": "Native GUID observed for a download expectation.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effect": {
+              "default": null,
+              "description": "What a click without an expectation visibly did in a short window\nafter dispatch: `navigation`, `new_tab`, `download`, `form_submit`,\n`same_document_navigation`, `value_change`, `dom_change` or `none`.\nA hint for exploration, never proof of completion; absent otherwise.",
               "type": [
                 "string",
                 "null"

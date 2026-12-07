@@ -123,12 +123,10 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
             )))
         }
     };
-    let options = ActionOptions {
-        timeout_ms: settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),
-        expect: settings.expect.clone(),
-        wait_for_target: !optional,
-        ..Default::default()
-    };
+    let options = ActionOptions::default()
+        .with_timeout_ms(settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS))
+        .with_expect(settings.expect.clone())
+        .with_wait_for_target(!optional);
     Ok((
         ActionPerformArgs {
             operation_id: settings
@@ -231,12 +229,10 @@ pub(super) async fn try_click_any(
             human: false,
             double: false,
         };
-        let options = ActionOptions {
-            timeout_ms: remaining,
-            expect: action.operation.expect.clone(),
-            wait_for_target: false,
-            ..Default::default()
-        };
+        let options = ActionOptions::default()
+            .with_timeout_ms(remaining)
+            .with_expect(action.operation.expect.clone())
+            .with_wait_for_target(false);
         if settle(
             page,
             ctx,
