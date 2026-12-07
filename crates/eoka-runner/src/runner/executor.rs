@@ -277,22 +277,24 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
         Some(EmailAction::OpenLink(_)) => {
             let link =
                 link.ok_or_else(|| Error::ActionFailed("no link extracted from email".into()))?;
-            info!("email link: {}", link);
+            info!("opening the link from the email");
             page.goto(&link).await?;
         }
         Some(EmailAction::Fill(fill)) => {
             let code =
                 code.ok_or_else(|| Error::ActionFailed("no code extracted from email".into()))?;
-            info!("email code: {}", code);
+            info!(
+                "filling the code from the email ({} chars)",
+                code.chars().count()
+            );
             page.fill(&fill.selector, &code).await?;
         }
         None => {
-            if let Some(link) = link {
-                info!("email link: {}", link);
-            }
-            if let Some(code) = code {
-                info!("email code: {}", code);
-            }
+            info!(
+                link = link.is_some(),
+                code = code.is_some(),
+                "email values extracted"
+            );
         }
     }
 
