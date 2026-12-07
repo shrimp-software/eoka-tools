@@ -149,7 +149,7 @@ async fn locate<D: Driver>(
     driver: &mut D,
     frame: &ScriptFrame,
     deadline: Instant,
-) -> Result<String, Response> {
+) -> Result<String, Box<Response>> {
     let started = Instant::now();
     loop {
         let listed = frames_of(driver.send(Request::Frames).await);
@@ -159,7 +159,7 @@ async fn locate<D: Driver>(
             }
         }
         if Instant::now() + FRAME_POLL > deadline {
-            return Err(frame_missing(frame, started.elapsed(), listed));
+            return Err(Box::new(frame_missing(frame, started.elapsed(), listed)));
         }
         tokio::time::sleep(FRAME_POLL).await;
     }
@@ -430,7 +430,7 @@ pub async fn replay<D: Driver>(
             None => None,
         };
         let (response, operation_id) = match located {
-            Some(Err(missing)) => (missing, None),
+            Some(Err(missing)) => (*missing, None),
             located => {
                 let frame_id = located.and_then(Result::ok);
                 match planned.request(frame_id.as_deref()) {

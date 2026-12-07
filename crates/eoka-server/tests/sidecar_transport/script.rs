@@ -255,7 +255,7 @@ fn steps_inside_iframes_are_saved_with_a_frame_address_and_replayed() {
     );
     assert_eq!(
         steps[1]["frame"]["url"],
-        format!("{}", url.replace("/checkout", "/coupon"))
+        url.replace("/checkout", "/coupon")
     );
     assert_eq!(steps[2]["frame"]["url"], login_url);
     assert_eq!(steps[4]["action"]["target"]["frame_id"], "@frame");
