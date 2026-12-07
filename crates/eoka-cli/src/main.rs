@@ -8,6 +8,7 @@ mod daemon;
 mod download_cmd;
 #[cfg(test)]
 mod help_coverage;
+mod help_sections;
 mod launch;
 mod output;
 mod script;
@@ -17,7 +18,6 @@ mod skill;
 mod skill_examples;
 mod update;
 
-use clap::Parser;
 use cli::{CaptchaAction, Cli, Command, ToolsAction};
 #[cfg(feature = "tack")]
 use eoka_protocol::OperationCapability;
@@ -32,7 +32,11 @@ async fn main() {
     if let Ok(program) = std::env::current_exe() {
         eoka_sdk::serve_daemons_from(program);
     }
-    let cli = Cli::parse();
+    let cli = {
+        use clap::FromArgMatches;
+        Cli::from_arg_matches(&help_sections::command().get_matches())
+            .unwrap_or_else(|error| error.exit())
+    };
     let agent_mode = cli.agent;
     let json_mode = cli.json || agent_mode;
     let spec = launch::resolve_launch_spec(&cli);
@@ -62,8 +66,7 @@ async fn main() {
     let session = cli.session.as_str();
 
     let Some(command) = &cli.command else {
-        use clap::CommandFactory;
-        if let Err(e) = Cli::command().print_help() {
+        if let Err(e) = help_sections::command().print_help() {
             eprintln!("Error: failed to print help: {e}");
             std::process::exit(1);
         }
