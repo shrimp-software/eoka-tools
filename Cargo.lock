@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.21.0"
+version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "677b7c1714fd0f6b58a0ccdf39a3a5218538ae5da4e2a6273cd062489d3d1edb"
+checksum = "1f3600163e33d08370375700ca30f0d9013db4b9f5f1e0844f44c8ef38df73c6"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -685,6 +685,7 @@ version = "0.28.7"
 dependencies = [
  "imap",
  "mailparse",
+ "native-tls",
  "regex",
  "thiserror",
  "time",

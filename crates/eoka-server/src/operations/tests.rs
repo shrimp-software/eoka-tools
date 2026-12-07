@@ -377,15 +377,7 @@ async fn stopping_one_target_leaves_other_targets_running() {
     let manager = OperationManager::default();
     let mut receivers = Vec::new();
     for (id, target) in [("first", "a"), ("second", "b"), ("third", "a")] {
-        let (cancel, canceled) = watch::channel(false);
-        manager.inner.jobs.lock().unwrap().insert(
-            id.into(),
-            ActiveOperation {
-                target_id: target.into(),
-                cancel,
-            },
-        );
-        receivers.push((id, canceled));
+        receivers.push((id, manager.register(id, target).unwrap()));
     }
     let signalled = |receivers: &[(&str, watch::Receiver<bool>)]| -> Vec<String> {
         receivers
@@ -574,4 +566,132 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
         visible.message
     );
     assert!(!visible.message.contains("hidden"));
+}
+
+fn finished(mut record: OperationRecord) -> OperationRecord {
+    record.state = OperationState::Finished;
+    record.finished_at_ms = Some(timestamp());
+    record
+}
+
+async fn running_operation(manager: &OperationManager) -> (Arc<Store>, String) {
+    let store = manager.store().await.unwrap().clone();
+    let id = uuid::Uuid::new_v4().to_string();
+    store.admit(record(&store, &id), vec![]).await.unwrap();
+    manager.register(&id, "target").unwrap();
+    (store, id)
+}
+
+#[tokio::test]
+async fn a_waiter_wakes_on_the_completion_signal_without_polling_the_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = OperationManager::in_directory(directory.path().into());
+    let (store, id) = running_operation(&manager).await;
+    let waiter = tokio::spawn({
+        let manager = manager.clone();
+        let id = id.clone();
+        async move { manager.wait(&id, 60_000).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!waiter.is_finished());
+    let signalled = std::time::Instant::now();
+    manager.complete(&id, Some(finished(record(&store, &id))));
+    let returned = waiter.await.unwrap().unwrap();
+    assert!(signalled.elapsed() < Duration::from_millis(1000));
+    assert!(matches!(returned.state, OperationState::Finished));
+    assert!(!manager.is_active());
+}
+
+#[tokio::test]
+async fn a_waiter_returns_the_record_the_store_persisted() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = OperationManager::in_directory(directory.path().into());
+    let (store, id) = running_operation(&manager).await;
+    let waiter = tokio::spawn({
+        let manager = manager.clone();
+        let id = id.clone();
+        async move { manager.wait(&id, 60_000).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let persisted = store
+        .update(id.clone(), |record| {
+            record.state = OperationState::Finished;
+            record.finished_at_ms = Some(timestamp());
+            record.error_code = Some("operation_canceled".into());
+        })
+        .await;
+    manager.complete(&id, persisted.ok());
+    let returned = waiter.await.unwrap().unwrap();
+    let stored = store.get(id.clone()).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&returned).unwrap(),
+        serde_json::to_value(&stored).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(manager.wait(&id, 0).await.unwrap()).unwrap(),
+        serde_json::to_value(&stored).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_wait_times_out_with_the_running_record() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = OperationManager::in_directory(directory.path().into());
+    let (_store, id) = running_operation(&manager).await;
+    let started = std::time::Instant::now();
+    let returned = manager.wait(&id, 80).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(80));
+    assert!(matches!(returned.state, OperationState::Running));
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        manager.wait(&id, 0).await.unwrap().state,
+        OperationState::Running
+    ));
+    assert!(started.elapsed() < Duration::from_millis(1000));
+    assert!(manager.wait(&id, 86_400_001).await.is_err());
+}
+
+#[tokio::test]
+async fn an_unpersisted_completion_leaves_the_waiter_reading_the_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = OperationManager::in_directory(directory.path().into());
+    let (_store, id) = running_operation(&manager).await;
+    let waiter = tokio::spawn({
+        let manager = manager.clone();
+        let id = id.clone();
+        async move { manager.wait(&id, 300).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    manager.complete(&id, None);
+    let returned = waiter.await.unwrap().unwrap();
+    assert!(matches!(returned.state, OperationState::Running));
+}
+
+#[tokio::test]
+async fn an_operation_another_runtime_owns_resolves_by_polling() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = OperationManager::in_directory(directory.path().into());
+    manager.store().await.unwrap();
+    let owner = Store::open(directory.path().into()).await.unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    owner.admit(record(&owner, &id), vec![]).await.unwrap();
+    let finisher = tokio::spawn({
+        let owner = owner.clone();
+        let id = id.clone();
+        async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            owner
+                .update(id, |record| *record = finished(record.clone()))
+                .await
+                .unwrap()
+        }
+    });
+    let returned = manager.wait(&id, 10_000).await.unwrap();
+    let persisted = finisher.await.unwrap();
+    assert_eq!(returned.runtime_id, owner.runtime);
+    assert!(matches!(returned.state, OperationState::Finished));
+    assert_eq!(
+        serde_json::to_value(&returned).unwrap(),
+        serde_json::to_value(&persisted).unwrap()
+    );
 }

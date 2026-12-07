@@ -136,11 +136,11 @@ pub async fn inspect(
         }
     }
     let data = if args.structured {
-        eoka_protocol::ObserveResult::Structured(eoka_protocol::StructuredObservation {
+        eoka_protocol::ObserveResult::Structured(Box::new(eoka_protocol::StructuredObservation {
             text,
             elements: objects,
             page: context,
-        })
+        }))
     } else {
         eoka_protocol::ObserveResult::Text(text)
     };

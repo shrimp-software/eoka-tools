@@ -78,12 +78,7 @@ impl Engine {
             );
         };
         let page = tab.page.clone();
-        if !self.intercept.is_empty()
-            && (!self.intercept.enabled
-                || self.fetch_sender.is_none()
-                || (self.fetch_events.is_none() && self.idle_fetch_drain.is_none())
-                || self.fetch_sessions.is_empty())
-        {
+        if !self.fetch_interception_healthy() {
             return failure(
                 "datadome_interception_unavailable",
                 "Request interception is not healthy; repair its configuration before solving.",
@@ -96,10 +91,6 @@ impl Engine {
         };
         let normal = page.human();
         let horizontal = page.human().with_speed(eoka::HumanSpeed::Slow);
-        let drain = self
-            .idle_fetch_drain
-            .take()
-            .or_else(|| self.start_fetch_drain());
         let remaining = Duration::from_millis(args.timeout_ms).saturating_sub(started.elapsed());
         let result = tokio::time::timeout(remaining, async {
             let _: Value = page
@@ -122,7 +113,7 @@ impl Engine {
         })
         .await;
         let (drained, normal_cleanup, horizontal_cleanup) = tokio::join!(
-            self.stop_fetch_drain(drain),
+            self.settle_fetch_worker(),
             normal.finish_drag_cleanup(),
             horizontal.finish_drag_cleanup(),
         );

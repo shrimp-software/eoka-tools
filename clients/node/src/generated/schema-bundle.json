@@ -1302,6 +1302,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -1313,6 +1350,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -1516,6 +1559,12 @@
               "focused": {
                 "type": "boolean"
               },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "invalid": {
                 "type": "boolean"
               },
@@ -1577,8 +1626,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -2593,6 +2685,12 @@
               "focused": {
                 "type": "boolean"
               },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "invalid": {
                 "type": "boolean"
               },
@@ -2817,6 +2915,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationRecord": {
             "properties": {
               "action": {
@@ -2919,6 +3054,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -3721,6 +3862,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -3741,6 +3919,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -5256,6 +5440,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -5276,6 +5497,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -6466,6 +6693,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -6486,6 +6750,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -6736,8 +7006,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7013,8 +7326,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7390,8 +7746,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7598,8 +7997,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -7882,8 +8324,51 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -9284,6 +9769,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -9304,6 +9826,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -10166,6 +10694,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -10186,6 +10751,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -11197,6 +11768,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -11217,6 +11825,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -12568,6 +13182,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -12588,6 +13239,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -15160,6 +15817,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "ObservedElement": {
             "properties": {
               "bbox": {
@@ -15228,6 +15922,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -16044,6 +16744,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -16064,6 +16801,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -16429,6 +17172,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -16440,6 +17220,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -16801,6 +17587,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -16812,6 +17635,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -17186,6 +18015,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationRecord": {
             "properties": {
               "action": {
@@ -17279,6 +18145,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -17571,6 +18443,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -17582,6 +18491,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -19201,6 +20116,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -19221,6 +20173,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -21079,6 +22037,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -21099,6 +22094,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -21870,6 +22871,43 @@
             ],
             "type": "object"
           },
+          "FrameContext": {
+            "properties": {
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "text_excerpt": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "headings",
+              "messages",
+              "text_excerpt",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "OperationState": {
             "enum": [
               "running",
@@ -21890,6 +22928,12 @@
           },
           "PageContext": {
             "properties": {
+              "frames": {
+                "items": {
+                  "$ref": "#/$defs/FrameContext"
+                },
+                "type": "array"
+              },
               "headings": {
                 "items": {
                   "type": "string"
@@ -24711,6 +25755,12 @@
             "focused": {
               "type": "boolean"
             },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "invalid": {
               "type": "boolean"
             },
@@ -24772,8 +25822,51 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -25023,6 +26116,12 @@
             "focused": {
               "type": "boolean"
             },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "invalid": {
               "type": "boolean"
             },
@@ -25247,6 +26346,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "OperationRecord": {
           "properties": {
             "action": {
@@ -25349,6 +26485,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -26045,6 +27187,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -26107,6 +27286,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -26435,8 +27620,51 @@
           },
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -27684,6 +28912,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "OperationState": {
           "enum": [
             "running",
@@ -27695,6 +28960,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -28707,6 +29978,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -28769,6 +30077,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"
@@ -29452,6 +30766,43 @@
           ],
           "type": "object"
         },
+        "FrameContext": {
+          "properties": {
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "text_excerpt": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "headings",
+            "messages",
+            "text_excerpt",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "PageBlocker": {
           "oneOf": [
             {
@@ -29514,6 +30865,12 @@
         },
         "PageContext": {
           "properties": {
+            "frames": {
+              "items": {
+                "$ref": "#/$defs/FrameContext"
+              },
+              "type": "array"
+            },
             "headings": {
               "items": {
                 "type": "string"

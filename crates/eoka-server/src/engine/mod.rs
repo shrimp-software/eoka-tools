@@ -4,9 +4,9 @@ mod captcha;
 mod commands;
 mod downloads;
 mod eval;
-mod fetch_drain;
 #[cfg(test)]
 mod fetch_tests;
+mod fetch_worker;
 mod intercept;
 mod intercept_files;
 mod network;
@@ -24,7 +24,7 @@ mod tabs;
 mod target;
 mod wasm;
 
-use fetch_drain::*;
+use fetch_worker::*;
 use storage::*;
 
 use eoka_protocol::{
@@ -48,7 +48,7 @@ use serde_json::{json, Value};
 use crate::tabs::Tab;
 use eoka_protocol::launch_spec::LaunchSpec;
 use eoka_protocol::{Request, Response, SessionHello, SessionMode};
-use intercept::{InterceptLog, InterceptLogEntry, InterceptRule, InterceptState};
+use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
 use persist::{capture_state, ensure_console_capture, restore_cookies, restore_state, SavedState};
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
@@ -192,9 +192,7 @@ pub struct Engine {
     intercept: InterceptState,
     script_policy: ScriptPolicyState,
     network: Option<NetworkRecorder>,
-    idle_fetch_drain: Option<FetchDrainHandle>,
-    fetch_events: Option<FetchQueue>,
-    fetch_sender: Option<tokio::sync::mpsc::Sender<RequestPause>>,
+    fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
     fetch_sessions: HashMap<String, CdpSession>,
     recordings: crate::recordings::RecordingManager,
@@ -231,9 +229,7 @@ impl Engine {
             intercept: InterceptState::new(),
             script_policy,
             network: None,
-            idle_fetch_drain: None,
-            fetch_events: None,
-            fetch_sender: None,
+            fetch_worker: None,
             fetch_dropped: Default::default(),
             fetch_sessions: HashMap::new(),
             recordings: Default::default(),
@@ -296,7 +292,6 @@ impl Engine {
         self.spoken = spoken.map(str::to_owned);
         let response = self.handle(request).await;
         self.spoken = None;
-        self.service_idle_fetch();
         response
     }
 
@@ -533,15 +528,10 @@ impl Engine {
         if matches!(request, Request::Close | Request::TabClose(_)) {
             self.operations.stop().await;
         }
-        let idle = self.idle_fetch_drain.take();
-        self.stop_fetch_drain(idle).await;
-        self.drain_fetch_events().await;
-        let response = match self.dispatch_guarded(request, args).await {
+        match self.dispatch_guarded(request, args).await {
             Ok(resp) => resp,
             Err(e) => e.into_response(),
-        };
-        self.drain_fetch_events().await;
-        response
+        }
     }
 
     async fn dispatch(&mut self, request: Request) -> Result<Response, EngineError> {
@@ -659,16 +649,7 @@ impl Engine {
 
     async fn on_current_page(&mut self, request: Request) -> Result<Response, EngineError> {
         let page = self.require_tab()?.page.clone();
-        let drain = match &request {
-            Request::Wait(args) if args.ms.is_none() => self.start_fetch_drain(),
-            Request::CaptchaTurnstile(_) => self.start_fetch_drain(),
-            _ => None,
-        };
-        let result = page_ops::execute(&page, request).await;
-        if !self.stop_fetch_drain(drain).await {
-            return Err("Request interception cleanup failed".into());
-        }
-        Ok(result?)
+        Ok(page_ops::execute(&page, request).await?)
     }
 
     fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), String> {

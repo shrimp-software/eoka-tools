@@ -37,6 +37,7 @@ type AgentControl struct {
 	Disabled          bool    `json:"disabled"`
 	Checked           *bool   `json:"checked"`
 	Expanded          *bool   `json:"expanded"`
+	Frame             *string `json:"frame,omitempty"`
 }
 
 type AgentObservation struct {

@@ -29,7 +29,7 @@ impl Engine {
                     self.agent
                         .lock()
                         .await
-                        .step_selected(&state.browser, &page, &self.operations, args)
+                        .step_selected(&state.browser, state, &page, &self.operations, args)
                         .await?,
                 )),
             }

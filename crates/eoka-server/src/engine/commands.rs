@@ -33,7 +33,6 @@ impl Engine {
         let options =
             crate::operations::commands::options(&serde_json::to_value(&args.operation)?)?;
         let budget = options.timeout_ms;
-        let drain = self.start_fetch_drain();
         let active_recorder = self.network.clone();
         let result = async {
             let state = self.require_state_mut()?;
@@ -144,7 +143,6 @@ impl Engine {
             }
         }
         .await;
-        self.stop_fetch_drain(drain).await;
         if let Some(enabled) = script_enabled {
             self.script_policy.note_applied(enabled);
         }
@@ -388,10 +386,9 @@ impl Engine {
 
     pub(super) async fn cmd_fetch(&mut self, args: FetchArgs) -> Result<Response, EngineError> {
         let page = self.require_tab()?.page.clone();
-        let drain = self.start_fetch_drain();
         let remedies = blockers::Remedies::new(Some(&self.session_name));
         let name = self.named(&remedies, "fetch", &Value::Null);
-        let response = blockers::guard(
+        blockers::guard(
             Some(&page),
             remedies,
             &name,
@@ -399,9 +396,7 @@ impl Engine {
             None,
             async { Ok::<_, EngineError>(crate::browser_fetch::fetch(&page, args).await) },
         )
-        .await;
-        self.stop_fetch_drain(drain).await;
-        response
+        .await
     }
 
     pub(super) async fn cmd_headers(
@@ -485,7 +480,6 @@ impl Engine {
         args: &PathStringArgs,
     ) -> Result<Response, EngineError> {
         let path = args.path.as_str();
-        let drain = self.start_fetch_drain();
         let result = async {
             let tab = self.require_tab()?;
             let info = crate::spa::detect_router(&tab.page)
@@ -499,7 +493,6 @@ impl Engine {
             tab.page.url().await.map_err(|e| e.to_string())
         }
         .await;
-        self.stop_fetch_drain(drain).await;
         let url = result?;
         Ok(Response::ok_text(format!("SPA navigated to: {}", url)))
     }

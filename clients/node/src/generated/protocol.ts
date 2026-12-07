@@ -21,24 +21,26 @@ export type AgentAction__InputMode = (("sequential" & string) | ("bulk" & string
 export type AgentMode = (("explore" | "verify") & string);
 
 export type AgentObservation = { "controls": Array<AgentObservation__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (AgentObservation__PageContext | null); "tab_id": string; "tabs": Array<AgentObservation__AgentTab>; "total_controls": number; "truncated": boolean; "warnings": Array<string>; [key: string]: unknown; };
-export type AgentObservation__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
+export type AgentObservation__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "frame"?: (string | null); "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
 export type AgentObservation__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; [key: string]: unknown; };
-export type AgentObservation__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type AgentObservation__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type AgentObservation__PageContext = { "frames"?: Array<AgentObservation__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type AgentStepResult = { "observation"?: (AgentStepResult__AgentObservation | null); "observation_error"?: (string | null); "operation"?: (AgentStepResult__OperationRecord | null); "operation_error"?: (AgentStepResult__ErrorDetail | null); "operation_id": string; "status": AgentStepResult__OperationStatus; [key: string]: unknown; };
 export type AgentStepResult__ActionOutcome = (("not_dispatched" & string) | ("outcome_unknown" & string) | ("verified_complete" & string));
 export type AgentStepResult__ActionReceipt = { "action": string; "already_satisfied": boolean; "cleanup_pending": boolean; "destination_target_id"?: (string | null); "dispatch": AgentStepResult__DispatchState; "download_guid"?: (string | null); "elapsed_ms": number; "finished_at_ms": number; "outcome": AgentStepResult__ActionOutcome; "preparation_may_have_executed": boolean; "started_at_ms": number; "target_id": string; "verification"?: (string | null); [key: string]: unknown; };
 export type AgentStepResult__ActionStatus = (("not_attempted" | "may_have_executed") & string);
-export type AgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
+export type AgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "frame"?: (string | null); "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
 export type AgentStepResult__AgentObservation = { "controls": Array<AgentStepResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (AgentStepResult__PageContext | null); "tab_id": string; "tabs": Array<AgentStepResult__AgentTab>; "total_controls": number; "truncated": boolean; "warnings": Array<string>; [key: string]: unknown; };
 export type AgentStepResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; [key: string]: unknown; };
 export type AgentStepResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type AgentStepResult__ErrorContext = { "action_status"?: (AgentStepResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (AgentStepResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type AgentStepResult__ErrorDetail = { "code": string; "context"?: (AgentStepResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type AgentStepResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type AgentStepResult__OperationRecord = { "action": string; "dispatch_intent": boolean; "error"?: (AgentStepResult__ErrorDetail | null); "error_code"?: (string | null); "finished_at_ms"?: (number | null); "id": string; "outcome": AgentStepResult__ActionOutcome; "preparation_intent": boolean; "receipt"?: (AgentStepResult__ActionReceipt | null); "runtime_id": string; "started_at_ms": number; "state": AgentStepResult__OperationState; "target_id": string; [key: string]: unknown; };
 export type AgentStepResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type AgentStepResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type AgentStepResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type AgentStepResult__PageContext = { "frames"?: Array<AgentStepResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type Artifact = { "bytes": number; "container"?: (Artifact__ArtifactContainer | null); "mimeType": string; "path": string; [key: string]: unknown; };
 export type Artifact__ArtifactContainer = ("mp4" & string);
@@ -70,8 +72,9 @@ export type ErrorData__DispatchState = (("not_sent" & string) | ("may_have_been_
 export type ErrorData__ErrorCode = (("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive") & string);
 export type ErrorData__ErrorContext = { "action_status"?: (ErrorData__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (ErrorData__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type ErrorData__ErrorDetail = { "code": string; "context"?: (ErrorData__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type ErrorData__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type ErrorData__PageBlocker = ({ "dialogType": string; "elapsedMs": number; "kind": ("dialog" & string); "message": string; "url": string; [key: string]: unknown; } | { "elapsedMs": number; "kind": ("navigation" & string); "url"?: (string | null); [key: string]: unknown; });
-export type ErrorData__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type ErrorData__PageContext = { "frames"?: Array<ErrorData__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type ErrorData__RecordingFailure = { "cleanupUncertain"?: (boolean | null); "code": ErrorData__ErrorCode; "message": string; "partialPath"?: (string | null); "stage": ErrorData__RecordingFailureStage; [key: string]: unknown; };
 export type ErrorData__RecordingFailureStage = (("start" | "stop" | "read" | "write" | "flush" | "close" | "publish" | "cancel" | "disconnect") & string);
 export type ErrorData__RecordingRecord = { "artifact"?: (ErrorData__Artifact | null); "durationMs"?: (number | null); "failure"?: (ErrorData__RecordingFailure | null); "frames"?: (number | null); "pageId": string; "path": string; "recordingId": string; "state": ErrorData__RecordingState; [key: string]: unknown; };
@@ -81,7 +84,8 @@ export type ErrorData__ServerError = { "code": ErrorData__ErrorCode; "data"?: (E
 export type ErrorDetail = { "code": string; "context"?: (ErrorDetail__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
 export type ErrorDetail__ActionStatus = (("not_attempted" | "may_have_executed") & string);
 export type ErrorDetail__ErrorContext = { "action_status"?: (ErrorDetail__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (ErrorDetail__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
-export type ErrorDetail__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type ErrorDetail__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type ErrorDetail__PageContext = { "frames"?: Array<ErrorDetail__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type Expectation = ({ "kind": ("document_ready" & string); [key: string]: unknown; } | { "conditions": Array<Expectation>; "kind": ("all" & string); [key: string]: unknown; } | { "enabled": boolean; "kind": ("enabled" & string); "target": Expectation__LocatorSpec; [key: string]: unknown; } | { "kind": ("download_started" & string); [key: string]: unknown; } | { "kind": ("focused" & string); "target": Expectation__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("url" & string); "value": string; [key: string]: unknown; } | { "kind": ("visible" & string); "target": Expectation__LocatorSpec; [key: string]: unknown; } | { "kind": ("hidden" & string); "target": Expectation__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("text" & string); "target": Expectation__LocatorSpec; "value": string; [key: string]: unknown; } | { "kind": ("value" & string); "target": Expectation__LocatorSpec; "value": string; [key: string]: unknown; } | { "checked": boolean; "kind": ("checked" & string); "target": Expectation__LocatorSpec; [key: string]: unknown; } | { "kind": ("selected" & string); "target": Expectation__LocatorSpec; "values": Array<string>; [key: string]: unknown; });
 export type Expectation__LocatorQuery = ({ "id": number; "kind": ("node" & string); [key: string]: unknown; } | { "kind": ("css" & string); "selector": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("text" & string); "text": string; [key: string]: unknown; } | { "kind": ("placeholder" & string); "text": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("role" & string); "name"?: (string | null); "role": string; [key: string]: unknown; } | { "exact"?: boolean; "kind": ("label" & string); "text": string; [key: string]: unknown; } | { "id": number; "kind": ("backend_node" & string); [key: string]: unknown; });
@@ -108,8 +112,9 @@ export type OperationRecord__ActionStatus = (("not_attempted" | "may_have_execut
 export type OperationRecord__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type OperationRecord__ErrorContext = { "action_status"?: (OperationRecord__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (OperationRecord__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type OperationRecord__ErrorDetail = { "code": string; "context"?: (OperationRecord__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type OperationRecord__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type OperationRecord__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type OperationRecord__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type OperationRecord__PageContext = { "frames"?: Array<OperationRecord__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 
@@ -151,8 +156,9 @@ export type Response__ErrorCode = (("ElementNotFound" | "ElementNotVisible" | "T
 export type Response__ErrorContext = { "action_status"?: (Response__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (Response__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type Response__ErrorData = { "blocker"?: (Response__PageBlocker | null); "cdp"?: (Response__CdpErrorDetail | null); "detail"?: (Response__ErrorDetail | null); "operation_id"?: (string | null); "partialPath"?: (string | null); "path"?: (string | null); "receipt"?: (Response__ActionReceipt | null); "recording"?: (Response__RecordingRecord | null); "recordingId"?: (string | null); "result"?: unknown; "source"?: (Response__ServerError | null); [key: string]: unknown; };
 export type Response__ErrorDetail = { "code": string; "context"?: (Response__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type Response__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type Response__PageBlocker = ({ "dialogType": string; "elapsedMs": number; "kind": ("dialog" & string); "message": string; "url": string; [key: string]: unknown; } | { "elapsedMs": number; "kind": ("navigation" & string); "url"?: (string | null); [key: string]: unknown; });
-export type Response__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type Response__PageContext = { "frames"?: Array<Response__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type Response__RecordingFailure = { "cleanupUncertain"?: (boolean | null); "code": Response__ErrorCode; "message": string; "partialPath"?: (string | null); "stage": Response__RecordingFailureStage; [key: string]: unknown; };
 export type Response__RecordingFailureStage = (("start" | "stop" | "read" | "write" | "flush" | "close" | "publish" | "cancel" | "disconnect") & string);
 export type Response__RecordingRecord = { "artifact"?: (Response__Artifact | null); "durationMs"?: (number | null); "failure"?: (Response__RecordingFailure | null); "frames"?: (number | null); "pageId": string; "path": string; "recordingId": string; "state": Response__RecordingState; [key: string]: unknown; };
@@ -175,8 +181,9 @@ export type ServerError__ErrorCode = (("ElementNotFound" | "ElementNotVisible" |
 export type ServerError__ErrorContext = { "action_status"?: (ServerError__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (ServerError__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type ServerError__ErrorData = { "blocker"?: (ServerError__PageBlocker | null); "cdp"?: (ServerError__CdpErrorDetail | null); "detail"?: (ServerError__ErrorDetail | null); "operation_id"?: (string | null); "partialPath"?: (string | null); "path"?: (string | null); "receipt"?: (ServerError__ActionReceipt | null); "recording"?: (ServerError__RecordingRecord | null); "recordingId"?: (string | null); "result"?: unknown; "source"?: (ServerError | null); [key: string]: unknown; };
 export type ServerError__ErrorDetail = { "code": string; "context"?: (ServerError__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type ServerError__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type ServerError__PageBlocker = ({ "dialogType": string; "elapsedMs": number; "kind": ("dialog" & string); "message": string; "url": string; [key: string]: unknown; } | { "elapsedMs": number; "kind": ("navigation" & string); "url"?: (string | null); [key: string]: unknown; });
-export type ServerError__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type ServerError__PageContext = { "frames"?: Array<ServerError__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type ServerError__RecordingFailure = { "cleanupUncertain"?: (boolean | null); "code": ServerError__ErrorCode; "message": string; "partialPath"?: (string | null); "stage": ServerError__RecordingFailureStage; [key: string]: unknown; };
 export type ServerError__RecordingFailureStage = (("start" | "stop" | "read" | "write" | "flush" | "close" | "publish" | "cancel" | "disconnect") & string);
 export type ServerError__RecordingRecord = { "artifact"?: (ServerError__Artifact | null); "durationMs"?: (number | null); "failure"?: (ServerError__RecordingFailure | null); "frames"?: (number | null); "pageId": string; "path": string; "recordingId": string; "state": ServerError__RecordingState; [key: string]: unknown; };
@@ -200,15 +207,17 @@ export type MethodActionsPerformResult__ActionStatus = (("not_attempted" | "may_
 export type MethodActionsPerformResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodActionsPerformResult__ErrorContext = { "action_status"?: (MethodActionsPerformResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodActionsPerformResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodActionsPerformResult__ErrorDetail = { "code": string; "context"?: (MethodActionsPerformResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodActionsPerformResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodActionsPerformResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type MethodActionsPerformResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodActionsPerformResult__PageContext = { "frames"?: Array<MethodActionsPerformResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodAgentObserveParams = { "cursor"?: (string | null); "max_controls"?: number; "name"?: (string | null); "pageId": string; "role"?: (string | null); "timeout_ms"?: number; [key: string]: unknown; };
 
 export type MethodAgentObserveResult = { "controls": Array<MethodAgentObserveResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodAgentObserveResult__PageContext | null); "tab_id": string; "tabs": Array<MethodAgentObserveResult__AgentTab>; "total_controls": number; "truncated": boolean; "warnings": Array<string>; [key: string]: unknown; };
-export type MethodAgentObserveResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
+export type MethodAgentObserveResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "frame"?: (string | null); "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
 export type MethodAgentObserveResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; [key: string]: unknown; };
-export type MethodAgentObserveResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodAgentObserveResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodAgentObserveResult__PageContext = { "frames"?: Array<MethodAgentObserveResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodAgentStepParams = { "action": MethodAgentStepParams__AgentAction; "action_timeout_ms"?: number; "destination"?: MethodAgentStepParams__Destination; "expect"?: (MethodAgentStepParams__Expectation | null); "max_controls"?: number; "mode"?: MethodAgentStepParams__AgentMode; "operation_id"?: (string | null); "pageId": string; "timeout_ms"?: number; [key: string]: unknown; };
 export type MethodAgentStepParams__AgentAction = (({ "kind": ("click" & string); "target": string; } & { "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }) | ({ "input_mode"?: MethodAgentStepParams__InputMode; "kind": ("fill" & string); "target": string; "text": string; } & { "value"?: never; "key"?: never; "url"?: never; }) | ({ "input_mode"?: MethodAgentStepParams__InputMode; "kind": ("type" & string); "target": string; "text": string; } & { "value"?: never; "key"?: never; "url"?: never; }) | ({ "kind": ("focus" & string); "target": string; } & { "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }) | ({ "kind": ("select" & string); "target": string; "value": string; } & { "input_mode"?: never; "text"?: never; "key"?: never; "url"?: never; }) | ({ "kind": ("hover" & string); "target": string; } & { "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }) | ({ "kind": ("scroll_into_view" & string); "target": string; } & { "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }) | ({ "key": string; "kind": ("press_key" & string); } & { "target"?: never; "input_mode"?: never; "text"?: never; "value"?: never; "url"?: never; }) | ({ "kind": ("navigate" & string); "url": string; } & { "target"?: never; "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; }) | ({ "kind": ("back" & string); } & { "target"?: never; "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }) | ({ "kind": ("forward" & string); } & { "target"?: never; "input_mode"?: never; "text"?: never; "value"?: never; "key"?: never; "url"?: never; }));
@@ -223,16 +232,17 @@ export type MethodAgentStepResult = { "observation"?: (MethodAgentStepResult__Ag
 export type MethodAgentStepResult__ActionOutcome = (("not_dispatched" & string) | ("outcome_unknown" & string) | ("verified_complete" & string));
 export type MethodAgentStepResult__ActionReceipt = { "action": string; "already_satisfied": boolean; "cleanup_pending": boolean; "destination_target_id"?: (string | null); "dispatch": MethodAgentStepResult__DispatchState; "download_guid"?: (string | null); "elapsed_ms": number; "finished_at_ms": number; "outcome": MethodAgentStepResult__ActionOutcome; "preparation_may_have_executed": boolean; "started_at_ms": number; "target_id": string; "verification"?: (string | null); [key: string]: unknown; };
 export type MethodAgentStepResult__ActionStatus = (("not_attempted" | "may_have_executed") & string);
-export type MethodAgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
+export type MethodAgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled": boolean; "editable": boolean; "expanded"?: (boolean | null); "focused": boolean; "frame"?: (string | null); "invalid": boolean; "name": string; "readonly": boolean; "required": boolean; "role": string; "target": string; "validation_message"?: (string | null); [key: string]: unknown; };
 export type MethodAgentStepResult__AgentObservation = { "controls": Array<MethodAgentStepResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodAgentStepResult__PageContext | null); "tab_id": string; "tabs": Array<MethodAgentStepResult__AgentTab>; "total_controls": number; "truncated": boolean; "warnings": Array<string>; [key: string]: unknown; };
 export type MethodAgentStepResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; [key: string]: unknown; };
 export type MethodAgentStepResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodAgentStepResult__ErrorContext = { "action_status"?: (MethodAgentStepResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodAgentStepResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodAgentStepResult__ErrorDetail = { "code": string; "context"?: (MethodAgentStepResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodAgentStepResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodAgentStepResult__OperationRecord = { "action": string; "dispatch_intent": boolean; "error"?: (MethodAgentStepResult__ErrorDetail | null); "error_code"?: (string | null); "finished_at_ms"?: (number | null); "id": string; "outcome": MethodAgentStepResult__ActionOutcome; "preparation_intent": boolean; "receipt"?: (MethodAgentStepResult__ActionReceipt | null); "runtime_id": string; "started_at_ms": number; "state": MethodAgentStepResult__OperationState; "target_id": string; [key: string]: unknown; };
 export type MethodAgentStepResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodAgentStepResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodAgentStepResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodAgentStepResult__PageContext = { "frames"?: Array<MethodAgentStepResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodBackParams = { "expect"?: (MethodBackParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "timeout_ms"?: (number | null); [key: string]: unknown; };
 export type MethodBackParams__Expectation = ({ "kind": ("document_ready" & string); [key: string]: unknown; } | { "conditions": Array<MethodBackParams__Expectation>; "kind": ("all" & string); [key: string]: unknown; } | { "enabled": boolean; "kind": ("enabled" & string); "target": MethodBackParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("download_started" & string); [key: string]: unknown; } | { "kind": ("focused" & string); "target": MethodBackParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("url" & string); "value": string; [key: string]: unknown; } | { "kind": ("visible" & string); "target": MethodBackParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("hidden" & string); "target": MethodBackParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("text" & string); "target": MethodBackParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "kind": ("value" & string); "target": MethodBackParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "checked": boolean; "kind": ("checked" & string); "target": MethodBackParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("selected" & string); "target": MethodBackParams__LocatorSpec; "values": Array<string>; [key: string]: unknown; });
@@ -246,9 +256,10 @@ export type MethodBackResult__ActionStatus = (("not_attempted" | "may_have_execu
 export type MethodBackResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodBackResult__ErrorContext = { "action_status"?: (MethodBackResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodBackResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodBackResult__ErrorDetail = { "code": string; "context"?: (MethodBackResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodBackResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodBackResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodBackResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodBackResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodBackResult__PageContext = { "frames"?: Array<MethodBackResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodBrowserCloseParams = Record<string, never>;
 
@@ -315,9 +326,10 @@ export type MethodClickResult__ActionStatus = (("not_attempted" | "may_have_exec
 export type MethodClickResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodClickResult__ErrorContext = { "action_status"?: (MethodClickResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodClickResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodClickResult__ErrorDetail = { "code": string; "context"?: (MethodClickResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodClickResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodClickResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodClickResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodClickResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodClickResult__PageContext = { "frames"?: Array<MethodClickResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodClickShadowParams = { "frame_id"?: (string | null); "pageId": string; "selector": string; "timeout_ms"?: number; [key: string]: unknown; };
 
@@ -367,9 +379,10 @@ export type MethodDoubleClickResult__ActionStatus = (("not_attempted" | "may_hav
 export type MethodDoubleClickResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodDoubleClickResult__ErrorContext = { "action_status"?: (MethodDoubleClickResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDoubleClickResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDoubleClickResult__ErrorDetail = { "code": string; "context"?: (MethodDoubleClickResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodDoubleClickResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodDoubleClickResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodDoubleClickResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodDoubleClickResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDoubleClickResult__PageContext = { "frames"?: Array<MethodDoubleClickResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDownloadCancelParams = { "id": string; "pageId": string; [key: string]: unknown; };
 
@@ -378,7 +391,8 @@ export type MethodDownloadCancelResult__ActionStatus = (("not_attempted" | "may_
 export type MethodDownloadCancelResult__DownloadState = (("pending" | "downloading" | "verifying" | "completed" | "canceled" | "failed") & string);
 export type MethodDownloadCancelResult__ErrorContext = { "action_status"?: (MethodDownloadCancelResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDownloadCancelResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDownloadCancelResult__ErrorDetail = { "code": string; "context"?: (MethodDownloadCancelResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
-export type MethodDownloadCancelResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadCancelResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadCancelResult__PageContext = { "frames"?: Array<MethodDownloadCancelResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDownloadGetParams = { "id": string; "pageId": string; [key: string]: unknown; };
 
@@ -387,7 +401,8 @@ export type MethodDownloadGetResult__ActionStatus = (("not_attempted" | "may_hav
 export type MethodDownloadGetResult__DownloadState = (("pending" | "downloading" | "verifying" | "completed" | "canceled" | "failed") & string);
 export type MethodDownloadGetResult__ErrorContext = { "action_status"?: (MethodDownloadGetResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDownloadGetResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDownloadGetResult__ErrorDetail = { "code": string; "context"?: (MethodDownloadGetResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
-export type MethodDownloadGetResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadGetResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadGetResult__PageContext = { "frames"?: Array<MethodDownloadGetResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDownloadListParams = { "pageId": string; };
 
@@ -397,7 +412,8 @@ export type MethodDownloadListResult__DownloadRecord = { "created_at_ms": number
 export type MethodDownloadListResult__DownloadState = (("pending" | "downloading" | "verifying" | "completed" | "canceled" | "failed") & string);
 export type MethodDownloadListResult__ErrorContext = { "action_status"?: (MethodDownloadListResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDownloadListResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDownloadListResult__ErrorDetail = { "code": string; "context"?: (MethodDownloadListResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
-export type MethodDownloadListResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadListResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadListResult__PageContext = { "frames"?: Array<MethodDownloadListResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDownloadStartParams = { "click"?: (string | null); "expect_bytes"?: (number | null); "operation_id"?: (string | null); "output": string; "pageId": string; "start_timeout_ms"?: number; "url"?: (string | null); [key: string]: unknown; };
 
@@ -406,7 +422,8 @@ export type MethodDownloadStartResult__ActionStatus = (("not_attempted" | "may_h
 export type MethodDownloadStartResult__DownloadState = (("pending" | "downloading" | "verifying" | "completed" | "canceled" | "failed") & string);
 export type MethodDownloadStartResult__ErrorContext = { "action_status"?: (MethodDownloadStartResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDownloadStartResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDownloadStartResult__ErrorDetail = { "code": string; "context"?: (MethodDownloadStartResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
-export type MethodDownloadStartResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadStartResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadStartResult__PageContext = { "frames"?: Array<MethodDownloadStartResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDownloadWaitParams = { "id": string; "pageId": string; "timeout_ms"?: number; [key: string]: unknown; };
 
@@ -415,7 +432,8 @@ export type MethodDownloadWaitResult__ActionStatus = (("not_attempted" | "may_ha
 export type MethodDownloadWaitResult__DownloadState = (("pending" | "downloading" | "verifying" | "completed" | "canceled" | "failed") & string);
 export type MethodDownloadWaitResult__ErrorContext = { "action_status"?: (MethodDownloadWaitResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodDownloadWaitResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodDownloadWaitResult__ErrorDetail = { "code": string; "context"?: (MethodDownloadWaitResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
-export type MethodDownloadWaitResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadWaitResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodDownloadWaitResult__PageContext = { "frames"?: Array<MethodDownloadWaitResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodDumpStorageParams = { "pageId": string; };
 
@@ -465,9 +483,10 @@ export type MethodFillResult__ActionStatus = (("not_attempted" | "may_have_execu
 export type MethodFillResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodFillResult__ErrorContext = { "action_status"?: (MethodFillResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodFillResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodFillResult__ErrorDetail = { "code": string; "context"?: (MethodFillResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodFillResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodFillResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodFillResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodFillResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodFillResult__PageContext = { "frames"?: Array<MethodFillResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodFindParams = { "pageId": string; "text": string; [key: string]: unknown; };
 
@@ -485,9 +504,10 @@ export type MethodForwardResult__ActionStatus = (("not_attempted" | "may_have_ex
 export type MethodForwardResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodForwardResult__ErrorContext = { "action_status"?: (MethodForwardResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodForwardResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodForwardResult__ErrorDetail = { "code": string; "context"?: (MethodForwardResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodForwardResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodForwardResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodForwardResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodForwardResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodForwardResult__PageContext = { "frames"?: Array<MethodForwardResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodFrameEvalParams = { "code"?: (string | null); "file"?: (string | null); "frame": string; "pageId": string; [key: string]: unknown; };
 
@@ -522,9 +542,10 @@ export type MethodHoverResult__ActionStatus = (("not_attempted" | "may_have_exec
 export type MethodHoverResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodHoverResult__ErrorContext = { "action_status"?: (MethodHoverResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodHoverResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodHoverResult__ErrorDetail = { "code": string; "context"?: (MethodHoverResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodHoverResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodHoverResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodHoverResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodHoverResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodHoverResult__PageContext = { "frames"?: Array<MethodHoverResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodInfoParams = { "pageId": string; };
 
@@ -585,9 +606,10 @@ export type MethodKeyResult__ActionStatus = (("not_attempted" | "may_have_execut
 export type MethodKeyResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodKeyResult__ErrorContext = { "action_status"?: (MethodKeyResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodKeyResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodKeyResult__ErrorDetail = { "code": string; "context"?: (MethodKeyResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodKeyResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodKeyResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodKeyResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodKeyResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodKeyResult__PageContext = { "frames"?: Array<MethodKeyResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodKeyDownParams = { "key": string; "pageId": string; [key: string]: unknown; };
 
@@ -678,8 +700,9 @@ export type MethodObserveParams = { "filter"?: (string | null); "max"?: (number 
 
 export type MethodObserveResult = (string | MethodObserveResult__StructuredObservation);
 export type MethodObserveResult__ElementBox = { "height": number; "width": number; "x": number; "y": number; [key: string]: unknown; };
+export type MethodObserveResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodObserveResult__ObservedElement = { "bbox": MethodObserveResult__ElementBox; "checked": boolean; "disabled": boolean; "index": number; "input_type"?: (string | null); "placeholder"?: (string | null); "role"?: (string | null); "selector": string; "tag": string; "text": string; "value"?: (string | null); "visible": boolean; [key: string]: unknown; };
-export type MethodObserveResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodObserveResult__PageContext = { "frames"?: Array<MethodObserveResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodObserveResult__StructuredObservation = { "elements": Array<MethodObserveResult__ObservedElement>; "page"?: (MethodObserveResult__PageContext | null); "text": string; [key: string]: unknown; };
 
 export type MethodOpenParams = { "bypass_csp"?: boolean; "expect"?: (MethodOpenParams__Expectation | null); "headers"?: unknown; "inject_js"?: (string | null); "load_state"?: (string | null); "operation_id"?: (string | null); "pageId": string; "timeout_ms"?: (number | null); "url": string; "user_agent"?: (string | null); [key: string]: unknown; };
@@ -694,9 +717,10 @@ export type MethodOpenResult__ActionStatus = (("not_attempted" | "may_have_execu
 export type MethodOpenResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodOpenResult__ErrorContext = { "action_status"?: (MethodOpenResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodOpenResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodOpenResult__ErrorDetail = { "code": string; "context"?: (MethodOpenResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodOpenResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodOpenResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodOpenResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodOpenResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodOpenResult__PageContext = { "frames"?: Array<MethodOpenResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodOperationsCancelParams = { "id": string; [key: string]: unknown; };
 
@@ -707,8 +731,9 @@ export type MethodOperationsCancelResult__ActionStatus = (("not_attempted" | "ma
 export type MethodOperationsCancelResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodOperationsCancelResult__ErrorContext = { "action_status"?: (MethodOperationsCancelResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodOperationsCancelResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodOperationsCancelResult__ErrorDetail = { "code": string; "context"?: (MethodOperationsCancelResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodOperationsCancelResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodOperationsCancelResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type MethodOperationsCancelResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodOperationsCancelResult__PageContext = { "frames"?: Array<MethodOperationsCancelResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodOperationsGetParams = { "id": string; [key: string]: unknown; };
 
@@ -719,8 +744,9 @@ export type MethodOperationsGetResult__ActionStatus = (("not_attempted" | "may_h
 export type MethodOperationsGetResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodOperationsGetResult__ErrorContext = { "action_status"?: (MethodOperationsGetResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodOperationsGetResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodOperationsGetResult__ErrorDetail = { "code": string; "context"?: (MethodOperationsGetResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodOperationsGetResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodOperationsGetResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type MethodOperationsGetResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodOperationsGetResult__PageContext = { "frames"?: Array<MethodOperationsGetResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodOperationsListParams = { "before_ms"?: (number | null); "limit"?: (number | null); [key: string]: unknown; };
 
@@ -731,9 +757,10 @@ export type MethodOperationsListResult__ActionStatus = (("not_attempted" | "may_
 export type MethodOperationsListResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodOperationsListResult__ErrorContext = { "action_status"?: (MethodOperationsListResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodOperationsListResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodOperationsListResult__ErrorDetail = { "code": string; "context"?: (MethodOperationsListResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodOperationsListResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodOperationsListResult__OperationRecord = { "action": string; "dispatch_intent": boolean; "error"?: (MethodOperationsListResult__ErrorDetail | null); "error_code"?: (string | null); "finished_at_ms"?: (number | null); "id": string; "outcome": MethodOperationsListResult__ActionOutcome; "preparation_intent": boolean; "receipt"?: (MethodOperationsListResult__ActionReceipt | null); "runtime_id": string; "started_at_ms": number; "state": MethodOperationsListResult__OperationState; "target_id": string; [key: string]: unknown; };
 export type MethodOperationsListResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type MethodOperationsListResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodOperationsListResult__PageContext = { "frames"?: Array<MethodOperationsListResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodOperationsWaitParams = { "id": string; "timeout_ms"?: number; [key: string]: unknown; };
 
@@ -744,8 +771,9 @@ export type MethodOperationsWaitResult__ActionStatus = (("not_attempted" | "may_
 export type MethodOperationsWaitResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodOperationsWaitResult__ErrorContext = { "action_status"?: (MethodOperationsWaitResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodOperationsWaitResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodOperationsWaitResult__ErrorDetail = { "code": string; "context"?: (MethodOperationsWaitResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodOperationsWaitResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodOperationsWaitResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
-export type MethodOperationsWaitResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodOperationsWaitResult__PageContext = { "frames"?: Array<MethodOperationsWaitResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodPageCaptureStateParams = { "pageId": string; [key: string]: unknown; };
 
@@ -819,9 +847,10 @@ export type MethodReloadResult__ActionStatus = (("not_attempted" | "may_have_exe
 export type MethodReloadResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodReloadResult__ErrorContext = { "action_status"?: (MethodReloadResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodReloadResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodReloadResult__ErrorDetail = { "code": string; "context"?: (MethodReloadResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodReloadResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodReloadResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodReloadResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodReloadResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodReloadResult__PageContext = { "frames"?: Array<MethodReloadResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodSaveStateParams = { "pageId": string; "path": string; [key: string]: unknown; };
 
@@ -875,9 +904,10 @@ export type MethodScrollResult__ActionStatus = (("not_attempted" | "may_have_exe
 export type MethodScrollResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodScrollResult__ErrorContext = { "action_status"?: (MethodScrollResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodScrollResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodScrollResult__ErrorDetail = { "code": string; "context"?: (MethodScrollResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodScrollResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodScrollResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodScrollResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodScrollResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodScrollResult__PageContext = { "frames"?: Array<MethodScrollResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodSelectParams = { "expect"?: (MethodSelectParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "target": string; "timeout_ms"?: (number | null); "value": string; [key: string]: unknown; };
 export type MethodSelectParams__Expectation = ({ "kind": ("document_ready" & string); [key: string]: unknown; } | { "conditions": Array<MethodSelectParams__Expectation>; "kind": ("all" & string); [key: string]: unknown; } | { "enabled": boolean; "kind": ("enabled" & string); "target": MethodSelectParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("download_started" & string); [key: string]: unknown; } | { "kind": ("focused" & string); "target": MethodSelectParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("url" & string); "value": string; [key: string]: unknown; } | { "kind": ("visible" & string); "target": MethodSelectParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("hidden" & string); "target": MethodSelectParams__LocatorSpec; [key: string]: unknown; } | { "contains"?: boolean; "kind": ("text" & string); "target": MethodSelectParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "kind": ("value" & string); "target": MethodSelectParams__LocatorSpec; "value": string; [key: string]: unknown; } | { "checked": boolean; "kind": ("checked" & string); "target": MethodSelectParams__LocatorSpec; [key: string]: unknown; } | { "kind": ("selected" & string); "target": MethodSelectParams__LocatorSpec; "values": Array<string>; [key: string]: unknown; });
@@ -891,9 +921,10 @@ export type MethodSelectResult__ActionStatus = (("not_attempted" | "may_have_exe
 export type MethodSelectResult__DispatchState = (("not_sent" & string) | ("may_have_been_sent" & string) | ("acknowledged" & string));
 export type MethodSelectResult__ErrorContext = { "action_status"?: (MethodSelectResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodSelectResult__PageContext | null); "phase"?: (string | null); [key: string]: unknown; };
 export type MethodSelectResult__ErrorDetail = { "code": string; "context"?: (MethodSelectResult__ErrorContext | null); "hint"?: (string | null); "message": string; "retryable"?: (boolean | null); [key: string]: unknown; };
+export type MethodSelectResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 export type MethodSelectResult__OperationState = (("running" | "finished" | "interrupted" | "expired") & string);
 export type MethodSelectResult__OperationStatus = (("running" | "verified_complete" | "not_dispatched" | "outcome_unknown") & string);
-export type MethodSelectResult__PageContext = { "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
+export type MethodSelectResult__PageContext = { "frames"?: Array<MethodSelectResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; [key: string]: unknown; };
 
 export type MethodServerHelloParams = { "protocol": MethodServerHelloParams__ProtocolVersion; [key: string]: unknown; };
 export type MethodServerHelloParams__ProtocolVersion = { "major": number; "minor": number; [key: string]: unknown; };

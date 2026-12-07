@@ -8,8 +8,19 @@
         if (String(value).length > max) truncated = true;
         return bounded.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
     }
+    function parentOf(node) {
+        return node.parentElement || node.parentNode?.host || null;
+    }
+    function* nodes(root, show, depth = 0) {
+        const walker = document.createTreeWalker(root, show | NodeFilter.SHOW_ELEMENT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.nodeType === Node.TEXT_NODE || show & NodeFilter.SHOW_ELEMENT) yield node;
+            if (node.shadowRoot && depth < 16) yield* nodes(node.shadowRoot, show, depth + 1);
+        }
+    }
     function visible(el) {
-        for (let node = el; node; node = node.parentElement) {
+        for (let node = el; node; node = parentOf(node)) {
             if (node.matches(excluded) || node.hidden || node.getAttribute('aria-hidden') === 'true') return false;
             const style = getComputedStyle(node);
             if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
@@ -18,11 +29,11 @@
     }
     function text(root, limit) {
         let result = '';
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
+        for (const node of nodes(root, NodeFilter.SHOW_TEXT)) {
             if (++visited > 10000 || performance.now() > deadline) { truncated = true; break; }
-            const node = walker.currentNode;
-            if (!node.parentElement || !visible(node.parentElement)) continue;
+            if (node.nodeType !== Node.TEXT_NODE) continue;
+            const parent = parentOf(node);
+            if (!parent || !visible(parent)) continue;
             result += ' ' + clip(node.textContent, limit - result.length + 1);
             if (result.length > limit) break;
         }
@@ -31,10 +42,8 @@
     }
     function collect(selector) {
         const values = [];
-        const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
-        while (walker.nextNode()) {
+        for (const node of nodes(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT)) {
             if (++visited > 10000 || performance.now() > deadline) { truncated = true; break; }
-            const node = walker.currentNode;
             if (!node.matches(selector) || !visible(node)) continue;
             const value = text(node, 256);
             if (!value || values.includes(value)) continue;
