@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07b320aa8f4500f1c262295e28c74a62e065d5aaab21487773c9d91ecee10f6c"
+checksum = "6eba526dda57d7646b520ecd5670b4f4e9244915cc07efe983e8c2cd5a66ad61"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-cli"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "clap",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-email"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "imap",
  "mailparse",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-mcp"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-protocol"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "clap",
  "eoka",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-runner"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "clap",
  "eoka",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-sdk"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-server"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-solvers"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "base64 0.23.1",
  "eoka",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-tack"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "async-trait",
  "eoka-protocol",
@@ -829,7 +829,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2461,7 +2461,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2764,7 +2764,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2823,7 +2823,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3311,7 +3311,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3946,7 +3946,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -13,10 +13,11 @@ fn step(action: AgentAction) -> AgentStepArgs {
 }
 
 async fn browser() -> Browser {
-    Browser::launch_with_config(StealthConfig {
-        headless: true,
-        geo_align: false,
-        ..Default::default()
+    Browser::launch_with_config({
+        let mut c = StealthConfig::default();
+        c.headless = true;
+        c.geo_align = false;
+        c
     })
     .await
     .unwrap()

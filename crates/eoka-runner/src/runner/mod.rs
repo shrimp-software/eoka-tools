@@ -38,15 +38,16 @@ impl Runner {
             .map(eoka_server::proxy::parse)
             .transpose()
             .map_err(|error| crate::Error::Config(error.to_string()))?;
-        let stealth = eoka::StealthConfig {
-            headless: config.headless,
-            cdp_timeout: std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 }),
-            proxy: proxy.clone().map(Into::into),
-            user_agent: config.user_agent.clone(),
-            viewport_width: config.viewport.as_ref().map(|v| v.width).unwrap_or(1280),
-            viewport_height: config.viewport.as_ref().map(|v| v.height).unwrap_or(720),
-            sandbox: true,
-            ..Default::default()
+        let stealth = {
+            let mut c = eoka::StealthConfig::default();
+            c.headless = config.headless;
+            c.cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
+            c.proxy = proxy.clone().map(Into::into);
+            c.user_agent = config.user_agent.clone();
+            c.viewport_width = config.viewport.as_ref().map(|v| v.width).unwrap_or(1280);
+            c.viewport_height = config.viewport.as_ref().map(|v| v.height).unwrap_or(720);
+            c.sandbox = true;
+            c
         };
 
         debug!(
