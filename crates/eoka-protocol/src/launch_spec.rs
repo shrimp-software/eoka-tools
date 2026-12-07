@@ -53,6 +53,23 @@ pub fn resolve_proxy_spec(
 }
 
 impl LaunchSpec {
+    pub fn launch(headless: bool) -> Self {
+        Self::Launch {
+            headless,
+            from_profile: None,
+            clone_state_from: None,
+            no_stealth: false,
+            proxy: None,
+            no_js: false,
+            js_allow: Vec::new(),
+            js_block: Vec::new(),
+            persist: false,
+            geo_align: false,
+            auto_solve_cloudflare: false,
+            sandbox: true,
+        }
+    }
+
     pub fn configuration_fingerprint(&self) -> String {
         use sha2::{Digest, Sha256};
         use std::fmt::Write;

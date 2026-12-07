@@ -75,7 +75,7 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 		"TypeInto":       func() error { return page.TypeInto(ctx, "#user", "bob") },
 		"TypeWithMode":   func() error { return page.TypeWithMode(ctx, "#user", "bob", "bulk") },
 		"PressKey":       func() error { return page.PressKey(ctx, "Enter") },
-		"empty Expect":   func() error { return page.Click(ctx, "#go", ActionOptions{Expect: map[string]any{}}) },
+		"empty Expect":   func() error { return page.Click(ctx, "#go", ActionOptions{Expect: &Expectation{}}) },
 	}
 	for _, kind := range []string{"submit", "drag", "insert_text"} {
 		calls["Perform "+kind] = func() error {

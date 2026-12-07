@@ -22,6 +22,7 @@ datadome = ["eoka-server/datadome"]
 
 [dependencies]
 eoka-server = { workspace = true }
+eoka-runner = { workspace = true }
 eoka-protocol = { workspace = true }
 eoka-solvers = { workspace = true }
 serde = { version = "1", features = ["derive"] }

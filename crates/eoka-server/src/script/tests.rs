@@ -417,7 +417,9 @@ fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 #[test]
 fn every_saved_script_plans_for_replay() {
     let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
-    let missing = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap_err();
+    let missing = plan(&saved.yaml, &BTreeMap::new(), remedies())
+        .unwrap_err()
+        .to_string();
     assert!(missing.contains("email, password"), "{missing}");
     assert!(missing.contains("--param NAME=VALUE"), "{missing}");
     let planned = plan(
@@ -436,6 +438,7 @@ fn every_saved_script_plans_for_replay() {
     assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
     assert!(plan(&saved.yaml, &values(&[("nope", "1")]), remedies())
         .unwrap_err()
+        .to_string()
         .contains("`nope`"));
 }
 
@@ -459,7 +462,13 @@ fn replay_refuses_runner_only_steps_before_any_input() {
             "actions[0].perform",
         ),
     ] {
-        let error = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        let refusal = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        assert_eq!(
+            matches!(refusal, crate::script::Refusal::RunnerOnly(_)),
+            expected == "eoka-runner",
+            "{yaml}: {refusal:?}"
+        );
+        let error = refusal.to_string();
         assert!(error.contains(expected), "{yaml}: {error}");
     }
 }
@@ -872,7 +881,9 @@ fn a_framed_step_saves_its_address_and_plans_with_it() {
             "url or a name",
         ),
     ] {
-        let error = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        let error = plan(yaml, &BTreeMap::new(), remedies())
+            .unwrap_err()
+            .to_string();
         assert!(error.contains(expected), "{yaml}: {error}");
     }
 }

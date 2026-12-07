@@ -105,6 +105,7 @@ pub struct Engine {
     fetch_sessions: HashMap<String, CdpSession>,
     recordings: crate::recordings::RecordingManager,
     patch_binary: Option<bool>,
+    runner: Option<crate::script::RunnerHook>,
 }
 
 impl Engine {
@@ -142,11 +143,16 @@ impl Engine {
             fetch_sessions: HashMap::new(),
             recordings: Default::default(),
             patch_binary: None,
+            runner: None,
         }
     }
 
     pub fn is_open(&self) -> bool {
         self.state.is_some()
+    }
+
+    pub fn run_configs_with(&mut self, runner: crate::script::RunnerHook) {
+        self.runner = Some(runner);
     }
 
     pub fn patch_binary(&mut self, patch: bool) {

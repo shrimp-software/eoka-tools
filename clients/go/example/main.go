@@ -48,11 +48,7 @@ func run() error {
 	if err := page.Fill(ctx, "input#user", "bob"); err != nil {
 		return fmt.Errorf("fill: %w", err)
 	}
-	if err := page.Click(ctx, "button#submit", eoka.ActionOptions{Expect: map[string]any{
-		"kind":   "text",
-		"target": "css:#status",
-		"value":  "Saved",
-	}}); err != nil {
+	if err := page.Click(ctx, "button#submit", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")}); err != nil {
 		return fmt.Errorf("click: %w", err)
 	}
 

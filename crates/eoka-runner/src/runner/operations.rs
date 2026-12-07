@@ -8,7 +8,8 @@ use crate::{
 };
 use eoka::{Action as Core, ActionOptions, LocatorSpec, Page};
 use eoka_protocol::{
-    ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationState, ScriptFrame,
+    ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationRecord,
+    OperationState, ScriptFrame,
 };
 
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -142,13 +143,6 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     ))
 }
 
-fn failed(id: &str, outcome: ActionOutcome, error_code: Option<String>) -> Error {
-    Error::Config(format!(
-        "Operation {id}: {outcome:?} ({})",
-        error_code.unwrap_or_default()
-    ))
-}
-
 async fn settle(
     page: &Page,
     ctx: &ExecutionContext,
@@ -156,7 +150,7 @@ async fn settle(
     action: Core,
     options: ActionOptions,
     wait_ms: u64,
-) -> Result<bool> {
+) -> Result<Option<Box<OperationRecord>>> {
     let record = ctx
         .operations
         .submit(page.clone(), id.to_owned(), action, options)
@@ -171,13 +165,13 @@ async fn settle(
         record
     };
     match record.outcome {
-        ActionOutcome::VerifiedComplete => Ok(true),
+        ActionOutcome::VerifiedComplete => Ok(None),
         ActionOutcome::NotDispatched
             if record.error_code.as_deref() == Some(TARGET_UNAVAILABLE) =>
         {
-            Ok(false)
+            Ok(Some(Box::new(record)))
         }
-        outcome => Err(failed(id, outcome, record.error_code)),
+        _ => Err(Error::Operation(Box::new(record))),
     }
 }
 
@@ -223,15 +217,9 @@ pub(super) async fn run(
 ) -> Result<()> {
     let id = request.operation_id;
     tracing::info!(operation_id=%id,"Executing durable action");
-    let completed = settle(page, ctx, &id, request.action, request.options, 86_400_000).await?;
-    if completed || optional {
-        Ok(())
-    } else {
-        Err(failed(
-            &id,
-            ActionOutcome::NotDispatched,
-            Some(TARGET_UNAVAILABLE.into()),
-        ))
+    match settle(page, ctx, &id, request.action, request.options, 86_400_000).await? {
+        Some(missing) if !optional => Err(Error::Operation(missing)),
+        _ => Ok(()),
     }
 }
 
@@ -278,6 +266,7 @@ pub(super) async fn try_click_any(
             remaining.saturating_add(1000),
         )
         .await?
+        .is_none()
         {
             return Ok(());
         }

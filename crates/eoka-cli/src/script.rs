@@ -132,10 +132,10 @@ fn failure_text(data: &Value) -> String {
         .as_str()
         .or(failed["url"].as_str())
         .or(failed["detail"].as_str())
-        .unwrap_or_default();
+        .map_or_default(|target| format!(" {target}"));
     let _ = writeln!(
         text,
-        "Step {} of {} failed: {} {target}{}",
+        "Step {} of {} failed: {}{target}{}",
         failed["index"],
         data["total"],
         failed["action"].as_str().unwrap_or_default(),
@@ -170,14 +170,14 @@ fn failure_text(data: &Value) -> String {
         for step in remaining {
             let _ = writeln!(
                 text,
-                "  {}. {} {}",
+                "  {}. {}{}",
                 step["index"],
                 step["action"].as_str().unwrap_or_default(),
                 step["locator"]
                     .as_str()
                     .or(step["url"].as_str())
                     .or(step["detail"].as_str())
-                    .unwrap_or_default()
+                    .map_or_default(|target| format!(" {target}"))
             );
         }
     }
@@ -300,11 +300,17 @@ pub fn run_request(
         .map_err(|error| invalid(format!("Could not read {}: {error}", path.display())))?;
     let params = parse_params(params).map_err(invalid)?;
     let remedies = Remedies::for_surface(Surface::Cli, Some(session));
-    eoka_server::script::plan(&yaml, &params, remedies).map_err(invalid)?;
+    match eoka_server::script::plan(&yaml, &params, remedies) {
+        Ok(_) | Err(eoka_server::script::Refusal::RunnerOnly(_)) => {}
+        Err(refusal) => return Err(invalid(refusal.to_string())),
+    }
     Ok(ScriptRunArgs {
         yaml,
         params,
         timeout_ms: 300_000,
+        base_dir: std::path::absolute(path)
+            .ok()
+            .and_then(|path| Some(path.parent()?.display().to_string())),
     })
 }
 
@@ -346,7 +352,7 @@ async fn run_script(
     let data = response.data.clone().unwrap_or_default();
     if response.ok {
         let text = format!(
-            "Replayed {} steps of {} ({}).\n",
+            "Ran {} steps of {} ({}).\n",
             data["completed"],
             script,
             data["name"].as_str().unwrap_or_default()
