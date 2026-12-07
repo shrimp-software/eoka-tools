@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use eoka::{Action, ActionOptions};
+use eoka::{Action, ActionOptions, Expectation};
 use eoka_protocol::{
     rebind_script_frame, script_frame_ids, FrameSummary, ScriptFrame, ScriptStep, ScriptStepKind,
     ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
@@ -34,6 +34,11 @@ pub struct Recorder {
     steps: VecDeque<ScriptStep>,
     dropped: usize,
     url: Option<String>,
+    awaiting: Option<String>,
+}
+
+fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
 }
 
 pub fn is_absolute(url: &str) -> bool {
@@ -180,6 +185,7 @@ impl Recorder {
         let cleared = self.steps.len();
         self.steps.clear();
         self.dropped = 0;
+        self.awaiting = None;
         cleared
     }
 
@@ -190,8 +196,69 @@ impl Recorder {
         options: &ActionOptions,
         frames: &[FrameSummary],
     ) {
-        if !recordable(action) {
+        self.awaiting = None;
+        self.store(origin, action, options, frames, false);
+    }
+
+    pub fn record_unverified(
+        &mut self,
+        target_id: &str,
+        origin: Option<&Origin>,
+        action: &Action,
+        options: &ActionOptions,
+        frames: &[FrameSummary],
+    ) {
+        self.awaiting = None;
+        if self.store(origin, action, options, frames, true) {
+            self.awaiting = Some(target_id.to_owned());
+        }
+    }
+
+    pub fn awaits_url(&self, target_id: &str) -> bool {
+        self.awaiting.as_deref() == Some(target_id)
+    }
+
+    pub fn arrived(&mut self, url: String) {
+        self.infer(&url);
+        self.awaiting = None;
+        self.url = Some(url);
+    }
+
+    fn infer(&mut self, url: &str) {
+        if self.awaiting.is_none() || !url.starts_with("http") {
             return;
+        }
+        let Some(ScriptStep {
+            page_url: Some(before),
+            kind: ScriptStepKind::Perform { options, .. },
+            unverified: true,
+            ..
+        }) = self.steps.back_mut()
+        else {
+            return;
+        };
+        let reached = without_query(url);
+        if reached == without_query(before) {
+            return;
+        }
+        options["expect"] = serde_json::to_value(Expectation::Url {
+            value: reached.to_owned(),
+            contains: true,
+        })
+        .unwrap_or_default();
+        self.awaiting = None;
+    }
+
+    fn store(
+        &mut self,
+        origin: Option<&Origin>,
+        action: &Action,
+        options: &ActionOptions,
+        frames: &[FrameSummary],
+        unverified: bool,
+    ) -> bool {
+        if !recordable(action) {
+            return false;
         }
         let command =
             origin.map_or_else(|| action.kind().to_owned(), |origin| origin.command.clone());
@@ -211,7 +278,7 @@ impl Recorder {
                 let frame = address(&mut action, &mut options, frames, &mut reasons);
                 flag_unstable(&action, &mut reasons);
                 flag_unstable(&options, &mut reasons);
-                return self.push(ScriptStep {
+                self.push(ScriptStep {
                     command,
                     page_url: self.url.clone(),
                     kind: ScriptStepKind::Perform {
@@ -220,7 +287,9 @@ impl Recorder {
                         frame,
                     },
                     unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
+                    unverified,
                 });
+                return true;
             }
         };
         self.push(ScriptStep {
@@ -228,7 +297,9 @@ impl Recorder {
             page_url: self.url.clone(),
             kind,
             unstable: None,
+            unverified: false,
         });
+        true
     }
 
     fn push(&mut self, step: ScriptStep) {
@@ -249,6 +320,7 @@ impl Recorder {
                 *requested = url.clone();
             }
         }
+        self.infer(&url);
         self.url = Some(url);
     }
 

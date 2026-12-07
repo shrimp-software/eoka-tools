@@ -169,6 +169,7 @@ impl Runner {
                 referrer: None,
             },
             options: Default::default(),
+            exploratory: false,
         };
         operations::run(&self.page, ctx, navigate, false).await?;
         *done = 1;

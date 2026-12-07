@@ -140,17 +140,32 @@ impl OperationManager {
         crate::script::answer(&self.inner.script, cmd, args)
     }
 
-    async fn record_verified(
+    async fn record_succeeded(
         &self,
         page: &Page,
         origin: Option<&crate::script::Origin>,
-        action: &Action,
-        options: &ActionOptions,
+        recorded: &(Action, ActionOptions),
         frames: &[eoka_protocol::FrameSummary],
+        verified: bool,
     ) {
-        self.script().record(origin, action, options, frames);
+        let (action, options) = recorded;
+        if verified {
+            self.script().record(origin, action, options, frames);
+        } else {
+            self.script()
+                .record_unverified(page.target_id(), origin, action, options, frames);
+        }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
             self.script().landed(url);
+        }
+    }
+
+    async fn settle_unverified_step(&self, page: &Page) {
+        if !self.script().awaits_url(page.target_id()) {
+            return;
+        }
+        if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
+            self.script().arrived(url);
         }
     }
 
@@ -218,6 +233,20 @@ impl OperationManager {
     ) -> Result<OperationRecord> {
         self.submit_with(page, id, action, options, Execution::default())
             .await
+    }
+
+    pub async fn explore(
+        &self,
+        page: Page,
+        id: String,
+        action: Action,
+        options: ActionOptions,
+    ) -> Result<OperationRecord> {
+        let execution = Execution {
+            exploratory: true,
+            ..Execution::default()
+        };
+        self.submit_with(page, id, action, options, execution).await
     }
 
     pub(crate) async fn submit_with(
@@ -296,6 +325,7 @@ impl OperationManager {
         let origin = execution.origin;
         let recorded = (action.clone(), options.clone());
         tokio::spawn(async move {
+            manager.settle_unverified_step(&page).await;
             let sensitive = action_values(&action);
             let navigation = navigates(&action);
             let kind = action.kind();
@@ -337,11 +367,12 @@ impl OperationManager {
                 .and_then(|result| result.as_ref().err())
                 .map(|error| diagnostic(error, &sensitive, &id))
                 .map(|detail| without_frames(detail, kind, unpainted));
-            if matches!(&result, Some(Ok(receipt)) if receipt.outcome == ActionOutcome::VerifiedComplete)
-            {
-                manager
-                    .record_verified(&page, origin.as_ref(), &recorded.0, &recorded.1, &addressed)
-                    .await;
+            if let Some(Ok(receipt)) = &result {
+                if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {
+                    manager
+                        .record_succeeded(&page, origin.as_ref(), &recorded, &addressed, verified)
+                        .await;
+                }
             }
             let finish = store
                 .update(id.clone(), move |record| {
@@ -601,6 +632,18 @@ fn unconfirmed(record: &mut OperationRecord, code: &str) {
 }
 
 const INTERRUPTED_INPUT_RELEASE: Duration = Duration::from_secs(5);
+fn recordable_outcome(receipt: &ActionReceipt, exploratory: bool) -> Option<bool> {
+    match receipt.outcome {
+        ActionOutcome::VerifiedComplete => Some(true),
+        ActionOutcome::OutcomeUnknown
+            if exploratory && receipt.dispatch == eoka::DispatchState::Acknowledged =>
+        {
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
 const LANDED_URL_LIMIT: Duration = Duration::from_millis(500);
 const FRAME_ADDRESS_LIMIT: Duration = Duration::from_millis(2000);
 

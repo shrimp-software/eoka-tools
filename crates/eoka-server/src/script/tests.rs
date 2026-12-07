@@ -608,6 +608,65 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
     assert_eq!(response.exit_code(), 0);
 }
 
+fn sent_unverified() -> Response {
+    let mut response = failed("outcome_unknown");
+    response.data = Some(json!({
+        "id": "11111111-1111-4111-8111-111111111111",
+        "status": "outcome_unknown",
+        "dispatch_intent": true,
+        "error_code": null
+    }));
+    response
+}
+
+#[tokio::test]
+async fn replay_accepts_an_exploratory_step_once_it_was_sent() {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    recorder.record_unverified("tab", None, &click(text("More")), &defaults, &[]);
+    recorder.record(None, &click(text("Buy")), &saved_status(), &[]);
+    let saved = save(&recorder.steps(), &options("more"), remedies()).unwrap();
+    let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
+    let explored = |request: &Request| matches!(request, Request::ActionPerform(perform) if perform.exploratory);
+    let mut driver = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: move |request: &Request, _| {
+            if explored(request) {
+                sent_unverified()
+            } else {
+                verified()
+            }
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none(), "{detail:?}");
+    assert_eq!(result.completed, 3);
+
+    let mut unsent = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: move |request: &Request, _| match request {
+            Request::AgentObserve(_) => Response::ok(observation()),
+            request if explored(request) => failed("outcome_unknown"),
+            _ => verified(),
+        },
+    };
+    let (result, _) = replay(&planned, &mut unsent, 60_000, remedies()).await;
+    assert_eq!(result.completed, 1);
+
+    let mut strict = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, _| match request {
+            Request::AgentObserve(_) => Response::ok(observation()),
+            Request::Open(_) => verified(),
+            _ => sent_unverified(),
+        },
+    };
+    let (result, _) = replay(&planned, &mut strict, 60_000, remedies()).await;
+    assert_eq!(result.completed, 2);
+}
+
 #[tokio::test]
 async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
     struct Slow;
@@ -656,6 +715,101 @@ fn a_relative_navigation_is_saved_as_the_url_it_reached() {
         steps[1].page_url.as_deref(),
         Some("https://shop.test/login")
     );
+}
+
+fn text(value: &str) -> LocatorSpec {
+    LocatorSpec::text(value)
+}
+
+#[test]
+fn an_unverified_click_is_saved_with_the_url_it_led_to() {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    recorder.record_unverified("tab", None, &click(text("Sign in")), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    assert!(recorder.awaits_url("tab"));
+    assert!(!recorder.awaits_url("other"));
+    recorder.arrived("http://shop.test/login.html?next=%2F#form".into());
+    assert!(!recorder.awaits_url("tab"));
+    recorder.record(
+        None,
+        &fill(label("Email"), "ada@example.com"),
+        &defaults,
+        &[],
+    );
+    let steps = recorder.steps();
+    assert_eq!(steps.len(), 3);
+    assert!(steps[1].unverified);
+    assert_eq!(
+        perform(&steps[1]).1["expect"],
+        json!({"kind": "url", "value": "http://shop.test/login.html", "contains": true})
+    );
+    assert_eq!(
+        steps[2].page_url.as_deref(),
+        Some("http://shop.test/login.html?next=%2F#form")
+    );
+
+    let saved = save(&steps, &options("login"), remedies()).unwrap();
+    assert_eq!(saved.url, "http://shop.test/");
+    assert_eq!(saved.steps, 3);
+    assert!(saved.yaml.contains("Sign in"), "{}", saved.yaml);
+    assert!(
+        saved.yaml.contains("http://shop.test/login.html"),
+        "{}",
+        saved.yaml
+    );
+    assert_eq!(saved.warnings.len(), 1, "{:?}", saved.warnings);
+    assert!(saved.warnings[0].starts_with("step 2 (click) ran without an expectation"));
+    assert!(
+        saved.warnings[0].contains("URL contains"),
+        "{:?}",
+        saved.warnings
+    );
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "grace@example.com")]),
+        remedies(),
+    )
+    .unwrap();
+    assert_eq!(planned.steps.len(), 3);
+}
+
+#[test]
+fn an_unverified_click_that_stays_on_the_page_is_saved_as_exploratory() {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    recorder.record_unverified("tab", None, &click(text("More")), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    recorder.arrived("http://shop.test/?page=2".into());
+    recorder.record_unverified("tab", None, &click(text("Close")), &defaults, &[]);
+    recorder.landed("http://shop.test/".into());
+    let steps = recorder.steps();
+    for step in &steps[1..] {
+        assert!(step.unverified);
+        assert!(perform(step).1.get("expect").is_none());
+    }
+    let saved = save(&steps, &options("more"), remedies()).unwrap();
+    assert_eq!(saved.warnings.len(), 2, "{:?}", saved.warnings);
+    assert!(
+        saved.warnings[1].contains("exploratory"),
+        "{:?}",
+        saved.warnings
+    );
+    assert_eq!(
+        saved.yaml.matches("exploratory: true").count(),
+        2,
+        "{}",
+        saved.yaml
+    );
+    let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
+    assert!(matches!(&planned.steps[1], Planned::Perform(request, _) if request.exploratory));
+    assert!(recorder.trace().steps[1].step.unverified);
+    recorder.clear();
+    assert!(!recorder.awaits_url("tab"));
 }
 
 #[test]

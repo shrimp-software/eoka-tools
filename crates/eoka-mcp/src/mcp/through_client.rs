@@ -662,10 +662,10 @@ async fn script_tools_answer_before_any_browser_exists() {
 #[ignore = "requires Chrome; MCP steps are recorded, saved and replayed"]
 async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     let client = connect(EokaServer::listing(false)).await;
-    let page = "data:text/html,<label>Name<input id=name></label><button id=go onclick=\"document.querySelector('%23out').textContent=document.querySelector('%23name').value\">Join</button><p id=out></p>";
+    let page = "data:text/html,<label>Name<input id=name></label><button id=go onclick=\"document.querySelector('%23out').textContent=document.querySelector('%23name').value\">Join</button><button onclick=\"this.title='seen'\">Hint</button><p id=out></p>";
     done(&client, "navigate", json!({"url": page})).await;
     done(&client, "fill", json!({"target": "Name", "text": "Ada"})).await;
-    done(&client, "click", json!({"target": "Join"})).await;
+    done(&client, "click", json!({"target": "Hint"})).await;
     done(
         &client,
         "exec",
@@ -682,7 +682,9 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
 
     let shown = data(&done(&client, "script_show", json!({})).await);
     let steps = shown["steps"].as_array().unwrap();
-    assert_eq!(steps.len(), 3, "{shown}");
+    assert_eq!(steps.len(), 4, "{shown}");
+    assert_eq!(steps[2]["unverified"], true, "{shown}");
+    assert!(steps[2]["options"].get("expect").is_none(), "{shown}");
     assert_eq!(steps[1]["command"], "fill");
     assert_eq!(
         steps[1]["action"]["target"]["query"],
@@ -692,6 +694,7 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     assert_eq!(saved["params"], json!(["name"]), "{saved}");
     let yaml = saved["yaml"].as_str().unwrap().to_owned();
     assert!(!yaml.contains("Ada"), "{yaml}");
+    assert_eq!(yaml.matches("exploratory: true").count(), 1, "{yaml}");
 
     done(&client, "navigate", json!({"url": "about:blank"})).await;
     let replayed = data(
@@ -702,7 +705,7 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
         )
         .await,
     );
-    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(replayed["completed"], 4, "{replayed}");
     let joined = page_value(&client, "() => document.querySelector('#out').textContent").await;
     assert_eq!(joined, "Grace");
 
@@ -720,9 +723,101 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     let envelope: Value = serde_json::from_str(&report).unwrap();
     assert_eq!(envelope["error_detail"]["code"], "script_step_failed");
     let stopped = &envelope["data"];
-    assert_eq!(stopped["completed"], 2, "{report}");
+    assert_eq!(stopped["completed"], 3, "{report}");
     assert_eq!(stopped["failed_step"]["locator"], "text:Leave");
     assert!(stopped["observation"]["controls"].is_array(), "{report}");
     assert!(stopped["next"].as_str().unwrap().contains("`script_save`"));
     finish(client).await;
+}
+
+async fn login_site() -> (String, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let served = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match stream.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let request = String::from_utf8_lossy(&request).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                let body = if path.starts_with("/login.html") {
+                    "<title>Log in</title><label>Email<input id=email></label><button onclick=\"remembered.value = 'yes'\">Remember me</button><input type=hidden id=remembered value=no><button onclick=\"setTimeout(() => location.href = '/account.html?u=' + encodeURIComponent(email.value) + '&r=' + remembered.value, 50)\">Log in</button>"
+                } else if path.starts_with("/account.html") {
+                    "<title>Account</title><h1 id=who></h1><script>const query = new URLSearchParams(location.search); who.textContent = query.get('u') + ' ' + query.get('r')</script>"
+                } else {
+                    "<title>Shop</title><h1>Shop</h1><a href=\"/login.html\">Sign in</a>"
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    (origin, served)
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; an MCP click without expect is saved and replayed"]
+async fn mcp_clicks_without_an_expectation_are_saved_and_replayed() {
+    let (origin, served) = login_site().await;
+    let client = connect(EokaServer::listing(false)).await;
+    let home = format!("{origin}/");
+    done(&client, "navigate", json!({"url": home})).await;
+    let clicked = done(&client, "click", json!({"target": "Sign in"})).await;
+    assert!(clicked.contains("outcome_unknown"), "{clicked}");
+    done(
+        &client,
+        "fill",
+        json!({"target": "Email", "text": "ada@example.com"}),
+    )
+    .await;
+    done(&client, "click", json!({"target": "Remember me"})).await;
+    let account = json!({"kind": "url", "value": "/account.html", "contains": true});
+    done(
+        &client,
+        "click",
+        json!({"target": "Log in", "expect": account, "timeout_ms": 5000}),
+    )
+    .await;
+
+    let saved = data(&done(&client, "script_save", json!({"name": "login"})).await);
+    assert_eq!(saved["url"], home, "{saved}");
+    assert_eq!(saved["steps"], 5, "{saved}");
+    assert_eq!(saved["params"], json!(["email"]), "{saved}");
+    let warnings = saved["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2, "{saved}");
+    let login = format!("{origin}/login.html");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(warning.starts_with("step 2 (click)"), "{warning}");
+    assert!(warning.contains(&login), "{warning}");
+    let remembered = warnings[1].as_str().unwrap();
+    assert!(remembered.starts_with("step 4 (click)"), "{remembered}");
+    assert!(remembered.contains("exploratory"), "{remembered}");
+    let yaml = saved["yaml"].as_str().unwrap().to_owned();
+    assert!(yaml.contains("Sign in"), "{yaml}");
+    assert!(!yaml.contains("ada@example.com"), "{yaml}");
+
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    let replayed = data(
+        &done(
+            &client,
+            "script_run",
+            json!({"yaml": yaml, "params": {"email": "grace@example.com"}}),
+        )
+        .await,
+    );
+    assert_eq!(replayed["completed"], 5, "{replayed}");
+    let who = page_value(&client, "() => document.querySelector('#who').textContent").await;
+    assert_eq!(who, "grace@example.com yes");
+    finish(client).await;
+    served.abort();
 }
