@@ -2,7 +2,7 @@ use eoka::{Browser, BrowserPool};
 use eoka_protocol::sidecar::LaunchParams;
 use tokio::sync::Mutex;
 
-pub const WARM_BROWSERS_ENV: &str = "EOKA_WARM_BROWSERS";
+pub const WARM_BROWSERS_ENV: &str = eoka_protocol::env::WARM_BROWSERS;
 
 static POOL: Mutex<Option<BrowserPool>> = Mutex::const_new(None);
 
