@@ -189,6 +189,16 @@ without changing into a completed record. Unacknowledged cleanup is uncertain,
 not complete. Retained partials, including late-created staging paths, remain
 inspectable and are not automatically deleted.
 
+## Warm browsers
+
+Set `EOKA_WARM_BROWSERS=n` on an `eoka-server` sidecar to launch `n` browsers
+when it starts (eoka's `BrowserPool`). A `browser.launch` with default
+parameters (only `autoSolveCloudflare` may be set) then takes a ready browser
+at once, and a replacement launches in the background. Any other parameters
+launch as before. Each warm browser is a fresh profile and fingerprint, is
+handed to one session and is never reused; idle ones close when the sidecar
+exits. The default, `0`, launches nothing ahead of time.
+
 ## Release dependencies
 
 This release uses published eoka `0.7.2` from crates.io. The workspace lockfile

@@ -27,6 +27,7 @@ pub mod tabs;
 pub mod target;
 pub mod transport;
 pub mod url_policy;
+pub mod warm;
 
 pub use browser::{InteractiveElement, ObserveConfig};
 pub use eoka;
