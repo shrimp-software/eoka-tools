@@ -1,13 +1,15 @@
 use super::params::{self, ParamDef, Params};
-use super::Action;
+use super::{keys, Action};
 use crate::{Error, Result};
+use schemars::JsonSchema;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     pub name: String,
 
@@ -44,6 +46,7 @@ impl Config {
 
     pub fn parse_with_params(yaml: &str, params: &Params) -> Result<Self> {
         let mut value: serde_yaml::Value = serde_yaml::from_str(yaml)?;
+        keys::check::<Config>("config", &value).map_err(Error::Config)?;
 
         let defs: HashMap<String, ParamDef> = value
             .get("params")
@@ -84,7 +87,8 @@ impl Config {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BrowserConfig {
     #[serde(default)]
     pub headless: bool,
@@ -96,25 +100,29 @@ pub struct BrowserConfig {
     pub viewport: Option<Viewport>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Viewport {
     pub width: u32,
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TargetUrl {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SuccessCondition {
     pub any: Option<Vec<Condition>>,
 
     pub all: Option<Vec<Condition>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, JsonSchema)]
+#[schemars(rename_all = "snake_case")]
 pub enum Condition {
     UrlContains(String),
     TextContains(String),
@@ -146,25 +154,37 @@ impl<'de> Visitor<'de> for ConditionVisitor {
             .next_key()?
             .ok_or_else(|| de::Error::custom("expected condition type key"))?;
 
-        match key.as_str() {
-            "url_contains" => Ok(Condition::UrlContains(map.next_value()?)),
-            "text_contains" => Ok(Condition::TextContains(map.next_value()?)),
-            other => Err(de::Error::unknown_variant(
-                other,
-                &["url_contains", "text_contains"],
-            )),
+        let condition = match key.as_str() {
+            "url_contains" => Condition::UrlContains(map.next_value()?),
+            "text_contains" => Condition::TextContains(map.next_value()?),
+            other => {
+                return Err(de::Error::unknown_variant(
+                    other,
+                    &["url_contains", "text_contains"],
+                ))
+            }
+        };
+        match map.next_key::<String>()? {
+            Some(extra) => Err(de::Error::custom(keys::single_key_map_error(
+                "condition",
+                &key,
+                &extra,
+            ))),
+            None => Ok(condition),
         }
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OnFailure {
     pub screenshot: Option<String>,
 
     pub retry: Option<RetryConfig>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RetryConfig {
     pub attempts: u32,
 

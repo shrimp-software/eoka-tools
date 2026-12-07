@@ -10,6 +10,18 @@ pub struct PageContext {
     pub messages: Vec<String>,
     pub text_excerpt: String,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<FrameContext>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FrameContext {
+    pub url: String,
+    pub title: String,
+    pub headings: Vec<String>,
+    pub messages: Vec<String>,
+    pub text_excerpt: String,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

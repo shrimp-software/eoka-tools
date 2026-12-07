@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "clap")]
 pub const TARGET_HELP: &str =
-    "text:Submit (or bare text), placeholder:Email, css:#id, id:login, role:button, or a target from view";
+    "text:Submit (or bare text), placeholder:Email, label:Email, role:button or role:button:Save, css:#id, id:login, or a target from view";
 #[cfg(feature = "clap")]
 const WASM_ADDR_HELP: &str = "Address, decimal or 0x-prefixed hex";
 #[cfg(feature = "clap")]
@@ -324,7 +324,7 @@ pub struct TargetArgs {
     pub operation: crate::ActionSettings,
     #[cfg_attr(feature = "clap", arg(help = TARGET_HELP))]
     #[schemars(
-        description = "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search."
+        description = "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search."
     )]
     pub target: String,
 }
@@ -366,7 +366,7 @@ pub struct FillArgs {
     pub operation: crate::ActionSettings,
     #[cfg_attr(feature = "clap", arg(help = TARGET_HELP))]
     #[schemars(
-        description = "Target input. Supports scoped refs from view, text:Email, placeholder:Enter code, css:input.search, id:email-field, or plain text search."
+        description = "Target input. Supports scoped refs from view, text:Email, label:Email, placeholder:Enter code, role:textbox:Email, css:input.search, id:email-field, or plain text search."
     )]
     pub target: String,
     #[cfg_attr(feature = "clap", arg(help = "Text to enter"))]

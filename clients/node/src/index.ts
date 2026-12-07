@@ -34,6 +34,12 @@ export type {
   RecordOptions,
   ShadowClickResult,
   TurnstileResult,
+  SolveTurnstileOptions,
+  SolveCaptchaOptions,
+  CaptchaInjection,
+  MouseButton,
+  MouseButtonOptions,
+  TextClickOptions,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
 export type { WaitOptions } from "./operations.js";

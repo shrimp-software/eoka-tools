@@ -68,8 +68,9 @@ receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-
 `observe` now includes the selected page URL/title, document readiness, visible
 headings and status/alert messages, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
-Context is best effort, limited to the top document, and excludes hidden text and
-form values; a context collection failure leaves element observation usable.
+Context is best effort; it covers the top document, its open shadow roots and up
+to eight iframes with visible text (each under a `Frame:` line), and excludes
+hidden text, closed shadow roots and form values; a context collection failure leaves element observation usable.
 
 `--agent` and `observe --structured` retain `text` and `elements` and add `page`
 (`null` when unavailable). Unstructured JSON retains string-valued `data`. MCP

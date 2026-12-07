@@ -9,7 +9,8 @@ pub enum Target {
 pub enum LivePattern {
     Text(String),
     Placeholder(String),
-    Role(String),
+    Label(String),
+    Role { role: String, name: Option<String> },
     Css(String),
     Id(String),
 }
@@ -49,8 +50,19 @@ impl LivePattern {
         if let Some(v) = s.strip_prefix("placeholder:") {
             return LivePattern::Placeholder(v.into());
         }
+        if let Some(v) = s.strip_prefix("label:") {
+            return LivePattern::Label(v.into());
+        }
         if let Some(v) = s.strip_prefix("role:") {
-            return LivePattern::Role(v.into());
+            let (role, name) = match v.split_once(':') {
+                Some((role, name)) if !name.trim().is_empty() => (role, Some(name.trim().into())),
+                Some((role, _)) => (role, None),
+                None => (v, None),
+            };
+            return LivePattern::Role {
+                role: role.trim().into(),
+                name,
+            };
         }
         if let Some(v) = s.strip_prefix("css:") {
             return LivePattern::Css(v.into());
@@ -106,7 +118,19 @@ mod tests {
         ));
         assert!(matches!(
             Target::parse("role:button"),
-            Target::Live(LivePattern::Role(_))
+            Target::Live(LivePattern::Role { ref role, name: None }) if role == "button"
+        ));
+        assert!(matches!(
+            Target::parse("role:link:Sign in: now"),
+            Target::Live(LivePattern::Role { ref role, name: Some(ref name) }) if role == "link" && name == "Sign in: now"
+        ));
+        assert!(matches!(
+            Target::parse("role:textbox:"),
+            Target::Live(LivePattern::Role { name: None, .. })
+        ));
+        assert!(matches!(
+            Target::parse("label:Email address"),
+            Target::Live(LivePattern::Label(ref text)) if text == "Email address"
         ));
     }
 
