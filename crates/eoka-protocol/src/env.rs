@@ -23,8 +23,9 @@ variables! {
     FROM_PROFILE = "EOKA_FROM_PROFILE", ["eoka-cli"], "Launch with a copy of an existing Chrome profile directory, `auto` or a path (`--from-profile`)";
     NO_STEALTH = "EOKA_NO_STEALTH", ["eoka-cli"], "Disable stealth CDP filtering and evasion script injection (`--no-stealth`)";
     PERSIST = "EOKA_PERSIST", ["eoka-cli"], "Keep a durable Chrome profile for the session across restarts (`--persist`)";
-    NO_GEO_ALIGN = "EOKA_NO_GEO_ALIGN", ["eoka-cli"], "Disable IP-geolocation timezone and language alignment (`--no-geo-align`)";
-    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`)";
+    GEO_ALIGN = "EOKA_GEO_ALIGN", ["eoka-cli"], "Match timezone and language to the exit IP, looked up at ipwho.is (`--geo-align`; off by default)";
+    NO_GEO_ALIGN = "EOKA_NO_GEO_ALIGN", ["eoka-cli"], "Kept for older scripts: geo alignment is off unless `--geo-align` is given (`--no-geo-align`)";
+    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`)";
     NO_JS = "EOKA_NO_JS", ["eoka-cli"], "Start with JavaScript blocked by default (`--no-js`)";
     AUTO_SOLVE_CLOUDFLARE = "EOKA_AUTO_SOLVE_CLOUDFLARE", ["eoka-cli", "eoka-mcp"], "Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`)";
     PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy URL for a launched browser (`--proxy`)";
@@ -33,12 +34,14 @@ variables! {
     QUEUE_WAIT_MS = "EOKA_QUEUE_WAIT_MS", ["eoka-cli"], "Milliseconds a command waits for a busy session before `daemon_busy` (default 5000; read when the daemon starts)";
     REPLY_TIMEOUT_MS = "EOKA_REPLY_TIMEOUT_MS", ["eoka-sdk"], "Reply deadline in milliseconds for daemon commands without their own timeout (CLI and Rust SDK)";
     BIN = "EOKA_BIN", ["eoka-sdk"], "`eoka` binary the Rust SDK starts as the session daemon when the host program is not the CLI (default `eoka` on `PATH`)";
-    MCP_ALL_TOOLS = "EOKA_MCP_ALL_TOOLS", ["eoka-mcp"], "List the catalog's opt-in tools too (any value but `0` or `false`)";
+    MCP_TOOLS = "EOKA_MCP_TOOLS", ["eoka-mcp"], "Tools the MCP server lists, separated by `,`: `core` (default, about 25 tools), `standard` (every tool but the opt-in ones), `all`, or tool names added to `core`";
+    MCP_ALL_TOOLS = "EOKA_MCP_ALL_TOOLS", ["eoka-mcp"], "List every tool, opt-in ones included, like `EOKA_MCP_TOOLS=all` (any value but `0` or `false`)";
     HEADLESS = "EOKA_HEADLESS", ["eoka-mcp"], "Launch the MCP browser headless (default); `0` or `false` launches it headed";
     PROFILE_DIR = "EOKA_PROFILE_DIR", ["eoka-protocol"], "Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`)";
     STATE_DIR = "EOKA_STATE_DIR", ["eoka-server"], "Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory)";
     ALLOW_FILE_URLS = "EOKA_ALLOW_FILE_URLS", ["eoka-server"], "Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts";
     PATCH_BINARY = "EOKA_PATCH_BINARY", ["eoka-server"], "Patch the Chrome binary when the launch does not decide (`1` or `true`; default off)";
+    CHROME_PATH = "EOKA_CHROME_PATH", ["eoka-server"], "Chrome executable to launch instead of the discovered one";
     CHROME_ARGS = "EOKA_CHROME_ARGS", ["eoka-server"], "Extra Chrome command-line arguments, separated by `:`";
     WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0)";
 }

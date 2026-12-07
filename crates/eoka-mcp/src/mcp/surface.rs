@@ -99,7 +99,12 @@ fn tool_lines(tools: &[Tool]) -> Vec<String> {
 }
 
 async fn listed(include_opt_in: bool) -> Vec<Tool> {
-    let client = connect(EokaServer::listing(include_opt_in)).await;
+    let listing = if include_opt_in {
+        super::routes::Listing::parse("all")
+    } else {
+        super::routes::Listing::parse("")
+    };
+    let client = connect(EokaServer::with(listing)).await;
     let tools = client.list_all_tools().await.unwrap();
     let _ = client.cancel().await;
     tools
@@ -120,6 +125,28 @@ async fn the_tool_list_a_client_sees_is_locked() {
     let mut names: Vec<&str> = default.iter().map(|tool| tool.name.as_ref()).collect();
     names.sort_unstable();
     assert_locked("tools.default.txt", &(names.join("\n") + "\n"));
+    assert_eq!(names.len(), super::routes::CORE.len());
+    let size: usize = default
+        .iter()
+        .map(|tool| serde_json::to_string(tool).unwrap().len())
+        .sum();
+    assert!(size < 30_000, "the default tool list is {size} characters");
+}
+
+#[tokio::test]
+async fn listing_picks_core_standard_all_or_named_tools() {
+    use super::routes::Listing;
+    let core = Listing::parse("");
+    assert!(core.shows("click") && !core.shows("fetch") && !core.opt_in);
+    assert_eq!(core, Listing::parse("core"));
+    let named = Listing::parse("core,fetch");
+    assert!(named.shows("click") && named.shows("fetch"));
+    let only = Listing::parse("fetch");
+    assert!(only.shows("fetch") && !only.shows("click"));
+    let standard = Listing::parse("standard");
+    assert!(standard.shows("fetch") && !standard.opt_in);
+    assert!(Listing::parse("all").opt_in);
+    assert!(Listing::parse("clone_from").opt_in);
 }
 
 #[tokio::test]

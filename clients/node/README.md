@@ -176,8 +176,8 @@ const { clicks } = await page.solveTurnstile({ solveTimeoutMs: 60000 });
 ```js
 const browser = await Browser.launch({ autoSolveCloudflare: true });
 try {
-  const page = await browser.newPage("https://1337x.to/");
-  console.log(await page.title()); // Torrent Search Engine | 1337x.to
+  const page = await browser.newPage("https://example.com/behind-cloudflare");
+  console.log(await page.title()); // the page's own title once the challenge clears
 } finally {
   await browser.close();
 }

@@ -12,8 +12,22 @@ const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:
 expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":"css:#id"}, {"kind":"text","target":"css:#id","value":"Saved"}, {"kind":"value","target":"css:#id","value":"x"}.
 fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
 
+static JSON_ERRORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn report_usage_errors_as_json(json: bool) {
+    JSON_ERRORS.store(json, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
-    eprintln!("{message}");
+    if JSON_ERRORS.load(std::sync::atomic::Ordering::Relaxed) {
+        let detail = eoka_protocol::ErrorDetail::coded(
+            eoka_protocol::DetailCode::InvalidInput,
+            message.to_string(),
+        );
+        crate::output::print_response(&eoka_protocol::Response::err_detail(detail), true);
+    } else {
+        eprintln!("{message}");
+    }
     std::process::exit(2)
 }
 

@@ -90,7 +90,7 @@ impl LaunchSpec {
                     || !js_allow.is_empty()
                     || !js_block.is_empty()
                     || *persist
-                    || !geo_align
+                    || *geo_align
                     || *auto_solve_cloudflare
                     || !sandbox
             }

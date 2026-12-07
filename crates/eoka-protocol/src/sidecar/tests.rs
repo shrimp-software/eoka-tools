@@ -875,3 +875,13 @@ fn turnstile_and_cloudflare_auto_solve_validate_deadlines() {
     )
     .is_err());
 }
+
+#[test]
+fn a_root_sandbox_launch_failure_names_the_escape_hatch_and_is_final() {
+    let error = ServerError::from(eoka::Error::launch(
+        "Running as root without --no-sandbox is not supported",
+    ));
+    let detail = error.data.and_then(|data| data.detail).unwrap();
+    assert_eq!(detail.retryable, Some(false));
+    assert!(detail.hint.unwrap().contains("sandbox: false"));
+}
