@@ -60,15 +60,14 @@ pub(super) fn text(result: &CallToolResult) -> String {
 }
 
 fn changed_lines(expected: &str, actual: &str) -> String {
-    let short = |line: &str| line.chars().take(240).collect::<String>();
     let removed = expected
         .lines()
         .filter(|line| !actual.lines().any(|other| other == *line))
-        .map(|line| format!("- {}", short(line)));
+        .map(|line| format!("- {line}"));
     let added = actual
         .lines()
         .filter(|line| !expected.lines().any(|other| other == *line))
-        .map(|line| format!("+ {}", short(line)));
+        .map(|line| format!("+ {line}"));
     removed.chain(added).collect::<Vec<_>>().join("\n")
 }
 
