@@ -16,6 +16,7 @@ pub mod page_ops;
 mod persist;
 pub mod profile;
 mod proxy_forward;
+mod script;
 mod script_policy;
 mod state;
 mod storage;
@@ -475,7 +476,10 @@ impl Engine {
             Request::OperationGet(_)
             | Request::OperationList(_)
             | Request::OperationWait(_)
-            | Request::OperationCancel(_) => match self.operations.query(cmd, args).await {
+            | Request::OperationCancel(_)
+            | Request::ScriptSave(_)
+            | Request::ScriptShow
+            | Request::ScriptClear => match self.operations.query(cmd, args).await {
                 Some(response) => response,
                 None => Response::err(format!("Unknown command: {cmd}")),
             },
@@ -486,6 +490,7 @@ impl Engine {
                 Some(response) => response,
                 None => Response::err(format!("Unknown command: {cmd}")),
             },
+            Request::ScriptRun(run) => self.script_run(run).await,
             Request::ActionPerform(_) => self.handle_action(cmd, args).await,
             Request::ActionBatch(batch) => self.action_batch(batch).await,
             action if action.is_convenience_action() => self.handle_action(cmd, args).await,
@@ -629,6 +634,10 @@ impl Engine {
             | Request::OperationList(_)
             | Request::OperationWait(_)
             | Request::OperationCancel(_)
+            | Request::ScriptSave(_)
+            | Request::ScriptRun(_)
+            | Request::ScriptShow
+            | Request::ScriptClear
             | Request::Click(_)
             | Request::DblClick(_)
             | Request::Fill(_)

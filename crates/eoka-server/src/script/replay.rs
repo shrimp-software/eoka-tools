@@ -1,13 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
+use std::pin::Pin;
 
 use eoka::{Action, ActionOptions};
 use eoka_protocol::{
-    ActionPerformArgs, ActionSettings, AgentObserveArgs, OpenArgs, Request, Response,
+    ActionPerformArgs, ActionSettings, AgentObserveArgs, ErrorDetail, OpenArgs, OperationStatus,
+    Request, Response, ScriptFailedStep, ScriptRunResult, ScriptStepSummary,
 };
 use serde_json::{json, Value};
+use tokio::time::Instant;
 
 use super::locator;
+use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
 
@@ -23,59 +27,54 @@ pub struct Plan {
     pub steps: Vec<Planned>,
 }
 
-#[derive(Debug)]
-pub struct Report {
-    pub ok: bool,
-    pub exit_code: i32,
-    pub data: Value,
-    pub error: Option<eoka_protocol::ErrorDetail>,
+pub type Sent<'a> = Pin<Box<dyn Future<Output = Response> + Send + 'a>>;
+
+pub trait Driver: Send {
+    fn send(&mut self, request: Request) -> Sent<'_>;
 }
 
 impl Planned {
-    pub fn summary(&self) -> Value {
+    pub fn summary(&self, index: usize) -> ScriptStepSummary {
+        let mut summary = ScriptStepSummary {
+            index,
+            action: String::new(),
+            locator: None,
+            url: None,
+            detail: None,
+        };
         match self {
-            Planned::Goto(open) => json!({"action": "goto", "url": open.url}),
+            Planned::Goto(open) => {
+                summary.action = "goto".into();
+                summary.url = Some(open.url.clone());
+            }
             Planned::Perform(request) => {
                 let action = serde_json::to_value(&request.action).unwrap_or_default();
                 let (kind, detail) = locator::summary(&action);
-                let mut summary = json!({"action": kind});
-                if let Some(detail) = detail {
-                    let key = if action.get("target").is_some() {
-                        "locator"
-                    } else {
-                        "detail"
-                    };
-                    summary[key] = Value::String(detail);
+                summary.action = kind;
+                if action.get("target").is_some() {
+                    summary.locator = detail;
+                } else {
+                    summary.detail = detail;
                 }
-                summary
             }
         }
+        summary
     }
 
-    fn request(&self) -> Request {
+    fn request(&self) -> (Request, String) {
         let fresh = uuid::Uuid::new_v4().to_string();
-        match self.clone() {
+        let request = match self.clone() {
             Planned::Goto(mut open) => {
-                open.operation.operation_id = Some(fresh);
+                open.operation.operation_id = Some(fresh.clone());
                 Request::Open(open)
             }
             Planned::Perform(mut request) => {
-                request.operation_id = fresh;
+                request.operation_id = fresh.clone();
                 Request::ActionPerform(request)
             }
-        }
+        };
+        (request, fresh)
     }
-}
-
-pub fn parse_params(raw: &[String]) -> Result<BTreeMap<String, String>, String> {
-    raw.iter()
-        .map(|pair| {
-            pair.split_once('=')
-                .map(|(key, value)| (key.trim().to_owned(), value.to_owned()))
-                .filter(|(key, _)| !key.is_empty())
-                .ok_or_else(|| format!("--param `{pair}` is not NAME=VALUE"))
-        })
-        .collect()
 }
 
 fn substitute(
@@ -125,7 +124,7 @@ fn substitute_all(
 
 fn unsupported(index: usize, kind: &str) -> String {
     format!(
-        "actions[{index}] is `{kind}`; `eoka script run` replays only `goto` and `perform` steps. Run this script with eoka-runner instead."
+        "actions[{index}] is `{kind}`; script run replays only `goto` and `perform` steps. Run this script with eoka-runner instead."
     )
 }
 
@@ -172,7 +171,11 @@ fn step(index: usize, entry: &Value) -> Result<Planned, String> {
     }
 }
 
-pub fn plan(yaml: &str, raw_params: &[String]) -> Result<Plan, String> {
+pub fn plan(
+    yaml: &str,
+    values: &BTreeMap<String, String>,
+    remedies: Remedies,
+) -> Result<Plan, String> {
     let mut document: Value =
         serde_yaml::from_str(yaml).map_err(|error| format!("Invalid script YAML: {error}"))?;
     let Some(map) = document.as_object() else {
@@ -180,10 +183,9 @@ pub fn plan(yaml: &str, raw_params: &[String]) -> Result<Plan, String> {
     };
     if let Some(key) = map.keys().find(|key| !TOP_LEVEL.contains(&key.as_str())) {
         return Err(format!(
-            "`{key}` is not supported by `eoka script run`, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
+            "`{key}` is not supported by script run, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
         ));
     }
-    let values = parse_params(raw_params)?;
     let mut defaults = BTreeMap::new();
     let mut required = BTreeSet::new();
     if let Some(params) = map.get("params").and_then(Value::as_object) {
@@ -215,18 +217,19 @@ pub fn plan(yaml: &str, raw_params: &[String]) -> Result<Plan, String> {
         .collect();
     if !missing.is_empty() {
         return Err(format!(
-            "Missing required params: {}. Pass each with --param NAME=VALUE.",
+            "Missing required params: {}. Pass each with {}.",
             missing
                 .iter()
                 .map(|name| name.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            remedies.param()
         ));
     }
     if let Some(map) = document.as_object_mut() {
         map.remove("params");
     }
-    substitute_all(&mut document, &values, &defaults);
+    substitute_all(&mut document, values, &defaults);
     let name = document["name"]
         .as_str()
         .filter(|name| !name.is_empty())
@@ -246,75 +249,111 @@ pub fn plan(yaml: &str, raw_params: &[String]) -> Result<Plan, String> {
     Ok(Plan { name, steps })
 }
 
-fn verified(response: &Response) -> bool {
-    response.exit_code() == 0
-        && response
-            .data
-            .as_ref()
-            .and_then(|data| data.get("status"))
-            .and_then(Value::as_str)
-            == Some("verified_complete")
+fn status(response: &Response) -> OperationStatus {
+    if let Some(status) = response
+        .data
+        .as_ref()
+        .and_then(|data| data.get("status"))
+        .and_then(|status| serde_json::from_value::<OperationStatus>(status.clone()).ok())
+    {
+        return status;
+    }
+    match response.exit_code() {
+        0 => OperationStatus::VerifiedComplete,
+        3 => OperationStatus::Running,
+        4 => OperationStatus::OutcomeUnknown,
+        _ => OperationStatus::NotDispatched,
+    }
 }
 
-fn numbered(steps: &[Planned], from: usize) -> Vec<Value> {
+fn numbered(steps: &[Planned], from: usize) -> Vec<ScriptStepSummary> {
     steps
         .iter()
         .enumerate()
         .skip(from)
-        .map(|(index, step)| {
-            let mut summary = step.summary();
-            summary["index"] = json!(index + 1);
-            summary
-        })
+        .map(|(index, step)| step.summary(index + 1))
         .collect()
 }
 
-pub async fn replay<F, Fut>(plan: &Plan, script: &str, session: &str, mut send: F) -> Report
-where
-    F: FnMut(Request) -> Fut,
-    Fut: Future<Output = Response>,
-{
+fn timed_out(deadline_ms: u64) -> Response {
+    let mut response = Response::err_detail(
+        ErrorDetail::new(
+            "script_timeout",
+            format!("The script run deadline of {deadline_ms} ms passed during this step; it may still finish"),
+        )
+        .retryable(false),
+    );
+    response.data = Some(json!({"status": OperationStatus::OutcomeUnknown}));
+    response
+}
+
+pub async fn replay<D: Driver>(
+    plan: &Plan,
+    driver: &mut D,
+    timeout_ms: u64,
+    remedies: Remedies<'_>,
+) -> (ScriptRunResult, Option<ErrorDetail>) {
     let total = plan.steps.len();
-    for (index, step) in plan.steps.iter().enumerate() {
-        let request = step.request();
-        let operation_id = match &request {
-            Request::Open(open) => open.operation.operation_id.clone(),
-            Request::ActionPerform(perform) => Some(perform.operation_id.clone()),
-            _ => None,
-        };
-        let response = send(request).await;
-        if verified(&response) {
+    let deadline = Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    let mut result = ScriptRunResult {
+        status: OperationStatus::VerifiedComplete,
+        name: plan.name.clone(),
+        total,
+        completed: 0,
+        steps: numbered(&plan.steps, 0),
+        failed_step: None,
+        remaining: Vec::new(),
+        observation: None,
+        observation_error: None,
+        next: None,
+    };
+    for (index, planned) in plan.steps.iter().enumerate() {
+        let (request, operation_id) = planned.request();
+        let response = tokio::time::timeout_at(deadline, driver.send(request))
+            .await
+            .unwrap_or_else(|_| timed_out(timeout_ms));
+        let step_status = status(&response);
+        if step_status == OperationStatus::VerifiedComplete && response.ok {
+            result.completed = index + 1;
             continue;
         }
-        let observed = send(Request::AgentObserve(AgentObserveArgs::default())).await;
-        let (observation, observation_error) = match observed.ok {
-            true => (observed.data, None),
-            false => (None, observed.error),
+        let observed = driver
+            .send(Request::AgentObserve(AgentObserveArgs::default()))
+            .await;
+        match observed.ok {
+            true => {
+                result.observation = observed
+                    .data
+                    .and_then(|data| serde_json::from_value(data).ok())
+            }
+            false => result.observation_error = observed.error,
+        }
+        let failed = ScriptFailedStep {
+            step: planned.summary(index + 1),
+            operation_id: Some(operation_id),
+            status: match step_status {
+                OperationStatus::VerifiedComplete => OperationStatus::NotDispatched,
+                other => other,
+            },
+            error: response.error_detail.clone(),
+            result: response.data.clone(),
         };
-        let mut failed = step.summary();
-        failed["index"] = json!(index + 1);
-        failed["operation_id"] = json!(operation_id);
-        failed["status"] = response
-            .data
-            .as_ref()
-            .and_then(|data| data.get("status"))
-            .cloned()
-            .unwrap_or(Value::Null);
-        failed["error"] = json!(response.error_detail);
-        failed["result"] = response.data.clone().unwrap_or(Value::Null);
         let replayed = match index {
             0 => "No step was replayed".to_owned(),
             1 => "Step 1 replayed".to_owned(),
             _ => format!("Steps 1-{index} replayed"),
         };
         let next = format!(
-            "{replayed}. Continue from step {} by hand (`view`, then `step`); when the task is done, `eoka --session {session} script save {script}` records the replayed and new steps together.",
-            index + 1
+            "{replayed}. Continue from step {} by hand ({}, then {}); when the task is done, {} records the replayed and new steps together.",
+            index + 1,
+            remedies.view(),
+            remedies.step(),
+            remedies.script_save(),
         );
         let message = format!(
             "Step {} of {total} ({}) failed: {}",
             index + 1,
-            failed["action"].as_str().unwrap_or("action"),
+            failed.step.action,
             response
                 .error_detail
                 .as_ref()
@@ -322,40 +361,14 @@ where
                 .or(response.error.clone())
                 .unwrap_or_else(|| "the step was not verified".into())
         );
-        return Report {
-            ok: false,
-            exit_code: match response.exit_code() {
-                0 => 1,
-                code => code,
-            },
-            data: json!({
-                "script": script,
-                "name": plan.name,
-                "total": total,
-                "completed": index,
-                "failed_step": failed,
-                "remaining": numbered(&plan.steps, index + 1),
-                "observation": observation,
-                "observation_error": observation_error,
-                "next": next,
-            }),
-            error: Some(
-                eoka_protocol::ErrorDetail::new("script_step_failed", message)
-                    .retryable(false)
-                    .hint(next),
-            ),
-        };
+        result.status = failed.status;
+        result.failed_step = Some(failed);
+        result.remaining = numbered(&plan.steps, index + 1);
+        result.next = Some(next.clone());
+        let detail = ErrorDetail::new("script_step_failed", message)
+            .retryable(false)
+            .hint(next);
+        return (result, Some(detail));
     }
-    Report {
-        ok: true,
-        exit_code: 0,
-        data: json!({
-            "script": script,
-            "name": plan.name,
-            "total": total,
-            "completed": total,
-            "steps": numbered(&plan.steps, 0),
-        }),
-        error: None,
-    }
+    (result, None)
 }

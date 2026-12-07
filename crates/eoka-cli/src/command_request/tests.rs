@@ -549,10 +549,15 @@ fn daemon_backed_cli_commands_map_to_cataloged_protocol_operations() {
         "history_go",
         "shutdown",
     ];
+    let built_by_script_command = ["script_save", "script_run", "script_show", "script_clear"];
     let unreachable: Vec<&str> = eoka_protocol::all_operations()
         .iter()
         .map(|operation| operation.cmd)
-        .filter(|cmd| !reached.contains(cmd) && !not_cli_commands.contains(cmd))
+        .filter(|cmd| {
+            !reached.contains(cmd)
+                && !not_cli_commands.contains(cmd)
+                && !built_by_script_command.contains(cmd)
+        })
         .collect();
     assert!(
         unreachable.is_empty(),

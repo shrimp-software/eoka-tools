@@ -50,7 +50,7 @@ eoka --session demo step '{"action":{"kind":"hover","target":"REFERENCE_FROM_VIE
 ```
 
 An agent can save what it just did and replay it later without a model. The
-session daemon records verified navigations and actions (never `eval`,
+browser session records verified navigations and actions (never `eval`,
 coordinates or unverified steps); `script save` writes them as eoka-runner YAML,
 with view references turned into `role:<role>:<name>` locators and typed text
 turned into required `${params}`. `script run` replays the file in the current
@@ -65,7 +65,9 @@ eoka --session demo script show
 
 `--inline-values` writes typed text, passwords included, into the file instead
 of params; `--from-step N` starts the script at a later recorded step;
-`script clear` forgets the recording.
+`script clear` forgets the recording. MCP and the SDKs offer the same recording
+as the `script_save`, `script_run`, `script_show` and `script_clear` tools and
+the `script.*` sidecar methods; `script_save` returns the YAML text.
 
 **MCP**, with `eoka-mcp` installed by the same script:
 

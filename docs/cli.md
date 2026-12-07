@@ -138,12 +138,16 @@ See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
 ## Save and replay
 
-The session daemon keeps the last 500 verified steps of the session in memory:
+The browser session keeps the last 500 verified steps in memory, whichever
+surface sent them (the CLI, MCP or a sidecar SDK):
 `open` navigations and actions sent through `step`, `action`, `click`, `fill`,
 `select`, `hover`, `key`, `dblclick`, `back`, `forward` and `reload` whose
 outcome is `verified_complete`. Raw JavaScript, coordinate and held input, and
 failed or uncertain steps are never recorded. `script show` prints the
-recording with typed text redacted; `script clear` forgets it.
+recording with typed text redacted; `script clear` forgets it. The CLI commands
+are clients of the catalog operations `script.save`, `script.run`,
+`script.show` and `script.clear`, which return the YAML text and the run report
+to MCP and the SDKs as well.
 
 `script save FILE` writes the recording as eoka-runner YAML: `target.url` is the
 first URL, and every later step is a `goto` or a `perform` without an
@@ -171,6 +175,7 @@ expectation. At the first step that is not verified it stops and reports
 operation record), `completed`, the `remaining` steps and a fresh `view`
 observation; the exit code is the failed step's (1 not dispatched, 4 outcome
 unknown). Continue by hand from that step and `script save` again.
+`script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
 ## Local safety defaults
 

@@ -34,6 +34,7 @@ struct Manager {
     jobs: Mutex<HashMap<String, ActiveOperation>>,
     halts_on_dialog: AtomicBool,
     interrupted_targets: Mutex<HashSet<String>>,
+    script: Mutex<crate::script::Recorder>,
 }
 
 struct ActiveOperation {
@@ -45,6 +46,7 @@ struct ActiveOperation {
 pub(crate) struct Execution {
     pub canonical: Option<Vec<u8>>,
     pub exploratory: bool,
+    pub origin: Option<crate::script::Origin>,
 }
 
 pub(crate) struct Intent {
@@ -119,6 +121,34 @@ impl OperationManager {
             }),
         }
     }
+    pub fn script(&self) -> std::sync::MutexGuard<'_, crate::script::Recorder> {
+        self.inner
+            .script
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn script_query(
+        &self,
+        cmd: &str,
+        args: &serde_json::Value,
+    ) -> Option<eoka_protocol::Response> {
+        crate::script::answer(&self.inner.script, cmd, args)
+    }
+
+    async fn record_verified(
+        &self,
+        page: &Page,
+        origin: Option<&crate::script::Origin>,
+        action: &Action,
+        options: &ActionOptions,
+    ) {
+        self.script().record(origin, action, options);
+        if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
+            self.script().landed(url);
+        }
+    }
+
     pub fn halt_on_dialog(&self) {
         self.inner.halts_on_dialog.store(true, Ordering::Release);
     }
@@ -268,6 +298,8 @@ impl OperationManager {
             dispatched: dispatched.clone(),
         }));
         let manager = self.clone();
+        let origin = execution.origin;
+        let recorded = (action.clone(), options.clone());
         tokio::spawn(async move {
             let sensitive = action_values(&action);
             let navigation = navigates(&action);
@@ -305,6 +337,12 @@ impl OperationManager {
                 .and_then(|result| result.as_ref().err())
                 .map(|error| diagnostic(error, &sensitive, &id))
                 .map(|detail| without_frames(detail, kind, unpainted));
+            if matches!(&result, Some(Ok(receipt)) if receipt.outcome == ActionOutcome::VerifiedComplete)
+            {
+                manager
+                    .record_verified(&page, origin.as_ref(), &recorded.0, &recorded.1)
+                    .await;
+            }
             let finish = store
                 .update(id.clone(), move |record| {
                     record.state = OperationState::Finished;
@@ -514,6 +552,7 @@ fn unconfirmed(record: &mut OperationRecord, code: &str) {
 }
 
 const INTERRUPTED_INPUT_RELEASE: Duration = Duration::from_secs(5);
+const LANDED_URL_LIMIT: Duration = Duration::from_millis(500);
 const FRAME_PROBE: Duration = Duration::from_millis(1500);
 const FRAME_PROBE_SCRIPT: &str = "(()=>Promise.race([new Promise(resolve=>requestAnimationFrame(()=>resolve(true))),new Promise(resolve=>setTimeout(()=>resolve(false),500))]).then(frame=>({frame,hidden:document.visibilityState==='hidden'})))()";
 

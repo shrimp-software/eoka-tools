@@ -1,532 +1,161 @@
-use super::replay;
-use super::save::{self, SaveOptions};
-use super::trace::{Recorder, StepKind};
+use super::*;
 use crate::cli::test_support::parsed_command;
-use crate::command_request::{command_to_request, with_action_settings};
-use eoka_protocol::{ActionSettings, ErrorDetail, Request, Response};
-use serde_json::{json, Value};
+use crate::cli::{Cli, Command};
+use clap::CommandFactory;
+use eoka_protocol::operation_by_cmd;
 
-const EXPECT_SAVED: &str =
-    r##"{"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}"##;
-
-fn request(args: &[&str]) -> Request {
-    let (cli, command) = parsed_command(args);
-    with_action_settings(
-        command_to_request(&command, true),
-        ActionSettings {
-            operation_id: cli.operation_id.clone(),
-            expect: cli
-                .expect
-                .as_deref()
-                .map(|raw| serde_json::from_str(raw).unwrap()),
-            timeout_ms: cli.action_timeout_ms,
-        },
-    )
-}
-
-fn verified() -> Response {
-    Response::ok(
-        json!({"id": "11111111-1111-4111-8111-111111111111", "status": "verified_complete"}),
-    )
-}
-
-fn failed(status: &str) -> Response {
-    let mut response =
-        Response::err_detail(ErrorDetail::new("target_unavailable", "no element matched"));
-    response.data = Some(json!({"id": "11111111-1111-4111-8111-111111111111", "status": status}));
-    response
-}
-
-fn observation(id: &str, controls: Value) -> Value {
-    json!({
-        "observation_id": id,
-        "tab_id": "tab",
-        "page": {"tab_id": "tab", "url": "https://shop.test/login", "title": "Login", "ready_state": "complete",
-                 "headings": [], "messages": [], "text_excerpt": "", "truncated": false},
-        "tabs": [],
-        "controls": controls,
-        "truncated": false,
-        "next_cursor": null,
-        "total_controls": 0,
-        "warnings": []
-    })
-}
-
-fn control(target: &str, role: &str, name: &str, editable: bool) -> Value {
-    json!({"target": target, "role": role, "name": name, "disabled": false, "checked": null, "expanded": null,
-           "focused": false, "editable": editable, "readonly": false, "required": false, "invalid": false,
-           "validation_message": null})
-}
-
-fn login_view() -> Value {
-    observation(
-        "obs-1",
-        json!([
-            control("@ns:11", "textbox", "Email", true),
-            control("@ns:12", "textbox", "Password", true),
-            control("@ns:13", "button", "Sign in", false),
-            control("@ns:14", "button", "Sign in with SSO", false),
-            control("@ns:15", "button", "", false),
-            control("@ns:16", "button", "", false),
-        ]),
-    )
-}
-
-fn recorder_with_view() -> Recorder {
-    let mut recorder = Recorder::default();
-    recorder.remember(&login_view());
-    recorder
-}
-
-fn perform_action(recorder: &Recorder, index: usize) -> Value {
-    match &recorder.trace().steps[index].kind {
-        StepKind::Perform { action, .. } => action.clone(),
-        other => panic!("step {index} is {other:?}"),
-    }
-}
-
-fn options(name: &str) -> SaveOptions {
-    SaveOptions {
-        name: name.into(),
-        inline_values: false,
-        from_step: 1,
-        allow_unstable: false,
+fn script_action(args: &[&str]) -> ScriptAction {
+    match parsed_command(args).1 {
+        Command::Script { action } => action,
+        _ => panic!("{args:?} is not a script command"),
     }
 }
 
 #[test]
-fn only_verified_navigations_and_actions_are_recorded() {
-    let mut recorder = Recorder::default();
-    let open = request(&["eoka", "open", "https://shop.test/login"]);
-    assert!(recorder.note(&open, &verified()));
-    let click = request(&["eoka", "--expect", EXPECT_SAVED, "click", "css:#save"]);
-    assert!(!recorder.note(&click, &failed("not_dispatched")));
-    assert!(!recorder.note(&click, &failed("outcome_unknown")));
-    let mut unknown = verified();
-    unknown.data = Some(json!({"status": "outcome_unknown"}));
-    assert!(!recorder.note(&click, &unknown));
-    for raw in [
-        request(&["eoka", "eval", "document.title"]),
-        request(&["eoka", "mouse-move", "10", "10"]),
-        request(&["eoka", "key-down", "Shift"]),
-        request(&["eoka", "info"]),
-    ] {
-        assert!(!recorder.note(&raw, &Response::ok(json!({"status": "verified_complete"}))));
-    }
-    assert!(recorder.note(&click, &verified()));
-    let back = request(&["eoka", "back"]);
-    assert!(recorder.note(&back, &verified()));
-
-    let steps = recorder.trace().steps;
-    assert_eq!(steps.len(), 3);
-    assert_eq!(
-        steps[0].kind,
-        StepKind::Goto {
-            url: "https://shop.test/login".into()
+fn script_operations_are_spelled_the_way_the_cli_spells_them() {
+    for cmd in ["script_save", "script_run", "script_show", "script_clear"] {
+        let named = operation_by_cmd(cmd).unwrap().cli_command();
+        let mut command = Cli::command();
+        for word in named.split(' ') {
+            command = command
+                .find_subcommand(word)
+                .unwrap_or_else(|| panic!("{cmd}: hints say `eoka {named}`, which has no `{word}`"))
+                .clone();
         }
-    );
-    let StepKind::Perform { action, options } = &steps[1].kind else {
-        panic!("{:?}", steps[1]);
+    }
+}
+
+#[test]
+fn save_names_the_script_after_its_file_unless_told() {
+    let ScriptAction::Save(args) = script_action(&["eoka", "script", "save", "flows/login.yaml"])
+    else {
+        panic!("not save");
     };
-    assert_eq!(action["kind"], "click");
-    assert_eq!(
-        action["target"]["query"],
-        json!({"kind": "css", "selector": "#save"})
-    );
-    assert_eq!(options["expect"]["value"], "Saved");
-    assert!(options.get("timeout_ms").is_none());
-    assert_eq!(perform_action(&recorder, 2)["kind"], "back");
-    assert!(steps.iter().all(|step| step.unstable.is_none()));
-    assert_eq!(recorder.clear(), 3);
-    assert!(recorder.trace().steps.is_empty());
-}
-
-#[test]
-fn view_references_become_role_and_name_locators() {
-    let mut recorder = recorder_with_view();
-    let click = request(&["eoka", "--expect", EXPECT_SAVED, "click", "@ns:13"]);
-    recorder.note(&click, &verified());
-    assert_eq!(
-        perform_action(&recorder, 0)["target"],
-        json!({"query": {"kind": "role", "role": "button", "name": "Sign in", "exact": false}, "frame_id": null, "index": 0})
-    );
-    let sso = request(&["eoka", "--expect", EXPECT_SAVED, "click", "@ns:14"]);
-    recorder.note(&sso, &verified());
-    assert_eq!(perform_action(&recorder, 1)["target"]["index"], Value::Null);
-    assert_eq!(
-        perform_action(&recorder, 1)["target"]["query"]["name"],
-        "Sign in with SSO"
-    );
-
-    let step = json!({
-        "operation_id": "11111111-1111-4111-8111-111111111111",
-        "action": {"kind": "fill", "target": "@ns:11", "text": "ada@example.com"}
-    })
-    .to_string();
-    let step = request(&["eoka", "step", &step]);
-    let mut stepped = verified();
-    stepped.data = Some(
-        json!({"status": "verified_complete", "observation": observation("obs-2", json!([]))}),
-    );
-    recorder.note(&step, &stepped);
-    assert_eq!(
-        perform_action(&recorder, 2)["target"]["query"],
-        json!({"kind": "role", "role": "textbox", "name": "Email", "exact": false})
-    );
-
-    let perform = json!({
-        "operation_id": "11111111-1111-4111-8111-111111111111",
-        "action": {"kind": "click", "target": {"query": {"kind": "backend_node", "id": 12}}},
-        "options": {"expect": {"kind": "visible", "target": {"query": {"kind": "backend_node", "id": 11}}}}
-    })
-    .to_string();
-    recorder.note(&request(&["eoka", "action", &perform]), &verified());
-    let StepKind::Perform { action, options } = &recorder.trace().steps[3].kind else {
-        panic!("not a perform step");
+    let Request::ScriptSave(request) = save_request(&args) else {
+        panic!("not a save request");
     };
-    assert_eq!(action["target"]["query"]["name"], "Password");
-    assert_eq!(options["expect"]["target"]["query"]["name"], "Email");
-    assert!(recorder
-        .trace()
-        .steps
-        .iter()
-        .all(|step| step.unstable.is_none()));
+    assert_eq!(request.name.as_deref(), Some("login"));
+    assert_eq!(request.from_step, 1);
+    assert!(!request.inline_values && !request.allow_unstable);
+    let ScriptAction::Save(args) = script_action(&[
+        "eoka",
+        "script",
+        "save",
+        "x.yaml",
+        "--name",
+        "Checkout",
+        "--from-step",
+        "3",
+        "--inline-values",
+        "--allow-unstable",
+    ]) else {
+        panic!("not save");
+    };
+    let Request::ScriptSave(request) = save_request(&args) else {
+        panic!("not a save request");
+    };
+    assert_eq!(request.name.as_deref(), Some("Checkout"));
+    assert_eq!(request.from_step, 3);
+    assert!(request.inline_values && request.allow_unstable);
 }
 
 #[test]
-fn text_targets_for_fields_resolve_like_the_server_does() {
-    let mut recorder = recorder_with_view();
-    recorder.note(
-        &request(&["eoka", "fill", "email", "ada@example.com"]),
-        &verified(),
-    );
-    assert_eq!(
-        perform_action(&recorder, 0)["target"]["query"],
-        json!({"kind": "role", "role": "textbox", "name": "Email", "exact": false})
-    );
-    let mut blind = Recorder::default();
-    blind.note(
-        &request(&["eoka", "fill", "Email", "ada@example.com"]),
-        &verified(),
-    );
-    assert_eq!(
-        perform_action(&blind, 0)["target"]["query"],
-        json!({"kind": "label", "text": "Email", "exact": false})
-    );
-    blind.note(&request(&["eoka", "fill", "label:Email", "x"]), &verified());
-    blind.note(
-        &request(&["eoka", "fill", "role:textbox:Email", "x"]),
-        &verified(),
-    );
-    assert_eq!(
-        perform_action(&blind, 1)["target"]["query"]["kind"],
-        "label"
-    );
-    assert_eq!(perform_action(&blind, 2)["target"]["query"]["kind"], "role");
+fn params_are_name_value_pairs() {
+    let parsed = parse_params(&["email=a=b@c".into(), " password =pw".into()]).unwrap();
+    assert_eq!(parsed["email"], "a=b@c");
+    assert_eq!(parsed["password"], "pw");
+    assert!(parse_params(&["novalue".into()]).is_err());
+    assert!(parse_params(&["=x".into()]).is_err());
 }
 
 #[test]
-fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
-    let mut recorder = recorder_with_view();
-    recorder.note(
-        &request(&["eoka", "open", "https://shop.test/login"]),
-        &verified(),
-    );
-    recorder.note(
-        &request(&["eoka", "--expect", EXPECT_SAVED, "click", "@ns:15"]),
-        &verified(),
-    );
-    recorder.note(
-        &request(&["eoka", "--expect", EXPECT_SAVED, "click", "@gone:99"]),
-        &verified(),
-    );
-    let steps = recorder.trace().steps;
-    assert!(steps[1]
-        .unstable
-        .as_deref()
-        .unwrap()
-        .contains("no accessible name"));
-    assert!(steps[2].unstable.as_deref().unwrap().contains("@gone:99"));
-
-    let refused = save::build(&steps, &options("flow")).unwrap_err();
-    assert!(refused.contains("step 2:"), "{refused}");
-    assert!(refused.contains("step 3:"), "{refused}");
-    assert!(refused.contains("--allow-unstable"), "{refused}");
-    let saved = save::build(
-        &steps,
-        &SaveOptions {
-            allow_unstable: true,
-            ..options("flow")
-        },
+fn a_run_is_checked_before_it_reaches_a_daemon() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("login.yaml");
+    std::fs::write(
+        &path,
+        "name: login\nparams:\n  email: { required: true }\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: fill, target: { query: { kind: label, text: Email } }, value: \"${email}\" } }\n",
     )
     .unwrap();
-    assert_eq!(saved.warnings.len(), 2);
-    eoka_runner::Config::parse(&saved.yaml).unwrap();
-}
-
-fn login_trace() -> Vec<super::trace::Step> {
-    let mut recorder = recorder_with_view();
-    recorder.note(
-        &request(&["eoka", "open", "https://shop.test/login"]),
-        &verified(),
-    );
-    recorder.note(
-        &request(&["eoka", "fill", "@ns:11", "ada@example.com"]),
-        &verified(),
-    );
-    recorder.note(
-        &request(&["eoka", "fill", "@ns:12", "hunter2-secret"]),
-        &verified(),
-    );
-    let typed = json!({
-        "operation_id": "11111111-1111-4111-8111-111111111111",
-        "action": {"kind": "type", "target": "label:Email", "text": "ada@example.com"},
-        "expect": {"kind": "value", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "ada@example.com"}
-    })
-    .to_string();
-    recorder.note(&request(&["eoka", "step", &typed]), &verified());
-    recorder.note(
-        &request(&[
-            "eoka",
-            "--expect",
-            r#"{"kind":"url","value":"/account","contains":true}"#,
-            "click",
-            "@ns:13",
-        ]),
-        &verified(),
-    );
-    recorder.note(
-        &request(&["eoka", "select", "label:Plan", "pro"]),
-        &verified(),
-    );
-    recorder.trace().steps
-}
-
-#[test]
-fn typed_values_become_params_and_passwords_are_never_written() {
-    let steps = login_trace();
-    let saved = save::build(&steps, &options("login")).unwrap();
-    assert!(!saved.yaml.contains("hunter2"), "{}", saved.yaml);
-    assert!(!saved.yaml.contains("ada@example.com"), "{}", saved.yaml);
-    assert_eq!(saved.params, vec!["email", "password"]);
-    assert_eq!(saved.steps, 6);
-    assert_eq!(saved.url, "https://shop.test/login");
-    assert!(saved.yaml.contains("${email}"));
-    assert!(saved.yaml.contains("${password}"));
-    assert!(saved.yaml.contains("value: pro"), "{}", saved.yaml);
-
-    let config = eoka_runner::Config::parse_with_params(
-        &saved.yaml,
-        &eoka_runner::Params::new()
-            .set("email", "grace@example.com")
-            .set("password", "pw"),
-    )
-    .unwrap();
-    assert_eq!(config.name, "login");
-    assert_eq!(config.target.url, "https://shop.test/login");
-    assert_eq!(config.actions.len(), 5);
-    assert!(config.params["password"].required);
-    let typed = config
-        .actions
-        .iter()
-        .find_map(|action| match action {
-            eoka_runner::Action::Perform(request) if request.action.kind() == "type" => {
-                Some(request.clone())
-            }
-            _ => None,
-        })
-        .unwrap();
-    assert!(typed.operation_id.is_empty());
-    let expect = serde_json::to_value(typed.options.expect.unwrap()).unwrap();
-    assert_eq!(expect["value"], "grace@example.com");
-    assert!(eoka_runner::Config::parse(&saved.yaml).is_err());
-
-    let inline = save::build(
-        &steps,
-        &SaveOptions {
-            inline_values: true,
-            ..options("login")
-        },
-    )
-    .unwrap();
-    assert!(inline.params.is_empty());
-    assert!(inline.yaml.contains("hunter2-secret"));
-    eoka_runner::Config::parse(&inline.yaml).unwrap();
-}
-
-#[test]
-fn saving_from_a_later_step_starts_at_that_page() {
-    let steps = login_trace();
-    let saved = save::build(
-        &steps,
-        &SaveOptions {
-            from_step: 5,
-            ..options("tail")
-        },
-    )
-    .unwrap();
-    assert_eq!(saved.url, "https://shop.test/login");
-    assert_eq!(saved.steps, 3);
-    assert!(saved.params.is_empty());
-    eoka_runner::Config::parse(&saved.yaml).unwrap();
-    assert!(save::build(
-        &steps,
-        &SaveOptions {
-            from_step: 9,
-            ..options("x")
-        }
-    )
-    .is_err());
-    assert!(save::build(&[], &options("x"))
-        .unwrap_err()
-        .contains("Nothing is recorded"));
-}
-
-#[test]
-fn every_saved_script_plans_for_replay() {
-    let saved = save::build(&login_trace(), &options("login")).unwrap();
-    let missing = replay::plan(&saved.yaml, &[]).unwrap_err();
-    assert!(missing.contains("email, password"), "{missing}");
-    let plan = replay::plan(
-        &saved.yaml,
-        &["email=grace@example.com".into(), "password=pw".into()],
-    )
-    .unwrap();
-    assert_eq!(plan.steps.len(), 6);
+    let detail = run_request("work", &path, &[]).unwrap_err();
+    assert_eq!(detail.code, "script_invalid");
     assert!(
-        matches!(&plan.steps[0], replay::Planned::Goto(open) if open.url == "https://shop.test/login")
+        detail.message.contains("--param NAME=VALUE"),
+        "{}",
+        detail.message
     );
-    let replay::Planned::Perform(fill) = &plan.steps[2] else {
-        panic!("not a perform step");
-    };
-    assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
-    assert!(replay::plan(&saved.yaml, &["nope=1".into()])
-        .unwrap_err()
-        .contains("`nope`"));
+    let request = run_request("work", &path, &["email=ada@example.com".into()]).unwrap();
+    assert_eq!(request.params["email"], "ada@example.com");
+    assert!(request.yaml.contains("${email}"));
+    let unreadable = run_request("work", &directory.path().join("none.yaml"), &[]).unwrap_err();
+    assert_eq!(unreadable.code, "script_invalid");
 }
 
 #[test]
-fn replay_refuses_runner_only_steps_before_any_input() {
-    for (yaml, expected) in [
-        (
-            "name: t\ntarget: { url: https://a.test }\nactions:\n  - wait: { ms: 5 }\n",
-            "eoka-runner",
-        ),
-        (
-            "name: t\ntarget: { url: https://a.test }\nactions:\n  - reload\n",
-            "eoka-runner",
-        ),
-        (
-            "name: t\ntarget: { url: https://a.test }\nsuccess: { any: [ { url_contains: x } ] }\n",
-            "eoka-runner",
-        ),
-        (
-            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: nope } }\n",
-            "actions[0].perform",
-        ),
-    ] {
-        let error = replay::plan(yaml, &[]).unwrap_err();
-        assert!(error.contains(expected), "{yaml}: {error}");
-    }
-}
-
-#[tokio::test]
-async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue() {
-    let saved = save::build(&login_trace(), &options("login")).unwrap();
-    let plan = replay::plan(&saved.yaml, &["email=a@b.c".into(), "password=pw".into()]).unwrap();
-    let sent = std::sync::Mutex::new(Vec::new());
-    let report = replay::replay(&plan, "login.yaml", "work", |request| {
-        sent.lock().unwrap().push(request.clone());
-        let count = sent.lock().unwrap().len();
-        async move {
-            match (&request, count) {
-                (Request::AgentObserve(_), _) => Response::ok(login_view()),
-                (_, 1..=4) => verified(),
-                _ => failed("not_dispatched"),
-            }
-        }
-    })
-    .await;
-    assert!(!report.ok);
-    assert_eq!(report.exit_code, 1);
-    let data = &report.data;
-    assert_eq!(data["completed"], 4);
-    assert_eq!(data["total"], 6);
-    assert_eq!(data["failed_step"]["index"], 5);
-    assert_eq!(data["failed_step"]["action"], "click");
-    assert_eq!(
-        data["failed_step"]["locator"],
-        "role:button:Sign in [match 1]"
+fn a_failed_run_names_the_file_to_save_and_prints_where_to_continue() {
+    let mut response = Response::err_detail(
+        ErrorDetail::new("script_step_failed", "Step 2 of 2 (click) failed: gone")
+            .hint("Step 1 replayed. Continue from step 2 by hand; when the task is done, `eoka --session work script save FILE` records the replayed and new steps together."),
     );
-    assert_eq!(data["failed_step"]["status"], "not_dispatched");
-    assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
-    assert_eq!(
-        data["remaining"],
-        json!([{"index": 6, "action": "select_option", "locator": "label:Plan"}])
-    );
-    assert_eq!(data["observation"]["controls"][0]["name"], "Email");
+    response.data = Some(json!({
+        "status": "not_dispatched",
+        "name": "login",
+        "total": 2,
+        "completed": 1,
+        "steps": [],
+        "failed_step": {"index": 2, "action": "click", "locator": "role:button:Sign up",
+                        "operation_id": "op", "status": "not_dispatched",
+                        "error": {"code": "action_timeout", "message": "target not found"}, "result": null},
+        "remaining": [],
+        "observation_error": "tab closed",
+        "next": "Step 1 replayed. Continue from step 2 by hand; when the task is done, `eoka --session work script save FILE` records the replayed and new steps together."
+    }));
+    let response = located(response, "/tmp/login.yaml");
+    assert_eq!(response.exit_code(), 1);
+    let data = response.data.as_ref().unwrap();
+    assert_eq!(data["script"], "/tmp/login.yaml");
     assert!(data["next"]
         .as_str()
         .unwrap()
-        .contains("script save login.yaml"));
-    assert_eq!(report.error.unwrap().code, "script_step_failed");
-    let sent = sent.into_inner().unwrap();
-    assert_eq!(sent.len(), 6);
-    let ids: std::collections::BTreeSet<String> = sent
-        .iter()
-        .filter_map(|request| match request {
-            Request::ActionPerform(perform) => Some(perform.operation_id.clone()),
-            Request::Open(open) => open.operation.operation_id.clone(),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(ids.len(), 5);
-    assert!(matches!(sent[5], Request::AgentObserve(_)));
-
-    let unknown = replay::replay(&plan, "login.yaml", "work", |request| async move {
-        match request {
-            Request::AgentObserve(_) => Response::err("tab closed"),
-            _ => failed("outcome_unknown"),
-        }
-    })
-    .await;
-    assert_eq!(unknown.exit_code, 4);
-    assert_eq!(unknown.data["completed"], 0);
-    assert_eq!(unknown.data["observation_error"], "tab closed");
-
-    let done = replay::replay(&plan, "login.yaml", "work", |_| async { verified() }).await;
-    assert!(done.ok);
-    assert_eq!(done.data["completed"], 6);
-}
-
-#[test]
-fn a_relative_open_is_saved_as_the_url_it_reached() {
-    let mut recorder = Recorder::default();
-    recorder.note(&request(&["eoka", "open", "/login"]), &verified());
-    recorder.landed("https://shop.test/login".into());
-    recorder.note(&request(&["eoka", "fill", "css:#q", "x"]), &verified());
-    recorder.landed("https://shop.test/login".into());
-    let steps = recorder.trace().steps;
-    assert_eq!(
-        steps[0].kind,
-        StepKind::Goto {
-            url: "https://shop.test/login".into()
-        }
+        .contains("script save /tmp/login.yaml"));
+    assert!(response
+        .error_detail
+        .unwrap()
+        .hint
+        .unwrap()
+        .contains("script save /tmp/login.yaml"));
+    let text = failure_text(data);
+    assert!(
+        text.starts_with("Step 2 of 2 failed: click role:button:Sign up\n"),
+        "{text}"
     );
-    assert_eq!(
-        steps[1].page_url.as_deref(),
-        Some("https://shop.test/login")
+    assert!(
+        text.contains("Error [action_timeout]: target not found"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Page observation failed: tab closed"),
+        "{text}"
     );
 }
 
 #[test]
-fn the_trace_is_bounded() {
-    let mut recorder = Recorder::default();
-    let open = request(&["eoka", "open", "https://a.test/"]);
-    for _ in 0..super::trace::MAX_STEPS + 3 {
-        recorder.note(&open, &verified());
-    }
-    let trace = recorder.trace();
-    assert_eq!(trace.steps.len(), super::trace::MAX_STEPS);
-    assert_eq!(trace.dropped, 3);
+fn the_trace_prints_one_line_per_step() {
+    let trace: ScriptTrace = serde_json::from_value(json!({
+        "steps": [
+            {"index": 1, "command": "open", "step": "goto", "url": "https://a.test/"},
+            {"index": 2, "command": "fill", "step": "perform",
+             "action": {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "<3 characters>"},
+             "options": {}, "unstable": "frame id"}
+        ],
+        "dropped": 2
+    }))
+    .unwrap();
+    let text = trace_text(&trace);
+    assert!(text.contains("2 older steps were dropped"), "{text}");
+    assert!(text.contains("  1. goto https://a.test/  [open]"), "{text}");
+    assert!(
+        text.contains("  2. fill label:Email  [fill]\n     unstable: frame id"),
+        "{text}"
+    );
 }

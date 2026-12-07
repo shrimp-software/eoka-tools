@@ -82,6 +82,10 @@ impl EokaClient {
         fn perform(request: eoka_protocol::ActionPerformArgs) => ActionPerform;
         fn agent_observe(args: eoka_protocol::AgentObserveArgs) => AgentObserve;
         fn agent_step(args: eoka_protocol::AgentStepArgs) => AgentStep;
+        fn script_save(args: eoka_protocol::ScriptSaveArgs) => ScriptSave;
+        fn script_run(args: eoka_protocol::ScriptRunArgs) => ScriptRun;
+        fn script_show() => ScriptShow;
+        fn script_clear() => ScriptClear;
         fn open(args: OpenArgs) => Open;
         fn back(args: eoka_protocol::ActionSettings) => Back;
         fn forward(args: eoka_protocol::ActionSettings) => Forward;
@@ -306,6 +310,9 @@ fn reply_budget(request: &Request, command_limit_ms: Option<u64>) -> Duration {
         Request::CaptchaDatadome(_) => number(&args["timeout_ms"])
             .map(|limit| limit.saturating_mul(number(&args["max_attempts"]).unwrap_or(1).max(1))),
         Request::CaptchaTurnstile(_) => number(&args["timeout_ms"]),
+        Request::ScriptRun(_) => number(&args["timeout_ms"])
+            .unwrap_or(300_000)
+            .checked_add(LAUNCH_MARGIN_MS),
         Request::Open(_) => Some(
             number(&args["timeout_ms"])
                 .unwrap_or(30_000)

@@ -13,7 +13,7 @@ use crate::snapshot::SnapshotRef;
 use crate::target::LivePattern;
 use crate::{
     operations::{Execution, OperationManager},
-    page_context, snapshot,
+    page_context, script, snapshot,
 };
 
 pub type SharedAgentSession = std::sync::Arc<tokio::sync::Mutex<AgentSession>>;
@@ -27,6 +27,7 @@ struct View {
     document: String,
     namespace: String,
     targets: HashMap<String, i64>,
+    controls: Vec<script::Control>,
     observation: AgentObservation,
     role: Option<String>,
     name: Option<String>,
@@ -59,6 +60,25 @@ async fn document_identity(page: &Page) -> Result<String> {
         .as_str()
         .ok_or_else(|| anyhow!("Document identity unavailable"))?;
     Ok(format!("{id}:{loader}"))
+}
+
+fn controls(refs: &[SnapshotRef]) -> Vec<script::Control> {
+    refs.iter()
+        .filter(|node| control_role(&node.role))
+        .map(|node| script::Control {
+            backend: node.backend_node_id,
+            role: node.role.clone(),
+            name: node.name.clone(),
+        })
+        .collect()
+}
+
+fn backend_node(id: i64) -> LocatorSpec {
+    LocatorSpec {
+        query: LocatorQuery::BackendNode { id },
+        frame_id: None,
+        index: None,
+    }
 }
 
 fn named_field(refs: &[SnapshotRef], command: &str, text: &str) -> Result<Option<i64>> {
@@ -213,6 +233,7 @@ impl AgentSession {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let mut targets = HashMap::new();
         let mut controls = Vec::new();
+        let every_control = self::controls(&snapshot.refs);
         for node in snapshot
             .refs
             .into_iter()
@@ -288,6 +309,7 @@ impl AgentSession {
                 document,
                 namespace,
                 targets,
+                controls: every_control,
                 observation,
                 role: args.role.clone(),
                 name: args.name.clone(),
@@ -306,11 +328,15 @@ impl AgentSession {
         if command == "action_perform" {
             let request: eoka_protocol::ActionPerformArgs = serde_json::from_value(arguments)?;
             return operations
-                .submit(
+                .submit_with(
                     page.clone(),
                     request.operation_id,
                     request.action,
                     request.options,
+                    Execution {
+                        origin: Some(script::Origin::new("action")),
+                        ..Default::default()
+                    },
                 )
                 .await;
         }
@@ -341,9 +367,13 @@ impl AgentSession {
         {
             return Ok(record);
         }
-        let target = match arguments["target"].as_str() {
-            Some(target) => Some(self.resolve_command_target(page, command, target).await?),
-            None => None,
+        let (target, replayable) = match arguments["target"].as_str() {
+            Some(target) => {
+                let (locator, replayable) =
+                    self.resolve_command_target(page, command, target).await?;
+                (Some(locator), Some(replayable))
+            }
+            None => (None, None),
         };
         let action = crate::operations::commands::action(command, &arguments, target)?;
         operations
@@ -355,6 +385,7 @@ impl AgentSession {
                 Execution {
                     canonical: Some(canonical),
                     exploratory: arguments["exploratory"].as_bool().unwrap_or(false),
+                    origin: Some(script::Origin::new(command).with_target(replayable)),
                 },
             )
             .await
@@ -365,21 +396,30 @@ impl AgentSession {
         page: &Page,
         command: &str,
         target: &str,
-    ) -> Result<LocatorSpec> {
+    ) -> Result<(LocatorSpec, script::Replayable)> {
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
                 if let Ok(snapshot) = snapshot::snapshot(page, false).await {
                     if let Some(id) = named_field(&snapshot.refs, command, &text)? {
-                        return Ok(LocatorSpec {
-                            query: LocatorQuery::BackendNode { id },
-                            frame_id: None,
-                            index: None,
-                        });
+                        let replayable = script::replayable(&controls(&snapshot.refs), id, target);
+                        return Ok((backend_node(id), replayable));
                     }
                 }
             }
         }
-        self.resolve_target(page, target).await
+        match crate::Target::parse(target) {
+            crate::Target::Ref(label) => {
+                let (id, view) = self.reference(page, &label).await?;
+                Ok((
+                    backend_node(id),
+                    script::replayable(&view.controls, id, &label),
+                ))
+            }
+            _ => {
+                let locator = self.resolve_target(page, target).await?;
+                Ok((locator.clone(), script::Replayable::live(locator)))
+            }
+        }
     }
 
     pub async fn resolve_target(&self, page: &Page, target: &str) -> Result<LocatorSpec> {
@@ -393,6 +433,11 @@ impl AgentSession {
     }
 
     pub async fn resolve_reference(&self, page: &Page, target: &str) -> Result<LocatorSpec> {
+        let (id, _) = self.reference(page, target).await?;
+        Ok(backend_node(id))
+    }
+
+    async fn reference(&self, page: &Page, target: &str) -> Result<(i64, &View)> {
         let view = self
             .views
             .get(page.target_id())
@@ -406,14 +451,14 @@ impl AgentSession {
         if view.document != document_identity(page).await? {
             bail!("stale_reference: document navigated; call view again");
         }
-        Ok(LocatorSpec {
-            query: LocatorQuery::BackendNode { id },
-            frame_id: None,
-            index: None,
-        })
+        Ok((id, view))
     }
 
-    async fn action(&self, page: &Page, action: &AgentAction) -> Result<Action> {
+    async fn action(
+        &self,
+        page: &Page,
+        action: &AgentAction,
+    ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
             AgentAction::Click { target }
             | AgentAction::Fill { target, .. }
@@ -429,17 +474,20 @@ impl AgentSession {
             AgentAction::Select { .. } => "select",
             _ => "click",
         };
-        let locator = if let Some(target) = target {
-            Some(self.resolve_command_target(page, command, target).await?)
-        } else {
-            None
+        let (locator, replayable) = match target {
+            Some(target) => {
+                let (locator, replayable) =
+                    self.resolve_command_target(page, command, target).await?;
+                (Some(locator), Some(replayable))
+            }
+            None => (None, None),
         };
         let locator = || {
             locator
                 .clone()
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
-        Ok(match action {
+        let action = match action {
             AgentAction::Click { .. } => Action::Click {
                 target: locator()?,
                 human: false,
@@ -476,7 +524,8 @@ impl AgentSession {
             },
             AgentAction::Back => Action::Back,
             AgentAction::Forward => Action::Forward,
-        })
+        };
+        Ok((action, replayable))
     }
 
     pub async fn step(
@@ -545,7 +594,7 @@ impl AgentSession {
                 if let Some(record) = store.lookup(id.clone(), canonical.clone()).await? {
                     record
                 } else {
-                    let action = self
+                    let (action, replayable) = self
                         .action(page, &args.action)
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
@@ -563,6 +612,7 @@ impl AgentSession {
                             Execution {
                                 canonical: Some(canonical),
                                 exploratory: matches!(args.mode, AgentMode::Explore),
+                                origin: Some(script::Origin::new("step").with_target(replayable)),
                             },
                         )
                         .await?

@@ -122,7 +122,11 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     assert!(data["failed_step"]["error"]["code"].is_string(), "{report}");
     assert_eq!(data["remaining"], json!([]));
     assert!(target(&data["observation"], "Sign in").starts_with('@'));
-    assert!(data["next"].as_str().unwrap().contains("script save"));
+    assert!(data["next"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("script save {broken_arg}")));
+    assert_eq!(data["status"], "not_dispatched", "{report}");
 
     let partial = session.run(&["script", "show"]);
     assert_eq!(partial["steps"].as_array().unwrap().len(), 3);

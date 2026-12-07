@@ -66,6 +66,9 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
   "operations.wait": {
     "timeout_ms": 30000
   },
+  "script.run": {
+    "timeout_ms": 300000
+  },
   "scroll": {
     "timeout_ms": 0
   },

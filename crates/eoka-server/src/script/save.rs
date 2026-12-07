@@ -1,24 +1,12 @@
 use serde_json::{json, Value};
 use serde_yaml::{Mapping, Value as Yaml};
 
+use eoka_protocol::{ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
+
 use super::locator;
-use super::trace::{Step, StepKind};
+use crate::engine::blockers::Remedies;
 
-pub struct SaveOptions {
-    pub name: String,
-    pub inline_values: bool,
-    pub from_step: usize,
-    pub allow_unstable: bool,
-}
-
-#[derive(Debug)]
-pub struct Saved {
-    pub yaml: String,
-    pub steps: usize,
-    pub url: String,
-    pub params: Vec<String>,
-    pub warnings: Vec<String>,
-}
+pub const DEFAULT_NAME: &str = "Recorded flow";
 
 struct Param {
     name: String,
@@ -127,16 +115,8 @@ fn yaml(value: &Value) -> Yaml {
     }
 }
 
-fn typed_value(action: &Value) -> Option<&'static str> {
-    match action["kind"].as_str()? {
-        "fill" => Some("value"),
-        "type" => Some("text"),
-        _ => None,
-    }
-}
-
 fn perform(mut action: Value, mut options: Value, params: &mut Params, inline: bool) -> Value {
-    if let Some(key) = typed_value(&action).filter(|_| !inline) {
+    if let Some(key) = super::trace::typed_key(&action).filter(|_| !inline) {
         if let Some(literal) = action[key].as_str().map(str::to_owned) {
             let target = action.get("target").cloned().unwrap_or_default();
             let name = params.bind(
@@ -144,11 +124,12 @@ fn perform(mut action: Value, mut options: Value, params: &mut Params, inline: b
                 &literal,
                 format!("Text entered into {}", locator::describe_value(&target)),
             );
-            let placeholder = format!("${{{name}}}");
-            action[key] = Value::String(placeholder.clone());
-            if !literal.is_empty() {
-                replace_exact(&mut options, &literal, &placeholder);
-            }
+            action[key] = Value::String(format!("${{{name}}}"));
+        }
+    }
+    if !inline {
+        for param in params.0.iter().filter(|param| !param.value.is_empty()) {
+            replace_exact(&mut options, &param.value, &format!("${{{}}}", param.name));
         }
     }
     tidy(&mut action);
@@ -163,7 +144,7 @@ fn perform(mut action: Value, mut options: Value, params: &mut Params, inline: b
     json!({ "perform": perform })
 }
 
-pub fn unstable_steps(steps: &[Step], from_step: usize) -> Vec<String> {
+pub fn unstable_steps(steps: &[ScriptStep], from_step: usize) -> Vec<String> {
     steps
         .iter()
         .enumerate()
@@ -176,17 +157,27 @@ pub fn unstable_steps(steps: &[Step], from_step: usize) -> Vec<String> {
         .collect()
 }
 
-pub fn build(steps: &[Step], options: &SaveOptions) -> Result<Saved, String> {
+pub fn build(
+    steps: &[ScriptStep],
+    options: &ScriptSaveArgs,
+    remedies: Remedies,
+) -> Result<ScriptSaveResult, String> {
+    let name = options
+        .name
+        .clone()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_NAME.to_owned());
     if options.from_step == 0 {
-        return Err("--from-step counts from 1".into());
+        return Err(format!("{} counts from 1", remedies.option("from_step")));
     }
     let selected = steps.get(options.from_step - 1..).unwrap_or_default();
     let Some(first) = selected.first() else {
         return Err(if steps.is_empty() {
-            "Nothing is recorded in this session yet. Only verified `open` navigations and verified actions are recorded.".into()
+            "Nothing is recorded in this session yet. Every verified navigation and verified action is recorded.".into()
         } else {
             format!(
-                "--from-step {} is past the last recorded step ({})",
+                "{} {} is past the last recorded step ({})",
+                remedies.option("from_step"),
                 options.from_step,
                 steps.len()
             )
@@ -195,16 +186,18 @@ pub fn build(steps: &[Step], options: &SaveOptions) -> Result<Saved, String> {
     let unstable = unstable_steps(steps, options.from_step);
     if !unstable.is_empty() && !options.allow_unstable {
         return Err(format!(
-            "These steps have no replayable locator:\n  {}\nAct on them again with a live target (label:, role:<role>:<name>, placeholder:, css:) or `view` first and use its targets, then save again. --allow-unstable saves them anyway.",
-            unstable.join("\n  ")
+            "These steps have no replayable locator:\n  {}\nAct on them again with a live target (label:, role:<role>:<name>, placeholder:, css:) or {} first and use its targets, then save again. {} saves them anyway.",
+            unstable.join("\n  "),
+            remedies.view(),
+            remedies.option("allow_unstable"),
         ));
     }
     let (url, rest) = match &first.kind {
-        StepKind::Goto { url } => (url.clone(), &selected[1..]),
-        StepKind::Perform { .. } => (
+        ScriptStepKind::Goto { url } => (url.clone(), &selected[1..]),
+        ScriptStepKind::Perform { .. } => (
             first.page_url.clone().ok_or_else(|| {
                 format!(
-                    "The page URL before step {} is unknown, so the script has no starting URL; save from an `open` step",
+                    "The page URL before step {} is unknown, so the script has no starting URL; save from a navigation step",
                     options.from_step
                 )
             })?,
@@ -215,8 +208,8 @@ pub fn build(steps: &[Step], options: &SaveOptions) -> Result<Saved, String> {
     let actions: Vec<Value> = rest
         .iter()
         .map(|step| match &step.kind {
-            StepKind::Goto { url } => json!({ "goto": { "url": url } }),
-            StepKind::Perform {
+            ScriptStepKind::Goto { url } => json!({ "goto": { "url": url } }),
+            ScriptStepKind::Perform {
                 action,
                 options: step_options,
             } => perform(
@@ -228,7 +221,7 @@ pub fn build(steps: &[Step], options: &SaveOptions) -> Result<Saved, String> {
         })
         .collect();
     let mut document = Mapping::new();
-    document.insert("name".into(), options.name.clone().into());
+    document.insert("name".into(), name.clone().into());
     if !params.0.is_empty() {
         let mut declared = Mapping::new();
         for param in &params.0 {
@@ -246,12 +239,13 @@ pub fn build(steps: &[Step], options: &SaveOptions) -> Result<Saved, String> {
     let body =
         serde_yaml::to_string(&Yaml::Mapping(document)).map_err(|error| error.to_string())?;
     let yaml = format!(
-        "# Recorded by `eoka script save`. Replay it in a session with `eoka script run FILE`,\n# or run it with eoka-runner.\n{body}"
+        "# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.\n{body}"
     );
-    Ok(Saved {
+    Ok(ScriptSaveResult {
         yaml,
-        steps: rest.len() + 1,
+        name,
         url,
+        steps: rest.len() + 1,
         params: params.0.into_iter().map(|param| param.name).collect(),
         warnings: unstable,
     })

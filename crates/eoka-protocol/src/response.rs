@@ -92,6 +92,12 @@ impl Response {
         )
     }
 
+    pub fn script_result(result: crate::ScriptRunResult, detail: Option<ErrorDetail>) -> Self {
+        let status = result.status;
+        let data = serde_json::to_value(result).expect("script result is JSON serializable");
+        Self::completion(status, data, detail)
+    }
+
     fn completion(
         status: crate::OperationStatus,
         data: serde_json::Value,

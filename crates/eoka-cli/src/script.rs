@@ -1,117 +1,77 @@
-mod locator;
-mod replay;
-mod save;
 #[cfg(test)]
 mod tests;
-pub mod trace;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
-use std::time::Duration;
 
-use eoka_protocol::{wire, ErrorDetail, LaunchSpec, Response, ResponseMeta};
+use eoka_protocol::{
+    ErrorDetail, LaunchSpec, Request, Response, ResponseMeta, ScriptRunArgs, ScriptSaveArgs,
+    ScriptSaveResult, ScriptStepKind, ScriptTrace, SCRIPT_MAX_STEPS,
+};
+use eoka_server::engine::blockers::{Remedies, Surface};
 use serde_json::{json, Value};
 
 use crate::cli::ScriptAction;
-use trace::{Recorder, StepKind, Trace};
-
-pub const METHOD: &str = "cli.script";
-
-pub fn answer(recorder: &mut Recorder, params: &Value) -> Response {
-    match params["op"].as_str() {
-        Some("trace") => Response::ok(serde_json::to_value(recorder.trace()).unwrap_or_default()),
-        Some("clear") => Response::ok(json!({ "cleared": recorder.clear() })),
-        _ => Response::err("Unknown script operation"),
-    }
-}
 
 fn failure(code: &str, message: impl Into<String>) -> Response {
     Response::err_detail(ErrorDetail::new(code, message).retryable(false))
 }
 
-async fn daemon(session: &str, op: &str) -> Result<Value, Response> {
-    let path = eoka_sdk::session::socket_path(session);
-    let stream = tokio::net::UnixStream::connect(&path).await.map_err(|_| {
-        failure(
+async fn existing(session: &str, request: Request, spec: LaunchSpec) -> Result<Value, Response> {
+    if !eoka_sdk::is_daemon_running(session) {
+        return Err(failure(
             "no_session",
             format!("No eoka daemon is running for session `{session}`, so nothing is recorded. Steps are recorded while a session runs."),
-        )
-    })?;
-    let (reader, mut writer) = stream.into_split();
-    let mut reader = tokio::io::BufReader::new(reader);
-    let frame = json!({"id": 2, "method": METHOD, "params": {"op": op}});
-    let response = tokio::time::timeout(
-        Duration::from_secs(5),
-        wire::call(&mut reader, &mut writer, Some(&frame)),
-    )
-    .await
-    .map_err(|_| {
-        failure(
-            "daemon_unresponsive",
-            "The daemon did not answer within 5 s",
-        )
-    })?
-    .map_err(|error| failure("transport_error", error.to_string()))?;
-    if !response.ok {
-        let mut response = response;
-        if let Some(detail) = response.error_detail.as_mut() {
-            if detail.code == "unknown_method" || detail.message.contains(METHOD) {
-                detail.hint = Some(format!("This session's daemon predates `eoka script`; it records nothing. `eoka --session {session} kill` restarts it (closing its browser)."));
-            }
-        }
-        return Err(response);
+        ));
     }
-    Ok(response.data.unwrap_or_default())
+    let response = eoka_sdk::send_command(session, request, spec)
+        .await
+        .unwrap_or_else(|error| failure("transport_error", error.to_string()));
+    match response.ok {
+        true => Ok(response.data.unwrap_or_default()),
+        false => Err(response),
+    }
 }
 
-fn redacted(trace: &Trace) -> Value {
-    let steps: Vec<Value> = trace
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(index, step)| {
-            let mut value = serde_json::to_value(step).unwrap_or_default();
-            value["index"] = json!(index + 1);
-            for key in ["value", "text"] {
-                if let Some(text) = value["action"][key].as_str() {
-                    if matches!(value["action"]["kind"].as_str(), Some("fill" | "type")) {
-                        value["action"][key] =
-                            json!(format!("<{} characters>", text.chars().count()));
-                    }
-                }
-            }
-            value
+pub fn parse_params(raw: &[String]) -> Result<BTreeMap<String, String>, String> {
+    raw.iter()
+        .map(|pair| {
+            pair.split_once('=')
+                .map(|(key, value)| (key.trim().to_owned(), value.to_owned()))
+                .filter(|(key, _)| !key.is_empty())
+                .ok_or_else(|| format!("--param `{pair}` is not NAME=VALUE"))
         })
-        .collect();
-    json!({ "steps": steps, "dropped": trace.dropped })
+        .collect()
 }
 
-fn trace_text(trace: &Trace) -> String {
+fn trace_text(trace: &ScriptTrace) -> String {
     let mut text = String::new();
     if trace.steps.is_empty() {
-        text.push_str("Nothing recorded yet. Verified `open` navigations and verified actions are recorded.\n");
+        text.push_str(
+            "Nothing recorded yet. Every verified navigation and verified action is recorded.\n",
+        );
     }
     if trace.dropped > 0 {
         let _ = writeln!(
             text,
-            "{} older steps were dropped; at most {} are kept.",
+            "{} older steps were dropped; at most {SCRIPT_MAX_STEPS} are kept.",
             trace.dropped,
-            trace::MAX_STEPS
         );
     }
-    for (index, step) in trace.steps.iter().enumerate() {
-        let line = match &step.kind {
-            StepKind::Goto { url } => format!("goto {url}"),
-            StepKind::Perform { action, .. } => {
-                let (kind, detail) = locator::summary(action);
+    for entry in &trace.steps {
+        let line = match &entry.step.kind {
+            ScriptStepKind::Goto { url } => format!("goto {url}"),
+            ScriptStepKind::Perform { action, .. } => {
+                let (kind, detail) = eoka_server::script::summary(action);
                 match detail {
                     Some(detail) => format!("{kind} {detail}"),
                     None => kind,
                 }
             }
         };
-        let _ = write!(text, "{:>3}. {line}  [{}]", index + 1, step.command);
-        if let Some(reason) = &step.unstable {
+        let _ = write!(text, "{:>3}. {line}  [{}]", entry.index, entry.step.command);
+        if let Some(reason) = &entry.step.unstable {
             let _ = write!(text, "\n     unstable: {reason}");
         }
         text.push('\n');
@@ -240,26 +200,40 @@ fn default_name(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .filter(|stem| !stem.is_empty())
-        .unwrap_or_else(|| "Recorded flow".into())
+        .unwrap_or_else(|| eoka_server::script::DEFAULT_NAME.into())
 }
 
-async fn save(session: &str, args: &crate::cli::ScriptSave) -> (Response, Option<String>) {
-    let trace: Trace = match daemon(session, "trace").await {
-        Ok(data) => serde_json::from_value(data).unwrap_or_default(),
-        Err(response) => return (response, None),
-    };
-    let options = save::SaveOptions {
-        name: args
-            .name
-            .clone()
-            .unwrap_or_else(|| default_name(&args.path)),
-        inline_values: args.inline_values,
+fn absolute(path: &Path) -> String {
+    std::path::absolute(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn save_request(args: &crate::cli::ScriptSave) -> Request {
+    Request::ScriptSave(ScriptSaveArgs {
+        name: Some(
+            args.name
+                .clone()
+                .unwrap_or_else(|| default_name(&args.path)),
+        ),
         from_step: args.from_step,
+        inline_values: args.inline_values,
         allow_unstable: args.allow_unstable,
-    };
-    let saved = match save::build(&trace.steps, &options) {
-        Ok(saved) => saved,
-        Err(message) => return (failure("script_not_saved", message), None),
+    })
+}
+
+async fn save(
+    session: &str,
+    spec: LaunchSpec,
+    args: &crate::cli::ScriptSave,
+) -> (Response, Option<String>) {
+    let saved: ScriptSaveResult = match existing(session, save_request(args), spec).await {
+        Ok(data) => match serde_json::from_value(data) {
+            Ok(saved) => saved,
+            Err(error) => return (failure("script_not_saved", error.to_string()), None),
+        },
+        Err(response) => return (response, None),
     };
     if let Err(error) = write_script(&args.path, &saved.yaml, args.inline_values) {
         return (
@@ -270,10 +244,7 @@ async fn save(session: &str, args: &crate::cli::ScriptSave) -> (Response, Option
             None,
         );
     }
-    let path = std::path::absolute(&args.path)
-        .unwrap_or_else(|_| args.path.clone())
-        .to_string_lossy()
-        .into_owned();
+    let path = absolute(&args.path);
     let params: String = saved
         .params
         .iter()
@@ -294,7 +265,7 @@ async fn save(session: &str, args: &crate::cli::ScriptSave) -> (Response, Option
     (
         Response::ok(json!({
             "path": path,
-            "name": options.name,
+            "name": saved.name,
             "url": saved.url,
             "steps": saved.steps,
             "params": saved.params,
@@ -305,59 +276,74 @@ async fn save(session: &str, args: &crate::cli::ScriptSave) -> (Response, Option
     )
 }
 
+fn invalid(message: impl Into<String>) -> ErrorDetail {
+    ErrorDetail::new("script_invalid", message).retryable(false)
+}
+
+pub fn run_request(
+    session: &str,
+    path: &Path,
+    params: &[String],
+) -> Result<ScriptRunArgs, ErrorDetail> {
+    let yaml = std::fs::read_to_string(path)
+        .map_err(|error| invalid(format!("Could not read {}: {error}", path.display())))?;
+    let params = parse_params(params).map_err(invalid)?;
+    let remedies = Remedies::for_surface(Surface::Cli, Some(session));
+    eoka_server::script::plan(&yaml, &params, remedies).map_err(invalid)?;
+    Ok(ScriptRunArgs {
+        yaml,
+        params,
+        timeout_ms: 300_000,
+    })
+}
+
+pub fn located(mut response: Response, script: &str) -> Response {
+    let Some(data) = response.data.as_mut().filter(|data| data.is_object()) else {
+        return response;
+    };
+    data["script"] = json!(script);
+    let with_file = |text: &str| text.replace("script save FILE", &format!("script save {script}"));
+    if let Some(next) = data["next"].as_str().map(with_file) {
+        data["next"] = json!(next);
+    }
+    if let Some(hint) = response
+        .error_detail
+        .as_mut()
+        .and_then(|detail| detail.hint.as_mut())
+    {
+        *hint = with_file(hint);
+    }
+    response
+}
+
 async fn run_script(
     session: &str,
     spec: LaunchSpec,
     path: &Path,
     params: &[String],
 ) -> (Response, i32, Option<String>) {
-    let yaml = match std::fs::read_to_string(path) {
-        Ok(yaml) => yaml,
-        Err(error) => {
-            return (
-                failure(
-                    "script_invalid",
-                    format!("Could not read {}: {error}", path.display()),
-                ),
-                1,
-                None,
-            )
-        }
+    let request = match run_request(session, path, params) {
+        Ok(request) => request,
+        Err(detail) => return (Response::err_detail(detail), 1, None),
     };
-    let plan = match replay::plan(&yaml, params) {
-        Ok(plan) => plan,
-        Err(message) => return (failure("script_invalid", message), 1, None),
-    };
-    if eoka_sdk::is_daemon_running(session) {
-        if let Err(response) = daemon(session, "clear").await {
-            return (response, 1, None);
-        }
-    }
     let script = path.display().to_string();
-    let report = replay::replay(&plan, &script, session, |request| {
-        let spec = spec.clone();
-        async move {
-            eoka_sdk::send_command(session, request, spec)
-                .await
-                .unwrap_or_else(|error| Response::err(error.to_string()))
-        }
-    })
-    .await;
-    if report.ok {
+    let response = eoka_sdk::send_command(session, Request::ScriptRun(request), spec)
+        .await
+        .unwrap_or_else(|error| failure("transport_error", error.to_string()));
+    let response = located(response, &script);
+    let code = response.exit_code();
+    let data = response.data.clone().unwrap_or_default();
+    if response.ok {
         let text = format!(
             "Replayed {} steps of {} ({}).\n",
-            report.data["completed"], script, plan.name
+            data["completed"],
+            script,
+            data["name"].as_str().unwrap_or_default()
         );
-        return (Response::ok(report.data), 0, Some(text));
+        return (response, 0, Some(text));
     }
-    let text = failure_text(&report.data);
-    let mut response = Response::err_detail(
-        report
-            .error
-            .unwrap_or_else(|| ErrorDetail::new("script_step_failed", "A step was not verified")),
-    );
-    response.data = Some(report.data);
-    (response, report.exit_code, Some(text))
+    let text = data["failed_step"].is_object().then(|| failure_text(&data));
+    (response, code.max(1), text)
 }
 
 pub async fn run(
@@ -368,14 +354,14 @@ pub async fn run(
     meta: ResponseMeta,
 ) -> i32 {
     let (response, code, text) = match action {
-        ScriptAction::Show => match daemon(session, "trace").await {
+        ScriptAction::Show => match existing(session, Request::ScriptShow, spec).await {
             Ok(data) => {
-                let trace: Trace = serde_json::from_value(data).unwrap_or_default();
-                (Response::ok(redacted(&trace)), 0, Some(trace_text(&trace)))
+                let trace: ScriptTrace = serde_json::from_value(data.clone()).unwrap_or_default();
+                (Response::ok(data), 0, Some(trace_text(&trace)))
             }
             Err(response) => (response, 1, None),
         },
-        ScriptAction::Clear => match daemon(session, "clear").await {
+        ScriptAction::Clear => match existing(session, Request::ScriptClear, spec).await {
             Ok(data) => {
                 let text = format!("Cleared {} recorded steps.\n", data["cleared"]);
                 (Response::ok(data), 0, Some(text))
@@ -383,7 +369,7 @@ pub async fn run(
             Err(response) => (response, 1, None),
         },
         ScriptAction::Save(args) => {
-            let (response, text) = save(session, args).await;
+            let (response, text) = save(session, spec, args).await;
             let code = i32::from(!response.ok);
             (response, code, text)
         }
