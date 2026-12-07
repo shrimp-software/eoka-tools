@@ -679,10 +679,13 @@ impl AgentSession {
                             page.clone(),
                             id.clone(),
                             action,
-                            ActionOptions::default()
-                                .with_destination(args.destination)
-                                .with_timeout_ms(action_timeout_ms)
-                                .with_expect(args.expect.clone()),
+                            missing_target_wait(
+                                ActionOptions::default()
+                                    .with_destination(args.destination)
+                                    .with_timeout_ms(action_timeout_ms)
+                                    .with_expect(args.expect.clone()),
+                                args.action_timeout_ms,
+                            ),
                             Execution {
                                 canonical: Some(canonical),
                                 exploratory: matches!(args.mode, AgentMode::Explore),
@@ -1122,5 +1125,15 @@ mod replayable_tests {
         assert!(replayable.unstable.is_none());
         assert_eq!(script::describe(&replayable.locator), "role:button:Pay");
         assert_eq!(replayable.locator.frame_id.as_deref(), Some("F"));
+    }
+}
+
+fn missing_target_wait(options: ActionOptions, explicit_timeout_ms: Option<u64>) -> ActionOptions {
+    match explicit_timeout_ms {
+        Some(timeout) => {
+            let wait = options.missing_target_ms.max(timeout);
+            options.with_missing_target_ms(wait)
+        }
+        None => options,
     }
 }
