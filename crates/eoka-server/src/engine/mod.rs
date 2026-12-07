@@ -253,22 +253,20 @@ impl Engine {
         request: Request,
         spoken: Option<&str>,
     ) -> Response {
-        if let Err(response) = self.select(tab_id).await {
-            return response;
+        if let Err(error) = self.select(tab_id).await {
+            return error.into_response();
         }
         self.handle_as(spoken, request).await
     }
 
-    async fn select(&mut self, tab_id: &str) -> Result<(), Response> {
+    async fn select(&mut self, tab_id: &str) -> Result<(), EngineError> {
         let mut switched = false;
         if let Some(state) = self.state.as_mut() {
             switched = state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
         if switched {
-            self.sync_current_target_features()
-                .await
-                .map_err(EngineError::into_response)?;
+            self.sync_current_target_features().await?;
         }
         Ok(())
     }

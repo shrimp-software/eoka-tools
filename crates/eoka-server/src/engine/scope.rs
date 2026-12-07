@@ -189,8 +189,8 @@ impl Engine {
         {
             return Begun::Answered(self.handle_on(tab_id, request, spoken).await);
         }
-        if let Err(response) = self.select(tab_id).await {
-            return Begun::Answered(response);
+        if let Err(error) = self.select(tab_id).await {
+            return Begun::Answered(error.into_response());
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
