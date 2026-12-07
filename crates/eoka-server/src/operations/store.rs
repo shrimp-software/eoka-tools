@@ -65,7 +65,7 @@ impl Store {
         tokio::task::spawn_blocking(move || Self::open_sync(&path)).await?
     }
 
-    #[expect(unsafe_code, reason = "geteuid has no preconditions")]
+    #[cfg_attr(unix, expect(unsafe_code, reason = "geteuid has no preconditions"))]
     fn open_sync(path: &Path) -> Result<Arc<Self>> {
         let mut directory = std::fs::DirBuilder::new();
         directory.recursive(true);

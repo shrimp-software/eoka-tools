@@ -34,6 +34,13 @@ pub fn close_file(file: std::fs::File) -> std::io::Result<()> {
     }
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        unsafe_code,
+        reason = "GetFileInformationByHandleEx fills the buffer before assume_init"
+    )
+)]
 pub fn identity(file: &std::fs::File) -> std::io::Result<(u64, u128)> {
     #[cfg(unix)]
     {
