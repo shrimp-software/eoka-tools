@@ -1,4 +1,5 @@
-use crate::eoka::{Page, Result};
+use crate::eoka::Page;
+use eoka_protocol::sidecar::ServerError;
 use serde::Deserialize;
 use std::fmt::Write;
 
@@ -57,11 +58,14 @@ pub fn parse_raw_elements(json_str: &str) -> std::result::Result<Vec<Interactive
         .collect())
 }
 
-pub async fn observe(page: &Page, viewport_only: bool) -> Result<Vec<InteractiveElement>> {
+pub async fn observe(
+    page: &Page,
+    viewport_only: bool,
+) -> std::result::Result<Vec<InteractiveElement>, ServerError> {
     let js = format!("var __eoka_viewport_only = {viewport_only}; {OBSERVE_JS}");
     let json_str: String = page.eval(&js).await?;
 
-    parse_raw_elements(&json_str).map_err(crate::eoka::Error::cdp_msg)
+    parse_raw_elements(&json_str).map_err(ServerError::internal)
 }
 
 pub fn validate_filter(filter: Option<&str>) -> std::result::Result<(), String> {

@@ -67,7 +67,9 @@ detail_codes! {
     RetryExhausted = "retry_exhausted", RetryExhausted, NO, 1,
         "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.";
     CdpError = "cdp_error", Cdp, YES, 1,
-        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.";
+        "Chrome rejected the command. Wait for the page state the message names, then retry.";
+    JavaScriptError = "javascript_error", Cdp, YES, 1,
+        "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.";
     InvalidPage = "invalid_page", InvalidPage, NO, 1,
         "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.";
     InvalidParams = "invalid_params", InvalidParams, NO, 1,

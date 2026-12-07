@@ -1,17 +1,20 @@
 use std::time::Duration;
 
-pub async fn auth_frame(page: &eoka::Page) -> eoka::Result<Option<eoka::FrameInfo>> {
+type Error = Box<dyn std::error::Error + Send + Sync>;
+type Result<T, E = Error> = std::result::Result<T, E>;
+
+pub async fn auth_frame(page: &eoka::Page) -> Result<Option<eoka::FrameInfo>> {
     select_auth_frame(page.frames().await?)
 }
 
-fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> eoka::Result<Option<eoka::FrameInfo>> {
+fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> Result<Option<eoka::FrameInfo>> {
     let mut frames = frames.into_iter().filter(|frame| {
         url::Url::parse(&frame.url)
             .is_ok_and(|url| url.origin().ascii_serialization() == "https://secure.soundcloud.com")
     });
     let auth = frames.next();
     if frames.next().is_some() {
-        return Err(eoka::Error::cdp_msg("ambiguous SoundCloud auth frames"));
+        return Err("ambiguous SoundCloud auth frames".into());
     }
     Ok(auth)
 }
@@ -38,11 +41,7 @@ fn password_form_script(profile: &str) -> String {
     )
 }
 
-pub async fn at_password_stage(
-    page: &eoka::Page,
-    frame_id: &str,
-    profile: &str,
-) -> eoka::Result<bool> {
+pub async fn at_password_stage(page: &eoka::Page, frame_id: &str, profile: &str) -> Result<bool> {
     let point: Option<[f64; 2]> = page
         .eval(&format!(
             r"(() => {{
@@ -60,11 +59,11 @@ pub async fn at_password_stage(
     let Ok((x, y)) = page.frame_point_to_viewport(frame_id, x, y).await else {
         return Ok(false);
     };
-    page.eval(&format!(r"(() => {{
+    Ok(page.eval(&format!(r"(() => {{
         const hit=document.elementFromPoint({x},{y});
         if (hit?.tagName !== 'IFRAME') return false;
         try {{ return new URL(hit.src,location.href).origin === 'https://secure.soundcloud.com'; }} catch {{ return false; }}
-    }})()")).no_await().await
+    }})()")).no_await().await?)
 }
 
 #[cfg(test)]
@@ -115,7 +114,10 @@ mod tests {
     }
 }
 
-pub async fn enter(page: &eoka::Page, profile: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn enter(
+    page: &eoka::Page,
+    profile: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let auth = auth_frame(page)
         .await?
         .ok_or("SoundCloud auth frame missing")?;

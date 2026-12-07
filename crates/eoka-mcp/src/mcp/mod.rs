@@ -323,7 +323,7 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
     }
 }
 
-fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
+fn proxy_from_env() -> anyhow::Result<Option<String>> {
     let Ok(path) = std::env::var(eoka_protocol::env::PROXY_FILE) else {
         return Ok(std::env::var(eoka_protocol::env::PROXY).ok());
     };
@@ -334,9 +334,7 @@ fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
     if lines.is_empty() {
-        return Err(eoka_server::eoka::Error::launch(
-            "proxy file does not contain a proxy",
-        ));
+        anyhow::bail!("proxy file does not contain a proxy");
     }
     let index = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)

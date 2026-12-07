@@ -301,12 +301,16 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
 
 const NAVIGATION_RETRY: Duration = Duration::from_millis(100);
 
+fn timed_out(message: String) -> ServerError {
+    ServerError::coded(eoka_protocol::DetailCode::Timeout, message)
+}
+
 async fn across_navigations<T, Fut, Recovered>(
     timeout: u64,
     missed: impl FnOnce() -> String,
     recover: impl Fn() -> Recovered,
     wait: impl Fn(Duration) -> Fut,
-) -> eoka::Result<T>
+) -> Result<T, ServerError>
 where
     Fut: Future<Output = eoka::Result<T>>,
     Recovered: Future<Output = ()>,
@@ -315,7 +319,7 @@ where
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
-            return Err(eoka::Error::timeout(missed()));
+            return Err(timed_out(missed()));
         }
         match wait(left).await {
             Err(error) if navigated(&error) => {
@@ -323,9 +327,9 @@ where
                 recover().await;
             }
             Err(error) if error.receipt().is_none() && error.code() == eoka::ErrorCode::Timeout => {
-                return Err(eoka::Error::timeout(missed()))
+                return Err(timed_out(missed()))
             }
-            result => return result,
+            result => return result.map_err(ServerError::from),
         }
     }
 }
@@ -372,7 +376,7 @@ mod tests {
     #[tokio::test]
     async fn a_dom_wait_retries_a_poll_the_navigation_raced_until_its_deadline() {
         let raced = || {
-            eoka::Error::cdp(
+            eoka::testing::cdp_error(
                 "DOM.requestNode",
                 -32000,
                 "Cannot find context with specified id",
@@ -412,8 +416,8 @@ mod tests {
         .unwrap_err();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(
-            error.code() == eoka::ErrorCode::Timeout
-                && error.message() == "Element 'h1' not found within 300ms",
+            error.detail().code == "timeout"
+                && error.message == "Element 'h1' not found within 300ms",
             "{error}"
         );
 
@@ -421,11 +425,23 @@ mod tests {
             5000,
             || "missed".into(),
             || async {},
-            |_| async { Err::<(), _>(eoka::Error::cdp_msg("SyntaxError: bad selector")) },
+            |_| async {
+                Err::<(), _>(eoka::testing::error(
+                    eoka::ErrorCode::CdpError,
+                    "SyntaxError: bad selector",
+                ))
+            },
         )
         .await
         .unwrap_err();
-        assert!(error.cdp_context().is_some(), "{error}");
-        assert!(!navigated(&eoka::Error::element_not_found("h1")));
+        assert_eq!(
+            error.code,
+            eoka_protocol::sidecar::ErrorCode::Cdp,
+            "{error}"
+        );
+        assert!(!navigated(&eoka::testing::error(
+            eoka::ErrorCode::ElementNotFound,
+            "h1"
+        )));
     }
 }

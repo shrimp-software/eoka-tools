@@ -16,7 +16,7 @@ use eoka::{Browser, Page};
 use eoka_solvers::datadome::{DataDomeSolver, SolveOutcome};
 use options::Options;
 
-type RunResult = Result<(), Box<dyn std::error::Error>>;
+type RunResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 async fn observe_pass(page: &Page) -> RunResult {
     let auth = profile::auth_frame(page)

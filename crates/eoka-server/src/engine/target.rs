@@ -14,7 +14,7 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, super::Serv
         Default::default(),
     );
     let receipt = crate::capture::painting(page, click).await?;
-    Ok(match receipt.effect.as_deref() {
+    Ok(match receipt.effect {
         Some(effect) => format!("Click dispatched; observed effect: {effect}"),
         None => "Click dispatched".into(),
     })
