@@ -5,74 +5,13 @@ use base64::Engine as _;
 use eoka::{MouseButton, Page};
 use eoka_protocol::sidecar::{ErrorCode, ServerError};
 use eoka_protocol::{
-    Answer, AttributeValue, CaptchaTurnstileResult, DetailCode, EmulateArgs, Existence,
-    FrameSummary, InlineScreenshot, PageInfo, Reply, Request, ScreenshotArgs, ScreenshotFile,
-    ScreenshotResult, ShadowClick, Viewport, WaitArgs, WaitSelectorState,
+    Answer, AttributeValue, CaptchaTurnstileResult, EmulateArgs, Existence, FrameSummary,
+    InlineScreenshot, PageInfo, Reply, Request, ScreenshotArgs, ScreenshotFile, ScreenshotResult,
+    ShadowClick, Viewport, WaitArgs, WaitSelectorState,
 };
 use serde_json::{json, Value};
 
 use crate::artifacts::StagedArtifact;
-
-use crate::operations::OperationManager;
-
-macro_rules! page_request {
-    () => {
-        Request::Text
-            | Request::Content
-            | Request::Info
-            | Request::GetText(_)
-            | Request::GetAttribute(_)
-            | Request::Exists(_)
-            | Request::Frames
-            | Request::ClickShadow(_)
-            | Request::MouseDown(_)
-            | Request::MouseMove(_)
-            | Request::MouseUp(_)
-            | Request::KeyDown(_)
-            | Request::KeyUp(_)
-            | Request::ReleaseAllInputs
-            | Request::Wait(_)
-            | Request::CaptchaTurnstile(_)
-    };
-}
-pub(crate) use page_request;
-
-pub fn runs_on_page(request: &Request) -> bool {
-    match request {
-        Request::Text
-        | Request::Content
-        | Request::Info
-        | Request::GetText(_)
-        | Request::GetAttribute(_)
-        | Request::Exists(_)
-        | Request::Frames
-        | Request::ClickShadow(_)
-        | Request::MouseDown(_)
-        | Request::MouseMove(_)
-        | Request::MouseUp(_)
-        | Request::KeyDown(_)
-        | Request::KeyUp(_)
-        | Request::ReleaseAllInputs
-        | Request::Wait(_)
-        | Request::CaptchaTurnstile(_)
-        | Request::Eval(_)
-        | Request::Exec(_)
-        | Request::Fetch(_) => true,
-        Request::Screenshot(args) => !args.annotate,
-        Request::Emulate(args) => args.desktop || args.reset,
-        _ => false,
-    }
-}
-
-pub async fn on_page(
-    operations: &OperationManager,
-    page: &Page,
-    request: Request,
-) -> Result<Value, ServerError> {
-    let call = crate::methods::blocked::Call::catalog(&request);
-    let work = async { crate::state::catalog_result(execute(page, request).await, Some(page)) };
-    crate::methods::blocked::guarded(operations, page, call, work).await
-}
 
 pub(super) async fn execute(page: &Page, request: Request) -> Answer {
     match request {
@@ -159,22 +98,6 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
                 elapsed_ms: receipt.elapsed.as_millis() as u64,
             })
         }
-        Request::Eval(args) => {
-            super::eval::evaluate(page, &args, super::eval::SIDECAR_EVALUATION_BYTES).await
-        }
-        Request::Exec(args) => super::eval::execute(page, &args).await,
-        Request::Fetch(args) => {
-            crate::url_policy::ensure_url_allowed(&args.url)
-                .map_err(|error| ServerError::coded(DetailCode::FileUrlBlocked, error))?;
-            crate::browser_fetch::fetch(page, args).await
-        }
-        Request::Screenshot(args) => {
-            if let Some(output) = args.output.as_deref() {
-                eoka_protocol::sidecar::validate_output_path(output)?;
-            }
-            Reply::json(screenshot(page, &args).await?)
-        }
-        Request::Emulate(args) => viewport(page, &args).await,
         other => Err(ServerError::internal(format!(
             "{} does not run on a page alone",
             other.cmd()
@@ -504,30 +427,5 @@ mod tests {
         .unwrap_err();
         assert!(error.cdp_context().is_some(), "{error}");
         assert!(!navigated(&eoka::Error::element_not_found("h1")));
-    }
-
-    #[test]
-    fn folded_operations_run_on_their_page() {
-        let request = |cmd: &str, args: Value| eoka_protocol::request_from_cmd(cmd, args).unwrap();
-        for (cmd, args) in [
-            ("eval", json!({"code": "1"})),
-            ("exec", json!({"code": "1"})),
-            ("fetch", json!({"url": "https://a.test/"})),
-            ("screenshot", json!({})),
-            ("screenshot", json!({"inline": true})),
-            ("emulate", json!({"desktop": true})),
-            ("emulate", json!({"reset": true})),
-            ("text", json!({})),
-        ] {
-            assert!(runs_on_page(&request(cmd, args.clone())), "{cmd} {args}");
-        }
-        for (cmd, args) in [
-            ("screenshot", json!({"annotate": true})),
-            ("emulate", json!({})),
-            ("frame_eval", json!({"frame": "iframe", "code": "1"})),
-            ("open", json!({"url": "https://a.test/"})),
-        ] {
-            assert!(!runs_on_page(&request(cmd, args.clone())), "{cmd} {args}");
-        }
     }
 }

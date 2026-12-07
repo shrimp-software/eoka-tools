@@ -81,20 +81,6 @@ impl Call {
             ends_itself: ends_itself(parsed),
         }
     }
-
-    pub(crate) fn catalog(request: &eoka_protocol::Request) -> Self {
-        let command = request.cmd();
-        let arguments = request.args_json();
-        let policy = blockers::policy(command, &arguments);
-        Self {
-            method: eoka_protocol::operation_by_cmd(command)
-                .map_or(command, |operation| operation.path)
-                .to_owned(),
-            policy,
-            limit: blockers::limit(policy, &arguments),
-            ends_itself: false,
-        }
-    }
 }
 
 pub(crate) fn page_blocker(blocker: &Blocker) -> PageBlocker {
