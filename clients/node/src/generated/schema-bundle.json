@@ -5198,7 +5198,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -6451,7 +6451,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -9522,7 +9522,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target input. Supports scoped refs from view, text:Email, placeholder:Enter code, css:input.search, id:email-field, or plain text search.",
+            "description": "Target input. Supports scoped refs from view, text:Email, label:Email, placeholder:Enter code, role:textbox:Email, css:input.search, id:email-field, or plain text search.",
             "type": "string"
           },
           "text": {
@@ -11526,7 +11526,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
@@ -20979,7 +20979,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, role:button, css:form button, id:my-btn, or plain text search.",
+            "description": "Target element. Supports scoped refs from view, text:Submit, placeholder:Email, label:Email, role:button or role:button:Save (role plus accessible name), css:form button, id:my-btn, or plain text search.",
             "type": "string"
           },
           "timeout_ms": {
