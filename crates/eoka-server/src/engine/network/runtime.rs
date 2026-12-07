@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use eoka::cdp::{CdpMessage, Session as CdpSession, Transport};
+use eoka::cdp::{CdpEvent, Session as CdpSession, Transport};
 use serde_json::{json, Map, Value};
 use tokio::sync::{broadcast, mpsc, oneshot, Mutex, Notify, Semaphore};
 
@@ -27,7 +27,7 @@ pub(super) enum NetworkControl {
 pub(super) async fn run_recorder(
     store: Arc<Mutex<NetworkStore>>,
     transport: Arc<Transport>,
-    mut rx: broadcast::Receiver<Arc<CdpMessage>>,
+    mut rx: broadcast::Receiver<Arc<CdpEvent>>,
     mut control_rx: mpsc::Receiver<(
         NetworkControl,
         oneshot::Sender<eoka_protocol::NetworkStatus>,
@@ -47,10 +47,9 @@ pub(super) async fn run_recorder(
             message = rx.recv() => {
                 match message {
                     Ok(message) => {
-                        if let CdpMessage::Event { method, params, session_id } = &*message {
-                            if method.starts_with("Network.") {
-                                handle_network_event(&store, &transport, &body_permits, &notify, method, params, session_id.as_deref()).await;
-                            }
+                        let CdpEvent { method, params, session_id } = &*message;
+                        if method.starts_with("Network.") {
+                            handle_network_event(&store, &transport, &body_permits, &notify, method, params, session_id.as_deref()).await;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
