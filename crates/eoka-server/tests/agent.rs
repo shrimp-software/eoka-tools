@@ -305,7 +305,7 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     });
     request.mode = AgentMode::Explore;
     request.timeout_ms = 500;
-    request.action_timeout_ms = 3000;
+    request.action_timeout_ms = Some(3000);
     operations.list(Default::default()).await.unwrap();
     let started = std::time::Instant::now();
     let result = agent
@@ -321,6 +321,53 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     assert_eq!(operation.outcome, ActionOutcome::OutcomeUnknown);
     assert!(operation.receipt.is_some());
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
+    browser.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML='<button id=go>Go</button>'")
+        .discard()
+        .await
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::default();
+    let missing: AgentStepArgs = serde_json::from_value(serde_json::json!({
+        "action": {"kind":"hover","target":"text:Nowhere"},
+        "timeout_ms": 1500
+    }))
+    .unwrap();
+    assert_eq!(missing.action_timeout_ms, None);
+    let started = std::time::Instant::now();
+    let result = agent
+        .step(&browser, &browser, &page, &operations, missing)
+        .await
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    let error = result.operation_error.unwrap();
+    assert_eq!(error.code, "action_timeout");
+    assert!(
+        error.message.contains("target not found (text:Nowhere)"),
+        "{}",
+        error.message
+    );
+    let present: AgentStepArgs = serde_json::from_value(serde_json::json!({
+        "action": {"kind":"hover","target":"css:#go"},
+        "timeout_ms": 1500
+    }))
+    .unwrap();
+    let result = agent
+        .step(&browser, &browser, &page, &operations, present)
+        .await
+        .unwrap();
+    assert_eq!(
+        result.operation.unwrap().outcome,
+        ActionOutcome::VerifiedComplete
+    );
     browser.close().await.unwrap();
 }
 
@@ -631,7 +678,7 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
         serde_json::from_value(serde_json::json!({"kind":"url","value":"/opened","contains":true}))
             .unwrap(),
     );
-    request.action_timeout_ms = 5000;
+    request.action_timeout_ms = Some(5000);
     request.timeout_ms = 10000;
     let tabs = CountingTabs {
         browser: &browser,

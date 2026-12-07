@@ -626,7 +626,10 @@ impl AgentSession {
         origin: StepOrigin,
     ) -> Result<AgentStepResult> {
         validate_limits(args.max_controls, args.timeout_ms)?;
-        if !(1..=300_000).contains(&args.action_timeout_ms) {
+        if args
+            .action_timeout_ms
+            .is_some_and(|timeout| !(1..=300_000).contains(&timeout))
+        {
             bail!("action_timeout_ms must be between 1 and 300000");
         }
         let id = args
@@ -665,6 +668,15 @@ impl AgentSession {
                         .action(page, &args.action)
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
+                    let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
+                        let settle = Duration::from_millis(250);
+                        let remaining = operation_deadline
+                            .saturating_duration_since(Instant::now())
+                            .saturating_sub(settle);
+                        u64::try_from(remaining.as_millis())
+                            .unwrap_or(u64::MAX)
+                            .max(1)
+                    });
                     operations
                         .submit_with(
                             page.clone(),
@@ -672,7 +684,7 @@ impl AgentSession {
                             action,
                             ActionOptions::default()
                                 .with_destination(args.destination)
-                                .with_timeout_ms(args.action_timeout_ms)
+                                .with_timeout_ms(action_timeout_ms)
                                 .with_expect(args.expect.clone()),
                             Execution {
                                 canonical: Some(canonical),

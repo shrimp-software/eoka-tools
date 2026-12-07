@@ -88,7 +88,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
         .await
         .unwrap();
     let mut args = args;
-    args.action_timeout_ms = 100;
+    args.action_timeout_ms = Some(100);
     let result = agent
         .step(&browser, &browser, &page, &operations, args)
         .await

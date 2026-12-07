@@ -19,7 +19,7 @@ anti-captcha = ["eoka-solvers/anti-captcha"]
 datadome = ["eoka-solvers/datadome"]
 
 [dependencies]
-eoka = "=0.23.0"
+eoka = "=0.23.2"
 eoka-protocol = { workspace = true }
 url = "2"
 percent-encoding = "2"

@@ -36,10 +36,16 @@ task completion. Form values are not included in compact control objects.
 ```json
 {
   "action": { "kind": "fill", "target": "REFERENCE_FROM_VIEW", "text": "Ada" },
-  "timeout_ms": 10000,
-  "action_timeout_ms": 30000
+  "timeout_ms": 10000
 }
 ```
+
+`timeout_ms` (default 10000) bounds the whole response. Without
+`action_timeout_ms` the action ends when the response is due, so a target that
+never appears fails with its reason (`target not found (text:Sign in)`) instead
+of leaving a running operation. Pass `action_timeout_ms` larger than
+`timeout_ms` for slow work; the step then returns `operation_pending` and the
+action keeps running.
 
 Actions are `click`, `fill`, `type`, `focus`, `select`, `hover`, `scroll_into_view`,
 `press_key`, `navigate`, `back`, and `forward`. Fill/type use `text`, select uses

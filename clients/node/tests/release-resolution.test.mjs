@@ -142,21 +142,24 @@ test('missing optional package is actionable even for source-only unstaged SDK',
 }));
 
 test('missing optional package names the required Node range on an unsupported Node', () => fixture(async ({ packageRoot, directory, probe }) => {
-  await writeFile(join(directory, 'package.json'), JSON.stringify({ type: 'module', engines: { node: '^24.21.0' } }));
+  await writeFile(join(directory, 'package.json'), JSON.stringify({ type: 'module', engines: { node: '>=22.12.0' } }));
   await rm(packageRoot, { recursive: true });
-  const old = await probe({ nodeVersion: '24.18.0' });
+  const old = await probe({ nodeVersion: '20.18.0' });
   assert.equal(old.code, 'ServerPackageMissing');
-  assert.match(old.message, /this is Node 24\.18\.0, but @cbxss\/eoka requires \^24\.21\.0/);
-  assert.match(old.message, /mise use node@24/);
+  assert.match(old.message, /this is Node 20\.18\.0, but @cbxss\/eoka requires >=22\.12\.0/);
+  assert.match(old.message, /mise use node@lts/);
   assert.match(old.message, /optional dependencies enabled/);
   const supported = await probe({ nodeVersion: '24.21.0' });
   assert.equal(supported.code, 'ServerPackageMissing');
-  assert.doesNotMatch(supported.message, /requires \^24/);
+  assert.doesNotMatch(supported.message, /requires >=22/);
 }));
 
 test('node engine check follows caret ranges', () => {
   for (const [version, mismatch] of [['24.21.0', false], ['24.30.1', false], ['24.20.9', true], ['24.18.0', true], ['22.12.0', true], ['25.0.0', true], ['v24.21.0', false]]) {
     assert.equal(nodeEngineMismatch('^24.21.0', version), mismatch, version);
+  }
+  for (const [version, mismatch] of [['22.12.0', false], ['22.11.9', true], ['20.18.0', true], ['24.0.0', false], ['26.1.0', false]]) {
+    assert.equal(nodeEngineMismatch('>=22.12.0', version), mismatch, version);
   }
   assert.equal(nodeEngineMismatch('>=24', '22.0.0'), false);
 });

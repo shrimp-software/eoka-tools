@@ -20,9 +20,9 @@ After Tab, copy Save's target from the fresh `view` into `SAVE_TARGET_FROM_VIEW`
 ```bash
 eoka --agent --session work view
 eoka --agent --session work fill 'css:#email' 'test@example.com'
-eoka --agent --session work --expect '{"kind":"enabled","target":{"query":{"kind":"css","selector":"#save"}},"enabled":true}' key Tab
+eoka --agent --session work --expect '{"kind":"enabled","target":"css:#save","enabled":true}' key Tab
 eoka --agent --session work view
-eoka --agent --session work step '{"operation_id":"29002b83-2093-481b-a4f2-df5c8874a26f","action":{"kind":"click","target":"SAVE_TARGET_FROM_VIEW"},"expect":{"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}}'
+eoka --agent --session work step '{"operation_id":"29002b83-2093-481b-a4f2-df5c8874a26f","action":{"kind":"click","target":"SAVE_TARGET_FROM_VIEW"},"expect":{"kind":"text","target":"css:#status","value":"Saved"}}'
 ```
 
 Fill verifies the value, not application acceptance. `step` fill/type use `text`;
@@ -35,7 +35,7 @@ not prove a submission succeeded.
 The equivalent convenience click is:
 
 ```bash
-eoka --agent --session work --operation-id 29002b83-2093-481b-a4f2-df5c8874a26f --expect '{"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}' click 'css:#save'
+eoka --agent --session work --operation-id 29002b83-2093-481b-a4f2-df5c8874a26f --expect '{"kind":"text","target":"css:#status","value":"Saved"}' click 'css:#save'
 ```
 
 Choose one submission interface; do not run both examples. Keep that interface
@@ -45,7 +45,7 @@ different request identity.
 To send a key through `step`, use `press_key` with the same typed expectation:
 
 ```bash
-eoka --agent --session work step '{"action":{"kind":"press_key","key":"Tab"},"expect":{"kind":"enabled","target":{"query":{"kind":"css","selector":"#save"}},"enabled":true}}'
+eoka --agent --session work step '{"action":{"kind":"press_key","key":"Tab"},"expect":{"kind":"enabled","target":"css:#save","enabled":true}}'
 ```
 
 This is an alternative to `key Tab` above. Printable keys preserve case;
@@ -86,8 +86,8 @@ takes a single `value`.
 Upload a file and drag a slider with `action`; both take a typed locator target:
 
 ```bash
-eoka --agent --session work action '{"operation_id":"5d0c7a1e-8f0b-4c0e-9a56-0c1f4a6b2d11","action":{"kind":"upload","target":{"query":{"kind":"css","selector":"input[type=file]"}},"files":["/home/me/report.pdf"]}}'
-eoka --agent --session work action '{"operation_id":"7b9e2f44-3a61-4d0d-b7c8-91a5e3f0c6aa","action":{"kind":"drag","target":{"query":{"kind":"css","selector":"#handle"}},"dx":120,"dy":0},"options":{"expect":{"kind":"text","target":{"query":{"kind":"css","selector":"#value"}},"value":"60"}}}'
+eoka --agent --session work action '{"operation_id":"5d0c7a1e-8f0b-4c0e-9a56-0c1f4a6b2d11","action":{"kind":"upload","target":"css:input[type=file]","files":["/home/me/report.pdf"]}}'
+eoka --agent --session work action '{"operation_id":"7b9e2f44-3a61-4d0d-b7c8-91a5e3f0c6aa","action":{"kind":"drag","target":"css:#handle","dx":120,"dy":0},"options":{"expect":{"kind":"text","target":"css:#value","value":"60"}}}'
 ```
 
 ## Readiness and destinations
@@ -96,21 +96,21 @@ eoka --agent --session work action '{"operation_id":"7b9e2f44-3a61-4d0d-b7c8-91a
 or a bounded `wait` when only waiting is needed:
 
 ```bash
-eoka --agent --session work --expect '{"kind":"enabled","target":{"query":{"kind":"css","selector":"#save"}},"enabled":true}' wait --timeout 10000
+eoka --agent --session work --expect '{"kind":"enabled","target":"css:#save","enabled":true}' wait --timeout 10000
 ```
 
 Expectations include `visible`, `text`, `url`, `enabled`, `focused` and
 `document_ready`. `all` combines 1–16 conditions with nesting up to 8. For example:
 
 ```json
-{"kind":"all","conditions":[{"kind":"document_ready"},{"kind":"enabled","target":{"query":{"kind":"css","selector":"#save"}},"enabled":true}]}
+{"kind":"all","conditions":[{"kind":"document_ready"},{"kind":"enabled","target":"css:#save","enabled":true}]}
 ```
 
 For a button opening a child tab, use `destination: "new_tab"` and an expectation
 on that destination. Replace `TARGET_FROM_VIEW` and the expected selector:
 
 ```bash
-eoka --agent --session work step '{"action":{"kind":"click","target":"TARGET_FROM_VIEW"},"destination":"new_tab","expect":{"kind":"visible","target":{"query":{"kind":"css","selector":"#ready"}}}}'
+eoka --agent --session work step '{"action":{"kind":"click","target":"TARGET_FROM_VIEW"},"destination":"new_tab","expect":{"kind":"visible","target":"css:#ready"}}'
 ```
 
 The default destination is `current_or_new`; `current` restricts verification to
@@ -156,7 +156,9 @@ running or uncertainty. To stop further input, request `operations cancel ID`, t
 inspect the resulting record; already-dispatched effects are not rolled back.
 
 `step.timeout_ms` bounds waiting plus observation, while `action_timeout_ms` bounds
-the action itself. A short response wait can return exit 3 while work continues.
+the action itself. Without `action_timeout_ms` the action ends when the response is
+due, so a missing target fails with its reason. With a longer `action_timeout_ms`, a
+short response wait can return exit 3 while work continues.
 A waiter timeout or disconnect does not cancel or repeat the action. Cancellation
 and status remain available during long input.
 
