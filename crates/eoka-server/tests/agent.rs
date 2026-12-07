@@ -317,3 +317,204 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
     browser.close().await.unwrap();
 }
+
+struct FramedSite {
+    port: u16,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for FramedSite {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn framed_site() -> FramedSite {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut data = [0; 8192];
+                let read = socket.read(&mut data).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&data[..read]);
+                let html = if request.starts_with("GET /pay ") {
+                    "<h2>Secure payment</h2><label>Card number<input id=card></label><button onclick=\"document.body.dataset.paid='yes'\">Pay now</button><div id=badge></div><script>document.getElementById('badge').attachShadow({mode:'closed'}).innerHTML='<button onclick=\"document.body.dataset.badge=1\">Badge help</button>'</script>".to_string()
+                } else {
+                    format!("<h1>Checkout</h1><button onclick=\"document.body.dataset.top='yes'\">Top action</button><iframe id=consent srcdoc=\"<p>We use cookies</p><button onclick=&quot;document.body.dataset.accepted='yes'&quot;>Accept cookies</button>\"></iframe><iframe id=pay src=\"http://localhost:{port}/pay\"></iframe><div id=open></div><div id=closed></div><script>document.getElementById('open').attachShadow({{mode:'open'}}).innerHTML='<p>Shadow banner</p><button onclick=\"document.body.dataset.open=1\">Open shadow</button>';document.getElementById('closed').attachShadow({{mode:'closed'}}).innerHTML='<button onclick=\"document.body.dataset.closed=1\">Closed shadow</button>'</script>")
+                };
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len());
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    FramedSite { port, task }
+}
+
+async fn frame_value(page: &eoka_server::eoka::Page, frame_id: &str, expression: &str) -> String {
+    page.eval::<String>(expression)
+        .frame(eoka_server::eoka::Frame::Id(frame_id.into()))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn observe_and_step_reach_iframes_and_shadow_roots() {
+    let site = framed_site().await;
+    let browser = browser().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/", site.port))
+        .await
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let mut agent = AgentSession::default();
+    let wanted = [
+        "Top action",
+        "Accept cookies",
+        "Card number",
+        "Pay now",
+        "Badge help",
+        "Open shadow",
+        "Closed shadow",
+    ];
+    let view = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let view = agent
+                .observe(&browser, &page, AgentObserveArgs::default())
+                .await
+                .unwrap();
+            let frames_read = view
+                .page
+                .as_ref()
+                .is_some_and(|page| page.frames.len() == 2);
+            if frames_read
+                && wanted
+                    .iter()
+                    .all(|name| view.controls.iter().any(|c| c.name == *name))
+            {
+                break view;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("controls in every frame and shadow root");
+    let control = |name: &str| {
+        view.controls
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(control("Top action").frame, None);
+    assert_eq!(control("Open shadow").frame, None);
+    assert_eq!(control("Closed shadow").frame, None);
+    assert_eq!(
+        control("Accept cookies").frame.as_deref(),
+        Some("about:srcdoc")
+    );
+    let pay_url = format!("http://localhost:{}/pay", site.port);
+    assert_eq!(control("Pay now").frame.as_deref(), Some(pay_url.as_str()));
+    assert_eq!(
+        control("Badge help").frame.as_deref(),
+        Some(pay_url.as_str())
+    );
+    let targets: std::collections::HashSet<_> =
+        view.controls.iter().map(|c| c.target.clone()).collect();
+    assert_eq!(targets.len(), view.controls.len());
+    assert!(!view.warnings.iter().any(|w| w.contains("unreadable")));
+    let context = view.page.as_ref().unwrap();
+    assert!(context.text_excerpt.contains("Shadow banner"));
+    let consent_text = context
+        .frames
+        .iter()
+        .find(|frame| frame.url == "about:srcdoc")
+        .unwrap();
+    assert!(consent_text.text_excerpt.contains("We use cookies"));
+    let pay_text = context
+        .frames
+        .iter()
+        .find(|frame| frame.url.ends_with("/pay"))
+        .unwrap();
+    assert_eq!(pay_text.headings, ["Secure payment"]);
+    let rendered = eoka_server::page_context::format(context);
+    assert!(rendered.contains("Frame: about:srcdoc"));
+    assert!(rendered.contains("  Heading: Secure payment"));
+
+    let frames = page.frames().await.unwrap();
+    let consent = frames
+        .iter()
+        .find(|f| f.url == "about:srcdoc")
+        .unwrap()
+        .id
+        .clone();
+    let pay = frames.iter().find(|f| f.url == pay_url).unwrap().id.clone();
+    for name in [
+        "Top action",
+        "Open shadow",
+        "Closed shadow",
+        "Accept cookies",
+        "Pay now",
+        "Badge help",
+    ] {
+        let mut request = step(AgentAction::Click {
+            target: control(name).target,
+        });
+        request.mode = AgentMode::Explore;
+        let result = agent
+            .step(&browser, &page, &operations, request)
+            .await
+            .unwrap();
+        assert!(
+            result.operation_error.is_none(),
+            "{name}: {:?}",
+            result.operation_error
+        );
+        assert!(result
+            .observation
+            .unwrap()
+            .controls
+            .iter()
+            .any(|c| c.name == "Pay now"));
+    }
+    let top = page.target_id().to_owned();
+    assert_eq!(
+        frame_value(&page, &top, "JSON.stringify(document.body.dataset)").await,
+        r#"{"top":"yes","open":"1","closed":"1"}"#
+    );
+    assert_eq!(
+        frame_value(&page, &consent, "document.body.dataset.accepted").await,
+        "yes"
+    );
+    assert_eq!(
+        frame_value(&page, &pay, "JSON.stringify(document.body.dataset)").await,
+        r#"{"paid":"yes","badge":"1"}"#
+    );
+
+    let result = agent
+        .step(
+            &browser,
+            &page,
+            &operations,
+            step(AgentAction::Fill {
+                input_mode: Default::default(),
+                target: "Card number".into(),
+                text: "4242".into(),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result.operation.unwrap().outcome,
+        ActionOutcome::VerifiedComplete
+    );
+    assert_eq!(
+        frame_value(&page, &pay, "document.querySelector('#card').value").await,
+        "4242"
+    );
+    browser.close().await.unwrap();
+}

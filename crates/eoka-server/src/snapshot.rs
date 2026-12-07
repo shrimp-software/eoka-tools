@@ -1,13 +1,16 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::eoka::Page;
+use crate::eoka::{cdp::Session, Page};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct GetFullAXTreeParams {}
+struct GetFullAXTreeParams<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame_id: Option<&'a str>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +73,7 @@ struct AXProperty {
 #[derive(Debug, Clone)]
 pub struct SnapshotRef {
     pub ref_label: String,
+    pub frame: Option<FrameRef>,
     pub backend_node_id: i64,
     pub role: String,
     pub name: String,
@@ -84,11 +88,20 @@ pub struct SnapshotRef {
     pub validation_message: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FrameRef {
+    pub id: String,
+    pub url: String,
+}
+
 #[derive(Debug)]
 pub struct SnapshotResult {
     pub tree_text: String,
     pub refs: Vec<SnapshotRef>,
+    pub frame_errors: Vec<String>,
 }
+
+pub const MAX_FRAMES: usize = 64;
 
 const NOISE_ROLES: &[&str] = &[
     "generic",
@@ -152,6 +165,7 @@ fn format_props(node: &AXNode, out: &mut String) {
 struct Walker<'a> {
     nodes_by_id: HashMap<&'a str, &'a AXNode>,
     children_of: HashMap<&'a str, Vec<&'a str>>,
+    frame: Option<&'a FrameRef>,
     include_all: bool,
     ref_counter: usize,
     refs: Vec<SnapshotRef>,
@@ -187,6 +201,7 @@ impl<'a> Walker<'a> {
                 self.ref_counter += 1;
                 let label = format!("@e{}", self.ref_counter);
                 self.refs.push(SnapshotRef {
+                    frame: self.frame.cloned(),
                     focused: node
                         .properties
                         .iter()
@@ -253,50 +268,121 @@ impl<'a> Walker<'a> {
 }
 
 pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> {
-    let _ = page
-        .session()
+    let mut result = SnapshotResult {
+        tree_text: String::with_capacity(4096),
+        refs: Vec::new(),
+        frame_errors: Vec::new(),
+    };
+    let mut ref_counter = 0;
+    let top = frame_tree(page.session(), None).await?;
+    walk_frame(&top, None, include_all, &mut ref_counter, &mut result);
+    let frames = match page.frame_sessions().await {
+        Ok(frames) => frames,
+        Err(error) => {
+            result
+                .frame_errors
+                .push(format!("Embedded frames unavailable: {error}"));
+            Vec::new()
+        }
+    };
+    let children: Vec<_> = frames
+        .iter()
+        .filter(|frame| frame.parent_id.is_some())
+        .collect();
+    if children.len() > MAX_FRAMES {
+        result.frame_errors.push(format!(
+            "{} embedded frames; only the first {MAX_FRAMES} were read",
+            children.len()
+        ));
+    }
+    let reads: Vec<_> = children
+        .iter()
+        .take(MAX_FRAMES)
+        .map(|frame| {
+            let session = frame.session().clone();
+            let id = frame.info.id.clone();
+            tokio::spawn(async move { frame_tree(&session, Some(&id)).await })
+        })
+        .collect();
+    let mut trees = Vec::with_capacity(reads.len());
+    for read in reads {
+        trees.push(
+            read.await
+                .map_err(anyhow::Error::from)
+                .and_then(|tree| tree),
+        );
+    }
+    for (frame, tree) in children.iter().zip(trees) {
+        let reference = FrameRef {
+            id: frame.info.id.clone(),
+            url: frame.info.url.clone(),
+        };
+        match tree {
+            Ok(tree) if !tree.nodes.is_empty() => {
+                let _ = writeln!(result.tree_text, "frame \"{}\"", reference.url);
+                walk_frame(
+                    &tree,
+                    Some(&reference),
+                    include_all,
+                    &mut ref_counter,
+                    &mut result,
+                );
+            }
+            Ok(_) => {}
+            Err(error) => result
+                .frame_errors
+                .push(format!("Frame {} unreadable: {error}", reference.url)),
+        }
+    }
+    if result.tree_text.is_empty() {
+        result.tree_text = "No accessibility tree available.".into();
+    }
+    Ok(result)
+}
+
+async fn frame_tree(session: &Session, frame_id: Option<&str>) -> Result<AXTreeResult> {
+    let _ = session
         .send::<_, serde_json::Value>("DOM.enable", &serde_json::json!({}))
         .await;
-    let _ = page
-        .session()
+    let _ = session
         .send::<_, serde_json::Value>(
             "DOM.getDocument",
             &serde_json::json!({"depth": -1, "pierce": true}),
         )
         .await;
-
-    let result: AXTreeResult = page
-        .session()
-        .send("Accessibility.getFullAXTree", &GetFullAXTreeParams {})
+    session
+        .send(
+            "Accessibility.getFullAXTree",
+            &GetFullAXTreeParams { frame_id },
+        )
         .await
-        .map_err(|e| anyhow::anyhow!("CDP Accessibility.getFullAXTree failed: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("CDP Accessibility.getFullAXTree failed: {}", e))
+}
 
-    if result.nodes.is_empty() {
-        return Ok(SnapshotResult {
-            tree_text: "No accessibility tree available.".into(),
-            refs: Vec::new(),
-        });
-    }
-
-    let (nodes_by_id, children_of, roots) = build_tree_index(&result.nodes);
-
+fn walk_frame(
+    tree: &AXTreeResult,
+    frame: Option<&FrameRef>,
+    include_all: bool,
+    ref_counter: &mut usize,
+    result: &mut SnapshotResult,
+) {
+    let (nodes_by_id, children_of, roots) = build_tree_index(&tree.nodes);
     let mut walker = Walker {
         nodes_by_id,
         children_of,
+        frame,
         include_all,
-        ref_counter: 0,
+        ref_counter: *ref_counter,
         refs: Vec::new(),
-        output: String::with_capacity(4096),
+        output: String::new(),
     };
-
+    let depth = usize::from(frame.is_some());
     for root in roots {
-        walker.walk(root, 0);
+        walker.walk(root, depth);
     }
-
-    Ok(SnapshotResult {
-        tree_text: walker.output,
-        refs: walker.refs,
-    })
+    *ref_counter = walker.ref_counter;
+    result.refs.append(&mut walker.refs);
+    result.tree_text.push_str(&walker.output);
 }
 
 type TreeIndex<'a> = (
