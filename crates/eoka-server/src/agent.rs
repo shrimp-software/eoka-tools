@@ -555,10 +555,10 @@ impl AgentSession {
                 double: false,
             },
             AgentAction::Fill {
-                text, input_mode, ..
+                value, input_mode, ..
             } => Action::Fill {
                 target: locator()?,
-                value: text.clone(),
+                value: value.clone(),
                 input_mode: *input_mode,
             },
             AgentAction::Type {

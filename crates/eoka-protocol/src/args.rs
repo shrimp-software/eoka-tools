@@ -369,9 +369,10 @@ pub struct FillArgs {
         description = "Target input. Supports scoped refs from view, text:Email, label:Email, placeholder:Enter code, role:textbox:Email, css:input.search, id:email-field, or plain text search."
     )]
     pub target: String,
-    #[cfg_attr(feature = "clap", arg(help = "Text to enter"))]
-    #[schemars(description = "Text to type into the element.")]
-    pub text: String,
+    #[cfg_attr(feature = "clap", arg(help = "Value to enter"))]
+    #[schemars(description = "Value to enter into the element (`text` is accepted too).")]
+    #[serde(alias = "text")]
+    pub value: String,
     #[cfg_attr(feature = "clap", arg(
             long,
             default_value = "sequential",

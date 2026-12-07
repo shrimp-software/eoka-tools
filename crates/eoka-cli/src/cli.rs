@@ -57,6 +57,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::AUTO_CONNECT,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Auto-discover a running Chrome on ports 9222-9229"
     )]
     pub auto_connect: bool,
@@ -79,6 +80,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::NO_STEALTH,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Disable stealth CDP filtering and evasion script injection"
     )]
     pub no_stealth: bool,
@@ -86,6 +88,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::PERSIST,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Keep a durable Chrome profile for this session across restarts"
     )]
     pub persist: bool,
@@ -93,6 +96,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::GEO_ALIGN,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Match timezone and language to the exit IP (looks the IP up at ipwho.is; off by default)"
     )]
     pub geo_align: bool,
@@ -101,6 +105,7 @@ pub struct Cli {
         global = true,
         hide = true,
         env = eoka_protocol::env::NO_GEO_ALIGN,
+        value_parser = clap::builder::BoolishValueParser::new(),
         conflicts_with = "geo_align"
     )]
     pub no_geo_align: bool,
@@ -108,6 +113,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::NO_SANDBOX,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Disable Chrome's sandbox (only for containers/CI that cannot run it)"
     )]
     pub no_sandbox: bool,
@@ -115,6 +121,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Solve full-page Cloudflare challenges in every tab automatically"
     )]
     pub auto_solve_cloudflare: bool,
@@ -142,6 +149,7 @@ pub struct Cli {
         long,
         global = true,
         env = eoka_protocol::env::NO_JS,
+        value_parser = clap::builder::BoolishValueParser::new(),
         help = "Start with JavaScript blocked by default"
     )]
     pub no_js: bool,

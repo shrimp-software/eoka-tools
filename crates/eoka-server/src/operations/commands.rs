@@ -109,7 +109,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
         },
         "fill" => Action::Fill {
             target: required()?,
-            value: string("text")?,
+            value: string("value").or_else(|_| string("text"))?,
             input_mode: serde_json::from_value(
                 args.get("input_mode")
                     .cloned()
