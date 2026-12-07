@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ImapConfig {
     pub host: String,
     pub port: u16,
@@ -15,6 +15,19 @@ pub struct ImapConfig {
     pub username: String,
     pub password: String,
     pub mailbox: String,
+}
+
+impl std::fmt::Debug for ImapConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImapConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls", &self.tls)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("mailbox", &self.mailbox)
+            .finish()
+    }
 }
 
 impl ImapConfig {
@@ -764,6 +777,14 @@ pub use async_client::AsyncImapClient;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_never_shows_the_password() {
+        let config = ImapConfig::new("imap.example.com", 993, "me", "hunter2-secret");
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("hunter2-secret"), "{shown}");
+        assert!(shown.contains("imap.example.com"));
+    }
 
     fn make_msg(body_text: Option<&str>, body_html: Option<&str>) -> EmailMessage {
         EmailMessage {

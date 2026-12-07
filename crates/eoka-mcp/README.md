@@ -73,6 +73,18 @@ new `params`, stopping at the first step that fails with the steps left and a
 fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
+## Local files
+
+Page content can steer an agent, so the server keeps local files in one folder.
+Tools that read or write a path (downloads, `save_state`/`load_state`, script
+files, recordings, HAR exports, interception files) and `upload` actions accept
+only paths under `~/Downloads/eoka`, which is created on start. Anything else,
+including a symlink that leads out, fails with `path_not_allowed`. Set
+`EOKA_MCP_FILE_ROOTS` to other folders, separated like `PATH`, or to `*` to lift
+the limit. `script_run` scripts follow the same rule, and they can't open `file:`
+URLs unless `EOKA_ALLOW_FILE_URLS=1`. The server only runs the tools it lists, so a tool
+left out of `EOKA_MCP_TOOLS` can't be called either.
+
 ## Action defaults
 
 - `operation_id` is optional. One is generated when omitted and returned as `id`. Send your own UUID to retry safely after a lost response.

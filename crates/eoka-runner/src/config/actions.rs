@@ -249,7 +249,7 @@ pub struct WaitForUrlAction {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImapConfigAction {
     pub host: String,
@@ -261,6 +261,19 @@ pub struct ImapConfigAction {
     pub password: String,
     #[serde(default = "ImapConfigAction::default_mailbox")]
     pub mailbox: String,
+}
+
+impl std::fmt::Debug for ImapConfigAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImapConfigAction")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls", &self.tls)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("mailbox", &self.mailbox)
+            .finish()
+    }
 }
 
 impl ImapConfigAction {

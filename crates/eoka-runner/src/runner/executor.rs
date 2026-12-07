@@ -154,6 +154,7 @@ pub async fn execute_with_context(
         }
         Action::Screenshot(a) => {
             info!("screenshot: {}", a.path);
+            super::policy::ensure_writable(&a.path)?;
             let data = page.screenshot().await?;
             tokio::fs::write(&a.path, data).await?;
         }
@@ -234,6 +235,7 @@ pub async fn execute_with_context(
         Action::Include(a) => {
             let path = ctx.resolve_path(&a.path);
             info!("include: {}", path.display());
+            super::policy::ensure_readable(&path.to_string_lossy())?;
 
             let params = a
                 .params
@@ -283,6 +285,7 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
             let link =
                 link.ok_or_else(|| Error::ActionFailed("no link extracted from email".into()))?;
             info!("opening the link from the email");
+            super::policy::ensure_url_allowed(&link)?;
             page.goto(&link).await?;
         }
         Some(EmailAction::Fill(fill)) => {

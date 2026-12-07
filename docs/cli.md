@@ -262,6 +262,7 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_HEADLESS` | eoka-mcp | Launch the MCP browser headless (default); `0` or `false` launches it headed |
 | `EOKA_PROFILE_DIR` | eoka-protocol | Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`) |
 | `EOKA_STATE_DIR` | eoka-server | Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory) |
+| `EOKA_MCP_FILE_ROOTS` | eoka-mcp | Folders the MCP server may read and write local files in, separated like `PATH` (default `~/Downloads/eoka`, created on start); `*` lifts the limit. Paths outside them, uploads included, are refused |
 | `EOKA_ALLOW_FILE_URLS` | eoka-server | Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts |
 | `EOKA_PATCH_BINARY` | eoka-server | Patch the Chrome binary when the launch does not decide (`1` or `true`; default off) |
 | `EOKA_CHROME_PATH` | eoka-server | Chrome executable to launch instead of the discovered one |
