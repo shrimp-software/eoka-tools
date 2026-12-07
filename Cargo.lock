@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-cli"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-email"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "imap",
  "mailparse",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-mcp"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-protocol"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "clap",
  "eoka",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-runner"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "clap",
  "eoka",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-sdk"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-server"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-solvers"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "base64 0.23.1",
  "eoka",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-tack"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "async-trait",
  "eoka-protocol",
