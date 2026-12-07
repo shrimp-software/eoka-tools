@@ -118,9 +118,15 @@ fn unit_payload<E: de::Error>(name: &str, value: serde_yaml::Value) -> Result<()
 
 fn payload<P: DeserializeOwned + JsonSchema, E: de::Error>(
     name: &str,
-    value: serde_yaml::Value,
+    mut value: serde_yaml::Value,
 ) -> Result<P, E> {
     keys::check::<P>(name, &value).map_err(E::custom)?;
+    if name == "perform" {
+        if let serde_yaml::Value::Mapping(map) = &mut value {
+            map.entry("operation_id".into())
+                .or_insert_with(|| serde_yaml::Value::String(String::new()));
+        }
+    }
     serde_yaml::from_value(value).map_err(|error| E::custom(format!("`{name}`: {error}")))
 }
 

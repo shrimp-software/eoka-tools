@@ -9,6 +9,13 @@ use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, info, warn};
 
+#[cfg(test)]
+pub(crate) fn prepare_for_tests(
+    action: &crate::config::Action,
+) -> Result<(eoka_protocol::ActionPerformArgs, bool)> {
+    operations::prepare(action)
+}
+
 #[derive(Debug)]
 pub struct RunResult {
     pub success: bool,

@@ -2,7 +2,7 @@
 import type { CallOptions } from "../client.js";
 import type { MethodParams, MethodResults } from "./protocol.js";
 
-export const catalogMethods = ["back","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","release_all_inputs","reload","save_state","screenshot","scroll","select","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const catalogMethods = ["back","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
 export type CatalogMethod = (typeof catalogMethods)[number];
 /** The declared fields of a generated params type, without its index signature. */
 type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
@@ -88,6 +88,10 @@ export function catalogOperations(page: CatalogPage) {
     reload: (input: CatalogInput<"reload"> = {}, options?: CallOptions) => call("reload", input, options),
     saveState: (input: CatalogInput<"save_state">, options?: CallOptions) => call("save_state", input, options),
     screenshot: (input: CatalogInput<"screenshot"> = {}, options?: CallOptions) => call("screenshot", input, options),
+    scriptClear: (input: CatalogInput<"script.clear"> = {}, options?: CallOptions) => call("script.clear", input, options),
+    scriptRun: (input: CatalogInput<"script.run">, options?: CallOptions) => call("script.run", input, options),
+    scriptSave: (input: CatalogInput<"script.save"> = {}, options?: CallOptions) => call("script.save", input, options),
+    scriptShow: (input: CatalogInput<"script.show"> = {}, options?: CallOptions) => call("script.show", input, options),
     scroll: (input: CatalogInput<"scroll">, options?: CallOptions) => call("scroll", input, options),
     select: (input: CatalogInput<"select">, options?: CallOptions) => call("select", input, options),
     setCookie: (input: CatalogInput<"set_cookie">, options?: CallOptions) => call("set_cookie", input, options),

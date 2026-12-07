@@ -62,7 +62,16 @@ pub async fn perform(state: &AppState, params: Value) -> Result<Value, ServerErr
     let id = args.operation_id;
     let record = state
         .operations
-        .submit(page, id.clone(), args.action, args.options)
+        .submit_with(
+            page,
+            id.clone(),
+            args.action,
+            args.options,
+            super::Execution {
+                origin: Some(crate::script::Origin::new("perform")),
+                ..Default::default()
+            },
+        )
         .await
         .map_err(|error| operation_error(error, Some(id)))?;
     encode(record)

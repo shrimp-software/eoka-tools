@@ -86,6 +86,36 @@ objects, not target strings; see [references/actions.md](references/actions.md).
 
 `ok: false` can still carry useful operation data.
 
+## Save and replay
+
+A task done once can be replayed without reasoning step by step. Before starting
+a task, look for a script saved for it (for example `scripts/<task>.yaml` in the
+working directory) and replay it in your session:
+
+```bash
+eoka --agent --session work script run scripts/login.yaml --param email=ada@example.com --param password=SECRET
+```
+
+Exit 0 means every step was verified; continue from the page it reached. On a
+failure the result names `failed_step` (index, action, locator, error), the
+`remaining` steps that did not run and a fresh `observation` of the page. Do not
+rerun the script: finish the task by hand from the failed step with `view` and
+`step`, then save the whole flow again. The run started a fresh recording, so the
+replayed steps and yours are saved together:
+
+```bash
+eoka --agent --session work script save scripts/login.yaml --name "Log in"
+eoka --agent --session work script show
+```
+
+The session records only verified navigations and verified actions; `eval`,
+coordinate input and unverified steps are never saved. View references are saved
+as `role:<role>:<name>` locators, and filled or typed text as required
+`--param` values, so passwords stay out of the file unless you pass
+`--inline-values`. `save` refuses steps it cannot replay and names them; act on
+them again with a live target and save again. `--from-step N` saves from a later
+step and `script clear` forgets the recording.
+
 ## When a command does not answer
 
 No command blocks indefinitely and none is replayed. A failure carries a stable
@@ -164,6 +194,7 @@ commands without their own timeout).
 | A file | `download`, never `fetch` |
 | Watch or mock traffic | `network record`, `network wait`, `network intercept` |
 | Reuse a login | `save-state` / `load-state`, `--clone-state-from`, `--from-profile`, `--persist` |
+| Repeat a finished task without a model | `script save`, then `script run` |
 | Attach to a running Chrome | `--cdp PORT tab attach TARGET_ID` (ID from Chrome's `/json/list`) |
 | CAPTCHA | `captcha datadome` and `captcha turnstile` are local; `captcha solve` needs `ANTI_CAPTCHA_KEY` |
 | Tools from TypeScript | `tack`; widen exposure with `--capability <name>` or `--all-tools` |

@@ -386,6 +386,14 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             json!({"selector":"#absent","timeout_ms":300}),
             false,
         ),
+        ("script.show", json!({}), true),
+        ("script.save", json!({"allow_unstable":true}), true),
+        (
+            "script.run",
+            json!({"yaml":format!("name: sweep\ntarget: {{ url: {origin}/page }}\n")}),
+            true,
+        ),
+        ("script.clear", json!({}), true),
         (
             "exec",
             json!({"code":"() => { window.sweepMemory = new WebAssembly.Memory({initial: 1}); }"}),

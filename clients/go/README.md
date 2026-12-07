@@ -165,6 +165,13 @@ typed state; applications should persist it with owner-only permissions.
 are split from the browser proxy endpoint before the JSON-RPC request and are
 never included in client validation errors.
 
+The browser session records verified navigations and actions. `SaveScript`
+returns them as eoka-runner YAML (typed text becomes required params unless
+`InlineValues` is set), and `RunScript(ctx, yaml, eoka.ScriptRunOptions{Params: ...})`
+replays it, returning a `*ScriptRunError` whose `Result` names the failed step,
+the steps left and a fresh observation when a step is not verified.
+`ShowScript` and `ClearScript` read and reset the recording.
+
 See [`example/main.go`](example/main.go) for a full runnable program
 (`go run ./example`) — it requires a real `eoka-server` binary and Chrome,
 so it is not part of `go test`.
