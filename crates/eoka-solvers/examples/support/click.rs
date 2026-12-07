@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 static NEXT_GUARD: AtomicU64 = AtomicU64::new(0);
 
-const SELECT_TARGET: &str = r#"(() => {
+const SELECT_TARGET: &str = r"(() => {
     const {selector, text, key} = __ARGS__;
     const matches = document.querySelectorAll(selector);
     if (matches.length > 64) return null;
@@ -40,7 +40,7 @@ const SELECT_TARGET: &str = r#"(() => {
         }
     };
     return point;
-})()"#;
+})()";
 
 pub async fn click_visible(
     page: &Page,
@@ -53,14 +53,13 @@ pub async fn click_visible(
         return Err(unavailable());
     }
     let root: Value;
-    let frame_id = match frame_id {
-        Some(id) => id,
-        None => {
-            root = page.session().send("Page.getFrameTree", &json!({})).await?;
-            root["frameTree"]["frame"]["id"]
-                .as_str()
-                .ok_or_else(unavailable)?
-        }
+    let frame_id = if let Some(id) = frame_id {
+        id
+    } else {
+        root = page.session().send("Page.getFrameTree", &json!({})).await?;
+        root["frameTree"]["frame"]["id"]
+            .as_str()
+            .ok_or_else(unavailable)?
     };
     let frame = || eoka::Frame::Id(frame_id.into());
     let key = format!(

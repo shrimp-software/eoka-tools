@@ -5,9 +5,9 @@ use base64::Engine as _;
 use eoka::{MouseButton, Page};
 use eoka_protocol::sidecar::{ErrorCode, ServerError};
 use eoka_protocol::{
-    AttributeValue, CaptchaTurnstileResult, EmulateArgs, Existence, FrameSummary, InlineScreenshot,
-    PageInfo, Request, Response, ScreenshotArgs, ScreenshotFile, ScreenshotResult, ShadowClick,
-    Viewport, WaitArgs, WaitSelectorState,
+    Answer, AttributeValue, CaptchaTurnstileResult, DetailCode, EmulateArgs, Existence,
+    FrameSummary, InlineScreenshot, PageInfo, Reply, Request, ScreenshotArgs, ScreenshotFile,
+    ScreenshotResult, ShadowClick, Viewport, WaitArgs, WaitSelectorState,
 };
 use serde_json::{json, Value};
 
@@ -39,7 +39,25 @@ pub(crate) use page_request;
 
 pub fn runs_on_page(request: &Request) -> bool {
     match request {
-        page_request!() | Request::Eval(_) | Request::Exec(_) | Request::Fetch(_) => true,
+        Request::Text
+        | Request::Content
+        | Request::Info
+        | Request::GetText(_)
+        | Request::GetAttribute(_)
+        | Request::Exists(_)
+        | Request::Frames
+        | Request::ClickShadow(_)
+        | Request::MouseDown(_)
+        | Request::MouseMove(_)
+        | Request::MouseUp(_)
+        | Request::KeyDown(_)
+        | Request::KeyUp(_)
+        | Request::ReleaseAllInputs
+        | Request::Wait(_)
+        | Request::CaptchaTurnstile(_)
+        | Request::Eval(_)
+        | Request::Exec(_)
+        | Request::Fetch(_) => true,
         Request::Screenshot(args) => !args.annotate,
         Request::Emulate(args) => args.desktop || args.reset,
         _ => false,
@@ -52,33 +70,28 @@ pub async fn on_page(
     request: Request,
 ) -> Result<Value, ServerError> {
     let call = crate::methods::blocked::Call::catalog(&request);
-    let work = async {
-        let response = execute(page, request).await?;
-        crate::state::catalog_result(response, Some(page))
-    };
+    let work = async { crate::state::catalog_result(execute(page, request).await, Some(page)) };
     crate::methods::blocked::guarded(operations, page, call, work).await
 }
 
-pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, ServerError> {
+pub(super) async fn execute(page: &Page, request: Request) -> Answer {
     match request {
-        Request::Text => Ok(Response::ok_text(page.text().await?)),
-        Request::Content => Ok(Response::ok_text(page.content().await?)),
-        Request::Info => ok(PageInfo {
+        Request::Text => Ok(Reply::text(page.text().await?)),
+        Request::Content => Ok(Reply::text(page.content().await?)),
+        Request::Info => Reply::json(PageInfo {
             url: page.url().await?,
             title: page.title().await?,
         }),
-        Request::GetText(args) => Ok(Response::ok_text(
-            page.find(&args.selector).await?.text().await?,
-        )),
+        Request::GetText(args) => Ok(Reply::text(page.find(&args.selector).await?.text().await?)),
         Request::GetAttribute(args) => {
             let value = page
                 .find(&args.selector)
                 .await?
                 .get_attribute(&args.name)
                 .await?;
-            ok(AttributeValue { value })
+            Reply::json(AttributeValue { value })
         }
-        Request::Exists(args) => ok(Existence {
+        Request::Exists(args) => Reply::json(Existence {
             exists: page.exists(&args.selector).await,
         }),
         Request::Frames => {
@@ -92,7 +105,7 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
                     name: frame.name,
                 })
                 .collect();
-            ok(frames)
+            Reply::json(frames)
         }
         Request::ClickShadow(args) => {
             let receipt = crate::capture::painting(
@@ -104,7 +117,7 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
                 ),
             )
             .await?;
-            ok(ShadowClick {
+            Reply::json(ShadowClick {
                 frame_id: receipt.frame_id,
                 selector: receipt.selector,
                 x: receipt.x,
@@ -113,34 +126,34 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
         }
         Request::MouseDown(args) => {
             page.mouse_down(args.x, args.y, button(args.button)).await?;
-            Ok(Response::ok_text("Mouse button held"))
+            Ok(Reply::text("Mouse button held"))
         }
         Request::MouseMove(args) => {
             crate::capture::painting(page, page.mouse_move(args.x, args.y)).await?;
-            Ok(Response::ok_text("Mouse moved"))
+            Ok(Reply::text("Mouse moved"))
         }
         Request::MouseUp(args) => {
             page.mouse_up(args.x, args.y, button(args.button)).await?;
-            Ok(Response::ok_text("Mouse button released"))
+            Ok(Reply::text("Mouse button released"))
         }
         Request::KeyDown(args) => {
             page.key_down(&args.key).await?;
-            Ok(Response::ok_text(format!("Held {}", args.key)))
+            Ok(Reply::text(format!("Held {}", args.key)))
         }
         Request::KeyUp(args) => {
             page.key_up(&args.key).await?;
-            Ok(Response::ok_text(format!("Released {}", args.key)))
+            Ok(Reply::text(format!("Released {}", args.key)))
         }
         Request::ReleaseAllInputs => {
             page.release_all_inputs().await?;
-            Ok(Response::ok_text("Released all held inputs"))
+            Ok(Reply::text("Released all held inputs"))
         }
         Request::Wait(args) => wait(page, &args).await,
         Request::CaptchaTurnstile(args) => {
             let receipt =
                 crate::cloudflare::solve_turnstile(page, Duration::from_millis(args.timeout_ms))
                     .await?;
-            ok(CaptchaTurnstileResult {
+            Reply::json(CaptchaTurnstileResult {
                 tab_id: page.target_id().to_string(),
                 clicks: receipt.clicks,
                 elapsed_ms: receipt.elapsed.as_millis() as u64,
@@ -150,18 +163,16 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
             super::eval::evaluate(page, &args, super::eval::SIDECAR_EVALUATION_BYTES).await
         }
         Request::Exec(args) => super::eval::execute(page, &args).await,
-        Request::Fetch(args) => match crate::url_policy::ensure_url_allowed(&args.url) {
-            Ok(()) => Ok(crate::browser_fetch::fetch(page, args).await),
-            Err(error) => Ok(Response::coded(
-                eoka_protocol::DetailCode::FileUrlBlocked,
-                error,
-            )),
-        },
+        Request::Fetch(args) => {
+            crate::url_policy::ensure_url_allowed(&args.url)
+                .map_err(|error| ServerError::coded(DetailCode::FileUrlBlocked, error))?;
+            crate::browser_fetch::fetch(page, args).await
+        }
         Request::Screenshot(args) => {
             if let Some(output) = args.output.as_deref() {
                 eoka_protocol::sidecar::validate_output_path(output)?;
             }
-            ok(screenshot(page, &args).await?)
+            Reply::json(screenshot(page, &args).await?)
         }
         Request::Emulate(args) => viewport(page, &args).await,
         other => Err(ServerError::internal(format!(
@@ -201,7 +212,7 @@ pub(super) async fn publish_screenshot(
     };
     let mut staging = StagedArtifact::prepare(&output.to_string_lossy())
         .await
-        .map_err(|error| error.server_error())?;
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     let bytes = match capture.await {
         Ok(bytes) => bytes,
         Err(mut error) => {
@@ -219,16 +230,19 @@ pub(super) async fn publish_screenshot(
         staging
             .write(chunk)
             .await
-            .map_err(|error| error.server_error())?;
+            .map_err(super::super::artifacts::FileFailure::server_error)?;
     }
     let size = bytes.len();
     drop(bytes);
-    staging.seal().await.map_err(|error| error.server_error())?;
+    staging
+        .seal()
+        .await
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     let mime_type = args.mime_type();
     let artifact = tokio::task::spawn_blocking(move || staging.publish(mime_type, None))
         .await
         .map_err(|error| ServerError::internal(error.to_string()))?
-        .map_err(|error| error.server_error())?;
+        .map_err(super::super::artifacts::FileFailure::server_error)?;
     Ok(ScreenshotResult::File(ScreenshotFile {
         path: artifact.path,
         size,
@@ -251,16 +265,16 @@ fn inline_screenshot(bytes: &[u8]) -> Result<ScreenshotResult, ServerError> {
     }))
 }
 
-pub(super) async fn viewport(page: &Page, args: &EmulateArgs) -> Result<Response, ServerError> {
+pub(super) async fn viewport(page: &Page, args: &EmulateArgs) -> Answer {
     if args.reset {
         page.reset_viewport().await?;
         disable_touch(page).await;
-        return Ok(Response::ok_text("Device emulation cleared"));
+        return Ok(Reply::text("Device emulation cleared"));
     }
     eoka_protocol::sidecar::validate_viewport(args.width, args.height, args.dpr)?;
     page.set_viewport(args.width, args.height, args.dpr).await?;
     disable_touch(page).await;
-    ok(Viewport {
+    Reply::json(Viewport {
         width: args.width,
         height: args.height,
         dpr: args.dpr,
@@ -278,12 +292,6 @@ async fn disable_touch(page: &Page) {
         .await;
 }
 
-fn ok(value: impl serde::Serialize) -> Result<Response, ServerError> {
-    serde_json::to_value(value)
-        .map(Response::ok)
-        .map_err(|error| ServerError::internal(error.to_string()))
-}
-
 fn button(button: eoka_protocol::MouseButton) -> MouseButton {
     match button {
         eoka_protocol::MouseButton::Left => MouseButton::Left,
@@ -294,17 +302,17 @@ fn button(button: eoka_protocol::MouseButton) -> MouseButton {
     }
 }
 
-async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
+async fn wait(page: &Page, args: &WaitArgs) -> Answer {
     if let Some(ms) = args.ms {
         let ms = ms.min(30_000);
         tokio::time::sleep(Duration::from_millis(ms)).await;
-        return Ok(Response::ok_text(format!("Waited {ms}ms")));
+        return Ok(Reply::text(format!("Waited {ms}ms")));
     }
     let timeout = args.timeout.unwrap_or(10_000);
     let timeout_duration = Duration::from_millis(timeout);
     if let Some(expect) = args.expect.as_ref() {
         page.wait_for_expectation(expect, timeout_duration).await?;
-        return Ok(Response::ok_text("Readiness condition satisfied"));
+        return Ok(Reply::text("Readiness condition satisfied"));
     }
     if let Some(text) = args.text.as_deref() {
         across_navigations(
@@ -314,11 +322,11 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
             |left| page.wait_for_text(text, left),
         )
         .await?;
-        return Ok(Response::ok_text(format!("Text \"{text}\" appeared")));
+        return Ok(Reply::text(format!("Text \"{text}\" appeared")));
     }
     if let Some(url) = args.url.as_deref() {
         page.wait_for_url_contains(url, timeout_duration).await?;
-        return Ok(Response::ok_text(format!("URL matched \"{url}\"")));
+        return Ok(Reply::text(format!("URL matched \"{url}\"")));
     }
     if let Some(selector) = args.selector.as_deref() {
         let outcome = match args.state.unwrap_or_default() {
@@ -353,7 +361,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
                 "hidden"
             }
         };
-        return Ok(Response::ok_text(format!("\"{selector}\" is {outcome}")));
+        return Ok(Reply::text(format!("\"{selector}\" is {outcome}")));
     }
     if args.network_idle.is_some() || args.load.is_some() {
         page.wait_for_network_idle(
@@ -361,7 +369,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Result<Response, ServerError> {
             timeout_duration,
         )
         .await?;
-        return Ok(Response::ok_text("Network idle"));
+        return Ok(Reply::text("Network idle"));
     }
     Err(ServerError::invalid_params(
         "Provide ms, --text, --url, --selector, or --load",

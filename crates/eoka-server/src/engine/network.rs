@@ -134,8 +134,8 @@ impl NetworkRecorder {
             .candidate_ids(method, status, None, host.as_deref())
             .into_iter()
             .filter_map(|id| store.entries.get(&id))
-            .filter(|entry| since.map(|id| entry.id > id).unwrap_or(true))
-            .filter(|entry| pattern.map(|p| url_matches(p, &entry.url)).unwrap_or(true))
+            .filter(|entry| since.is_none_or(|id| entry.id > id))
+            .filter(|entry| pattern.is_none_or(|p| url_matches(p, &entry.url)))
             .rev()
             .take(limit)
             .map(|entry| {
@@ -237,7 +237,7 @@ impl NetworkRecorder {
         let output = match format {
             "har" => build_har(&snapshot),
             "json" => build_json_export(&snapshot),
-            other => return Err(format!("Unknown network export format '{}'", other)),
+            other => return Err(format!("Unknown network export format '{other}'")),
         };
         atomic_write_json(path, &output)?;
         let in_flight = snapshot.iter().filter(|entry| !entry.complete).count();
@@ -322,11 +322,9 @@ impl NetworkRecorder {
             .filter_map(|id| store.entries.get(&id))
             .find(|entry| {
                 entry.id > since
-                    && pattern.map(|p| url_matches(p, &entry.url)).unwrap_or(true)
-                    && method
-                        .map(|m| entry.method.eq_ignore_ascii_case(m))
-                        .unwrap_or(true)
-                    && status.map(|s| entry.status == Some(s)).unwrap_or(true)
+                    && pattern.is_none_or(|p| url_matches(p, &entry.url))
+                    && method.is_none_or(|m| entry.method.eq_ignore_ascii_case(m))
+                    && status.is_none_or(|s| entry.status == Some(s))
             })
             .map(NetworkEntry::log_entry)
     }
@@ -383,6 +381,7 @@ async fn wait_for_notify(notify: &Notify, deadline: Instant) -> bool {
         .is_ok()
 }
 
+#[expect(clippy::string_slice, reason = "indices come from find")]
 pub fn url_matches(pattern: &str, url: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
     if parts.len() == 1 {

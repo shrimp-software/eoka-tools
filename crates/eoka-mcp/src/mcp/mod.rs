@@ -41,15 +41,13 @@ pub struct EokaServer {
 impl EokaServer {
     pub fn new() -> Self {
         let include_opt_in = std::env::var(eoka_protocol::env::MCP_ALL_TOOLS)
-            .map(|v| v != "false" && v != "0")
-            .unwrap_or(false);
+            .is_ok_and(|v| v != "false" && v != "0");
         Self::listing(include_opt_in)
     }
 
     fn listing(include_opt_in: bool) -> Self {
-        let headless = std::env::var(eoka_protocol::env::HEADLESS)
-            .map(|v| v != "false" && v != "0")
-            .unwrap_or(true);
+        let headless =
+            std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
         let mut engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
         engine.patch_binary(true);
@@ -109,14 +107,17 @@ impl EokaServer {
         cmd: &str,
         arguments: &Value,
         request: &Operation,
-    ) -> eoka_protocol::Response {
-        let response =
-            match self.operations.query(cmd, arguments).await {
-                Some(response) => response,
-                None => self.downloads.query(request).await.unwrap_or_else(|| {
-                    eoka_protocol::Response::err(format!("Unknown command: {cmd}"))
-                }),
-            };
+    ) -> eoka_protocol::Answer {
+        let response = match self.operations.query(cmd, arguments).await {
+            Some(response) => response,
+            None => self.downloads.query(request).await.unwrap_or_else(|| {
+                Err(eoka_protocol::ErrorDetail::new(
+                    "unknown_command",
+                    format!("Unknown command: {cmd}"),
+                )
+                .into())
+            }),
+        };
         #[cfg(test)]
         decoded::record(cmd, &response);
         response
@@ -154,7 +155,7 @@ impl EokaServer {
         tool: &str,
         operation: Operation,
         needs: OperationNeeds,
-    ) -> Result<(eoka_protocol::Response, Option<eoka_server::eoka::Page>), ErrorData> {
+    ) -> Result<(eoka_protocol::Answer, Option<eoka_server::eoka::Page>), ErrorData> {
         let engine = self.engine.clone();
         let spoken = tool.to_owned();
         #[cfg(test)]
@@ -167,7 +168,7 @@ impl EokaServer {
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
                 return Err(invalid("No tab open. Use navigate first."));
             }
-            let response = Box::pin(engine.handle_as(Some(&spoken), operation)).await;
+            let response = Box::pin(engine.answer_as(Some(&spoken), operation)).await;
             Ok((response, engine.current_page()))
         })
         .await
@@ -175,21 +176,23 @@ impl EokaServer {
         let (mut response, page) = answered?;
         #[cfg(test)]
         decoded::record(cmd, &response);
-        let failure = response.error.clone().unwrap_or_default();
-        let answered_late = failure.to_ascii_lowercase().contains("timed out")
-            && page
-                .as_ref()
-                .is_some_and(|page| !page.session().transport().is_closed());
-        if !response.ok && is_transport_error_msg(&failure) && !answered_late {
-            eprintln!("[eoka-mcp] connection lost, marking unhealthy: {failure}");
-            self.unhealthy
-                .store(true, std::sync::atomic::Ordering::Release);
-            let lost = " (connection lost - will relaunch on next call)";
-            if let Some(error) = response.error.as_mut() {
-                error.push_str(lost);
-            }
-            if let Some(detail) = response.error_detail.as_mut() {
+        if let Err(error) = response.as_mut() {
+            let answered_late = error.message.to_ascii_lowercase().contains("timed out")
+                && page
+                    .as_ref()
+                    .is_some_and(|page| !page.session().transport().is_closed());
+            if is_transport_error_msg(&error.message) && !answered_late {
+                eprintln!(
+                    "[eoka-mcp] connection lost, marking unhealthy: {}",
+                    error.message
+                );
+                self.unhealthy
+                    .store(true, std::sync::atomic::Ordering::Release);
+                let lost = " (connection lost - will relaunch on next call)";
+                let mut detail = error.detail();
                 detail.message.push_str(lost);
+                error.message.push_str(lost);
+                error.data.get_or_insert_with(Default::default).detail = Some(detail);
             }
         }
         Ok((response, page))
@@ -226,11 +229,7 @@ impl ServerHandler for EokaServer {
             let context = ToolCallContext::new(self, request, context);
             return self.tool_router.call(context).await;
         }
-        let arguments = request
-            .arguments
-            .clone()
-            .map(Value::Object)
-            .unwrap_or(Value::Null);
+        let arguments = request.arguments.clone().map_or(Value::Null, Value::Object);
         let policy = blocked::policy_for_tool(&tool, &arguments);
         let _turn = match self.take_turn(&tool).await {
             Ok(turn) => turn,
@@ -319,8 +318,7 @@ fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
     }
     let index = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos() as usize % lines.len())
-        .unwrap_or(0);
+        .map_or(0, |duration| duration.as_nanos() as usize % lines.len());
     Ok(Some(lines[index].to_owned()))
 }
 
@@ -342,6 +340,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
     }
 }
 
+#[expect(clippy::expect_used, reason = "signal handlers install on Unix")]
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
 

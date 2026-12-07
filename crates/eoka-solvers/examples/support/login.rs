@@ -45,6 +45,7 @@ fn validate_flags(has: impl Fn(&str) -> bool) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[expect(unsafe_code, reason = "geteuid has no preconditions")]
 #[cfg(unix)]
 fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     use std::{
@@ -308,6 +309,7 @@ mod tests {
         }
     }
 
+    #[expect(unsafe_code, reason = "mkfifo on a valid C string")]
     #[test]
     fn credential_files_are_private_bounded_and_never_guessed() {
         let directory = tempfile::tempdir().unwrap();

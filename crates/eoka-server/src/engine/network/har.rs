@@ -83,16 +83,14 @@ fn har_headers(headers: &Map<String, Value>) -> Vec<Value> {
         .map(|(name, value)| {
             json!({
                 "name": name,
-                "value": value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()),
+                "value": value.as_str().map_or_else(|| value.to_string(), str::to_string),
             })
         })
         .collect()
 }
 
 fn request_cookies(entry: &NetworkEntry) -> Vec<Value> {
-    header_value(&entry.request_headers, "cookie")
-        .map(parse_cookie_header)
-        .unwrap_or_default()
+    header_value(&entry.request_headers, "cookie").map_or_default(parse_cookie_header)
 }
 
 fn response_cookies(entry: &NetworkEntry) -> Vec<Value> {
@@ -116,15 +114,14 @@ fn cookie_pair(raw: &str) -> Option<Value> {
 }
 
 fn header_size(text: Option<&str>) -> i64 {
-    text.map(|text| text.len() as i64).unwrap_or(-1)
+    text.map_or(-1, |text| text.len() as i64)
 }
 
 fn request_body_size(entry: &NetworkEntry) -> i64 {
     entry
         .request_post_data
         .as_ref()
-        .map(|body| body.len() as i64)
-        .unwrap_or(0)
+        .map_or(0, |body| body.len() as i64)
 }
 
 fn response_body_size(entry: &NetworkEntry) -> i64 {
@@ -182,14 +179,11 @@ fn timing_span(timing: &Map<String, Value>, start: &str, end: &str) -> f64 {
 }
 
 fn har_query(url: &str) -> Vec<Value> {
-    url::Url::parse(url)
-        .ok()
-        .map(|url| {
-            url.query_pairs()
-                .map(|(name, value)| json!({ "name": name, "value": value }))
-                .collect()
-        })
-        .unwrap_or_default()
+    url::Url::parse(url).ok().map_or_default(|url| {
+        url.query_pairs()
+            .map(|(name, value)| json!({ "name": name, "value": value }))
+            .collect()
+    })
 }
 
 fn har_post_data(entry: &NetworkEntry) -> Value {
@@ -219,7 +213,7 @@ fn har_content(entry: &NetworkEntry) -> Value {
         .filter(|body| body.base64_encoded)
         .map(|_| "base64".to_string());
     json!({
-        "size": body.map(|body| body.len() as i64).unwrap_or(0),
+        "size": body.map_or(0, |body| body.len() as i64),
         "mimeType": mime_type,
         "text": text,
         "encoding": encoding,

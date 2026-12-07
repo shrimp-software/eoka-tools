@@ -1,3 +1,9 @@
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
 mod support;
 
 use serde_json::{json, Value};

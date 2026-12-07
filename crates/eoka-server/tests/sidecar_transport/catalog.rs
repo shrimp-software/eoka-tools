@@ -450,7 +450,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             Some(code @ ("UnknownMethod" | "InvalidParams" | "Internal" | "InvalidPage"))
                 if routing =>
             {
-                problems.push(format!("{method} failed with {code}: {summary}"))
+                problems.push(format!("{method} failed with {code}: {summary}"));
             }
             Some(_) if must_succeed => problems.push(format!("{method} failed: {summary}")),
             Some(_) => {}
@@ -669,10 +669,10 @@ fn hand_written_sidecar_methods_match_the_lock() {
                 unexplained.push(format!("{method}: {error}"));
             }
         }
-        let answer = reply
-            .get("result")
-            .map(|result| json!({"result": result}))
-            .unwrap_or_else(|| json!({"error": reply["error"]}));
+        let answer = reply.get("result").map_or_else(
+            || json!({"error": reply["error"]}),
+            |result| json!({"result": result}),
+        );
         let row = json!({
             "method": method,
             "params": masked(&params, &page, &root_path, &origin),

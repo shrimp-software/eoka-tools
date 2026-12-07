@@ -1,7 +1,7 @@
 use super::*;
 
 impl Engine {
-    pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Answer {
         let mut plan = scope::OpenPlan::new(args)?;
         self.ensure_browser().await?;
         plan.script_enabled = self.open_script(&plan.url);
@@ -34,7 +34,7 @@ impl Engine {
         .await?;
         let record = self.scope_of(Some(tab)).open(plan).await?;
         self.sync_current_target_features().await?;
-        Ok(Response::action_result(record))
+        Ok(Reply::Action(record))
     }
 
     pub(super) fn open_script(&mut self, url: &str) -> Option<bool> {
@@ -45,10 +45,7 @@ impl Engine {
         enabled
     }
 
-    pub(super) async fn cmd_recording_start(
-        &mut self,
-        args: RecordingStartArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_recording_start(&mut self, args: RecordingStartArgs) -> Answer {
         let page_id = self
             .require_state()?
             .current_tab_id
@@ -65,37 +62,29 @@ impl Engine {
             max_height: args.max_height,
             fps: args.fps,
         };
-        let record = self.recordings.start(params, Ok(page)).await;
-        recording_response(record.and_then(|record| {
-            serde_json::to_value(record)
-                .map_err(|e| eoka_protocol::sidecar::ServerError::internal(e.to_string()))
-        }))
+        Reply::json(self.recordings.start(params, Ok(page)).await?)
     }
 
     pub(super) async fn cmd_recording_control(
         &mut self,
         control: crate::recordings::RecordingControl,
         args: &RecordingIdArgs,
-    ) -> Result<Response, EngineError> {
+    ) -> Answer {
         let params = json!({"recordingId": args.recording_id});
-        recording_response(crate::recordings::control(&self.recordings, control, params).await)
+        crate::recordings::control(&self.recordings, control, params)
+            .await
+            .map(Reply::Data)
     }
 
-    pub(super) async fn cmd_dialog(
-        &mut self,
-        accept: Option<Option<&str>>,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_dialog(&mut self, answer: blockers::DialogAnswer<'_>) -> Answer {
         let tab = self.require_tab()?;
         tab.invalidate();
         let page = tab.page.clone();
-        let reply = blockers::answer(&self.operations, &page, accept).await?;
-        Ok(Response::ok_text(reply))
+        let reply = blockers::answer(&self.operations, &page, answer).await?;
+        Ok(Reply::text(reply))
     }
 
-    pub(super) async fn cmd_captcha_inject(
-        &mut self,
-        args: &CaptchaInjectArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_captcha_inject(&mut self, args: &CaptchaInjectArgs) -> Answer {
         self.ensure_browser().await?;
         let token = args.token.as_str();
         let captcha_type = args.captcha_type.as_str();
@@ -119,33 +108,31 @@ impl Engine {
                 "If the page does not advance after callbacks run, click the continuation control again or pass --click-after.".into(),
             );
         }
-        Ok(typed(injected))
+        Reply::json(injected)
     }
 
-    pub(super) async fn cmd_fetch(&mut self, args: FetchArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_fetch(&mut self, args: FetchArgs) -> Answer {
         let page = self.require_tab()?.page.clone();
         self.guard()
-            .script("fetch", async {
-                Ok::<_, EngineError>(crate::browser_fetch::fetch(&page, args).await)
-            })
+            .script("fetch", crate::browser_fetch::fetch(&page, args))
             .await
     }
 
-    pub(super) async fn cmd_fake_camera(
-        &mut self,
-        args: &FakeCameraArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_fake_camera(&mut self, args: &FakeCameraArgs) -> Answer {
         let file_path = args.file.as_str();
         let loop_video = args.loop_video;
 
         let data = std::fs::read(file_path).map_err(|e| {
-            EngineError::coded(
+            ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                format!("Failed to read video file '{}': {}", file_path, e),
+                format!("Failed to read video file '{file_path}': {e}"),
             )
         })?;
 
-        let mime = if file_path.ends_with(".webm") {
+        let mime = if std::path::Path::new(file_path)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("webm"))
+        {
             "video/webm"
         } else {
             "video/mp4"
@@ -174,7 +161,7 @@ impl Engine {
             )
             .await;
 
-        Ok(Response::ok_text(format!(
+        Ok(Reply::text(format!(
             "Fake camera injected ({}KB {}, loop={})",
             data.len() / 1024,
             mime,
@@ -182,7 +169,7 @@ impl Engine {
         )))
     }
 
-    pub(super) async fn cmd_close(&mut self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_close(&mut self) -> Answer {
         self.stop_session_services().await;
         if let Err(error) = self.recordings.shutdown().await {
             eprintln!("[eoka] recording cleanup failed: {}", error.message);
@@ -191,14 +178,14 @@ impl Engine {
             crate::capture::quiet().await;
             state.close().await?;
         }
-        Ok(Response::ok_text("Browser closed"))
+        Ok(Reply::text("Browser closed"))
     }
 }
 
 async fn observed_elements(
     tab: &crate::tabs::Tab,
     viewport_only: bool,
-) -> Result<Vec<crate::InteractiveElement>, EngineError> {
+) -> Result<Vec<crate::InteractiveElement>, ServerError> {
     let cached = tab.elements();
     if !cached.is_empty() {
         return Ok(cached);
@@ -209,30 +196,27 @@ async fn observed_elements(
 }
 
 impl super::scope::PageScope {
-    pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Answer {
         let include_all = args.all;
         let tab = self.require_tab()?;
 
         let result = snapshot::snapshot(&tab.page, include_all).await?;
 
-        Ok(Response::ok_text(result.tree_text))
+        Ok(Reply::text(result.tree_text))
     }
 
-    pub(super) async fn cmd_observe(&self, args: &ObserveArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_observe(&self, args: &ObserveArgs) -> Answer {
         let (tab, viewport_only) = self.tab_with_config()?;
         let (elements, data) = observe::inspect(&tab.page, viewport_only, args).await?;
         tab.set_elements(elements);
-        Ok(typed(data))
+        Reply::json(data)
     }
 
-    pub(super) async fn cmd_screenshot(
-        &self,
-        capture: ScreenshotArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_screenshot(&self, capture: ScreenshotArgs) -> Answer {
         capture.validate()?;
         if !capture.annotate {
             let page = self.require_tab()?.page.clone();
-            return Ok(typed(super::page_ops::screenshot(&page, &capture).await?));
+            return Reply::json(super::page_ops::screenshot(&page, &capture).await?);
         }
         let (tab, viewport_only) = self.tab_with_config()?;
         let elements = &observed_elements(&tab, viewport_only).await?;
@@ -243,20 +227,20 @@ impl super::scope::PageScope {
         .await?;
         let mut list = String::new();
         for el in elements {
-            let _ = writeln!(list, "{}", el);
+            let _ = writeln!(list, "{el}");
         }
         match &mut result {
             eoka_protocol::ScreenshotResult::Inline(inline) => inline.elements = Some(list),
             eoka_protocol::ScreenshotResult::File(file) => file.elements = Some(list),
         }
-        Ok(typed(result))
+        Reply::json(result)
     }
 
-    pub(super) async fn cmd_emulate(&self, args: &EmulateArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_emulate(&self, args: &EmulateArgs) -> Answer {
         let tab = self.require_tab()?;
         if args.reset || args.desktop {
             let page = tab.page.clone();
-            return Ok(super::page_ops::viewport(&page, args).await?);
+            return super::page_ops::viewport(&page, args).await;
         }
         let session = tab.page.session();
         session
@@ -276,25 +260,25 @@ impl super::scope::PageScope {
                 &json!({ "enabled": true, "maxTouchPoints": 5 }),
             )
             .await;
-        Ok(typed(eoka_protocol::Viewport {
+        Reply::json(eoka_protocol::Viewport {
             width: args.width,
             height: args.height,
             dpr: args.dpr,
             mobile: true,
-        }))
+        })
     }
 
-    pub(super) async fn cmd_captcha_detect(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_captcha_detect(&self) -> Answer {
         let page = &self.require_tab()?.page;
         let info = crate::captcha::detect_captcha_on_page(page).await;
-        Ok(typed(eoka_protocol::CaptchaDetection {
+        Reply::json(eoka_protocol::CaptchaDetection {
             detected: info.is_some(),
             captcha_type: info.as_ref().map(|info| info.captcha_type.clone()),
             sitekey: info.map(|info| info.sitekey),
-        }))
+        })
     }
 
-    pub(super) async fn cmd_find(&self, args: &TextArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_find(&self, args: &TextArgs) -> Answer {
         let text = args.text.as_str();
         let (tab, viewport_only) = self.tab_with_config()?;
         let elements = observed_elements(&tab, viewport_only).await?;
@@ -311,17 +295,16 @@ impl super::scope::PageScope {
             .collect();
 
         if matches.is_empty() {
-            Ok(Response::ok_text(format!(
-                "No elements found matching \"{}\"",
-                text
+            Ok(Reply::text(format!(
+                "No elements found matching \"{text}\""
             )))
         } else {
-            let out: String = matches.iter().map(|e| format!("{}\n", e)).collect();
-            Ok(Response::ok_text(out))
+            let out: String = matches.iter().map(|e| format!("{e}\n")).collect();
+            Ok(Reply::text(out))
         }
     }
 
-    pub(super) async fn cmd_scroll(&self, args: &TargetArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_scroll(&self, args: &TargetArgs) -> Answer {
         let target_str = args.target.as_str();
         let tab = self.require_tab()?;
 
@@ -341,19 +324,17 @@ impl super::scope::PageScope {
                         Default::default(),
                     )
                     .await?;
-                return Ok(Response::action_result(
-                    self.operations.wait(&id, 30_000).await?,
-                ));
+                return Ok(Reply::Action(self.operations.wait(&id, 30_000).await?));
             }
         };
         tab.page.eval(js).no_await().discard().await?;
-        Ok(Response::ok_text(format!("Scrolled {}", target_str)))
+        Ok(Reply::text(format!("Scrolled {target_str}")))
     }
 
-    pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Answer {
         let headers: HashMap<String, String> =
             serde_json::from_str(&args.headers_json).map_err(|_| {
-                EngineError::coded(
+                ServerError::coded(
                     eoka_protocol::DetailCode::InvalidInput,
                     "Invalid headers JSON",
                 )
@@ -361,13 +342,10 @@ impl super::scope::PageScope {
 
         let tab = self.require_tab()?;
         tab.page.set_extra_headers(headers.clone()).await?;
-        Ok(Response::ok_text(format!(
-            "Set {} extra headers",
-            headers.len()
-        )))
+        Ok(Reply::text(format!("Set {} extra headers", headers.len())))
     }
 
-    pub(super) async fn cmd_console(&self, args: &ConsoleArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_console(&self, args: &ConsoleArgs) -> Answer {
         let clear = args.clear;
         let level = args.level.as_deref();
 
@@ -390,10 +368,10 @@ impl super::scope::PageScope {
                 .await
                 .unwrap_or_default();
         }
-        Ok(Response::ok(parsed))
+        Ok(Reply::Data(parsed))
     }
 
-    pub(super) async fn cmd_errors(&self, args: &ClearFlagArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_errors(&self, args: &ClearFlagArgs) -> Answer {
         let clear = args.clear;
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
@@ -407,23 +385,20 @@ impl super::scope::PageScope {
                 .await
                 .unwrap_or_default();
         }
-        Ok(Response::ok(parsed))
+        Ok(Reply::Data(parsed))
     }
 
-    pub(super) async fn cmd_spa_info(&self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_spa_info(&self) -> Answer {
         let tab = self.require_tab()?;
         let info = crate::spa::detect_router(&tab.page).await?;
-        Ok(typed(eoka_protocol::SpaInfo {
+        Reply::json(eoka_protocol::SpaInfo {
             router_type: info.router_type.into(),
             current_path: info.current_path,
             can_navigate: info.can_navigate,
-        }))
+        })
     }
 
-    pub(super) async fn cmd_spa_navigate(
-        &self,
-        args: &PathStringArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_spa_navigate(&self, args: &PathStringArgs) -> Answer {
         let path = args.path.as_str();
         let result = async {
             let tab = self.require_tab()?;
@@ -431,10 +406,10 @@ impl super::scope::PageScope {
             crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
             let _ = wait_for_stable(&tab.page).await;
             tab.invalidate();
-            Ok::<_, EngineError>(tab.page.url().await?)
+            Ok::<_, ServerError>(tab.page.url().await?)
         }
         .await;
         let url = result?;
-        Ok(Response::ok_text(format!("SPA navigated to: {}", url)))
+        Ok(Reply::text(format!("SPA navigated to: {url}")))
     }
 }

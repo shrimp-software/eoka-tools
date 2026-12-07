@@ -247,15 +247,15 @@ fn commands_are_named_the_way_each_surface_spells_them() {
 
 #[test]
 fn a_missing_expectation_says_how_to_supply_one() {
-    let mut response = Response::err_detail(ErrorDetail::new(
-        "expectation_required",
-        "expectation_required: action requires an expected result",
-    ));
-    explain(
-        &mut response,
+    let answer = explain(
+        Err(ErrorDetail::new(
+            "expectation_required",
+            "expectation_required: action requires an expected result",
+        )
+        .into()),
         &Remedies::for_surface(Surface::Cli, Some("work")),
     );
-    let hint = response.error_detail.unwrap().hint.unwrap();
+    let hint = answer.unwrap_err().detail().hint.unwrap();
     assert!(hint.contains("--expect"));
     assert!(hint.contains("explore"));
 }

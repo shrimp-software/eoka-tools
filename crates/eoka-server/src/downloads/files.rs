@@ -269,6 +269,10 @@ pub fn io_failure(error: std::io::Error) -> ErrorDetail {
     )
 }
 
+#[expect(
+    unsafe_code,
+    reason = "statvfs fills the buffer it is given before assume_init"
+)]
 #[cfg(unix)]
 pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
     use std::os::unix::ffi::OsStrExt;
@@ -279,7 +283,7 @@ pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
         return Err(io_failure(std::io::Error::last_os_error()));
     }
     let result = unsafe { result.assume_init() };
-    let available = (result.f_bavail as u128) * (result.f_frsize as u128);
+    let available = u128::from(result.f_bavail) * u128::from(result.f_frsize);
     if available < u128::from(needed.max(1024 * 1024)) {
         return Err(failure(
             "download_no_space",

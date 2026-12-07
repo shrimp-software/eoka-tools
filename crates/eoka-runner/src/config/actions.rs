@@ -14,8 +14,8 @@ pub struct Target {
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.selector, &self.text) {
-            (Some(s), _) => write!(f, "selector '{}'", s),
-            (_, Some(t)) => write!(f, "text '{}'", t),
+            (Some(s), _) => write!(f, "selector '{s}'"),
+            (_, Some(t)) => write!(f, "text '{t}'"),
             _ => write!(f, "unknown"),
         }
     }

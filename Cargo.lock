@@ -713,6 +713,7 @@ dependencies = [
 name = "eoka-protocol"
 version = "0.28.10"
 dependencies = [
+ "anyhow",
  "clap",
  "eoka",
  "schemars",

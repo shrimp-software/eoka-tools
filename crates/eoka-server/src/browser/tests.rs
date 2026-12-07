@@ -1,6 +1,9 @@
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a test double for a wide constructor"
+)]
 fn make_element(
     index: usize,
     tag: &str,
@@ -11,15 +14,15 @@ fn make_element(
     value: Option<&str>,
     checked: bool,
 ) -> InteractiveElement {
-    let selector = format!("[data-idx=\"{}\"]", index);
+    let selector = format!("[data-idx=\"{index}\"]");
     InteractiveElement {
         index,
         tag: tag.to_string(),
         text: text.to_string(),
-        role: role.map(|s| s.to_string()),
-        input_type: input_type.map(|s| s.to_string()),
-        placeholder: placeholder.map(|s| s.to_string()),
-        value: value.map(|s| s.to_string()),
+        role: role.map(std::string::ToString::to_string),
+        input_type: input_type.map(std::string::ToString::to_string),
+        placeholder: placeholder.map(std::string::ToString::to_string),
+        value: value.map(std::string::ToString::to_string),
         checked,
         selector,
         disabled: false,

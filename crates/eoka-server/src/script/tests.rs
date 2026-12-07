@@ -92,6 +92,10 @@ fn click(target: LocatorSpec) -> Action {
     }
 }
 
+#[expect(
+    clippy::match_wildcard_for_single_variants,
+    reason = "any other step fails the test"
+)]
 fn perform(step: &ScriptStep) -> (&Value, &Value) {
     match &step.kind {
         ScriptStepKind::Perform {
@@ -526,7 +530,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
         },
     };
     let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
-    let response = Response::script_result(result, detail);
+    let response = Reply::Script(result, detail).into_response();
     assert!(!response.ok);
     assert_eq!(response.exit_code(), 1);
     let detail = response.error_detail.clone().unwrap();
@@ -576,7 +580,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
         },
     };
     let (result, detail) = replay(&planned, &mut unknown, 60_000, remedies()).await;
-    let response = Response::script_result(result, detail);
+    let response = Reply::Script(result, detail).into_response();
     assert_eq!(response.exit_code(), 4);
     let data = response.data.unwrap();
     assert_eq!(data["completed"], 0);
@@ -590,7 +594,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
     assert!(detail.is_none());
     assert_eq!(result.status, OperationStatus::VerifiedComplete);
     assert_eq!(result.completed, 6);
-    let response = Response::script_result(result, None);
+    let response = Reply::Script(result, None).into_response();
     assert!(response.ok);
     assert_eq!(response.exit_code(), 0);
 }
@@ -601,12 +605,11 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
     impl Driver for Slow {
         fn send(&mut self, request: Request) -> Sent<'_> {
             Box::pin(async move {
-                match request {
-                    Request::AgentObserve(_) => Response::ok(observation()),
-                    _ => {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        verified()
-                    }
+                if let Request::AgentObserve(_) = request {
+                    Response::ok(observation())
+                } else {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    verified()
                 }
             })
         }
@@ -671,17 +674,19 @@ fn the_operation_manager_answers_script_queries_without_a_browser() {
         &ActionOptions::default(),
         &[],
     );
-    let shown = answer(&recorder, "script_show", &Value::Null).unwrap();
+    let shown = Response::answered(answer(&recorder, "script_show", &Value::Null).unwrap());
     assert_eq!(shown.data.unwrap()["steps"][0]["url"], "https://a.test/");
-    let saved = answer(&recorder, "script_save", &json!({"name": "a"})).unwrap();
+    let saved =
+        Response::answered(answer(&recorder, "script_save", &json!({"name": "a"})).unwrap());
     assert!(saved.ok, "{saved:?}");
     assert!(saved.data.unwrap()["yaml"]
         .as_str()
         .unwrap()
         .contains("url: https://a.test/"));
-    let refused = answer(&recorder, "script_save", &json!({"from_step": 4})).unwrap();
+    let refused =
+        Response::answered(answer(&recorder, "script_save", &json!({"from_step": 4})).unwrap());
     assert_eq!(refused.error_detail.unwrap().code, "script_not_saved");
-    let cleared = answer(&recorder, "script_clear", &Value::Null).unwrap();
+    let cleared = Response::answered(answer(&recorder, "script_clear", &Value::Null).unwrap());
     assert_eq!(cleared.data.unwrap()["cleared"], 1);
     assert!(answer(&recorder, "operation_get", &Value::Null).is_none());
 }
@@ -927,7 +932,7 @@ async fn replay_finds_the_frame_again_and_sends_its_current_id() {
         },
     };
     let (result, detail) = replay(&planned, &mut missing, 60_000, remedies()).await;
-    let response = Response::script_result(result, detail);
+    let response = Reply::Script(result, detail).into_response();
     let data = response.data.unwrap();
     assert_eq!(data["completed"], 1);
     assert_eq!(data["status"], "not_dispatched");

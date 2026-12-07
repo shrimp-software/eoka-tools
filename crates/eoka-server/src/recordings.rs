@@ -241,6 +241,7 @@ impl RecordingManager {
         })
     }
 
+    #[expect(clippy::expect_used, reason = "admission checked the parameter bytes")]
     fn reserve(&self, params: RecordingStartParams) -> Result<Arc<Entry>, ServerError> {
         let mut history = lock(&self.history);
         if let Some(entry) = history.entries.get(&params.recording_id).cloned() {
@@ -322,6 +323,7 @@ impl RecordingManager {
         Ok(())
     }
 
+    #[expect(clippy::expect_used, reason = "a failed record carries its failure")]
     pub async fn start(
         &self,
         params: RecordingStartParams,
@@ -725,7 +727,7 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
     }
     let drained = tokio::select! {
         biased;
-        _ = cancellation(&mut control) => None,
+        () = cancellation(&mut control) => None,
         result = drain(&native, &mut stage) => Some(result),
     };
     match drained {
@@ -837,7 +839,8 @@ async fn drain(
     let partial = || Some(stage.partial_path());
     match tokio::time::timeout(Duration::from_secs(15), native.stop()).await {
         Ok(result) => {
-            result.map_err(|error| native_failure(RecordingFailureStage::Stop, error, partial()))?
+            result
+                .map_err(|error| native_failure(RecordingFailureStage::Stop, error, partial()))?;
         }
         Err(_) => {
             return Err(RecordingFailure {

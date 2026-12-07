@@ -89,7 +89,7 @@ fn crash_child() {
             store
                 .update(id.into(), |record| {
                     record.dispatch_intent = true;
-                    record.outcome = ActionOutcome::OutcomeUnknown
+                    record.outcome = ActionOutcome::OutcomeUnknown;
                 })
                 .await
                 .unwrap();
@@ -140,6 +140,7 @@ fn sensitive(value: &str) -> Vec<String> {
     vec![value.to_owned()]
 }
 
+#[expect(clippy::string_slice, reason = "test fixtures are ASCII")]
 fn fuses_with_a_word(message: &str) -> bool {
     message.match_indices(REDACTED).any(|(start, marker)| {
         message[..start]
@@ -300,27 +301,27 @@ fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {
 #[test]
 fn only_a_navigation_whose_command_never_returned_is_abandoned() {
     assert!(navigation_unanswered(
-        &failed(DispatchState::MayHaveBeenSent),
+        failed(DispatchState::MayHaveBeenSent).as_ref(),
         true
     ));
     assert!(!navigation_unanswered(
-        &failed(DispatchState::Acknowledged),
+        failed(DispatchState::Acknowledged).as_ref(),
         true
     ));
     assert!(!navigation_unanswered(
-        &failed(DispatchState::NotSent),
+        failed(DispatchState::NotSent).as_ref(),
         false
     ));
     assert!(!navigation_unanswered(
-        &Some(Ok(receipt(DispatchState::Acknowledged))),
+        Some(&Ok(receipt(DispatchState::Acknowledged))),
         true
     ));
     assert!(!navigation_unanswered(
-        &Some(Err(Error::timeout("unrelated"))),
+        Some(&Err(Error::timeout("unrelated"))),
         true
     ));
-    assert!(navigation_unanswered(&None, true));
-    assert!(!navigation_unanswered(&None, false));
+    assert!(navigation_unanswered(None, true));
+    assert!(!navigation_unanswered(None, false));
 }
 
 #[test]

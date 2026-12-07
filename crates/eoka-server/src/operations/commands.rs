@@ -1,7 +1,8 @@
 use crate::target::{LivePattern, Target};
 use anyhow::{anyhow, Result};
 use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
-use eoka_protocol::{ErrorDetail, Response};
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{Answer, ErrorDetail, Reply};
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -19,14 +20,14 @@ pub fn uncertain(error: anyhow::Error) -> anyhow::Error {
     OutcomeUnknown(error).into()
 }
 
-pub fn failure(error: anyhow::Error, id: Option<String>) -> Response {
+pub fn failure(error: anyhow::Error, id: Option<String>) -> ServerError {
     let unknown = error.downcast_ref::<OutcomeUnknown>().is_some();
     let status = if unknown {
         eoka_protocol::OperationStatus::OutcomeUnknown
     } else {
         eoka_protocol::OperationStatus::NotDispatched
     };
-    let mut response = Response::err_detail(
+    ServerError::from(
         ErrorDetail::new(
             if unknown {
                 "outcome_unknown"
@@ -48,9 +49,8 @@ pub fn failure(error: anyhow::Error, id: Option<String>) -> Response {
             ),
             ..Default::default()
         }),
-    );
-    response.data = Some(serde_json::json!({"operation_id":id,"status":status}));
-    response
+    )
+    .with_result(serde_json::json!({"operation_id":id,"status":status}))
 }
 
 pub fn live_locator(target: &str) -> Result<LocatorSpec> {
@@ -155,23 +155,18 @@ pub fn options(args: &Value) -> Result<ActionOptions> {
     Ok(options)
 }
 
-pub fn response(result: Result<impl serde::Serialize>) -> Response {
-    match result {
-        Ok(value) => match serde_json::to_value(value) {
-            Ok(value) => Response::ok(value),
-            Err(_) => Response::err_detail(ErrorDetail::new(
-                "operation_error",
-                "Could not encode operation record",
-            )),
-        },
-        Err(error) => Response::err_detail(
-            ErrorDetail::new("operation_error", error.to_string()).retryable(false),
-        ),
-    }
+fn operation_error(error: impl std::fmt::Display) -> ServerError {
+    ErrorDetail::new("operation_error", error.to_string())
+        .retryable(false)
+        .into()
+}
+
+pub fn response(result: Result<impl serde::Serialize>) -> Answer {
+    Reply::json(result.map_err(operation_error)?)
 }
 
 impl super::OperationManager {
-    pub async fn query(&self, cmd: &str, args: &Value) -> Option<Response> {
+    pub async fn query(&self, cmd: &str, args: &Value) -> Option<Answer> {
         let id = args["id"].as_str().unwrap_or_default();
         Some(match cmd {
             "operation_get" => response(self.get(id).await),
@@ -180,16 +175,15 @@ impl super::OperationManager {
                 .wait(id, args["timeout_ms"].as_u64().unwrap_or(30_000))
                 .await
             {
-                Ok(record) => Response::action_result(record),
-                Err(error) => Response::err_detail(
-                    ErrorDetail::new("operation_error", error.to_string()).retryable(false),
-                ),
+                Ok(record) => Ok(Reply::Action(record)),
+                Err(error) => Err(operation_error(error)),
             },
             "operation_list" => match serde_json::from_value(args.clone()) {
                 Ok(args) => response(self.list(args).await),
-                Err(error) => {
-                    Response::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
-                }
+                Err(error) => Err(ServerError::coded(
+                    eoka_protocol::DetailCode::InvalidInput,
+                    error.to_string(),
+                )),
             },
             _ => return self.script_query(cmd, args),
         })
@@ -210,17 +204,18 @@ mod tests {
     #[test]
     fn failed_admission_preserves_recovery_id_and_uncertainty() {
         let id = uuid::Uuid::new_v4().to_string();
-        let response = failure(
+        let response = eoka_protocol::Response::server_error(failure(
             uncertain(anyhow!("storage acknowledgement lost")),
             Some(id.clone()),
-        );
+        ));
         assert_eq!(response.exit_code(), 4);
         assert_eq!(response.data.as_ref().unwrap()["operation_id"], id);
         assert_eq!(
             response.error_detail.unwrap().context.unwrap().operation_id,
             Some(id)
         );
-        let rejected = failure(anyhow!("Target is required"), None);
+        let rejected =
+            eoka_protocol::Response::server_error(failure(anyhow!("Target is required"), None));
         assert_eq!(rejected.exit_code(), 1);
         assert_eq!(rejected.data.unwrap()["status"], "not_dispatched");
     }

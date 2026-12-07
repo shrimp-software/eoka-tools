@@ -22,8 +22,7 @@ pub struct Store {
 pub fn timestamp() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|v| v.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or_default()
+        .map_or_default(|v| v.as_millis().min(u128::from(u64::MAX)) as u64)
 }
 
 pub fn state_directory() -> Result<PathBuf> {
@@ -66,6 +65,7 @@ impl Store {
         tokio::task::spawn_blocking(move || Self::open_sync(&path)).await?
     }
 
+    #[cfg_attr(unix, expect(unsafe_code, reason = "geteuid has no preconditions"))]
     fn open_sync(path: &Path) -> Result<Arc<Self>> {
         let mut directory = std::fs::DirBuilder::new();
         directory.recursive(true);
@@ -107,20 +107,19 @@ impl Store {
                  id TEXT PRIMARY KEY, runtime TEXT NOT NULL, record TEXT NOT NULL, evidence TEXT
              );",
         )?;
-        let key = match connection
+        let key = if let Some(key) = connection
             .query_row("SELECT key FROM secrets WHERE id=1", [], |row| row.get(0))
             .optional()?
         {
-            Some(key) => key,
-            None => {
-                let key = [
-                    uuid::Uuid::new_v4().as_bytes().as_slice(),
-                    uuid::Uuid::new_v4().as_bytes().as_slice(),
-                ]
-                .concat();
-                connection.execute("INSERT INTO secrets(id,key) VALUES(1,?)", [&key])?;
-                key
-            }
+            key
+        } else {
+            let key = [
+                uuid::Uuid::new_v4().as_bytes().as_slice(),
+                uuid::Uuid::new_v4().as_bytes().as_slice(),
+            ]
+            .concat();
+            connection.execute("INSERT INTO secrets(id,key) VALUES(1,?)", [&key])?;
+            key
         };
         let runtime = uuid::Uuid::new_v4().to_string();
         let runtime_lock = private_file(&path.join(format!("runtime-{runtime}.lock")))?;

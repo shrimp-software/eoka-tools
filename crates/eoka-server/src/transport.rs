@@ -114,8 +114,7 @@ fn parse(bytes: &[u8]) -> Frame {
                 .ok()
                 .map(|envelope| envelope.id)
                 .filter(|id| (1..=9_007_199_254_740_991).contains(id))
-                .map(Value::from)
-                .unwrap_or(Value::Null);
+                .map_or(Value::Null, Value::from);
             Frame::Error {
                 id,
                 error: ServerError::invalid_params(error.to_string()),

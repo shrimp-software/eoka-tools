@@ -1,3 +1,5 @@
+#![expect(clippy::string_slice, reason = "test fixtures are ASCII")]
+
 use super::*;
 use std::path::{Path, PathBuf};
 

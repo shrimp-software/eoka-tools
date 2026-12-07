@@ -87,7 +87,7 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
     while failed < FAILED_ATTEMPTS {
         let hidden = tokio::select! {
             biased;
-            _ = released(&mut stopped) => break,
+            () = released(&mut stopped) => break,
             hidden = page.eval::<bool>(HIDDEN).no_await() => hidden.unwrap_or(false),
         };
         if hidden {
@@ -102,7 +102,7 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
             let mut capture = held.capture();
             let captured = tokio::select! {
                 biased;
-                _ = released(&mut stopped) => {
+                () = released(&mut stopped) => {
                     held.settle(Some(capture)).await;
                     return;
                 }
@@ -123,8 +123,8 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
         }
         tokio::select! {
             biased;
-            _ = released(&mut stopped) => break,
-            _ = tokio::time::sleep(if hidden { FRAME_GAP } else { VISIBILITY_POLL }) => {}
+            () = released(&mut stopped) => break,
+            () = tokio::time::sleep(if hidden { FRAME_GAP } else { VISIBILITY_POLL }) => {}
         }
     }
     if let Some(demand) = demand {

@@ -165,6 +165,10 @@ async fn locate<D: Driver>(
     }
 }
 
+#[expect(
+    clippy::string_slice,
+    reason = "indices come from find on ASCII delimiters"
+)]
 fn substitute(
     text: &str,
     values: &BTreeMap<String, String>,
@@ -440,7 +444,10 @@ pub async fn replay<D: Driver>(
                             .unwrap_or_else(|_| timed_out(timeout_ms)),
                         Some(operation_id),
                     ),
-                    Err(error) => (crate::script::refused("script_invalid", error), None),
+                    Err(error) => (
+                        Response::server_error(crate::script::refused("script_invalid", error)),
+                        None,
+                    ),
                 }
             }
         };
@@ -457,13 +464,12 @@ pub async fn replay<D: Driver>(
         let observed = driver
             .send(Request::AgentObserve(AgentObserveArgs::default()))
             .await;
-        match observed.ok {
-            true => {
-                result.observation = observed
-                    .data
-                    .and_then(|data| serde_json::from_value(data).ok())
-            }
-            false => result.observation_error = observed.error,
+        if observed.ok {
+            result.observation = observed
+                .data
+                .and_then(|data| serde_json::from_value(data).ok());
+        } else {
+            result.observation_error = observed.error;
         }
         let failed = ScriptFailedStep {
             step: planned.summary(index + 1),
@@ -480,14 +486,15 @@ pub async fn replay<D: Driver>(
             1 => "Step 1 replayed".to_owned(),
             _ => format!("Steps 1-{index} replayed"),
         };
-        let resume = match dialog_open(&response) {
-            true => format!(
-                "Step {} was sent and a dialog is open: answer the dialog, do not repeat step {}, then continue from step {} by hand",
-                index + 1,
-                index + 1,
-                index + 2,
-            ),
-            false => format!("Continue from step {} by hand", index + 1),
+        let resume = if dialog_open(&response) {
+            format!(
+            "Step {} was sent and a dialog is open: answer the dialog, do not repeat step {}, then continue from step {} by hand",
+            index + 1,
+            index + 1,
+            index + 2,
+        )
+        } else {
+            format!("Continue from step {} by hand", index + 1)
         };
         let next = format!(
             "{replayed}. {resume} ({}, then {}); when the task is done, {} records the replayed and new steps together.",

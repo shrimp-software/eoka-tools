@@ -59,10 +59,9 @@ pub fn build_captcha_inject_js(
     kind: CaptchaInjectionKind,
     callback: Option<&str>,
 ) -> String {
-    let token = serde_json::to_string(token).expect("serializing a string cannot fail");
-    let kind = serde_json::to_string(kind.as_str()).expect("serializing a string cannot fail");
-    let callback = serde_json::to_string(callback.unwrap_or_default())
-        .expect("serializing a string cannot fail");
+    let token = serde_json::Value::from(token).to_string();
+    let kind = serde_json::Value::from(kind.as_str()).to_string();
+    let callback = serde_json::Value::from(callback.unwrap_or_default()).to_string();
     format!("{CAPTCHA_INJECT_JS}({token},{kind},{callback})")
 }
 

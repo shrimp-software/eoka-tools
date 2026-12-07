@@ -351,7 +351,7 @@ mod tests {
                 &entry
                     .tags
                     .iter()
-                    .map(|tag| tag.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect::<Vec<_>>()
             );
             assert_eq!(

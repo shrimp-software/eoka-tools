@@ -53,7 +53,8 @@ impl Engine {
             .map_or(FetchSettler(None), FetchWorker::settler)
     }
 
-    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
+    #[expect(clippy::unwrap_used, reason = "the worker is started just above")]
+    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), ServerError> {
         if self.intercept.is_empty() {
             self.disable_all_fetch_sessions().await;
             return Ok(());
@@ -126,7 +127,7 @@ impl Engine {
         session: &CdpSession,
         patterns: &[Value],
         sender: &tokio::sync::mpsc::Sender<RequestPause>,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ServerError> {
         let session_id = session.session_id().to_string();
         if !self.fetch_sessions.contains_key(&session_id) {
             session.transport().install_request_route(
@@ -332,8 +333,9 @@ impl Drop for FetchPauseOwner {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "the owner holds its event while queued")]
 pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
-    let log = match tokio::time::timeout(
+    let log = if let Ok(log) = tokio::time::timeout(
         std::time::Duration::from_secs(1),
         process_fetch_paused_event(
             &owner.context,
@@ -343,11 +345,10 @@ pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
     )
     .await
     {
-        Ok(log) => log,
-        Err(_) => {
-            owner.context.count_failure();
-            None
-        }
+        log
+    } else {
+        owner.context.count_failure();
+        None
     };
     if !owner.dispatch.may_have_been_sent() {
         owner.dispatch = CommandDispatch::new();

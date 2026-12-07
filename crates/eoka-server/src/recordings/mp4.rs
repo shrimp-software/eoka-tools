@@ -1,3 +1,8 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "parser state set by earlier boxes in the same pass"
+)]
+
 use std::io::{self, ErrorKind, SeekFrom};
 
 use tokio::fs::File;
@@ -338,7 +343,7 @@ impl TimeField {
     fn incremented(self) -> Result<Self> {
         let value = add(self.value, 1)?;
         require(
-            self.wide || value <= u64::from(u32::MAX),
+            self.wide || u32::try_from(value).is_ok(),
             "MP4 timestamp field overflow",
         )?;
         Ok(Self { value, ..self })
@@ -825,9 +830,7 @@ async fn inspect_index(
                             value: time,
                         });
                     }
-                    if references != [1, 1, 1] {
-                        timeline.supported = false;
-                    } else {
+                    if references == [1, 1, 1] {
                         let mut child = moof.body;
                         let mut found = false;
                         while child < moof.end {
@@ -857,6 +860,8 @@ async fn inspect_index(
                             child = nested.end;
                         }
                         require(found, "Missing indexed MP4 decode origin")?;
+                    } else {
+                        timeline.supported = false;
                     }
                 }
             }

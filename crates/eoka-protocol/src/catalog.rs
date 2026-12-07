@@ -229,6 +229,10 @@ impl Request {
             .unwrap_or_else(|| serde_json::json!({}))
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "every request variant is a catalog operation"
+    )]
     pub fn spec(&self) -> &'static OperationSpec {
         operation_by_cmd(self.cmd()).expect("every request variant is a catalog operation")
     }

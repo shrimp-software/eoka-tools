@@ -29,3 +29,71 @@ serde_json = "1"
 tack-core = { version = "0.0.2", features = ["schemars"] }
 tack-runtime-quickjs = "0.0.2"
 tokio = { version = "1", features = ["full"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that only ask for boilerplate on a 0.x API.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+# Human-input timing math casts small counts to f64.
+cast_precision_loss = "allow"
+# Coordinates and timings read best as x/y, dx/dy, t0/t1.
+similar_names = "allow"
+many_single_char_names = "allow"
+# StealthConfig's switches are public API.
+struct_excessive_bools = "allow"
+# Redacting Debug impls leave secrets out on purpose.
+missing_fields_in_debug = "allow"
+# `assert!(x.is_empty())` reads better than `assert_eq!(x, [] as [T; 0])`.
+assert_is_empty = "allow"
+# Pedantic lints with too many existing hits to fix in one pass; each is a
+# ratchet to remove as the code is simplified.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+too_many_lines = "allow"
+needless_pass_by_value = "allow"
+default_trait_access = "allow"
+unreadable_literal = "allow"
+assigning_clones = "allow"
+missing_panics_doc = "allow"
+items_after_statements = "allow"
+format_push_string = "allow"
+format_collect = "allow"
+unnecessary_wraps = "allow"
+implicit_hasher = "allow"
+large_futures = "allow"
+large_stack_arrays = "allow"
+match_same_arms = "allow"
+# Async command handlers keep one signature whether or not they await.
+unused_async_trait_impl = "allow"
+# Child modules take their parent's imports with `use super::*`.
+wildcard_imports = "allow"
+# Restriction lints aimed at generated code: no silenced lints without a
+# reason, no panics in library code, no stray debugging.
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+string_slice = "warn"
+fn_params_excessive_bools = "warn"
+uninlined_format_args = "warn"
+redundant_closure_for_method_calls = "warn"
+cast_lossless = "warn"
+map_unwrap_or = "warn"
+manual_let_else = "warn"
+unnested_or_patterns = "warn"
+semicolon_if_nothing_returned = "warn"
+trivially_copy_pass_by_ref = "warn"
+unnecessary_debug_formatting = "warn"
+unused_async = "allow"
+needless_continue = "warn"
+if_not_else = "warn"
+ref_option = "warn"

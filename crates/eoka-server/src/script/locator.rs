@@ -25,8 +25,7 @@ pub fn describe(locator: &LocatorSpec) -> String {
 
 pub fn describe_value(value: &Value) -> String {
     serde_json::from_value::<LocatorSpec>(value.clone())
-        .map(|locator| describe(&locator))
-        .unwrap_or_else(|_| value.to_string())
+        .map_or_else(|_| value.to_string(), |locator| describe(&locator))
 }
 
 pub fn hint(value: &Value) -> Option<String> {

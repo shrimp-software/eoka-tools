@@ -1,3 +1,10 @@
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
 mod support {
     pub mod fixture;
 }
@@ -22,7 +29,7 @@ async fn nested_local_slider_and_block_notice() {
                 "--no-proxy-server".into(),
                 "--disable-features=AutomationControlled".into(),
                 "--site-per-process".into(),
-            ])
+            ]);
         })
         .await
         .unwrap();
@@ -100,7 +107,7 @@ async fn adversarial_fixture(mode: &str) {
             "--no-proxy-server".into(),
             "--disable-features=AutomationControlled".into(),
             "--site-per-process".into(),
-        ])
+        ]);
     })
     .await
     .unwrap();

@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "a build script fails loudly")]
+
 use std::{env, fs, path::PathBuf};
 
 fn main() {

@@ -1,3 +1,4 @@
+use crate::engine::blockers::DialogAnswer;
 use serde_json::Value;
 
 use crate::methods::{blocked, browser, encode, page, parse_params};
@@ -62,8 +63,14 @@ async fn answer_dialog(
     let (page_id, request) = catalog_request(operation, params)?;
     let page = state.page(&page_id)?;
     let arguments = request.args_json();
-    let accept = (method == "dialog.accept").then_some(arguments["prompt_text"].as_str());
-    let reply = crate::engine::blockers::answer(&state.operations, &page, accept).await?;
+    let answer = if method == "dialog.accept" {
+        DialogAnswer::Accept {
+            prompt_text: arguments["prompt_text"].as_str(),
+        }
+    } else {
+        DialogAnswer::Dismiss
+    };
+    let reply = crate::engine::blockers::answer(&state.operations, &page, answer).await?;
     Ok(Value::String(reply))
 }
 

@@ -39,10 +39,10 @@ pub async fn run_code_command(
     if result.ok {
         Ok(Response::ok(result.result.unwrap_or(Value::Null)))
     } else {
-        Err(result
-            .error
-            .map(|error| error.message)
-            .unwrap_or_else(|| "Code execution failed".to_string()))
+        Err(result.error.map_or_else(
+            || "Code execution failed".to_string(),
+            |error| error.message,
+        ))
     }
 }
 

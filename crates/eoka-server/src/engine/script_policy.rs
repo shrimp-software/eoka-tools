@@ -1,8 +1,8 @@
 use eoka_protocol::{DomainArgs, ModeArgs, ScriptMode, ScriptPolicy};
 
 use super::Engine;
-use super::EngineError;
-use eoka_protocol::Response;
+use super::ServerError;
+use eoka_protocol::{Answer, Reply};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ScriptPolicyMode {
@@ -99,56 +99,46 @@ pub fn parse_mode(raw: &str) -> Result<ScriptPolicyMode, String> {
         "block-all" => Ok(ScriptPolicyMode::BlockAll),
         "allow-all" => Ok(ScriptPolicyMode::AllowAll),
         other => Err(format!(
-            "Unknown js mode '{}'. Use block-all or allow-all.",
-            other
+            "Unknown js mode '{other}'. Use block-all or allow-all."
         )),
     }
 }
 
 impl Engine {
-    pub(super) async fn cmd_js_mode(&mut self, args: &ModeArgs) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_js_mode(&mut self, args: &ModeArgs) -> Answer {
         let mode = parse_mode(args.mode.as_str()).map_err(|message| {
-            EngineError::coded(eoka_protocol::DetailCode::InvalidInput, message)
+            ServerError::coded(eoka_protocol::DetailCode::InvalidInput, message)
         })?;
         self.script_policy.set_mode(mode);
-        Ok(super::typed(self.script_policy.status()))
+        Reply::json(self.script_policy.status())
     }
 
-    pub(super) async fn cmd_js_allow(
-        &mut self,
-        args: &DomainArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_js_allow(&mut self, args: &DomainArgs) -> Answer {
         let domain = args.domain.clone();
         self.script_policy.add_allow(domain);
-        Ok(super::typed(self.script_policy.status()))
+        Reply::json(self.script_policy.status())
     }
 
-    pub(super) async fn cmd_js_block(
-        &mut self,
-        args: &DomainArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_js_block(&mut self, args: &DomainArgs) -> Answer {
         let domain = args.domain.clone();
         self.script_policy.add_block(domain);
-        Ok(super::typed(self.script_policy.status()))
+        Reply::json(self.script_policy.status())
     }
 
-    pub(super) async fn cmd_js_remove(
-        &mut self,
-        args: &DomainArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_js_remove(&mut self, args: &DomainArgs) -> Answer {
         let domain = args.domain.as_str();
         if self.script_policy.remove(domain) {
-            Ok(super::typed(self.script_policy.status()))
+            Reply::json(self.script_policy.status())
         } else {
-            Err(EngineError::coded(
+            Err(ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                format!("'{}' not found in either list", domain),
+                format!("'{domain}' not found in either list"),
             ))
         }
     }
 
-    pub(super) async fn cmd_js_list(&mut self) -> Result<Response, EngineError> {
-        Ok(super::typed(self.script_policy.status()))
+    pub(super) async fn cmd_js_list(&mut self) -> Answer {
+        Reply::json(self.script_policy.status())
     }
 }
 

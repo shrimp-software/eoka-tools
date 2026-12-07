@@ -83,12 +83,14 @@ fn deserialize_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<V
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 fn request_id_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"type":"integer", "minimum":1, "maximum":MAX_SAFE_INTEGER})
         .try_into()
         .unwrap()
 }
 
+#[expect(clippy::unwrap_used, reason = "json! on literal schemas")]
 fn response_id_schema(_: &mut SchemaGenerator) -> Schema {
     json!({"anyOf":[{"type":"integer","minimum":1,"maximum":MAX_SAFE_INTEGER},{"type":"null"}]})
         .try_into()
@@ -336,6 +338,10 @@ impl ServerError {
     pub fn coded(code: crate::DetailCode, message: impl Into<String>) -> Self {
         Self::from_detail(crate::ErrorDetail::coded(code, message))
     }
+    pub fn with_result(mut self, result: Value) -> Self {
+        self.data.get_or_insert_with(Default::default).result = Some(result);
+        self
+    }
     pub fn detail(&self) -> crate::ErrorDetail {
         self.data
             .as_ref()
@@ -442,6 +448,37 @@ impl From<eoka::Error> for ServerError {
             cdp,
             ..Default::default()
         })
+    }
+}
+
+impl From<crate::ErrorDetail> for ServerError {
+    fn from(detail: crate::ErrorDetail) -> Self {
+        Self::from_detail(detail.explained())
+    }
+}
+
+impl From<serde_json::Error> for ServerError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::coded(crate::DetailCode::Serialization, error.to_string())
+    }
+}
+
+impl From<std::io::Error> for ServerError {
+    fn from(error: std::io::Error) -> Self {
+        Self::coded(crate::DetailCode::Io, error.to_string())
+    }
+}
+
+impl From<anyhow::Error> for ServerError {
+    fn from(error: anyhow::Error) -> Self {
+        let error = match error.downcast::<eoka::Error>() {
+            Ok(error) => return error.into(),
+            Err(error) => error,
+        };
+        match error.downcast::<Self>() {
+            Ok(error) => error,
+            Err(error) => Self::coded(crate::DetailCode::EokaError, format!("{error:#}")),
+        }
     }
 }
 

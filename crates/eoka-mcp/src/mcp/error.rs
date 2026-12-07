@@ -5,7 +5,7 @@ use std::fmt;
 pub(super) fn internal(e: impl fmt::Display) -> ErrorData {
     let msg = e.to_string();
     if is_transport_error_msg(&msg) {
-        eprintln!("[eoka-mcp] transport error: {}", msg);
+        eprintln!("[eoka-mcp] transport error: {msg}");
     }
     ErrorData::internal_error(msg, None::<Value>)
 }

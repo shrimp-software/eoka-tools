@@ -1,9 +1,11 @@
 #[cfg(feature = "datadome")]
 use std::time::{Duration, Instant};
 
-use eoka_protocol::{CaptchaDatadomeArgs, Response};
 #[cfg(feature = "datadome")]
-use eoka_protocol::{CaptchaDatadomeResult, DataDomeOutcome, ErrorDetail};
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{Answer, CaptchaDatadomeArgs};
+#[cfg(feature = "datadome")]
+use eoka_protocol::{CaptchaDatadomeResult, DataDomeOutcome, ErrorDetail, Reply};
 #[cfg(feature = "datadome")]
 use eoka_solvers::datadome::{DataDomeSolver, SolveError, SolveOutcome};
 #[cfg(feature = "datadome")]
@@ -12,87 +14,79 @@ use serde_json::Value;
 use super::Engine;
 
 #[cfg(feature = "datadome")]
-fn failure(code: &str, message: &str) -> Response {
-    Response::err_detail(ErrorDetail::new(code, message).retryable(false))
+fn failure(code: &str, message: &str) -> ServerError {
+    ErrorDetail::new(code, message).retryable(false).into()
 }
 
 #[cfg(feature = "datadome")]
-fn outcome_response(outcome: SolveOutcome, tab_id: String, elapsed_ms: u64) -> Response {
-    let (outcome, mut response) = match outcome {
-        SolveOutcome::ChallengeCleared => {
-            (DataDomeOutcome::ChallengeCleared, Response::ok(Value::Null))
-        }
-        SolveOutcome::NotPresent => (DataDomeOutcome::NotPresent, Response::ok(Value::Null)),
+fn outcome_response(outcome: SolveOutcome, tab_id: String, elapsed_ms: u64) -> Answer {
+    let (outcome, refusal) = match outcome {
+        SolveOutcome::ChallengeCleared => (DataDomeOutcome::ChallengeCleared, None),
+        SolveOutcome::NotPresent => (DataDomeOutcome::NotPresent, None),
         SolveOutcome::Blocked => (
             DataDomeOutcome::Blocked,
-            failure(
+            Some(failure(
                 "datadome_blocked",
                 "DataDome reports a block; no fallback or application retry was performed.",
-            ),
+            )),
         ),
         SolveOutcome::IpBanned => (
             DataDomeOutcome::IpBanned,
-            failure(
+            Some(failure(
                 "datadome_ip_banned",
                 "DataDome reports an IP ban; no proxy change was performed.",
-            ),
+            )),
         ),
         SolveOutcome::Failed => (
             DataDomeOutcome::Failed,
-            failure(
+            Some(failure(
                 "datadome_failed",
                 "DataDome clearance was not verified; inspect the page before retrying.",
-            ),
+            )),
         ),
     };
-    let Ok(data) = serde_json::to_value(CaptchaDatadomeResult {
+    let data = serde_json::to_value(CaptchaDatadomeResult {
         outcome,
         tab_id,
         elapsed_ms,
-    }) else {
-        return failure(
-            "datadome_failed",
-            "DataDome result serialization failed; inspect the page before retrying.",
-        );
-    };
-    response.data = Some(data);
-    response
+    })?;
+    match refusal {
+        Some(refusal) => Err(refusal.with_result(data)),
+        None => Ok(Reply::Data(data)),
+    }
 }
 
 impl Engine {
     #[cfg(not(feature = "datadome"))]
-    pub(super) async fn cmd_captcha_datadome(&mut self, _args: CaptchaDatadomeArgs) -> Response {
-        crate::features::unavailable("datadome")
+    pub(super) async fn cmd_captcha_datadome(&mut self, _args: CaptchaDatadomeArgs) -> Answer {
+        Err(crate::features::unavailable("datadome"))
     }
 
     #[cfg(feature = "datadome")]
-    pub(super) async fn cmd_captcha_datadome(&mut self, args: CaptchaDatadomeArgs) -> Response {
-        match self.prepare_datadome(args) {
-            Ok(run) => run.run().await,
-            Err(refusal) => *refusal,
-        }
+    pub(super) async fn cmd_captcha_datadome(&mut self, args: CaptchaDatadomeArgs) -> Answer {
+        self.prepare_datadome(args)?.run().await
     }
 
     #[cfg(feature = "datadome")]
     pub(super) fn prepare_datadome(
         &self,
         args: CaptchaDatadomeArgs,
-    ) -> Result<DatadomeRun, Box<Response>> {
+    ) -> Result<DatadomeRun, ServerError> {
         let started = Instant::now();
         let prior_failures = self
             .fetch_dropped
             .load(std::sync::atomic::Ordering::Relaxed);
         let Ok(tab) = self.require_tab() else {
-            return Err(Box::new(failure(
+            return Err(failure(
                 "no_active_tab",
                 "No active browser tab; open the intended page first. No browser was launched.",
-            )));
+            ));
         };
         if !self.fetch_interception_healthy() {
-            return Err(Box::new(failure(
+            return Err(failure(
                 "datadome_interception_unavailable",
                 "Request interception is not healthy; repair its configuration before solving.",
-            )));
+            ));
         }
         Ok(DatadomeRun {
             args,
@@ -117,7 +111,7 @@ pub(super) struct DatadomeRun {
 
 #[cfg(feature = "datadome")]
 impl DatadomeRun {
-    pub(super) async fn run(self) -> Response {
+    pub(super) async fn run(self) -> Answer {
         let Self {
             args,
             started,
@@ -171,13 +165,13 @@ impl DatadomeRun {
             || !interception_intact
         {
             eprintln!("[eoka] DataDome cleanup unconfirmed: drain={drained}, normal_release={}, horizontal_release={}, interception={interception_intact}", normal_cleanup.is_ok(), horizontal_cleanup.is_ok());
-            return failure("datadome_cleanup_failed", "DataDome cleanup could not be confirmed; inspect the session before further interaction.");
+            return Err(failure("datadome_cleanup_failed", "DataDome cleanup could not be confirmed; inspect the session before further interaction."));
         }
         match result {
             Ok(Ok(outcome)) => outcome_response(outcome, tab_id, started.elapsed().as_millis() as u64),
-            Ok(Err(SolveError::Browser(_))) => failure("datadome_browser_error", "DataDome browser operation failed; no replacement browser, reload or replay was attempted."),
-            Ok(Err(SolveError::Puzzle(_))) => failure("datadome_puzzle_error", "DataDome puzzle could not be safely matched; no fallback was attempted."),
-            Err(_) => failure("datadome_timeout", "DataDome solve budget expired; input cleanup completed. Inspect the page before retrying."),
+            Ok(Err(SolveError::Browser(_))) => Err(failure("datadome_browser_error", "DataDome browser operation failed; no replacement browser, reload or replay was attempted.")),
+            Ok(Err(SolveError::Puzzle(_))) => Err(failure("datadome_puzzle_error", "DataDome puzzle could not be safely matched; no fallback was attempted.")),
+            Err(_) => Err(failure("datadome_timeout", "DataDome solve budget expired; input cleanup completed. Inspect the page before retrying.")),
         }
     }
 }
@@ -202,7 +196,7 @@ mod tests {
         let missing = handler
             .cmd_captcha_datadome(serde_json::from_value(serde_json::json!({})).unwrap())
             .await;
-        assert_eq!(missing.error_detail.unwrap().code, "no_active_tab");
+        assert_eq!(missing.unwrap_err().detail().code, "no_active_tab");
         assert!(handler.state.is_none());
     }
 
@@ -215,7 +209,11 @@ mod tests {
             (SolveOutcome::IpBanned, "ip_banned", false),
             (SolveOutcome::Failed, "failed", false),
         ] {
-            let response = outcome_response(outcome, "fixture-tab".into(), 20);
+            let response = eoka_protocol::Response::answered(outcome_response(
+                outcome,
+                "fixture-tab".into(),
+                20,
+            ));
             assert_eq!(response.ok, ok);
             let data = response.data.unwrap();
             assert_eq!(data["outcome"], expected);

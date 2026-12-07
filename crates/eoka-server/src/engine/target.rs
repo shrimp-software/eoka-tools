@@ -1,9 +1,9 @@
 use eoka::Page;
 use serde_json::{json, Value};
 
-pub async fn click_once(page: &Page, target: &str) -> Result<String, super::EngineError> {
+pub async fn click_once(page: &Page, target: &str) -> Result<String, super::ServerError> {
     let target = crate::operations::commands::live_locator(target).map_err(|error| {
-        super::EngineError::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
+        super::ServerError::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
     })?;
     let click = page.explore(
         eoka::Action::Click {
@@ -36,7 +36,7 @@ pub async fn title_nonblocking(page: &Page) -> String {
 }
 
 pub fn json_str(s: &str) -> String {
-    serde_json::to_string(s).expect("string serialization is infallible")
+    serde_json::Value::from(s).to_string()
 }
 
 pub async fn add_init_script(page: &Page, source: &str) -> eoka::Result<Value> {

@@ -205,9 +205,12 @@ fn refresh_skill_with(binary: &Path) -> Value {
     run_binary(binary, &["--json", "skill", "refresh"])
         .ok()
         .and_then(|output| serde_json::from_slice::<Value>(&output.stdout).ok())
-        .and_then(|response| match response["ok"].as_bool()? {
-            true => Some(response["data"].clone()).filter(|data| data["text"].is_string()),
-            false => Some(json!({"text": response["error"].as_str()?})),
+        .and_then(|response| {
+            if response["ok"].as_bool()? {
+                Some(response["data"].clone()).filter(|data| data["text"].is_string())
+            } else {
+                Some(json!({"text": response["error"].as_str()?}))
+            }
         })
         .unwrap_or_else(|| {
             json!({

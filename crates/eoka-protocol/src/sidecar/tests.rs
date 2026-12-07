@@ -828,7 +828,7 @@ fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
     let launch = &bundle["methods"]["browser.launch"]["params"];
     assert_eq!(
         launch["properties"]["viewportWidth"]["maximum"].as_f64(),
-        Some(i32::MAX as f64)
+        Some(f64::from(i32::MAX))
     );
     let wait = &bundle["methods"]["operations.wait"]["params"];
     assert_eq!(

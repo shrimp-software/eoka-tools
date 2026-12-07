@@ -50,3 +50,6 @@ reqwest = { version = "0.13", features = ["json"] }
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = "0.30"
 eoka-solvers = { workspace = true, features = ["test-fixtures"] }
+
+[lints]
+workspace = true

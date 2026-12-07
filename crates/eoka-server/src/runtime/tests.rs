@@ -47,7 +47,7 @@ impl Backend for Fake {
             }
             "gate" => self.gate.notified().await,
             "sleep" => {
-                tokio::time::sleep(Duration::from_millis(params["ms"].as_u64().unwrap())).await
+                tokio::time::sleep(Duration::from_millis(params["ms"].as_u64().unwrap())).await;
             }
             "close" => self.closed.store(true, Ordering::Release),
             _ => {}

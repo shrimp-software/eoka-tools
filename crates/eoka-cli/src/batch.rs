@@ -65,7 +65,7 @@ fn read_batch_source(
     let mut source = String::new();
     std::io::stdin()
         .read_to_string(&mut source)
-        .map_err(|e| format!("Failed to read batch JSON from stdin: {}", e))?;
+        .map_err(|e| format!("Failed to read batch JSON from stdin: {e}"))?;
     if source.trim().is_empty() {
         return Err("Batch JSON is empty. Pass JSON as an argument, via --file, or stdin.".into());
     }
@@ -74,7 +74,7 @@ fn read_batch_source(
 
 pub(crate) fn parse_batch_requests(source: &str) -> Result<Vec<Request>, String> {
     let value: Value =
-        serde_json::from_str(source).map_err(|e| format!("Invalid batch JSON: {}", e))?;
+        serde_json::from_str(source).map_err(|e| format!("Invalid batch JSON: {e}"))?;
     let steps = match value {
         Value::Array(steps) => steps,
         other => vec![other],
@@ -91,6 +91,7 @@ fn step_error(idx: usize, problem: impl std::fmt::Display) -> String {
     format!("Batch step {} {problem}", idx + 1)
 }
 
+#[expect(clippy::expect_used, reason = "the length was checked")]
 fn batch_step_to_request(idx: usize, step: Value) -> Result<Request, String> {
     let Value::Object(mut obj) = step else {
         return Err(step_error(idx, "must be an object"));
@@ -316,7 +317,7 @@ mod tests {
         )
         .unwrap();
 
-        let cmds: Vec<_> = requests.iter().map(|request| request.cmd()).collect();
+        let cmds: Vec<_> = requests.iter().map(eoka_protocol::Request::cmd).collect();
         assert_eq!(cmds, ["frames", "content", "frames", "content", "back"]);
     }
 

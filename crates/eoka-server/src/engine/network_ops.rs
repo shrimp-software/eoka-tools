@@ -1,7 +1,7 @@
 use super::*;
 
 impl Engine {
-    pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, EngineError> {
+    pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, ServerError> {
         if let Some(recorder) = self.network.clone() {
             return Ok(recorder);
         }
@@ -14,7 +14,7 @@ impl Engine {
         Ok(recorder)
     }
 
-    pub(super) async fn sync_network_recording(&mut self) -> Result<(), EngineError> {
+    pub(super) async fn sync_network_recording(&mut self) -> Result<(), ServerError> {
         let Some(recorder) = self.network.clone() else {
             return Ok(());
         };
@@ -37,11 +37,10 @@ impl Engine {
     pub(super) fn open_pages(&self) -> Vec<eoka::Page> {
         self.state
             .as_ref()
-            .map(|state| state.tabs.pages())
-            .unwrap_or_default()
+            .map_or_default(|state| state.tabs.pages())
     }
 
-    pub(super) async fn sync_current_target_features(&mut self) -> Result<(), EngineError> {
+    pub(super) async fn sync_current_target_features(&mut self) -> Result<(), ServerError> {
         self.sync_fetch_interception().await?;
         self.sync_network_recording().await
     }
@@ -56,7 +55,7 @@ impl Engine {
     pub(super) async fn cmd_network_record_start(
         &mut self,
         args: &NetworkRecordStartArgs,
-    ) -> Result<Response, EngineError> {
+    ) -> Answer {
         self.ensure_browser().await?;
         if self.current_page().is_none() {
             self.require_state_mut()?.ensure_blank_tab().await?;
@@ -85,35 +84,32 @@ impl Engine {
             .await
             .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
         self.sync_network_recording().await?;
-        Ok(typed(recorder.status().await))
+        Reply::json(recorder.status().await)
     }
 
-    pub(super) async fn cmd_network_record_stop(&mut self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_record_stop(&mut self) -> Answer {
         let Some(recorder) = self.network.clone() else {
-            return Ok(typed(self.network_idle()));
+            return Reply::json(self.network_idle());
         };
-        Ok(typed(
+        Reply::json(
             recorder
                 .stop()
                 .await
                 .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-        ))
+        )
     }
 
-    pub(super) async fn cmd_network_record_status(&mut self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_record_status(&mut self) -> Answer {
         match self.network.as_ref() {
-            Some(recorder) => Ok(typed(recorder.status().await)),
-            None => Ok(typed(self.network_idle())),
+            Some(recorder) => Reply::json(recorder.status().await),
+            None => Reply::json(self.network_idle()),
         }
     }
 
-    pub(super) async fn cmd_network_log(
-        &mut self,
-        args: &NetworkLogArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_log(&mut self, args: &NetworkLogArgs) -> Answer {
         let limit = args.limit.unwrap_or(100).min(1000);
         let Some(recorder) = self.network.as_ref() else {
-            return Ok(typed(eoka_protocol::NetworkLog {
+            return Reply::json(eoka_protocol::NetworkLog {
                 meta: self.network_empty_meta(),
                 count: 0,
                 entries: Vec::new(),
@@ -125,24 +121,21 @@ impl Engine {
                     since: args.since,
                     compact: args.compact,
                 },
-            }));
+            });
         };
         let pattern = args.pattern.as_deref();
         let method = args.method.as_deref();
         let status = args.status;
         let since = args.since;
         let compact = args.compact;
-        Ok(typed(
+        Reply::json(
             recorder
                 .log(limit, pattern, method, status, since, compact)
                 .await,
-        ))
+        )
     }
 
-    pub(super) async fn cmd_network_show(
-        &mut self,
-        args: &NetworkShowArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_show(&mut self, args: &NetworkShowArgs) -> Answer {
         let id = args.id;
         let body = args.body;
         let max_body = args.max_body;
@@ -152,50 +145,45 @@ impl Engine {
         if body {
             recorder.settle(5000).await;
         }
-        recorder
-            .show(id, body, max_body)
-            .await
-            .map(typed)
-            .ok_or_else(|| entry_not_found(id))
+        Reply::json(
+            recorder
+                .show(id, body, max_body)
+                .await
+                .ok_or_else(|| entry_not_found(id))?,
+        )
     }
 
-    pub(super) async fn cmd_network_export(
-        &mut self,
-        args: &NetworkExportArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_export(&mut self, args: &NetworkExportArgs) -> Answer {
         let path = args.path.as_str();
         let format = args.format.as_str();
         let settle_ms = args.settle_ms;
         let Some(recorder) = self.network.as_ref() else {
             return Err(recorder_idle());
         };
-        Ok(typed(
+        Reply::json(
             recorder
                 .export(std::path::Path::new(path), format, settle_ms)
                 .await
                 .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-        ))
+        )
     }
 
-    pub(super) async fn cmd_network_wait(
-        &mut self,
-        args: &NetworkWaitArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_wait(&mut self, args: &NetworkWaitArgs) -> Answer {
         wait(self.network.as_ref(), args).await
     }
 
-    pub(super) async fn cmd_network_clear(&mut self) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_network_clear(&mut self) -> Answer {
         match self.network.as_ref() {
-            Some(recorder) => Ok(typed(
+            Some(recorder) => Reply::json(
                 recorder
                     .clear()
                     .await
                     .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-            )),
-            None => Ok(typed(eoka_protocol::NetworkCleared {
+            ),
+            None => Reply::json(eoka_protocol::NetworkCleared {
                 cleared: true,
                 meta: self.network_empty_meta(),
-            })),
+            }),
         }
     }
 
@@ -224,10 +212,7 @@ impl Engine {
         }
     }
 
-    pub(super) async fn cmd_intercept_add(
-        &mut self,
-        args: &InterceptAddArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_intercept_add(&mut self, args: &InterceptAddArgs) -> Answer {
         let url_pattern = args.url_pattern.clone();
         let capture = args.capture.as_deref().map(std::path::PathBuf::from);
         let respond = args.respond.as_deref().map(std::path::PathBuf::from);
@@ -238,45 +223,38 @@ impl Engine {
             .add_rule(url_pattern.clone(), capture, respond, status);
         self.sync_fetch_interception().await?;
 
-        Ok(Response::ok_text(format!(
-            "Added intercept rule #{} for \"{}\"",
-            id, url_pattern
+        Ok(Reply::text(format!(
+            "Added intercept rule #{id} for \"{url_pattern}\""
         )))
     }
 
-    pub(super) async fn cmd_intercept_list(&mut self) -> Result<Response, EngineError> {
-        Ok(typed(self.intercept.list()))
+    pub(super) async fn cmd_intercept_list(&mut self) -> Answer {
+        Reply::json(self.intercept.list())
     }
 
-    pub(super) async fn cmd_intercept_remove(
-        &mut self,
-        args: &IdArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_intercept_remove(&mut self, args: &IdArgs) -> Answer {
         let id = args.id.as_str();
         if id == "all" {
             self.intercept.remove_all();
             self.sync_fetch_interception().await?;
-            Ok(Response::ok_text("Removed all intercept rules"))
+            Ok(Reply::text("Removed all intercept rules"))
         } else {
             let id_num: usize = id.parse().map_err(|_| {
-                EngineError::coded(eoka_protocol::DetailCode::InvalidInput, "Invalid rule ID")
+                ServerError::coded(eoka_protocol::DetailCode::InvalidInput, "Invalid rule ID")
             })?;
             if self.intercept.remove_rule(id_num) {
                 self.sync_fetch_interception().await?;
-                Ok(Response::ok_text(format!("Removed rule #{}", id_num)))
+                Ok(Reply::text(format!("Removed rule #{id_num}")))
             } else {
-                Err(EngineError::coded(
+                Err(ServerError::coded(
                     eoka_protocol::DetailCode::InterceptRuleNotFound,
-                    format!("Rule #{} not found", id_num),
+                    format!("Rule #{id_num} not found"),
                 ))
             }
         }
     }
 
-    pub(super) async fn cmd_intercept_log(
-        &mut self,
-        args: &ClearFlagArgs,
-    ) -> Result<Response, EngineError> {
+    pub(super) async fn cmd_intercept_log(&mut self, args: &ClearFlagArgs) -> Answer {
         self.settle_fetch_worker().await;
         if let Some(recorder) = self.network.clone() {
             self.intercept
@@ -304,19 +282,16 @@ impl Engine {
         if clear {
             self.intercept.clear_log();
         }
-        Ok(typed(result))
+        Reply::json(result)
     }
 }
 
-pub(super) async fn wait(
-    recorder: Option<&NetworkRecorder>,
-    args: &NetworkWaitArgs,
-) -> Result<Response, EngineError> {
+pub(super) async fn wait(recorder: Option<&NetworkRecorder>, args: &NetworkWaitArgs) -> Answer {
     let Some(recorder) = recorder else {
         return Err(recorder_idle());
     };
     let timeout = args.timeout.unwrap_or(10_000);
-    recorder
+    let found = recorder
         .wait(
             args.pattern.as_deref(),
             args.method.as_deref(),
@@ -326,25 +301,25 @@ pub(super) async fn wait(
             timeout,
         )
         .await
-        .map(typed)
         .ok_or_else(|| {
-            EngineError::coded(
+            ServerError::coded(
                 eoka_protocol::DetailCode::NetworkWaitTimeout,
-                format!("Timed out waiting {}ms for matching network entry", timeout),
+                format!("Timed out waiting {timeout}ms for matching network entry"),
             )
-        })
+        })?;
+    Reply::json(found)
 }
 
-fn recorder_idle() -> EngineError {
-    EngineError::coded(
+fn recorder_idle() -> ServerError {
+    ServerError::coded(
         eoka_protocol::DetailCode::NetworkRecorderIdle,
         "No network recorder has been started",
     )
 }
 
-fn entry_not_found(id: u64) -> EngineError {
-    EngineError::coded(
+fn entry_not_found(id: u64) -> ServerError {
+    ServerError::coded(
         eoka_protocol::DetailCode::NetworkEntryNotFound,
-        format!("Network entry #{} not found", id),
+        format!("Network entry #{id} not found"),
     )
 }
