@@ -93,7 +93,7 @@ def detector_sannysoft(snapshot):
     passed = counts.get("passed")
     if not passed:
         return None
-    return {"verdict": "pass" if failed == 0 else "fail", "score": {"passed": passed, "failed": failed, "warn": counts.get("warn")}}
+    return {"verdict": "pass" if failed == 0 else "fail", "score": {"passed": passed, "failed": failed, "warn": counts.get("warn"), "failed_rows": counts.get("failed_rows") or []}}
 
 
 def detector_creepjs(snapshot):

@@ -128,6 +128,8 @@ def run(args):
                 entry.update(result)
                 entry["seconds"] = round(seconds, 1)
                 entry["page"] = compact(snapshot)
+                if snapshot and snapshot.get("sannysoft"):
+                    entry["page"]["sannysoft"] = snapshot["sannysoft"]
                 run_record["results"].append(entry)
                 print(f"{label:24} {site['id']:22} {result['verdict']:10} {result.get('reason', '')[:80]}", flush=True)
     run_record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

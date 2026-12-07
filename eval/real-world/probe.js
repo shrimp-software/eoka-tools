@@ -31,7 +31,16 @@
     markers: markers.filter((m) => lower.includes(m.toLowerCase())),
     frames: Array.from(document.querySelectorAll('iframe')).map((f) => f.src || '').filter(Boolean).slice(0, 20),
     sannysoft: location.hostname === 'bot.sannysoft.com'
-      ? { passed: cells('td.passed'), failed: cells('td.failed'), warn: cells('td.warn') }
+      ? {
+          passed: cells('td.passed'),
+          failed: cells('td.failed'),
+          warn: cells('td.warn'),
+          failed_rows: Array.from(document.querySelectorAll('td.failed')).map((cell) => {
+            const row = cell.closest('tr');
+            const name = row && row.cells[0] ? row.cells[0].innerText : cell.id;
+            return (name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+          })
+        }
       : null,
     webdriver: navigator.webdriver === true,
     user_agent: navigator.userAgent,
