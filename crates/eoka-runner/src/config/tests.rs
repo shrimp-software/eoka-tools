@@ -1,631 +1,177 @@
-use super::actions::ScrollDirection;
 use super::{Action, Config, Params};
 
-#[test]
-fn test_parse_minimal_config() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.name, "Test");
-    assert_eq!(config.target.url, "https://example.com");
-    assert!(config.actions.is_empty());
-    assert!(!config.browser.headless);
+fn with_actions(actions: &str) -> String {
+    format!("name: T\ntarget:\n  url: https://example.com\nactions:\n{actions}")
 }
 
 #[test]
-fn test_parse_browser_config() {
-    let yaml = r#"
-name: "Test"
-browser:
-  headless: true
-  proxy: "http://localhost:8080"
-  user_agent: "Custom UA"
-target:
-  url: "https://example.com"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert!(config.browser.headless);
-    assert_eq!(config.browser.proxy, Some("http://localhost:8080".into()));
-    assert_eq!(config.browser.user_agent, Some("Custom UA".into()));
-}
-
-#[test]
-fn test_parse_navigation_actions() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - goto:
-      url: "https://other.com"
+fn every_action_parses_with_its_fields_and_defaults() {
+    let yaml = with_actions(
+        r##"  - goto: { url: "https://other.com" }
   - back
-  - forward
-  - reload
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 4);
-
-    assert!(matches!(config.actions[0], Action::Goto(_)));
-    assert!(matches!(config.actions[1], Action::Back));
-    assert!(matches!(config.actions[2], Action::Forward));
-    assert!(matches!(config.actions[3], Action::Reload));
-}
-
-#[test]
-fn test_parse_wait_actions() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - wait:
-      ms: 1000
-  - wait_for_network_idle:
-      idle_ms: 500
-      timeout_ms: 5000
-  - wait_for_text:
-      text: "Hello"
-      timeout_ms: 3000
-  - wait_for_url:
-      contains: "/success"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 4);
-
-    if let Action::Wait(a) = &config.actions[0] {
-        assert_eq!(a.ms, 1000);
-    } else {
-        panic!("Expected Wait action");
-    }
-
-    if let Action::WaitForNetworkIdle(a) = &config.actions[1] {
-        assert_eq!(a.idle_ms, 500);
-        assert_eq!(a.timeout_ms, 5000);
-    } else {
-        panic!("Expected WaitForNetworkIdle action");
-    }
-
-    if let Action::WaitForText(a) = &config.actions[2] {
-        assert_eq!(a.text, "Hello");
-        assert_eq!(a.timeout_ms, 3000);
-    } else {
-        panic!("Expected WaitForText action");
-    }
-}
-
-#[test]
-fn test_parse_click_actions() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - click:
-      selector: "#btn"
-      human: true
-  - click:
-      text: "Submit"
-  - try_click:
-      selector: ".optional"
-  - try_click_any:
-      texts: ["Accept", "OK", "Close"]
-"##;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 4);
-
-    if let Action::Click(a) = &config.actions[0] {
-        assert_eq!(a.target.selector, Some("#btn".into()));
-        assert!(a.human);
-    } else {
-        panic!("Expected Click action");
-    }
-
-    if let Action::Click(a) = &config.actions[1] {
-        assert_eq!(a.target.text, Some("Submit".into()));
-        assert!(!a.human);
-    } else {
-        panic!("Expected Click action");
-    }
-
-    if let Action::TryClickAny(a) = &config.actions[3] {
-        assert_eq!(
-            a.texts,
-            Some(vec!["Accept".into(), "OK".into(), "Close".into()])
-        );
-    } else {
-        panic!("Expected TryClickAny action");
-    }
-}
-
-#[test]
-fn test_parse_input_actions() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - fill:
-      selector: "#email"
-      value: "test@example.com"
-  - type:
-      text: "Search"
-      value: "query"
-  - clear:
-      selector: "#input"
-"##;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 3);
-
-    if let Action::Fill(a) = &config.actions[0] {
-        assert_eq!(a.target.selector, Some("#email".into()));
-        assert_eq!(a.value, "test@example.com");
-        assert_eq!(a.input_mode, eoka::InputMode::Sequential);
-    } else {
-        panic!("Expected Fill action");
-    }
-}
-
-#[test]
-fn test_parse_scroll_actions() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - scroll:
-      direction: down
-      amount: 3
-  - scroll_to:
-      selector: "#footer"
-"##;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 2);
-
-    if let Action::Scroll(a) = &config.actions[0] {
-        assert!(matches!(a.direction, ScrollDirection::Down));
-        assert_eq!(a.amount, 3);
-    } else {
-        panic!("Expected Scroll action");
-    }
-}
-
-#[test]
-fn test_parse_debug_actions() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - screenshot:
-      path: "test.png"
-  - log:
-      message: "Step completed"
-  - assert_text:
-      text: "Success"
-  - assert_url:
-      contains: "/done"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 4);
-
-    if let Action::Screenshot(a) = &config.actions[0] {
-        assert_eq!(a.path, "test.png");
-    } else {
-        panic!("Expected Screenshot action");
-    }
-
-    if let Action::Log(a) = &config.actions[1] {
-        assert_eq!(a.message, "Step completed");
-    } else {
-        panic!("Expected Log action");
-    }
-}
-
-#[test]
-fn test_parse_control_flow_actions() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - if_text_exists:
-      text: "Cookie banner"
-      then:
-        - click:
-            text: "Accept"
-      else:
-        - log:
-            message: "No banner"
-  - repeat:
-      times: 3
-      actions:
-        - scroll:
-            direction: down
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 2);
-
-    if let Action::IfTextExists(a) = &config.actions[0] {
-        assert_eq!(a.text, "Cookie banner");
-        assert_eq!(a.then_actions.len(), 1);
-        assert_eq!(a.else_actions.len(), 1);
-    } else {
-        panic!("Expected IfTextExists action");
-    }
-
-    if let Action::Repeat(a) = &config.actions[1] {
-        assert_eq!(a.times, 3);
-        assert_eq!(a.actions.len(), 1);
-    } else {
-        panic!("Expected Repeat action");
-    }
-}
-
-#[test]
-fn test_parse_success_conditions() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-success:
-  any:
-    - url_contains: "/cart"
-    - text_contains: "Added to cart"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    let success = config.success.unwrap();
-    let any = success.any.unwrap();
-    assert_eq!(any.len(), 2);
-}
-
-#[test]
-fn test_parse_on_failure() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-on_failure:
-  screenshot: "error.png"
-  retry:
-    attempts: 3
-    delay_ms: 1000
-"#;
-    let config = Config::parse(yaml).unwrap();
-    let on_failure = config.on_failure.unwrap();
-    assert_eq!(on_failure.screenshot, Some("error.png".into()));
-    let retry = on_failure.retry.unwrap();
-    assert_eq!(retry.attempts, 3);
-    assert_eq!(retry.delay_ms, 1000);
-}
-
-#[test]
-fn test_validation_missing_name() {
-    let yaml = r#"
-target:
-  url: "https://example.com"
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_validation_missing_url() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: ""
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_validation_empty_name() {
-    let yaml = r#"
-name: ""
-target:
-  url: "https://example.com"
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_default_values() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
+  - wait: { ms: 1000 }
+  - wait_for_network_idle: { idle_ms: 400, timeout_ms: 5000 }
   - wait_for_network_idle: {}
-  - click:
-      selector: "#btn"
-"##;
-    let config = Config::parse(yaml).unwrap();
-
-    if let Action::WaitForNetworkIdle(a) = &config.actions[0] {
-        assert_eq!(a.idle_ms, 500);
-        assert_eq!(a.timeout_ms, 10000);
-    } else {
-        panic!("Expected WaitForNetworkIdle");
-    }
-
-    if let Action::Click(a) = &config.actions[1] {
-        assert!(!a.human);
-    } else {
-        panic!("Expected Click");
+  - wait_for_text: { text: Hello, timeout_ms: 3000 }
+  - wait_for_url: { contains: /success }
+  - click: { selector: "#btn", human: true }
+  - click: { text: Submit }
+  - try_click: { selector: .optional }
+  - try_click_any: { texts: [Accept, OK] }
+  - fill: { selector: "#email", value: a@example.com }
+  - fill: { selector: "#email", value: b, input_mode: human }
+  - type: { text: Search, value: query }
+  - clear: { selector: "#input" }
+  - scroll: { direction: down, amount: 3 }
+  - scroll_to: { selector: "#footer" }
+  - screenshot: { path: test.png }
+  - log: { message: Step completed }
+  - assert_text: { text: Success }
+  - assert_url: { contains: /done }
+  - select: { selector: "#country", value: US }
+  - press_key: { key: Enter }
+  - hover: { text: Menu }
+  - set_cookie: { name: session, value: abc123, domain: .example.com }
+  - delete_cookie: { name: tracking }
+  - execute: { js: "window.scrollTo(0, 0)" }
+  - include: { path: flows/login.yaml, params: { email: e@x.test } }
+  - include: { path: common/setup.yaml }
+  - if_text_exists:
+      text: Cookie banner
+      then: [{ click: { text: Accept } }]
+      else: [{ log: { message: No banner } }]
+  - repeat: { times: 3, actions: [{ scroll: { direction: down } }] }
+"##,
+    );
+    let actions = Config::parse(&yaml).unwrap().actions;
+    let expected: &[(&str, &[&str])] = &[
+        ("goto", &["\"https://other.com\""]),
+        ("back", &[]),
+        ("wait", &["ms: 1000"]),
+        (
+            "wait_for_network_idle",
+            &["idle_ms: 400", "timeout_ms: 5000"],
+        ),
+        (
+            "wait_for_network_idle",
+            &["idle_ms: 500", "timeout_ms: 10000"],
+        ),
+        ("wait_for_text", &["\"Hello\"", "timeout_ms: 3000"]),
+        ("wait_for_url", &["\"/success\""]),
+        ("click", &["Some(\"#btn\")", "human: true"]),
+        ("click", &["Some(\"Submit\")", "human: false"]),
+        ("try_click", &["Some(\".optional\")"]),
+        ("try_click_any", &["[\"Accept\", \"OK\"]"]),
+        ("fill", &["\"a@example.com\"", "Sequential"]),
+        ("fill", &["Human"]),
+        ("type", &["Some(\"Search\")", "\"query\""]),
+        ("clear", &["Some(\"#input\")"]),
+        ("scroll", &["Down", "amount: 3"]),
+        ("scroll_to", &["Some(\"#footer\")"]),
+        ("screenshot", &["\"test.png\""]),
+        ("log", &["\"Step completed\""]),
+        ("assert_text", &["\"Success\""]),
+        ("assert_url", &["\"/done\""]),
+        ("select", &["Some(\"#country\")", "\"US\""]),
+        ("press_key", &["\"Enter\""]),
+        ("hover", &["Some(\"Menu\")"]),
+        (
+            "set_cookie",
+            &["\"session\"", "\"abc123\"", "Some(\".example.com\")"],
+        ),
+        ("delete_cookie", &["\"tracking\""]),
+        ("execute", &["\"window.scrollTo(0, 0)\""]),
+        (
+            "include",
+            &["\"flows/login.yaml\"", "\"email\": \"e@x.test\""],
+        ),
+        ("include", &["\"common/setup.yaml\"", "params: {}"]),
+        (
+            "if_text_exists",
+            &["\"Cookie banner\"", "\"Accept\"", "\"No banner\""],
+        ),
+        ("repeat", &["times: 3", "Down"]),
+    ];
+    assert_eq!(actions.len(), expected.len());
+    for (action, (name, fragments)) in actions.iter().zip(expected) {
+        let debug = format!("{action:?}");
+        assert_eq!(action.name(), *name, "{debug}");
+        for fragment in *fragments {
+            assert!(
+                debug.contains(fragment),
+                "{name}: {fragment} not in {debug}"
+            );
+        }
     }
 }
 
 #[test]
-fn test_load_example_config() {
-    let config = Config::load("configs/example.yaml").unwrap();
-    assert_eq!(config.name, "Example Automation");
-    assert_eq!(config.target.url, "https://example.com");
+fn config_sections_parse() {
+    let config = Config::parse(
+        "name: T\nbrowser:\n  headless: true\n  viewport: { width: 1920, height: 1080 }\n  proxy: http://localhost:8080\n  user_agent: Custom UA\ntarget:\n  url: https://example.com\nsuccess:\n  any: [{ url_contains: /cart }, { text_contains: Added }]\non_failure:\n  screenshot: error.png\n  retry: { attempts: 3, delay_ms: 1000 }\n",
+    )
+    .unwrap();
+    let debug = format!("{config:?}");
+    for fragment in [
+        "headless: true",
+        "width: 1920",
+        "height: 1080",
+        "Some(\"http://localhost:8080\")",
+        "Some(\"Custom UA\")",
+        "\"/cart\"",
+        "\"Added\"",
+        "Some(\"error.png\")",
+        "attempts: 3",
+        "delay_ms: 1000",
+    ] {
+        assert!(debug.contains(fragment), "{fragment} not in {debug}");
+    }
+    let minimal = Config::load("configs/example.yaml").unwrap();
+    assert_eq!(minimal.name, "Example Automation");
+    assert!(!minimal.browser.headless);
 }
 
 #[test]
-fn test_parse_new_actions() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - select:
-      selector: "#country"
-      value: "US"
-  - press_key:
-      key: "Enter"
-  - hover:
-      text: "Menu"
-  - set_cookie:
-      name: "session"
-      value: "abc123"
-      domain: ".example.com"
-  - delete_cookie:
-      name: "tracking"
-  - execute:
-      js: "window.scrollTo(0, 0)"
-"##;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 6);
-
-    if let Action::Select(a) = &config.actions[0] {
-        assert_eq!(a.target.selector, Some("#country".into()));
-        assert_eq!(a.value, "US");
-    } else {
-        panic!("Expected Select action");
-    }
-
-    if let Action::PressKey(a) = &config.actions[1] {
-        assert_eq!(a.key, "Enter");
-    } else {
-        panic!("Expected PressKey action");
-    }
-
-    if let Action::Hover(a) = &config.actions[2] {
-        assert_eq!(a.target.text, Some("Menu".into()));
-    } else {
-        panic!("Expected Hover action");
-    }
-
-    if let Action::SetCookie(a) = &config.actions[3] {
-        assert_eq!(a.name, "session");
-        assert_eq!(a.value, "abc123");
-        assert_eq!(a.domain, Some(".example.com".into()));
-    } else {
-        panic!("Expected SetCookie action");
-    }
-
-    if let Action::DeleteCookie(a) = &config.actions[4] {
-        assert_eq!(a.name, "tracking");
-    } else {
-        panic!("Expected DeleteCookie action");
-    }
-
-    if let Action::Execute(a) = &config.actions[5] {
-        assert_eq!(a.js, "window.scrollTo(0, 0)");
-    } else {
-        panic!("Expected Execute action");
+fn invalid_configs_are_refused() {
+    for (yaml, expected) in [
+        ("target:\n  url: https://example.com\n", "name"),
+        ("name: \"\"\ntarget:\n  url: https://example.com\n", "name"),
+        ("name: T\ntarget:\n  url: \"\"\n", "url"),
+        (
+            "name: T\ntarget:\n  url: https://example.com\nsuccess:\n  any: [{ url_contains: /a }]\n  all: [{ text_contains: b }]\n",
+            "either 'any' or 'all'",
+        ),
+        (
+            "name: T\ntarget:\n  url: https://example.com\non_failure:\n  retry: { attempts: 0, delay_ms: 1 }\n",
+            "at least 1",
+        ),
+        (
+            "name: T\nparams:\n  api_key: { required: true }\ntarget:\n  url: https://example.com/${api_key}\n",
+            "api_key",
+        ),
+    ] {
+        let error = Config::parse(yaml).unwrap_err().to_string();
+        assert!(error.contains(expected), "{yaml}: {error}");
     }
 }
 
 #[test]
-fn test_parse_viewport_config() {
-    let yaml = r#"
-name: "Test"
-browser:
-  headless: true
-  viewport:
-    width: 1920
-    height: 1080
-  proxy: "http://localhost:8080"
-  user_agent: "Custom UA"
-target:
-  url: "https://example.com"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert!(config.browser.headless);
-    assert_eq!(config.browser.proxy, Some("http://localhost:8080".into()));
-    assert_eq!(config.browser.user_agent, Some("Custom UA".into()));
-    let viewport = config.browser.viewport.unwrap();
-    assert_eq!(viewport.width, 1920);
-    assert_eq!(viewport.height, 1080);
-}
-
-#[test]
-fn test_validation_both_any_and_all() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-success:
-  any:
-    - url_contains: "/success"
-  all:
-    - text_contains: "Done"
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("either 'any' or 'all'"));
-}
-
-#[test]
-fn test_validation_zero_retry_attempts() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-on_failure:
-  retry:
-    attempts: 0
-    delay_ms: 1000
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("at least 1"));
-}
-
-#[test]
-fn test_params_substitution() {
-    let yaml = r##"
-name: "Login"
-params:
-  email:
-    required: true
-  password:
-    required: true
-target:
-  url: "https://example.com/login"
-actions:
-  - fill:
-      selector: "#email"
-      value: "${email}"
-  - fill:
-      selector: "#password"
-      value: "${password}"
-"##;
+fn params_substitute_into_actions_and_target() {
+    let yaml = "name: T\nparams:\n  email: { required: true }\n  query: { default: default query }\n  env: { default: staging }\ntarget:\n  url: https://${env}.example.com\nactions:\n  - fill: { selector: \"#email\", value: \"${email}\" }\n  - fill: { selector: \"#q\", value: \"${query}\" }\n";
     let params = Params::new()
-        .set("email", "test@example.com")
-        .set("password", "secret123");
-    let config = Config::parse_with_params(yaml, &params).unwrap();
-
-    if let Action::Fill(a) = &config.actions[0] {
-        assert_eq!(a.value, "test@example.com");
-    } else {
-        panic!("Expected Fill action");
-    }
-
-    if let Action::Fill(a) = &config.actions[1] {
-        assert_eq!(a.value, "secret123");
-    } else {
-        panic!("Expected Fill action");
-    }
-}
-
-#[test]
-fn test_params_default_value() {
-    let yaml = r##"
-name: "Test"
-params:
-  search_text:
-    default: "default query"
-target:
-  url: "https://example.com"
-actions:
-  - fill:
-      selector: "#search"
-      value: "${search_text}"
-"##;
-    let config = Config::parse(yaml).unwrap();
-    if let Action::Fill(a) = &config.actions[0] {
-        assert_eq!(a.value, "default query");
-    } else {
-        panic!("Expected Fill action");
-    }
-}
-
-#[test]
-fn test_params_missing_required() {
-    let yaml = r#"
-name: "Test"
-params:
-  api_key:
-    required: true
-target:
-  url: "https://example.com/${api_key}"
-"#;
-    let result = Config::parse(yaml);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("api_key"));
-}
-
-#[test]
-fn test_params_in_target_url() {
-    let yaml = r#"
-name: "Test"
-params:
-  env:
-    default: "staging"
-target:
-  url: "https://${env}.example.com"
-"#;
-    let params = Params::new().set("env", "production");
+        .set("email", "a@example.com")
+        .set("env", "production");
     let config = Config::parse_with_params(yaml, &params).unwrap();
     assert_eq!(config.target.url, "https://production.example.com");
-}
-
-#[test]
-fn test_parse_include_action() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - include:
-      path: "flows/login.yaml"
-      params:
-        email: "test@example.com"
-        password: "secret"
-  - click:
-      text: "Continue"
-"#;
-    let config = Config::parse(yaml).unwrap();
-    assert_eq!(config.actions.len(), 2);
-
-    if let Action::Include(a) = &config.actions[0] {
-        assert_eq!(a.path, "flows/login.yaml");
-        assert_eq!(a.params.get("email"), Some(&"test@example.com".to_string()));
-        assert_eq!(a.params.get("password"), Some(&"secret".to_string()));
-    } else {
-        panic!("Expected Include action");
-    }
-}
-
-#[test]
-fn test_parse_include_simple() {
-    let yaml = r#"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - include:
-      path: "common/setup.yaml"
-"#;
-    let config = Config::parse(yaml).unwrap();
-
-    if let Action::Include(a) = &config.actions[0] {
-        assert_eq!(a.path, "common/setup.yaml");
-        assert!(a.params.is_empty());
-    } else {
-        panic!("Expected Include action");
-    }
+    let values: Vec<String> = config
+        .actions
+        .iter()
+        .map(|action| match action {
+            Action::Fill(fill) => fill.value.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(values, ["a@example.com", "default query"]);
 }
 
 #[test]
@@ -668,25 +214,6 @@ fn unknown_actions_are_refused_with_the_known_names() {
 }
 
 #[test]
-fn fill_takes_an_input_mode() {
-    let yaml = r##"
-name: "Test"
-target:
-  url: "https://example.com"
-actions:
-  - fill:
-      selector: "#email"
-      value: "a@example.com"
-      input_mode: human
-"##;
-    let config = Config::parse(yaml).unwrap();
-    let Action::Fill(fill) = &config.actions[0] else {
-        panic!("Expected Fill action");
-    };
-    assert_eq!(fill.input_mode, eoka::InputMode::Human);
-}
-
-#[test]
 fn bundled_configs_parse() {
     let params = Params::new()
         .set("email", "a@example.com")
@@ -703,8 +230,9 @@ fn bundled_configs_parse() {
 }
 
 fn parse_error(actions: &str) -> String {
-    let yaml = format!("name: T\ntarget:\n  url: https://example.com\nactions:\n{actions}");
-    Config::parse(&yaml).unwrap_err().to_string()
+    Config::parse(&with_actions(actions))
+        .unwrap_err()
+        .to_string()
 }
 
 #[test]

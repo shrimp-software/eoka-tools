@@ -111,13 +111,6 @@ impl Engine {
         Reply::json(injected)
     }
 
-    pub(super) async fn cmd_fetch(&mut self, args: FetchArgs) -> Answer {
-        let page = self.require_tab()?.page.clone();
-        self.guard()
-            .script("fetch", crate::browser_fetch::fetch(&page, args))
-            .await
-    }
-
     pub(super) async fn cmd_fake_camera(&mut self, args: &FakeCameraArgs) -> Answer {
         let file_path = args.file.as_str();
         let loop_video = args.loop_video;

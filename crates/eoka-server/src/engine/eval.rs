@@ -3,33 +3,12 @@ use eoka_protocol::{FrameEvalArgs, ScriptArgs};
 use serde_json::{json, Value};
 
 use super::target::json_str;
-use super::Engine;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply};
 
-pub(super) enum Script {
-    Eval(eoka_protocol::ScriptArgs),
-    Exec(eoka_protocol::ScriptArgs),
-}
-
 pub(crate) const SIDECAR_EVALUATION_BYTES: usize = 16 * 1024 * 1024 - 4096;
 const FUNCTION_RESULT_BYTES: usize = 1_048_576;
-const ENGINE_EVALUATION_BYTES: usize = FUNCTION_RESULT_BYTES;
-
-impl Engine {
-    pub(super) async fn script(&mut self, command: &str, script: Script) -> Answer {
-        let guard = self.guard();
-        guard
-            .script(command, async {
-                let page = self.require_tab()?.page.clone();
-                match script {
-                    Script::Eval(args) => evaluate(&page, &args, ENGINE_EVALUATION_BYTES).await,
-                    Script::Exec(args) => execute(&page, &args).await,
-                }
-            })
-            .await
-    }
-}
+pub(crate) const SESSION_EVALUATION_BYTES: usize = FUNCTION_RESULT_BYTES;
 
 pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;

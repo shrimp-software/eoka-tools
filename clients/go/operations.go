@@ -108,10 +108,6 @@ func operationError(id string, record OperationRecord, err error) error {
 	return operationErr
 }
 
-func localOperationError(id, code, message string) error {
-	return &OperationError{OperationID: id, Err: &Error{Code: code, Message: message}}
-}
-
 func hasReceipt(receipt json.RawMessage) bool {
 	return len(receipt) != 0 && string(receipt) != "null"
 }
@@ -124,28 +120,7 @@ func receiptOutcome(receipt json.RawMessage) string {
 	return fields.Outcome
 }
 
-func validateOperationRecord(record OperationRecord, id, targetID string) error {
-	consistent := record.ID == id && (targetID == "" || record.TargetID == targetID)
-	if consistent && hasReceipt(record.Receipt) {
-		var receipt struct {
-			TargetID string `json:"target_id"`
-		}
-		consistent = json.Unmarshal(record.Receipt, &receipt) == nil && receipt.TargetID == record.TargetID
-	}
-	if consistent {
-		return nil
-	}
-	scope := ""
-	if targetID != "" {
-		scope = " on page " + targetID
-	}
-	return &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: true, Err: &Error{Code: ErrCodeProtocol, Message: "received an inconsistent operation record for " + id + scope + "; recover the operation explicitly"}}
-}
-
 func verifiedCompletion(id, pageID string, record OperationRecord) error {
-	if err := validateOperationRecord(record, id, pageID); err != nil {
-		return err
-	}
 	if record.State == "finished" && record.Outcome == "verified_complete" && receiptOutcome(record.Receipt) == "verified_complete" && record.ErrorCode == "" {
 		return nil
 	}
@@ -188,20 +163,17 @@ func (p *Page) Perform(ctx context.Context, id string, action map[string]any, op
 		return record, err
 	}
 	if kind, _ := action["kind"].(string); actionsRequiringExpectation[kind] && len(options.Expect) == 0 {
-		return record, localOperationError(id, ErrCodeExpectationRequired, kind+" requires ActionOptions.Expect before dispatch")
+		return record, &OperationError{OperationID: id, Err: &Error{Code: ErrCodeExpectationRequired, Message: kind + " requires ActionOptions.Expect before dispatch"}}
 	}
 	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": options}, &record)
 	if err != nil {
 		return record, operationError(id, record, err)
 	}
-	if err := validateOperationRecord(record, id, p.id); err != nil {
-		return record, err
-	}
 	return record, nil
 }
 
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error) {
-	return b.operationCall(ctx, "durableActions", "operations.get", id, map[string]any{"id": id})
+	return b.operationCall(ctx, "durableActions", "operations.get", map[string]any{"id": id})
 }
 
 func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64) (OperationRecord, error) {
@@ -209,22 +181,20 @@ func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64
 	if timeoutMS != 0 {
 		params["timeout_ms"] = timeoutMS
 	}
-	return b.operationCall(ctx, "durableActions", "operations.wait", id, params)
+	return b.operationCall(ctx, "durableActions", "operations.wait", params)
 }
 
 func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error) {
-	return b.operationCall(ctx, "operationCancellation", "operations.cancel", id, map[string]any{"id": id})
+	return b.operationCall(ctx, "operationCancellation", "operations.cancel", map[string]any{"id": id})
 }
 
-func (b *Browser) operationCall(ctx context.Context, capability, method, id string, params map[string]any) (OperationRecord, error) {
+func (b *Browser) operationCall(ctx context.Context, capability, method string, params map[string]any) (OperationRecord, error) {
 	var record OperationRecord
 	if err := b.t.requireCapability(capability); err != nil {
 		return record, err
 	}
-	if err := b.t.call(ctx, method, params, &record); err != nil {
-		return record, err
-	}
-	return record, validateOperationRecord(record, id, "")
+	err := b.t.call(ctx, method, params, &record)
+	return record, err
 }
 
 func (p *Page) admitOperation(ctx context.Context, id string) error {
@@ -289,11 +259,7 @@ func (p *Page) performAndWait(ctx context.Context, action map[string]any, option
 		return err
 	}
 	for waited := false; record.State == "running" && (!waited || budget.waitMS() > 0); waited = true {
-		next, waitErr := p.b.operationCall(budget.ctx, "durableActions", "operations.wait", id, map[string]any{"id": id, "timeout_ms": budget.waitMS()})
-		var inconsistent *OperationError
-		if errors.As(waitErr, &inconsistent) {
-			return waitErr
-		}
+		next, waitErr := p.b.operationCall(budget.ctx, "durableActions", "operations.wait", map[string]any{"id": id, "timeout_ms": budget.waitMS()})
 		if waitErr != nil {
 			if budget.ctx.Err() != nil {
 				waitErr = contextError(budget.ctx)

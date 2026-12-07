@@ -13,7 +13,7 @@ import type {
   AgentStepResult, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
   MethodParams, MethodResults, OperationRecord, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
-import { Operation, OperationError, operationFailure, validateOperationRecord, type WaitOptions } from './operations.js';
+import { Operation, OperationError, operationFailure, type WaitOptions } from './operations.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
 export type LocatorInput = string | LocatorSpec;
@@ -199,7 +199,6 @@ export class Page implements InvokeClient {
       const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
       if (options.actionOptions !== undefined) params.options = options.actionOptions;
       const record = await this.invoke('actions.perform', params, callOptions({ ...options, operationId: id }));
-      validateOperationRecord(record, id, this.id);
       return new Operation(this.client, id, record);
     } catch (error) {
       throw operationFailure(error, id);
@@ -219,7 +218,6 @@ export class Page implements InvokeClient {
       if (options.signal !== undefined) waitOptions.signal = options.signal;
       record = await operation.wait(waitOptions);
     }
-    validateOperationRecord(record, operation.id, this.id);
     if (performance.now() >= deadline) throw actionDeadlineElapsed(operation.id, record);
     if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
       const details: ErrorDetails = { requestState: 'acknowledged' };
@@ -508,10 +506,6 @@ export class Page implements InvokeClient {
       const callOptions: CallOptions = localOptions;
       callOptions.operationId = operationId;
       const result = await this.invoke('agent.step', params, callOptions);
-      if (result.operation_id !== operationId) {
-        throw new OperationError('Protocol', `Received an agent result for a different operation than ${operationId}.`, operationId, result.operation ?? undefined, { requestState: 'acknowledged' });
-      }
-      if (result.operation != null) validateOperationRecord(result.operation, operationId, this.id);
       return result;
     } catch (error) {
       throw operationFailure(error, operationId);
