@@ -421,6 +421,44 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
 }
 
 #[test]
+fn a_precondition_failure_keeps_its_eoka_code_and_a_hint() {
+    let error = ServerError::from(eoka::Error::coded(
+        eoka::ErrorCode::PreconditionFailed,
+        "Frame not in this page: f",
+    ));
+    assert_eq!(error.code, ErrorCode::Operation);
+    let detail = error.data.unwrap().detail.unwrap();
+    assert_eq!(detail.code, "precondition_failed");
+    assert_eq!(detail.retryable, Some(true));
+    assert!(detail.hint.unwrap().contains("frames"));
+}
+
+#[test]
+fn every_wire_error_carries_a_detail_with_a_hint() {
+    let wire = serde_json::to_value(Response::err(1_u64, ServerError::invalid_page("p"))).unwrap();
+    assert_eq!(wire["error"]["code"], "InvalidPage");
+    assert_eq!(wire["error"]["data"]["detail"]["code"], "invalid_page");
+    assert_eq!(wire["error"]["data"]["detail"]["retryable"], false);
+    assert!(wire["error"]["data"]["detail"]["hint"].is_string());
+    let kept = ServerError::from_detail(crate::ErrorDetail::new("dialog_open", "x").hint("mine"));
+    let wire = serde_json::to_value(Response::err(1_u64, kept)).unwrap();
+    assert_eq!(wire["error"]["code"], "DialogOpen");
+    assert_eq!(wire["error"]["data"]["detail"]["hint"], "mine");
+}
+
+#[test]
+fn error_evidence_round_trips_through_a_response_body() {
+    let error = ServerError::from(eoka::Error::cdp("DOM.focus", -32000, "nope"));
+    let evidence = error.data.as_ref().unwrap().evidence().unwrap();
+    assert!(evidence.get("detail").is_none());
+    let back = ErrorData::from_evidence(&evidence).unwrap();
+    assert_eq!(back.cdp.unwrap().method.as_deref(), Some("DOM.focus"));
+    assert!(ErrorData::from_evidence(&json!({"operation_id":"op"})).is_none());
+    assert!(ErrorData::from_evidence(&json!({"cdp":null,"status":"x"})).is_none());
+    assert!(ErrorData::default().evidence().is_none());
+}
+
+#[test]
 fn core_errors_keep_their_wire_codes_and_messages() {
     let cases = [
         (
@@ -455,9 +493,9 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         ),
         (
             eoka::Error::coded(eoka::ErrorCode::TargetStale, "gone"),
-            ErrorCode::Cdp,
+            ErrorCode::Operation,
             "target_stale: gone",
-            Some((None, None, "target_stale: gone")),
+            None,
         ),
         (
             eoka::Error::cdp("DOM.focus", -32000, "nope"),
@@ -479,9 +517,9 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         ),
         (
             eoka::Error::coded(eoka::ErrorCode::ResultTooLarge, "big"),
-            ErrorCode::Cdp,
+            ErrorCode::MessageTooLarge,
             "result_too_large: big",
-            Some((None, None, "result_too_large: big")),
+            None,
         ),
         (
             eoka::Error::from(serde_json::from_str::<serde_json::Value>("").unwrap_err()),
@@ -533,8 +571,21 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         ),
     ];
     for (error, code, message, cdp) in cases {
+        let eoka_code = error.code();
         let error = ServerError::from(error);
         assert_eq!((error.code, error.message.as_str()), (code, message));
+        let detail = error
+            .data
+            .as_ref()
+            .and_then(|data| data.detail.clone())
+            .unwrap();
+        assert_eq!(detail.code, eoka_code.as_str(), "{message}");
+        assert_eq!(
+            detail.retryable,
+            Some(eoka_code.is_transient()),
+            "{message}"
+        );
+        assert!(detail.hint.is_some(), "{message}");
         let detail = error.data.and_then(|data| data.cdp);
         assert_eq!(
             detail

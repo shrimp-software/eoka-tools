@@ -153,9 +153,13 @@ pub async fn run(
             .get_or_insert_with(Default::default)
             .download_id
             .get_or_insert_with(|| id.to_owned());
-        detail.hint.get_or_insert_with(|| {
-            format!("Inspect download status {id} or wait again; do not replay the start action.")
-        });
+        if detail.hint.is_none()
+            || detail.hint.as_deref() == Some(eoka_protocol::codes::hint_for(&detail.code))
+        {
+            detail.hint = Some(format!(
+                "Inspect download status {id} or wait again; do not replay the start action."
+            ));
+        }
     }
     result
 }

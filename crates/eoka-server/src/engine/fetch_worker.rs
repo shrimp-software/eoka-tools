@@ -50,7 +50,7 @@ impl Engine {
         }
     }
 
-    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), String> {
+    pub(super) async fn sync_fetch_interception(&mut self) -> Result<(), EngineError> {
         if self.intercept.is_empty() {
             self.disable_all_fetch_sessions().await;
             return Ok(());
@@ -79,14 +79,11 @@ impl Engine {
         }
         let worker = self.fetch_worker.as_ref().unwrap();
         if !self.fetch_sessions.contains_key(&session_id) {
-            session
-                .transport()
-                .install_request_route(
-                    &session_id,
-                    worker.sender.clone(),
-                    self.fetch_dropped.clone(),
-                )
-                .map_err(|error| error.to_string())?;
+            session.transport().install_request_route(
+                &session_id,
+                worker.sender.clone(),
+                self.fetch_dropped.clone(),
+            )?;
         }
         if let Err(error) = session
             .transport()
@@ -99,7 +96,7 @@ impl Engine {
             session.transport().remove_request_route(&session_id);
             self.fetch_sessions.remove(&session_id);
             self.intercept.enabled = false;
-            return Err(error.to_string());
+            return Err(error.into());
         }
         self.intercept.enabled = true;
         self.fetch_sessions.insert(session_id, session);

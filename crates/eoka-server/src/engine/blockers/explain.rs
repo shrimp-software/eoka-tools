@@ -326,7 +326,8 @@ pub fn explain(response: &mut Response, remedies: &Remedies<'_>) {
     let Some(detail) = response.error_detail.as_mut() else {
         return;
     };
-    if detail.hint.is_some() {
+    let default = eoka_protocol::codes::hint_for(&detail.code);
+    if detail.hint.as_deref().is_some_and(|hint| hint != default) {
         return;
     }
     let hint = match detail.code.as_str() {

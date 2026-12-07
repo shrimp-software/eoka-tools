@@ -45,7 +45,9 @@ pub async fn fetch(page: &Page, args: FetchArgs) -> Response {
     }
     let value = match serde_json::to_value(eoka_protocol::FetchedResponse::from(result)) {
         Ok(value) => value,
-        Err(error) => return Response::err(error.to_string()),
+        Err(error) => {
+            return Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string())
+        }
     };
     if args.body_only {
         let mut response = Response::err_detail(ErrorDetail::new(

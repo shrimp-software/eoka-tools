@@ -36,6 +36,10 @@ fn contains_local_file_url(value: &Value) -> bool {
     }
 }
 
+pub fn blocked(message: &str) -> eoka_protocol::sidecar::ServerError {
+    eoka_protocol::sidecar::ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, message)
+}
+
 pub fn ensure_url_allowed(url: &str) -> Result<(), &'static str> {
     if is_local_file_url(url) && !file_urls_allowed() {
         return Err(FILE_URL_BLOCKED);

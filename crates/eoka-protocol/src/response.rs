@@ -23,6 +23,22 @@ impl ErrorDetail {
         }
     }
 
+    pub fn coded(code: crate::DetailCode, message: impl Into<String>) -> Self {
+        Self::new(code, message).explained()
+    }
+
+    pub fn explained(mut self) -> Self {
+        let code = crate::DetailCode::parse(&self.code);
+        self.retryable = self
+            .retryable
+            .or_else(|| code.and_then(crate::DetailCode::retryable));
+        self.hint.get_or_insert_with(|| {
+            code.map_or(crate::codes::UNLISTED_HINT, crate::DetailCode::hint)
+                .to_owned()
+        });
+        self
+    }
+
     pub fn retryable(mut self, retryable: bool) -> Self {
         self.retryable = Some(retryable);
         self
@@ -111,6 +127,7 @@ impl Response {
                 .retryable(false)
             })
         });
+        let detail = detail.map(ErrorDetail::explained);
         Self {
             ok,
             data: Some(data),
@@ -134,11 +151,9 @@ impl Response {
         if self.ok {
             return 0;
         }
-        match self.error_detail.as_ref().map(|e| e.code.as_str()) {
-            Some("operation_pending") => 3,
-            Some("operation_transport_error" | "outcome_unknown") => 4,
-            _ => 1,
-        }
+        self.error_detail
+            .as_ref()
+            .map_or(1, |detail| crate::codes::exit_code_for(&detail.code))
     }
     pub fn ok(data: impl Into<serde_json::Value>) -> Self {
         Self {
@@ -160,9 +175,23 @@ impl Response {
             ok: false,
             data: None,
             error: Some(msg.clone()),
-            error_detail: Some(classify_error(&msg)),
+            error_detail: Some(unclassified(&msg).explained()),
             meta: None,
         }
+    }
+
+    pub fn server_error(error: crate::sidecar::ServerError) -> Self {
+        let mut response = Self::err_detail(error.detail());
+        response.data = error
+            .data
+            .as_deref()
+            .and_then(crate::sidecar::ErrorData::evidence);
+        response.error = Some(error.message);
+        response
+    }
+
+    pub fn coded(code: crate::DetailCode, message: impl Into<String>) -> Self {
+        Self::err_detail(ErrorDetail::new(code, message))
     }
 
     pub fn err_detail(detail: ErrorDetail) -> Self {
@@ -170,7 +199,7 @@ impl Response {
             ok: false,
             data: None,
             error: Some(detail.message.clone()),
-            error_detail: Some(detail),
+            error_detail: Some(detail.explained()),
             meta: None,
         }
     }
@@ -183,20 +212,19 @@ impl Response {
     }
 }
 
-fn classify_error(message: &str) -> ErrorDetail {
+fn unclassified(message: &str) -> ErrorDetail {
+    use crate::DetailCode;
     let lower = message.to_ascii_lowercase();
-    if lower.contains("no browser open") {
-        return ErrorDetail::new("no_browser_open", message)
-            .retryable(true)
-            .hint("Run eoka open before browser observation or interaction commands.");
-    }
-    if lower.contains("unknown") || lower.contains("invalid") {
-        return ErrorDetail::new("invalid_input", message).retryable(false);
-    }
-    if lower.contains("daemon failed to start") || lower.contains("transport") {
-        return ErrorDetail::new("transport_error", message).retryable(true);
-    }
-    ErrorDetail::new("eoka_error", message)
+    let code = if lower.contains("no browser open") {
+        DetailCode::NoBrowserOpen
+    } else if lower.contains("unknown") || lower.contains("invalid") {
+        DetailCode::InvalidInput
+    } else if lower.contains("daemon failed to start") || lower.contains("transport") {
+        DetailCode::TransportError
+    } else {
+        DetailCode::EokaError
+    };
+    ErrorDetail::new(code, message)
 }
 
 #[cfg(test)]

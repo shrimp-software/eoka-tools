@@ -9,18 +9,26 @@ impl Engine {
         let tab = async {
             let state = self.require_state_mut()?;
             if state.is_live {
-                state.new_tab(None).await.map_err(|e| e.to_string())?;
+                state.new_tab(None).await?;
                 if let Some(recorder) = active_recorder.as_ref() {
                     if recorder.is_active().await {
-                        let session = state.current_tab().ok_or("No tab")?.page.session().clone();
-                        recorder.update_session(&session).await?;
+                        let session = state
+                            .current_tab()
+                            .ok_or_else(no_tab)?
+                            .page
+                            .session()
+                            .clone();
+                        recorder
+                            .update_session(&session)
+                            .await
+                            .coded(eoka_protocol::DetailCode::Operation)?;
                     }
                 }
             }
             if state.current_tab_id.is_some() {
-                state.current_tab().ok_or_else(|| "No tab".to_owned())
+                state.current_tab().ok_or_else(no_tab)
             } else {
-                state.ensure_blank_tab().await.map_err(|e| e.to_string())
+                Ok(state.ensure_blank_tab().await?)
             }
         }
         .await?;
@@ -45,7 +53,7 @@ impl Engine {
             .require_state()?
             .current_tab_id
             .clone()
-            .ok_or("Open a tab first")?;
+            .ok_or_else(no_tab)?;
         let page = self.require_tab()?.page.clone();
         let params = eoka_protocol::sidecar::RecordingStartParams {
             page_id,
@@ -93,7 +101,8 @@ impl Engine {
         let captcha_type = args.captcha_type.as_str();
         let callback = args.callback.as_deref();
         let click_after = args.click_after.as_deref().map(str::to_string);
-        let kind = parse_captcha_inject_kind(captcha_type).map_err(|error| error.to_string())?;
+        let kind = parse_captcha_inject_kind(captcha_type)
+            .coded(eoka_protocol::DetailCode::InvalidInput)?;
         let js = build_captcha_inject_js(token, kind, callback);
         let page = self.require_tab()?.page.clone();
         let result: String = page.eval(&js).await?;
@@ -129,8 +138,12 @@ impl Engine {
         let file_path = args.file.as_str();
         let loop_video = args.loop_video;
 
-        let data = std::fs::read(file_path)
-            .map_err(|e| format!("Failed to read video file '{}': {}", file_path, e))?;
+        let data = std::fs::read(file_path).map_err(|e| {
+            EngineError::coded(
+                eoka_protocol::DetailCode::InvalidInput,
+                format!("Failed to read video file '{}': {}", file_path, e),
+            )
+        })?;
 
         let mime = if file_path.ends_with(".webm") {
             "video/webm"
@@ -216,7 +229,7 @@ impl super::scope::PageScope {
         &self,
         capture: ScreenshotArgs,
     ) -> Result<Response, EngineError> {
-        capture.validate().map_err(|error| error.message)?;
+        capture.validate()?;
         if !capture.annotate {
             let page = self.require_tab()?.page.clone();
             return Ok(typed(super::page_ops::screenshot(&page, &capture).await?));
@@ -339,7 +352,12 @@ impl super::scope::PageScope {
 
     pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Result<Response, EngineError> {
         let headers: HashMap<String, String> =
-            serde_json::from_str(&args.headers_json).map_err(|_| "Invalid headers JSON")?;
+            serde_json::from_str(&args.headers_json).map_err(|_| {
+                EngineError::coded(
+                    eoka_protocol::DetailCode::InvalidInput,
+                    "Invalid headers JSON",
+                )
+            })?;
 
         let tab = self.require_tab()?;
         tab.page.set_extra_headers(headers.clone()).await?;
@@ -394,9 +412,7 @@ impl super::scope::PageScope {
 
     pub(super) async fn cmd_spa_info(&self) -> Result<Response, EngineError> {
         let tab = self.require_tab()?;
-        let info = crate::spa::detect_router(&tab.page)
-            .await
-            .map_err(|e: eoka::Error| e.to_string())?;
+        let info = crate::spa::detect_router(&tab.page).await?;
         Ok(typed(eoka_protocol::SpaInfo {
             router_type: info.router_type.into(),
             current_path: info.current_path,
@@ -411,15 +427,11 @@ impl super::scope::PageScope {
         let path = args.path.as_str();
         let result = async {
             let tab = self.require_tab()?;
-            let info = crate::spa::detect_router(&tab.page)
-                .await
-                .map_err(|e: eoka::Error| e.to_string())?;
-            crate::spa::spa_navigate(&tab.page, &info.router_type, path)
-                .await
-                .map_err(|e: eoka::Error| e.to_string())?;
+            let info = crate::spa::detect_router(&tab.page).await?;
+            crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
             let _ = wait_for_stable(&tab.page).await;
             tab.invalidate();
-            tab.page.url().await.map_err(|e| e.to_string())
+            Ok::<_, EngineError>(tab.page.url().await?)
         }
         .await;
         let url = result?;

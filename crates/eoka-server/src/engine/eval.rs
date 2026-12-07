@@ -31,7 +31,7 @@ impl Engine {
                     Script::Eval(args) => evaluate(&page, &args, ENGINE_EVALUATION_BYTES).await,
                     Script::Exec(args) => execute(&page, &args).await,
                 }
-                .map_err(|error| error.message.into())
+                .map_err(EngineError::from)
             })
             .await
     }
@@ -42,8 +42,7 @@ pub(crate) async fn evaluate(
     args: &ScriptArgs,
     limit: usize,
 ) -> Result<Response, ServerError> {
-    let code = resolve_js(args.file.as_deref(), args.code.as_deref())
-        .map_err(ServerError::invalid_params)?;
+    let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if !args.raw {
         let limit = args
@@ -86,9 +85,7 @@ pub(crate) async fn evaluate(
                 }),
             )
             .await?;
-        return Ok(Response::ok_text(
-            runtime_eval_string_value(&result).map_err(ServerError::internal)?,
-        ));
+        return Ok(Response::ok_text(runtime_eval_string_value(&result)?));
     }
     let result: Value = session
         .send(
@@ -101,15 +98,12 @@ pub(crate) async fn evaluate(
         )
         .await?;
     Ok(Response::ok_text(
-        format_runtime_eval_result(&session, &result)
-            .await
-            .map_err(ServerError::internal)?,
+        format_runtime_eval_result(&session, &result).await?,
     ))
 }
 
 pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Result<Response, ServerError> {
-    let code = resolve_js(args.file.as_deref(), args.code.as_deref())
-        .map_err(ServerError::invalid_params)?;
+    let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if args.json {
         return Err(ServerError::invalid_params("json applies only to eval"));
@@ -149,20 +143,20 @@ fn check_modes(args: &ScriptArgs) -> Result<(), ServerError> {
 async fn format_runtime_eval_result(
     session: &CdpSession,
     result: &Value,
-) -> Result<String, String> {
+) -> Result<String, ServerError> {
     format_runtime_remote_object(session, runtime_eval_remote(result)?).await
 }
 
-fn runtime_eval_remote(result: &Value) -> Result<&Value, String> {
+fn runtime_eval_remote(result: &Value) -> Result<&Value, ServerError> {
     if let Some(exception) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
-        return Err(format_runtime_exception(exception));
+        return Err(eoka::Error::javascript_exception(exception).into());
     }
     result
         .get("result")
-        .ok_or_else(|| "Runtime.evaluate response missing result".to_string())
+        .ok_or_else(|| ServerError::internal("Runtime.evaluate response missing result"))
 }
 
-fn runtime_eval_string_value(result: &Value) -> Result<String, String> {
+fn runtime_eval_string_value(result: &Value) -> Result<String, ServerError> {
     let remote = runtime_eval_remote(result)?;
     if remote.get("type").and_then(Value::as_str) == Some("undefined") {
         return Ok("undefined".into());
@@ -171,9 +165,10 @@ fn runtime_eval_string_value(result: &Value) -> Result<String, String> {
         .get("value")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| "Runtime.evaluate did not return a string".to_string())
+        .ok_or_else(|| ServerError::internal("Runtime.evaluate did not return a string"))
 }
 
+#[cfg(test)]
 fn format_runtime_exception(exception: &Value) -> String {
     eoka::Error::javascript_exception(exception).to_string()
 }
@@ -181,7 +176,7 @@ fn format_runtime_exception(exception: &Value) -> String {
 async fn format_runtime_remote_object(
     session: &CdpSession,
     remote: &Value,
-) -> Result<String, String> {
+) -> Result<String, ServerError> {
     if let Some(text) = runtime_primitive_object_text(remote) {
         return Ok(text);
     }
@@ -228,7 +223,7 @@ fn runtime_remote_description(remote: &Value) -> String {
 async fn stringify_remote_object(
     session: &CdpSession,
     object_id: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ServerError> {
     let result: Value = session
         .send(
             "Runtime.callFunctionOn",
@@ -239,8 +234,7 @@ async fn stringify_remote_object(
                 "awaitPromise": true,
             }),
         )
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
 
     if result.get("exceptionDetails").is_some_and(|v| !v.is_null()) {
         return Ok(None);
@@ -341,14 +335,17 @@ async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>,
     Ok(page.eval(&probe).no_await().await?)
 }
 
-fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, String> {
+fn resolve_js(file: Option<&str>, code: Option<&str>) -> Result<String, ServerError> {
     if let Some(path) = file {
-        std::fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read JS file '{}': {}", path, e))
+        std::fs::read_to_string(path).map_err(|e| {
+            ServerError::invalid_params(format!("Failed to read JS file '{}': {}", path, e))
+        })
     } else if let Some(code) = code {
         Ok(code.to_string())
     } else {
-        Err("Either 'code' or '--file' must be provided".into())
+        Err(ServerError::invalid_params(
+            "Either 'code' or '--file' must be provided",
+        ))
     }
 }
 
@@ -364,19 +361,17 @@ impl super::scope::PageScope {
             || frame.starts_with("http://")
             || frame.starts_with("https://")
         {
-            return Err("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported".into());
+            return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported").into());
         }
         let page = self.require_tab()?.page.clone();
         let frame = match frame.strip_prefix("id:") {
-            Some("") => return Err("Missing frame ID after id:".into()),
+            Some("") => {
+                return Err(ServerError::invalid_params("Missing frame ID after id:").into())
+            }
             Some(id) => eoka::Frame::Id(id.into()),
             None => eoka::Frame::Selector(frame.into()),
         };
-        let value: Value = page
-            .eval(&code)
-            .frame(frame)
-            .await
-            .map_err(|e| e.to_string())?;
+        let value: Value = page.eval(&code).frame(frame).await?;
         Ok(serde_json::to_string(&value).map(Response::ok_text)?)
     }
 }

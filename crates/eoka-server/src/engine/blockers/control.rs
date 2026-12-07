@@ -232,14 +232,34 @@ pub async fn answer(
     operations: &crate::operations::OperationManager,
     page: &Page,
     accept: Option<Option<&str>>,
-) -> eoka::Result<String> {
+) -> Result<String, eoka_protocol::sidecar::ServerError> {
     match accept {
-        Some(prompt_text) => {
-            page.accept_dialog(prompt_text).await?;
-            Ok("Dialog accepted".into())
-        }
+        Some(prompt_text) => page
+            .accept_dialog(prompt_text)
+            .await
+            .map(|()| "Dialog accepted".into()),
         None => dismiss(operations, page).await,
     }
+    .map_err(unanswered)
+}
+
+const NO_DIALOG: &str =
+    "No JavaScript dialog is open on this page, so there is nothing to accept or dismiss";
+
+pub fn unanswered(error: eoka::Error) -> eoka_protocol::sidecar::ServerError {
+    let no_dialog = matches!(
+        error.cdp_context(),
+        Some((Some("Page.handleJavaScriptDialog"), Some(-32602)))
+    );
+    let mut server = eoka_protocol::sidecar::ServerError::from(error);
+    if no_dialog {
+        server.message = NO_DIALOG.into();
+        server.data.get_or_insert_with(Default::default).detail = Some(ErrorDetail::coded(
+            eoka_protocol::DetailCode::NoDialog,
+            NO_DIALOG,
+        ));
+    }
+    server
 }
 
 pub async fn dismiss(

@@ -433,9 +433,15 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         if elapsed > Duration::from_secs(20) {
             problems.push(format!("#{index} {method} took {elapsed:?}: {summary}"));
         }
+        let routing = matches!(
+            response["error"]["data"]["detail"]["code"].as_str(),
+            Some("unknown_method" | "invalid_params" | "internal" | "invalid_page")
+        );
         match response["error"]["code"].as_str() {
             None => {}
-            Some(code @ ("UnknownMethod" | "InvalidParams" | "Internal" | "InvalidPage")) => {
+            Some(code @ ("UnknownMethod" | "InvalidParams" | "Internal" | "InvalidPage"))
+                if routing =>
+            {
                 problems.push(format!("{method} failed with {code}: {summary}"))
             }
             Some(_) if must_succeed => problems.push(format!("{method} failed: {summary}")),
@@ -646,8 +652,15 @@ fn hand_written_sidecar_methods_match_the_lock() {
     ];
     let root_path = root.path().to_string_lossy().into_owned();
     let mut rendered = String::new();
+    let mut unexplained = Vec::new();
     for (index, (method, params)) in calls.into_iter().enumerate() {
         let reply = server.request(100 + index as u64, method, params.clone());
+        if let Some(error) = reply.get("error") {
+            let detail = &error["data"]["detail"];
+            if !detail["code"].is_string() || !detail["hint"].is_string() {
+                unexplained.push(format!("{method}: {error}"));
+            }
+        }
         let answer = reply
             .get("result")
             .map(|result| json!({"result": result}))
@@ -660,6 +673,11 @@ fn hand_written_sidecar_methods_match_the_lock() {
         rendered.push_str(&serde_json::to_string(&row).unwrap());
         rendered.push('\n');
     }
+    assert!(
+        unexplained.is_empty(),
+        "every error reply carries data.detail with a code and a hint:\n{}",
+        unexplained.join("\n")
+    );
     let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/locks/sidecar-replies.jsonl");
     if std::env::var_os("EOKA_UPDATE_LOCKS").is_some() {
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();

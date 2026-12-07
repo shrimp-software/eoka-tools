@@ -8,8 +8,12 @@ use super::profile::{clone_profile_dir, ClonedProfile};
 use super::proxy_forward::ProxyForwarder;
 
 fn tracked_tab_page(tabs: &Tabs, tab_id: &str) -> eoka::Result<Page> {
-    tabs.page(tab_id)
-        .ok_or_else(|| eoka::Error::cdp_msg(format!("Tab {tab_id} not found")))
+    tabs.page(tab_id).ok_or_else(|| {
+        eoka::Error::coded(
+            eoka::ErrorCode::InvalidArgument,
+            format!("Tab {tab_id} not found"),
+        )
+    })
 }
 
 fn reconcile_closed_tab(

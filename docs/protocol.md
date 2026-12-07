@@ -114,6 +114,14 @@ canonical `ErrorDetail` in `data.detail`, which every failed catalog operation
 carries with a `hint` naming the next step. Branch on codes and fields, not
 text. An absent receipt is not proof that nothing was dispatched.
 
+Every error reply, catalog or hand-written method, carries `data.detail`. Its
+`code` is the precise snake_case code (an eoka core code such as
+`precondition_failed` or `target_stale`, or a server code such as `no_dialog`,
+`invalid_page` or `download_not_found`); the top-level `code` is the coarser
+wire class. `eoka_protocol::codes::DetailCode` lists every detail code with its
+wire class, default `hint`, `retryable` advice and CLI exit code; a reply keeps
+a more specific hint when the server has one.
+
 Invalid envelopes or parameters, unknown methods, incompatible protocols,
 message-size violations, overload and shutdown are explicit protocol errors.
 Core errors keep their element, timeout and CDP classifications; structured

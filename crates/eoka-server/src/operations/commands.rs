@@ -191,7 +191,9 @@ impl super::OperationManager {
             },
             "operation_list" => match serde_json::from_value(args.clone()) {
                 Ok(args) => response(self.list(args).await),
-                Err(error) => Response::err(error.to_string()),
+                Err(error) => {
+                    Response::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
+                }
             },
             _ => return None,
         })

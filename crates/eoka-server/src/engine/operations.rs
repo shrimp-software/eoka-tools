@@ -20,7 +20,12 @@ impl Engine {
         for action in batch.actions {
             let args = match serde_json::to_value(action) {
                 Ok(args) => args,
-                Err(error) => return Response::err(error.to_string()),
+                Err(error) => {
+                    return Response::coded(
+                        eoka_protocol::DetailCode::Serialization,
+                        error.to_string(),
+                    )
+                }
             };
             let response = Box::pin(self.handle_action("action_perform", &args)).await;
             let Some(record) = response

@@ -10,7 +10,8 @@ impl Engine {
 
         let saved = read_saved_state_file(path)?;
         if !no_navigate && !saved.url.is_empty() {
-            crate::url_policy::ensure_url_allowed(&saved.url)?;
+            crate::url_policy::ensure_url_allowed(&saved.url)
+                .map_err(crate::url_policy::blocked)?;
         }
 
         self.ensure_browser().await?;
@@ -21,7 +22,7 @@ impl Engine {
             let _ = wait_for_stable(&tab.page).await;
         }
 
-        let tab = state.current_tab().ok_or("No tab open.")?;
+        let tab = state.current_tab().ok_or_else(no_tab)?;
         let reload_after_restore = if !no_navigate && !saved.url.is_empty() {
             state_url_can_reload(&saved.url)
         } else {
@@ -44,12 +45,12 @@ pub(super) async fn restore_state_and_maybe_reload(
     tab: &crate::tabs::Tab,
     saved: &SavedState,
     reload_after_restore: bool,
-) -> Result<crate::saved_state::StorageRestoreReport, String> {
+) -> eoka::Result<crate::saved_state::StorageRestoreReport> {
     let restored = restore_state(&tab.page, saved).await?;
     tab.invalidate();
 
     if reload_after_restore {
-        tab.page.reload().await.map_err(|e| e.to_string())?;
+        tab.page.reload().await?;
         let _ = wait_for_stable(&tab.page).await;
         tab.invalidate();
     }
@@ -93,24 +94,34 @@ pub(super) fn same_web_origin(left: &str, right: &str) -> bool {
     }
 }
 
-pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, String> {
-    let json = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let saved: SavedState = serde_json::from_str(&json).map_err(|e| format!("{path}: {e}"))?;
-    crate::url_policy::ensure_url_allowed(&saved.url).map_err(|e| format!("{path}: {e}"))?;
+pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, EngineError> {
+    let unreadable = |error: &dyn std::fmt::Display| {
+        EngineError::coded(
+            eoka_protocol::DetailCode::StateFileUnreadable,
+            format!("{path}: {error}"),
+        )
+    };
+    let json = std::fs::read_to_string(path).map_err(|e| unreadable(&e))?;
+    let saved: SavedState = serde_json::from_str(&json).map_err(|e| unreadable(&e))?;
+    crate::url_policy::ensure_url_allowed(&saved.url).map_err(|error| {
+        EngineError::from(crate::url_policy::blocked(&format!("{path}: {error}")))
+    })?;
     Ok(saved)
 }
 
 pub(super) fn resolve_open_url_for_state(
     url: &str,
     saved: Option<&SavedState>,
-) -> Result<String, String> {
+) -> Result<String, EngineError> {
     if url.starts_with('/') && !url.starts_with("//") {
-        let saved = saved.ok_or_else(|| {
-            "Relative URLs require --load-state with a saved http(s) URL.".to_string()
-        })?;
-        let origin = web_origin(&saved.url).ok_or_else(|| {
-            "Relative URLs require --load-state with a saved http(s) URL.".to_string()
-        })?;
+        let relative = || {
+            EngineError::coded(
+                eoka_protocol::DetailCode::InvalidInput,
+                "Relative URLs require --load-state with a saved http(s) URL.",
+            )
+        };
+        let saved = saved.ok_or_else(relative)?;
+        let origin = web_origin(&saved.url).ok_or_else(relative)?;
         return Ok(format!("{origin}{url}"));
     }
     Ok(url.to_string())

@@ -76,7 +76,7 @@ impl OpenPlan {
 
 pub enum Prepared {
     Nothing,
-    Action(Result<Option<bool>, String>),
+    Action(Result<Option<bool>, EngineError>),
     Open(Result<Box<OpenPlan>, EngineError>),
 }
 
@@ -110,7 +110,10 @@ impl Begun {
                 guarded(&guard, &request, async {
                     match downloads.query(&request).await {
                         Some(response) => response,
-                        None => Response::err(format!("Unknown command: {}", request.cmd())),
+                        None => Response::coded(
+                            eoka_protocol::DetailCode::UnknownCommand,
+                            format!("Unknown command: {}", request.cmd()),
+                        ),
                     }
                 })
                 .await
@@ -158,13 +161,13 @@ impl Engine {
         &mut self,
         cmd: &str,
         args: &Value,
-    ) -> Result<Option<bool>, String> {
+    ) -> Result<Option<bool>, EngineError> {
         let reloads = cmd == "reload" || args["action"]["kind"] == "reload";
         if !reloads || !self.script_policy.is_active() {
             return Ok(None);
         }
         let page = self.require_tab()?.page.clone();
-        let url = page.url().await.map_err(|error| error.to_string())?;
+        let url = page.url().await?;
         Ok(self.open_script(&url))
     }
 
@@ -243,13 +246,11 @@ impl PageScope {
         matches!(request, scoped_request!())
     }
 
-    pub(super) fn require_tab(&self) -> Result<Arc<Tab>, String> {
-        self.tab
-            .clone()
-            .ok_or_else(|| "No tab open. Use 'open' first.".to_string())
+    pub(super) fn require_tab(&self) -> Result<Arc<Tab>, EngineError> {
+        self.tab.clone().ok_or_else(super::no_tab)
     }
 
-    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), String> {
+    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), EngineError> {
         Ok((self.require_tab()?, self.viewport_only))
     }
 
@@ -275,7 +276,7 @@ impl PageScope {
             return refusal;
         }
         let mut response = match crate::url_policy::ensure_args_allowed(args) {
-            Err(error) => Response::err(error),
+            Err(error) => Response::coded(eoka_protocol::DetailCode::FileUrlBlocked, error),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
                 Prepared::Open(plan) => {
@@ -326,7 +327,10 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
-            other => Err(format!("Unknown command: {}", other.cmd()).into()),
+            other => Err(EngineError::coded(
+                eoka_protocol::DetailCode::UnknownCommand,
+                format!("Unknown command: {}", other.cmd()),
+            )),
         }
     }
 
@@ -334,7 +338,7 @@ impl PageScope {
         &self,
         cmd: &str,
         args: &Value,
-        script: Result<Option<bool>, String>,
+        script: Result<Option<bool>, EngineError>,
     ) -> Response {
         let args = &with_operation_id(args);
         let operation_id = || args["operation_id"].as_str().map(str::to_owned);
@@ -343,9 +347,11 @@ impl PageScope {
             Err(error) => return commands::failure(error, operation_id()),
         };
         let result: anyhow::Result<_> = async {
-            let tab = self.require_tab().map_err(anyhow::Error::msg)?;
+            let tab = self
+                .require_tab()
+                .map_err(|error| anyhow::Error::new(error.0))?;
             let page = &tab.page;
-            if let Some(enabled) = script.map_err(anyhow::Error::msg)? {
+            if let Some(enabled) = script.map_err(|error| anyhow::Error::new(error.0))? {
                 page.set_javascript_enabled(enabled).await?;
             }
             if let Some(allow) = intercept {
@@ -410,37 +416,29 @@ impl PageScope {
             restore_cookies(&tab.page, saved).await?;
         }
         if let Some(ua) = args.user_agent.as_deref() {
-            tab.page
-                .set_user_agent(ua)
-                .await
-                .map_err(|e| e.to_string())?;
+            tab.page.set_user_agent(ua).await?;
         }
         if args.bypass_csp {
-            tab.page
-                .set_bypass_csp(true)
-                .await
-                .map_err(|e| e.to_string())?;
+            tab.page.set_bypass_csp(true).await?;
         }
         if let Some(ref h) = headers {
-            tab.page
-                .set_extra_headers(h.clone())
-                .await
-                .map_err(|e| e.to_string())?;
+            tab.page.set_extra_headers(h.clone()).await?;
         }
         if let Some(js) = args.inject_js.as_deref() {
             let source = if js.ends_with(".js") {
-                std::fs::read_to_string(js).map_err(|e| format!("inject_js read error: {}", e))?
+                std::fs::read_to_string(js).map_err(|e| {
+                    EngineError::coded(
+                        eoka_protocol::DetailCode::InvalidInput,
+                        format!("inject_js read error: {}", e),
+                    )
+                })?
             } else {
                 js.to_string()
             };
-            add_init_script(&tab.page, &source)
-                .await
-                .map_err(|e| e.to_string())?;
+            add_init_script(&tab.page, &source).await?;
         }
         let state_script_id = if let Some(source) = seed.as_deref() {
-            let response = add_init_script(&tab.page, source)
-                .await
-                .map_err(|e| e.to_string())?;
+            let response = add_init_script(&tab.page, source).await?;
             response
                 .get("identifier")
                 .and_then(Value::as_str)
@@ -449,10 +447,7 @@ impl PageScope {
             None
         };
         if let Some(enabled) = script_enabled {
-            tab.page
-                .set_javascript_enabled(enabled)
-                .await
-                .map_err(|e| e.to_string())?;
+            tab.page.set_javascript_enabled(enabled).await?;
         }
         tab.invalidate();
         let record = self
@@ -466,8 +461,7 @@ impl PageScope {
                 },
                 options,
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         let nav_result = if matches!(record.state, eoka_protocol::OperationState::Running) {
             blockers::wait_unless_dialog(&self.operations, &tab.page, &operation_id, budget).await
         } else {
@@ -486,7 +480,7 @@ impl PageScope {
         if headers.is_some() {
             let _ = tab.page.clear_extra_headers().await;
         }
-        Ok(nav_result.map_err(|e| e.to_string())?)
+        Ok(nav_result?)
     }
 }
 
