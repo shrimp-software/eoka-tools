@@ -667,25 +667,19 @@ fn interruption(
 
 fn interrupted_receipt(record: &OperationRecord) -> ActionReceipt {
     let finished_at_ms = record.finished_at_ms.unwrap_or_else(timestamp);
-    ActionReceipt {
-        destination_target_id: None,
-        started_at_ms: record.started_at_ms,
-        finished_at_ms,
-        download_guid: None,
-        action: record.action.clone(),
-        target_id: record.target_id.clone(),
-        outcome: record.outcome,
-        dispatch: if record.dispatch_intent {
-            DispatchState::MayHaveBeenSent
-        } else {
-            DispatchState::NotSent
-        },
-        preparation_may_have_executed: record.preparation_intent || record.dispatch_intent,
-        verification: None,
-        elapsed_ms: finished_at_ms.saturating_sub(record.started_at_ms),
-        already_satisfied: false,
-        cleanup_pending: record.dispatch_intent,
-    }
+    let mut receipt = ActionReceipt::new(record.action.clone(), record.target_id.clone());
+    receipt.started_at_ms = record.started_at_ms;
+    receipt.finished_at_ms = finished_at_ms;
+    receipt.outcome = record.outcome;
+    receipt.dispatch = if record.dispatch_intent {
+        DispatchState::MayHaveBeenSent
+    } else {
+        DispatchState::NotSent
+    };
+    receipt.preparation_may_have_executed = record.preparation_intent || record.dispatch_intent;
+    receipt.elapsed_ms = finished_at_ms.saturating_sub(record.started_at_ms);
+    receipt.cleanup_pending = record.dispatch_intent;
+    receipt
 }
 
 const REDACTED: &str = "[redacted]";

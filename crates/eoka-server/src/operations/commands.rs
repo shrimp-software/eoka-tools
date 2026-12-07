@@ -73,11 +73,7 @@ pub fn live_locator(target: &str) -> Result<LocatorSpec> {
             ))
         }
     };
-    Ok(LocatorSpec {
-        query,
-        frame_id: None,
-        index: None,
-    })
+    Ok(LocatorSpec::new(query))
 }
 
 pub fn is_action(cmd: &str) -> bool {
