@@ -404,8 +404,11 @@ async fn handle_dialog(
     .await;
     Some(match handled {
         Ok(Ok(reply)) => Response::ok_text(reply),
-        Ok(Err(error)) => Response::err(error.to_string()),
-        Err(_) => Response::err("Timeout: the browser did not acknowledge the dialog command"),
+        Ok(Err(error)) => Response::server_error(error),
+        Err(_) => Response::coded(
+            eoka_protocol::DetailCode::Timeout,
+            "Timeout: the browser did not acknowledge the dialog command",
+        ),
     })
 }
 

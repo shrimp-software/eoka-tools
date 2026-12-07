@@ -2,7 +2,7 @@ use super::*;
 
 impl Engine {
     pub(super) async fn cmd_tab_list(&mut self) -> Result<Response, EngineError> {
-        let state = self.state.as_ref().ok_or("No browser open.")?;
+        let state = self.require_state()?;
         let tabs = state.browser.tabs().await?;
         let current_id = state.current_tab_id.as_deref();
 
@@ -39,7 +39,10 @@ impl Engine {
                 let session = tab.page.session().clone();
                 if let Some(recorder) = active_recorder.as_ref().filter(|_| record_first_navigation)
                 {
-                    recorder.update_session(&session).await?;
+                    recorder
+                        .update_session(&session)
+                        .await
+                        .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
                 }
                 if let Some(enabled) = script_enabled {
                     tab.page.set_javascript_enabled(enabled).await?;
@@ -70,7 +73,7 @@ impl Engine {
         let state = self.require_state_mut()?;
         state.switch_tab(tab_id).await?;
         let (url, title) = {
-            let tab = state.current_tab().ok_or("Tab switch failed")?;
+            let tab = state.current_tab().ok_or_else(no_tab)?;
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;
@@ -89,7 +92,7 @@ impl Engine {
         let state = self.require_state_mut()?;
         state.attach_existing_tab(&tab_id).await?;
         let (url, title) = {
-            let tab = state.current_tab().ok_or("Attach failed")?;
+            let tab = state.current_tab().ok_or_else(no_tab)?;
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;

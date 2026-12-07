@@ -18,7 +18,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
     .unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<label>Name<input id=name required readonly aria-invalid=true></label>'+Array.from({length:250},(_,i)=>`<button id=b${i}>Button ${i}</button>`).join('');document.querySelector('#name').focus()").discard().await.unwrap();
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let first = agent
         .observe(
             &browser,
@@ -108,7 +108,7 @@ async fn verify_is_default_and_timeout_preserves_diagnostics_without_input_value
     .unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<button id=go>Save</button><label>Name<input disabled></label>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
-    let mut agent = AgentSession::default();
+    let agent = AgentSession::default();
     let view = agent
         .observe(&browser, &page, Default::default())
         .await

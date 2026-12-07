@@ -107,7 +107,9 @@ pub fn parse_mode(raw: &str) -> Result<ScriptPolicyMode, String> {
 
 impl Engine {
     pub(super) async fn cmd_js_mode(&mut self, args: &ModeArgs) -> Result<Response, EngineError> {
-        let mode = parse_mode(args.mode.as_str())?;
+        let mode = parse_mode(args.mode.as_str()).map_err(|message| {
+            EngineError::coded(eoka_protocol::DetailCode::InvalidInput, message)
+        })?;
         self.script_policy.set_mode(mode);
         Ok(super::typed(self.script_policy.status()))
     }
@@ -138,7 +140,10 @@ impl Engine {
         if self.script_policy.remove(domain) {
             Ok(super::typed(self.script_policy.status()))
         } else {
-            Err(format!("'{}' not found in either list", domain).into())
+            Err(EngineError::coded(
+                eoka_protocol::DetailCode::InvalidInput,
+                format!("'{}' not found in either list", domain),
+            ))
         }
     }
 

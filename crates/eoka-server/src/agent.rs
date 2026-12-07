@@ -16,7 +16,7 @@ use crate::{
     page_context, script, snapshot,
 };
 
-pub type SharedAgentSession = std::sync::Arc<tokio::sync::Mutex<AgentSession>>;
+pub type SharedAgentSession = std::sync::Arc<AgentSession>;
 
 pub trait AttachTab {
     fn attach_tab(&self, id: &str) -> impl std::future::Future<Output = Result<Page>> + Send;
@@ -30,10 +30,11 @@ impl AttachTab for Browser {
 
 #[derive(Default)]
 pub struct AgentSession {
-    views: HashMap<String, View>,
+    views: std::sync::Mutex<HashMap<String, View>>,
 }
 
 struct View {
+    captured: Instant,
     document: String,
     namespace: String,
     frames: HashMap<FrameRef, usize>,
@@ -194,8 +195,12 @@ fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
 }
 
 impl AgentSession {
+    fn views(&self) -> std::sync::MutexGuard<'_, HashMap<String, View>> {
+        crate::sync::lock(&self.views)
+    }
+
     pub async fn observe(
-        &mut self,
+        &self,
         browser: &Browser,
         page: &Page,
         args: AgentObserveArgs,
@@ -208,24 +213,26 @@ impl AgentSession {
                     .rsplit_once(':')
                     .ok_or_else(|| anyhow!("invalid_cursor"))?;
                 let offset: usize = offset.parse().context("invalid_cursor")?;
-                let view = self
-                    .views
+                let (observation, document, role, name) = self
+                    .views()
                     .get(page.target_id())
+                    .map(|view| {
+                        (
+                            view.observation.clone(),
+                            view.document.clone(),
+                            view.role.clone(),
+                            view.name.clone(),
+                        )
+                    })
                     .ok_or_else(|| anyhow!("stale_cursor: observe again"))?;
-                if view.observation.observation_id != id
-                    || view.document != document_identity(page).await?
-                    || args
-                        .role
-                        .as_ref()
-                        .is_some_and(|v| Some(v) != view.role.as_ref())
-                    || args
-                        .name
-                        .as_ref()
-                        .is_some_and(|v| Some(v) != view.name.as_ref())
+                if observation.observation_id != id
+                    || document != document_identity(page).await?
+                    || args.role.as_ref().is_some_and(|v| Some(v) != role.as_ref())
+                    || args.name.as_ref().is_some_and(|v| Some(v) != name.as_ref())
                 {
                     bail!("stale_cursor: document, capture, or filters changed");
                 }
-                return paginate(&view.observation, offset, args.max_controls);
+                return paginate(&observation, offset, args.max_controls);
             }
             self.capture(browser, page, &args).await
         });
@@ -242,12 +249,13 @@ impl AgentSession {
     }
 
     async fn capture(
-        &mut self,
+        &self,
         browser: &Browser,
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<AgentObservation> {
         let document = document_identity(page).await?;
+        let listed = Instant::now();
         let (snapshot, context, tabs) = tokio::join!(
             snapshot::refs(page),
             page_context::capture(page),
@@ -258,15 +266,19 @@ impl AgentSession {
             bail!("document_changed: observe again after navigation");
         }
         let id = uuid::Uuid::new_v4().to_string();
-        let previous = self
-            .views
-            .get(page.target_id())
-            .filter(|view| view.document == document);
-        let namespace = previous.map_or_else(
-            || uuid::Uuid::new_v4().to_string(),
-            |view| view.namespace.clone(),
-        );
-        let mut frames = previous.map(|view| view.frames.clone()).unwrap_or_default();
+        let (namespace, mut frames) = {
+            let views = self.views();
+            let previous = views
+                .get(page.target_id())
+                .filter(|view| view.document == document);
+            (
+                previous.map_or_else(
+                    || uuid::Uuid::new_v4().to_string(),
+                    |view| view.namespace.clone(),
+                ),
+                previous.map(|view| view.frames.clone()).unwrap_or_default(),
+            )
+        };
         let mut targets = HashMap::new();
         let mut controls = Vec::new();
         let every_control = self::controls(&snapshot.refs);
@@ -335,8 +347,9 @@ impl AgentSession {
             }
         };
         if !tabs.is_empty() {
-            self.views
-                .retain(|target, _| tabs.iter().any(|tab: &AgentTab| &tab.id == target));
+            self.views().retain(|target, view| {
+                view.captured > listed || tabs.iter().any(|tab: &AgentTab| &tab.id == target)
+            });
         }
         let observation = AgentObservation {
             observation_id: id,
@@ -350,9 +363,10 @@ impl AgentSession {
             warnings,
         };
         let result = paginate(&observation, 0, args.max_controls)?;
-        self.views.insert(
+        self.views().insert(
             page.target_id().into(),
             View {
+                captured: Instant::now(),
                 document,
                 namespace,
                 frames,
@@ -457,8 +471,8 @@ impl AgentSession {
         }
         match crate::Target::parse(target) {
             crate::Target::Ref(label) => {
-                let (pinned, view) = self.reference(page, &label).await?;
-                let replayable = replayable(&view.controls, &pinned, &label);
+                let (pinned, controls) = self.reference(page, &label).await?;
+                let replayable = replayable(&controls, &pinned, &label);
                 Ok((pinned.locator(), replayable))
             }
             _ => {
@@ -483,22 +497,25 @@ impl AgentSession {
         Ok(pinned.locator())
     }
 
-    async fn reference(&self, page: &Page, target: &str) -> Result<(Pinned, &View)> {
-        let view = self
-            .views
-            .get(page.target_id())
-            .ok_or_else(|| anyhow!("stale_reference: call view first"))?;
-        let pinned = view
-            .targets
-            .get(target)
-            .cloned()
-            .ok_or_else(|| {
-                anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
-            })?;
-        if view.document != document_identity(page).await? {
+    async fn reference(&self, page: &Page, target: &str) -> Result<(Pinned, Vec<script::Control>)> {
+        let (pinned, document, controls) = {
+            let views = self.views();
+            let view = views
+                .get(page.target_id())
+                .ok_or_else(|| anyhow!("stale_reference: call view first"))?;
+            let pinned = view
+                .targets
+                .get(target)
+                .cloned()
+                .ok_or_else(|| {
+                    anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
+                })?;
+            (pinned, view.document.clone(), view.controls.clone())
+        };
+        if document != document_identity(page).await? {
             bail!("stale_reference: document navigated; call view again");
         }
-        Ok((pinned, view))
+        Ok((pinned, controls))
     }
 
     async fn action(
@@ -576,7 +593,7 @@ impl AgentSession {
     }
 
     pub async fn step(
-        &mut self,
+        &self,
         browser: &Browser,
         tabs: &impl AttachTab,
         page: &Page,
@@ -588,7 +605,7 @@ impl AgentSession {
     }
 
     pub async fn step_selected(
-        &mut self,
+        &self,
         browser: &Browser,
         tabs: &impl AttachTab,
         page: &Page,
@@ -600,7 +617,7 @@ impl AgentSession {
     }
 
     async fn step_with_origin(
-        &mut self,
+        &self,
         browser: &Browser,
         tabs: &impl AttachTab,
         page: &Page,

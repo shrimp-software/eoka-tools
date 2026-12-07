@@ -178,7 +178,9 @@ impl DownloadManager {
         match request {
             Request::DownloadList => match serde_json::to_value(self.list()) {
                 Ok(list) => Response::ok(list),
-                Err(error) => Response::err(error.to_string()),
+                Err(error) => {
+                    Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string())
+                }
             },
             Request::DownloadGet(args) => match self.get(&args.id) {
                 Ok(job) => record_response(job.snapshot()),
@@ -186,7 +188,10 @@ impl DownloadManager {
             },
             Request::DownloadCancel(args) => start_response(self.cancel(&args.id)),
             Request::DownloadWait(args) => self.wait(&args.id, args.timeout_ms).await,
-            other => Response::err(format!("Unknown command: {}", other.cmd())),
+            other => Response::coded(
+                eoka_protocol::DetailCode::UnknownCommand,
+                format!("Unknown command: {}", other.cmd()),
+            ),
         }
     }
 
@@ -678,7 +683,7 @@ async fn diagnose(
 pub fn record_response(record: DownloadRecord) -> Response {
     match serde_json::to_value(eoka_protocol::DownloadResult::from(record)) {
         Ok(record) => Response::ok(record),
-        Err(error) => Response::err(error.to_string()),
+        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
     }
 }
 
@@ -713,7 +718,7 @@ pub fn error_with_record(record: DownloadRecord, mut error: ErrorDetail) -> Resp
             response.data = Some(record);
             response
         }
-        Err(error) => Response::err(error.to_string()),
+        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
     }
 }
 

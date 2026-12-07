@@ -139,8 +139,7 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
         Request::CaptchaTurnstile(args) => {
             let receipt =
                 crate::cloudflare::solve_turnstile(page, Duration::from_millis(args.timeout_ms))
-                    .await
-                    .map_err(|error| ServerError::internal(error.to_string()))?;
+                    .await?;
             ok(CaptchaTurnstileResult {
                 tab_id: page.target_id().to_string(),
                 clicks: receipt.clicks,
@@ -153,7 +152,10 @@ pub(super) async fn execute(page: &Page, request: Request) -> Result<Response, S
         Request::Exec(args) => super::eval::execute(page, &args).await,
         Request::Fetch(args) => match crate::url_policy::ensure_url_allowed(&args.url) {
             Ok(()) => Ok(crate::browser_fetch::fetch(page, args).await),
-            Err(error) => Ok(Response::err(error)),
+            Err(error) => Ok(Response::coded(
+                eoka_protocol::DetailCode::FileUrlBlocked,
+                error,
+            )),
         },
         Request::Screenshot(args) => {
             if let Some(output) = args.output.as_deref() {

@@ -481,3 +481,108 @@ fn a_slow_operation_on_one_page_does_not_delay_reads_or_input_on_another() {
     assert!(finished.get("result").is_some(), "{finished}");
     blocked.finish();
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_slow_catalog_action_on_one_page_does_not_delay_catalog_commands_on_another() {
+    let mut blocked = Blocked::current();
+    let busy = blocked.page();
+    let other = blocked.page();
+    let never =
+        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Never"});
+    let plain =
+        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Plain"});
+    let started = Instant::now();
+    let slow = blocked.send(
+        "click",
+        json!({"pageId":busy,"target":"css:#plain","expect":never,"timeout_ms":6000}),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    for (method, params) in [
+        ("snapshot", json!({"pageId":other})),
+        ("observe", json!({"pageId":other})),
+        ("find", json!({"pageId":other,"text":"Plain"})),
+        ("scroll", json!({"pageId":other,"target":"down"})),
+        (
+            "screenshot",
+            json!({"pageId":other,"annotate":true,"inline":true}),
+        ),
+        ("agent.observe", json!({"pageId":other})),
+        (
+            "click",
+            json!({"pageId":other,"target":"css:#plain","expect":plain,"timeout_ms":5000}),
+        ),
+        (
+            "fill",
+            json!({"pageId":other,"target":"css:#plain","text":"x","timeout_ms":1000}),
+        ),
+        ("cookies", json!({"pageId":other})),
+        ("console", json!({"pageId":other})),
+        ("storage", json!({"pageId":other})),
+        ("info", json!({"pageId":other})),
+    ] {
+        let (reply, elapsed) = blocked.call(method, params);
+        let code = reply["error"]["data"]["detail"]["code"].as_str();
+        assert_ne!(code, Some("page_unresponsive"), "{method}: {reply}");
+        assert!(
+            elapsed < QUICK,
+            "{method} waited {elapsed:?} behind another page: {reply}"
+        );
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let finished = blocked
+        .inbox
+        .take(&blocked.server, slow, Duration::from_secs(15))
+        .expect("the slow click must answer");
+    assert_eq!(
+        finished["result"]["status"], "outcome_unknown",
+        "{finished}"
+    );
+    blocked.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_waiting_agent_step_on_one_page_does_not_delay_agent_calls_on_another() {
+    let mut blocked = Blocked::current();
+    let busy = blocked.page();
+    let other = blocked.page();
+    let never =
+        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Never"});
+    let plain =
+        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Plain"});
+    let slow = blocked.send(
+        "agent.step",
+        json!({"pageId":busy,"operation_id":uuid::Uuid::new_v4().to_string(),
+            "action":{"kind":"click","target":"css:#plain"},"expect":never,
+            "action_timeout_ms":6000,"timeout_ms":9000}),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let (observed, elapsed) = blocked.call("agent.observe", json!({"pageId":other}));
+    assert!(observed["result"]["controls"].is_array(), "{observed}");
+    assert!(elapsed < QUICK, "agent.observe waited {elapsed:?}");
+    let target = observed["result"]["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|control| control["name"] == "Plain")
+        .expect("the Plain button is observed")["target"]
+        .clone();
+    let (stepped, elapsed) = blocked.call(
+        "agent.step",
+        json!({"pageId":other,"operation_id":uuid::Uuid::new_v4().to_string(),
+            "action":{"kind":"click","target":target},"expect":plain,
+            "action_timeout_ms":5000,"timeout_ms":8000}),
+    );
+    assert_eq!(
+        stepped["result"]["status"], "verified_complete",
+        "{stepped}"
+    );
+    assert!(elapsed < QUICK, "agent.step waited {elapsed:?}");
+    let finished = blocked
+        .inbox
+        .take(&blocked.server, slow, Duration::from_secs(15))
+        .expect("the slow step must answer");
+    assert!(finished.get("result").is_some(), "{finished}");
+    blocked.finish();
+}
