@@ -10,6 +10,11 @@ pub struct ActionPerformArgs {
     pub action: Action,
     #[serde(default)]
     pub options: ActionOptions,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(
+        description = "Dispatch without an expectation: success then means the input was sent (outcome_unknown), not that it worked. Scripts set it on steps that were recorded without one."
+    )]
+    pub exploratory: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

@@ -21421,7 +21421,7 @@
             "type": "string"
           },
           "warnings": {
-            "description": "Unstable steps saved because allow_unstable was set.",
+            "description": "Unstable steps saved because allow_unstable was set, and steps recorded without an expectation whose saved expectation was inferred.",
             "items": {
               "type": "string"
             },
@@ -21561,6 +21561,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "unverified": {
+                "description": "The step ran without an expectation. script_save checks the URL it led to, or saves it as exploratory (sent without verification) when the URL did not change.",
+                "type": "boolean"
               }
             },
             "required": [

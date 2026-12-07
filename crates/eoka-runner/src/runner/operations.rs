@@ -138,24 +138,41 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             action,
             options,
+            exploratory: false,
         },
         optional,
     ))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Verified,
+    Sent,
 }
 
 async fn settle(
     page: &Page,
     ctx: &ExecutionContext,
     id: &str,
-    action: Core,
-    options: ActionOptions,
+    (action, options): (Core, ActionOptions),
+    check: Check,
     wait_ms: u64,
 ) -> Result<Option<Box<OperationRecord>>> {
-    let record = ctx
-        .operations
-        .submit(page.clone(), id.to_owned(), action, options)
-        .await
-        .map_err(config_error)?;
+    let (page, id) = (page.clone(), id.to_owned());
+    let record = match check {
+        Check::Verified => {
+            ctx.operations
+                .submit(page, id.clone(), action, options)
+                .await
+        }
+        Check::Sent => {
+            ctx.operations
+                .explore(page, id.clone(), action, options)
+                .await
+        }
+    }
+    .map_err(config_error)?;
+    let id = id.as_str();
     let record = if matches!(record.state, OperationState::Running) {
         ctx.operations
             .wait(id, wait_ms)
@@ -166,6 +183,11 @@ async fn settle(
     };
     match record.outcome {
         ActionOutcome::VerifiedComplete => Ok(None),
+        ActionOutcome::OutcomeUnknown
+            if check == Check::Sent && record.dispatch_intent && record.error_code.is_none() =>
+        {
+            Ok(None)
+        }
         ActionOutcome::NotDispatched
             if record.error_code.as_deref() == Some(TARGET_UNAVAILABLE) =>
         {
@@ -220,7 +242,13 @@ pub(super) async fn run(
 ) -> Result<()> {
     let id = request.operation_id;
     tracing::info!(operation_id=%id,"Executing durable action");
-    match settle(page, ctx, &id, request.action, request.options, 86_400_000).await? {
+    let check = if request.exploratory {
+        Check::Sent
+    } else {
+        Check::Verified
+    };
+    let performed = (request.action, request.options);
+    match settle(page, ctx, &id, performed, check, 86_400_000).await? {
         Some(missing) if !optional => Err(Error::Operation(missing)),
         _ => Ok(()),
     }
@@ -264,8 +292,8 @@ pub(super) async fn try_click_any(
             page,
             ctx,
             &id,
-            click,
-            options,
+            (click, options),
+            Check::Verified,
             remaining.saturating_add(1000),
         )
         .await?

@@ -55,8 +55,8 @@ text), `role:button:Save`, `label:Email`, `placeholder:Search`, `css:#id` or
 `{"kind":"text","target":"css:#status","value":"Saved"}`.
 
 An agent can save what it just did and replay it later without a model. The
-browser session records verified navigations and actions (never `eval`,
-coordinates or unverified steps); `script save` writes them as eoka-runner YAML,
+browser session records navigations and actions that succeeded (never `eval`,
+coordinates or failed steps); `script save` writes them as eoka-runner YAML,
 with view references turned into `role:<role>:<name>` locators and typed text
 turned into required `${params}`. `script run` replays the file in the current
 session and stops at the first step that fails, reporting the step, its error,

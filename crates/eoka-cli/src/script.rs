@@ -54,7 +54,7 @@ fn trace_text(trace: &ScriptTrace) -> String {
     let mut text = String::new();
     if trace.steps.is_empty() {
         text.push_str(
-            "Nothing recorded yet. Every verified navigation and verified action is recorded.\n",
+            "Nothing recorded yet. Every navigation and every action that succeeded is recorded.\n",
         );
     }
     if trace.dropped > 0 {
@@ -270,7 +270,7 @@ async fn save(
         let _ = writeln!(text, "Params: {}", saved.params.join(", "));
     }
     for warning in &saved.warnings {
-        let _ = writeln!(text, "Warning: unstable {warning}");
+        let _ = writeln!(text, "Warning: {warning}");
     }
     let _ = writeln!(text, "Replay: {run}");
     (
