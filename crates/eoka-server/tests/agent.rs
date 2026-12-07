@@ -550,6 +550,30 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         r#"{"paid":"yes","badge":"1"}"#
     );
 
+    for name in ["Closed shadow", "Accept cookies", "Pay now", "Badge help"] {
+        let mut request = step(AgentAction::Click {
+            target: format!("text:{name}"),
+        });
+        request.mode = AgentMode::Explore;
+        let result = agent
+            .step(&browser, &browser, &page, &operations, request)
+            .await
+            .unwrap();
+        assert!(
+            result.operation_error.is_none(),
+            "text:{name}: {:?}",
+            result.operation_error
+        );
+    }
+    page.wait_for_expectation(
+        &eoka_server::eoka::Expectation::Visible {
+            target: "text:Secure payment".parse().unwrap(),
+        },
+        std::time::Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+
     let result = agent
         .step(
             &browser,
