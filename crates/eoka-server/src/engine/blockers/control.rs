@@ -481,7 +481,7 @@ impl Guard {
     ) -> Answer {
         let policy = policy(command, arguments);
         let sleeps = matches!(command, "wait" | "network_wait") && policy == Policy::Free;
-        if !sleeps && !matches!(policy, Policy::Read | Policy::Wait | Policy::Capture) {
+        if !sleeps && matches!(policy, Policy::Free | Policy::Navigate | Policy::Observe) {
             return work.await;
         }
         let remedies = Remedies::new(Some(&self.session));
@@ -492,24 +492,6 @@ impl Guard {
             &name,
             policy,
             limit(policy, arguments),
-            work,
-        )
-        .await
-    }
-
-    pub(in crate::engine) async fn script(
-        &self,
-        command: &str,
-        work: impl Future<Output = Answer>,
-    ) -> Answer {
-        let remedies = Remedies::new(Some(&self.session));
-        let name = self.named(&remedies, command, &Value::Null);
-        guard(
-            self.page.as_ref(),
-            remedies,
-            &name,
-            Policy::Script,
-            None,
             work,
         )
         .await

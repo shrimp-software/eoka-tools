@@ -33,11 +33,11 @@ use storage::*;
 
 use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
-    DeleteCookieArgs, EmulateArgs, FakeCameraArgs, FetchArgs, HeadersArgs, IdArgs,
-    InterceptAddArgs, LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs,
-    NetworkShowArgs, NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs, PathStringArgs,
-    RecordingIdArgs, RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs,
-    SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
+    DeleteCookieArgs, EmulateArgs, FakeCameraArgs, HeadersArgs, IdArgs, InterceptAddArgs,
+    LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs, NetworkShowArgs,
+    NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs,
+    RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs,
+    TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
 };
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
@@ -453,7 +453,6 @@ impl Engine {
 
     async fn dispatch(&mut self, request: Request) -> Answer {
         match request {
-            request @ (page_ops::page_request!()) => self.on_current_page(request).await,
             request @ (scope::scoped_request!()) => {
                 if matches!(request, Request::Snapshot(_) | Request::Emulate(_)) {
                     self.ensure_browser().await?;
@@ -478,8 +477,6 @@ impl Engine {
                 self.cmd_recording_control(RecordingControl::Cancel, &args)
                     .await
             }
-            Request::Eval(args) => self.script("eval", eval::Script::Eval(args)).await,
-            Request::Exec(args) => self.script("exec", eval::Script::Exec(args)).await,
             Request::CaptchaInject(args) => self.cmd_captcha_inject(&args).await,
             Request::DialogAccept(args) => {
                 self.cmd_dialog(blockers::DialogAnswer::Accept {
@@ -488,7 +485,6 @@ impl Engine {
                 .await
             }
             Request::DialogDismiss => self.cmd_dialog(blockers::DialogAnswer::Dismiss).await,
-            Request::Fetch(args) => self.cmd_fetch(args).await,
             Request::LoadState(args) => self.cmd_load_state(&args).await,
             Request::TabList => self.cmd_tab_list().await,
             Request::TabNew(args) => self.cmd_tab_new(&args).await,
@@ -543,11 +539,6 @@ impl Engine {
             | Request::CaptchaDatadome(_)
             | Request::Shutdown) => Err(unknown_command(before_the_page.cmd())),
         }
-    }
-
-    async fn on_current_page(&mut self, request: Request) -> Answer {
-        let page = self.require_tab()?.page.clone();
-        page_ops::execute(&page, request).await
     }
 }
 
