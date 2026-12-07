@@ -3,10 +3,12 @@ pub mod blockers;
 mod captcha;
 mod commands;
 mod downloads;
+#[cfg(test)]
+mod error_tests;
 mod eval;
-mod fetch_drain;
 #[cfg(test)]
 mod fetch_tests;
+mod fetch_worker;
 mod intercept;
 mod intercept_files;
 mod network;
@@ -16,6 +18,8 @@ pub mod page_ops;
 mod persist;
 pub mod profile;
 mod proxy_forward;
+mod scope;
+mod script;
 mod script_policy;
 mod state;
 mod storage;
@@ -23,7 +27,8 @@ mod tabs;
 mod target;
 mod wasm;
 
-use fetch_drain::*;
+use fetch_worker::*;
+pub use scope::{Begun, PageScope, Prepared};
 use storage::*;
 
 use eoka_protocol::{
@@ -46,124 +51,102 @@ use serde_json::{json, Value};
 
 use crate::tabs::Tab;
 use eoka_protocol::launch_spec::LaunchSpec;
+use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Request, Response, SessionHello, SessionMode};
-use intercept::{InterceptLog, InterceptLogEntry, InterceptRule, InterceptState};
+use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
 use persist::{capture_state, ensure_console_capture, restore_cookies, restore_state, SavedState};
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
 use state::BrowserState;
 use std::sync::Arc;
-use target::{click_once, json_str, title_nonblocking, wait_for_stable};
+use target::{add_init_script, click_once, json_str, title_nonblocking, wait_for_stable};
 
 #[doc(hidden)]
 pub mod test_support {
     pub use super::intercept_files::FILE_SLOT;
 }
 
-fn recording_response(
-    result: Result<Value, eoka_protocol::sidecar::ServerError>,
-) -> Result<Response, EngineError> {
-    match result {
-        Ok(record) => Ok(Response::ok(record)),
-        Err(error) => {
-            let code = serde_json::to_value(error.code)
-                .ok()
-                .and_then(|code| code.as_str().map(snake_case))
-                .unwrap_or_else(|| "recording_failed".to_owned());
-            let mut response =
-                Response::err_detail(eoka_protocol::ErrorDetail::new(code, error.message.clone()));
-            response.data = serde_json::to_value(&error.data)
-                .ok()
-                .filter(|v| !v.is_null());
-            Ok(response)
-        }
-    }
+fn recording_response(result: Result<Value, ServerError>) -> Result<Response, EngineError> {
+    Ok(match result {
+        Ok(record) => Response::ok(record),
+        Err(error) => error_response(error),
+    })
 }
 
 fn typed(value: impl serde::Serialize) -> Response {
     match serde_json::to_value(value) {
         Ok(value) => Response::ok(value),
-        Err(error) => Response::err(error.to_string()),
+        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
     }
-}
-
-fn snake_case(pascal: &str) -> String {
-    let mut snake = String::with_capacity(pascal.len() + 4);
-    for (index, character) in pascal.chars().enumerate() {
-        if character.is_ascii_uppercase() && index > 0 {
-            snake.push('_');
-        }
-        snake.push(character.to_ascii_lowercase());
-    }
-    snake
 }
 
 #[derive(Debug)]
-pub struct EngineError {
-    message: String,
-    kind: Option<eoka_protocol::sidecar::ErrorCode>,
-}
+pub struct EngineError(ServerError);
 
 impl EngineError {
+    pub(crate) fn coded(code: eoka_protocol::DetailCode, message: impl Into<String>) -> Self {
+        Self(ServerError::coded(code, message))
+    }
+
     fn into_response(self) -> Response {
-        match self
-            .kind
-            .and_then(eoka_protocol::sidecar::core_error_detail_code)
-        {
-            Some(code) => Response::err_detail(eoka_protocol::ErrorDetail::new(code, self.message)),
-            None => Response::err(self.message),
-        }
+        error_response(self.0)
+    }
+}
+
+pub(crate) trait Coded<T> {
+    fn coded(self, code: eoka_protocol::DetailCode) -> Result<T, EngineError>;
+}
+
+impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
+    fn coded(self, code: eoka_protocol::DetailCode) -> Result<T, EngineError> {
+        self.map_err(|error| EngineError::coded(code, error.to_string()))
+    }
+}
+
+pub(crate) fn error_response(error: ServerError) -> Response {
+    Response::server_error(error)
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 
 impl From<eoka::Error> for EngineError {
     fn from(error: eoka::Error) -> Self {
-        eoka_protocol::sidecar::ServerError::from(error).into()
+        Self(error.into())
     }
 }
 
-impl From<eoka_protocol::sidecar::ServerError> for EngineError {
-    fn from(error: eoka_protocol::sidecar::ServerError) -> Self {
-        Self {
-            message: error.message,
-            kind: Some(error.code),
-        }
-    }
-}
-
-impl From<String> for EngineError {
-    fn from(message: String) -> Self {
-        Self {
-            message,
-            kind: None,
-        }
+impl From<ServerError> for EngineError {
+    fn from(error: ServerError) -> Self {
+        Self(error)
     }
 }
 
 impl From<anyhow::Error> for EngineError {
     fn from(error: anyhow::Error) -> Self {
-        match error.downcast::<eoka::Error>() {
+        let error = match error.downcast::<eoka::Error>() {
+            Ok(error) => return error.into(),
+            Err(error) => error,
+        };
+        match error.downcast::<ServerError>() {
             Ok(error) => error.into(),
-            Err(error) => error.to_string().into(),
+            Err(error) => Self::coded(eoka_protocol::DetailCode::EokaError, format!("{error:#}")),
         }
     }
 }
 
 impl From<serde_json::Error> for EngineError {
     fn from(error: serde_json::Error) -> Self {
-        error.to_string().into()
+        Self::coded(eoka_protocol::DetailCode::Serialization, error.to_string())
     }
 }
 
 impl From<std::io::Error> for EngineError {
     fn from(error: std::io::Error) -> Self {
-        error.to_string().into()
-    }
-}
-
-impl From<&str> for EngineError {
-    fn from(message: &str) -> Self {
-        message.to_owned().into()
+        Self::coded(eoka_protocol::DetailCode::Io, error.to_string())
     }
 }
 
@@ -191,9 +174,7 @@ pub struct Engine {
     intercept: InterceptState,
     script_policy: ScriptPolicyState,
     network: Option<NetworkRecorder>,
-    idle_fetch_drain: Option<FetchDrainHandle>,
-    fetch_events: Option<FetchQueue>,
-    fetch_sender: Option<tokio::sync::mpsc::Sender<RequestPause>>,
+    fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
     fetch_sessions: HashMap<String, CdpSession>,
     recordings: crate::recordings::RecordingManager,
@@ -230,9 +211,7 @@ impl Engine {
             intercept: InterceptState::new(),
             script_policy,
             network: None,
-            idle_fetch_drain: None,
-            fetch_events: None,
-            fetch_sender: None,
+            fetch_worker: None,
             fetch_dropped: Default::default(),
             fetch_sessions: HashMap::new(),
             recordings: Default::default(),
@@ -248,9 +227,9 @@ impl Engine {
         self.patch_binary = Some(patch);
     }
 
-    pub async fn launch_with(&mut self, spec: LaunchSpec) -> Result<(), String> {
+    pub async fn launch_with(&mut self, spec: LaunchSpec) -> Result<(), ServerError> {
         self.spec = spec;
-        self.ensure_browser().await
+        self.ensure_browser().await.map_err(|error| error.0)
     }
 
     pub fn adopt(
@@ -275,17 +254,22 @@ impl Engine {
         request: Request,
         spoken: Option<&str>,
     ) -> Response {
+        if let Err(error) = self.select(tab_id).await {
+            return error.into_response();
+        }
+        self.handle_as(spoken, request).await
+    }
+
+    async fn select(&mut self, tab_id: &str) -> Result<(), EngineError> {
         let mut switched = false;
         if let Some(state) = self.state.as_mut() {
             switched = state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
         if switched {
-            if let Err(error) = self.sync_current_target_features().await {
-                return Response::err(error);
-            }
+            self.sync_current_target_features().await?;
         }
-        self.handle_as(spoken, request).await
+        Ok(())
     }
 
     pub async fn handle_as(&mut self, spoken: Option<&str>, request: Request) -> Response {
@@ -295,39 +279,38 @@ impl Engine {
         self.spoken = spoken.map(str::to_owned);
         let response = self.handle(request).await;
         self.spoken = None;
-        self.service_idle_fetch();
         response
     }
 
     pub async fn release(&mut self) {
+        self.stop_session_services().await;
+        self.state = None;
+    }
+
+    async fn stop_session_services(&mut self) {
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
-            let session = self
-                .state
-                .as_ref()
-                .and_then(|state| state.current_tab())
-                .map(|tab| tab.page.session().clone());
-            let _ = recorder.stop(session).await;
+            let _ = recorder.stop().await;
         }
         self.disable_all_fetch_sessions().await;
-        self.state = None;
     }
 
     pub fn is_recording(&self) -> bool {
         self.recordings.is_active()
     }
 
-    async fn ensure_browser(&mut self) -> Result<(), String> {
+    async fn ensure_browser(&mut self) -> Result<(), EngineError> {
         if self.state.is_some() {
             return Ok(());
         }
         let mut state = match &self.spec {
             LaunchSpec::Reuse => {
-                return Err("Daemon creation requires explicit launch configuration".into())
+                return Err(EngineError::coded(
+                    eoka_protocol::DetailCode::SessionUnavailable,
+                    "Daemon creation requires explicit launch configuration",
+                ))
             }
-            LaunchSpec::Connect { ws_url } => BrowserState::connected(ws_url)
-                .await
-                .map_err(|e| e.to_string())?,
+            LaunchSpec::Connect { ws_url } => BrowserState::connected(ws_url).await?,
             LaunchSpec::Launch {
                 headless,
                 from_profile,
@@ -356,16 +339,15 @@ impl Engine {
                     proxy.clone(),
                     persist_dir.as_deref(),
                 )
-                .await
-                .map_err(|e| e.to_string())?;
+                .await?;
 
                 if let Some(source) = clone_state_from {
                     let saved = persist::clone_state_from_source(source).await?;
                     let url = saved.url.clone();
                     let tab = if !url.is_empty() {
-                        s.ensure_tab(&url).await.map_err(|e| e.to_string())?
+                        s.ensure_tab(&url).await?
                     } else {
-                        s.ensure_blank_tab().await.map_err(|e| e.to_string())?
+                        s.ensure_blank_tab().await?
                     };
                     let _ = wait_for_stable(&tab.page).await;
                     let restored =
@@ -410,18 +392,16 @@ impl Engine {
         })
     }
 
-    fn require_tab(&self) -> Result<Arc<Tab>, String> {
-        self.state
-            .as_ref()
-            .ok_or("No browser open. Use 'open' first.")?
-            .current_tab()
-            .ok_or_else(|| "No tab open. Use 'open' first.".to_string())
+    fn require_state(&self) -> Result<&BrowserState, EngineError> {
+        self.state.as_ref().ok_or_else(no_browser)
     }
 
-    fn require_state_mut(&mut self) -> Result<&mut BrowserState, String> {
-        self.state
-            .as_mut()
-            .ok_or_else(|| "No browser open. Use 'open' first.".to_string())
+    fn require_state_mut(&mut self) -> Result<&mut BrowserState, EngineError> {
+        self.state.as_mut().ok_or_else(no_browser)
+    }
+
+    fn require_tab(&self) -> Result<Arc<Tab>, EngineError> {
+        self.require_state()?.current_tab().ok_or_else(no_tab)
     }
 
     pub fn hello(&self) -> SessionHello {
@@ -448,11 +428,12 @@ impl Engine {
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
-        match self.refuse_blocked(cmd, args, policy).await {
+        match self.guard().refuse(cmd, args, policy).await {
             Some(refusal) => refusal,
             None => {
                 let mut response = Box::pin(self.handle_command(request, args)).await;
-                self.diagnose_blocked(cmd, args, policy, &mut response)
+                self.guard()
+                    .diagnose(cmd, args, policy, &mut response)
                     .await;
                 response
             }
@@ -464,7 +445,7 @@ impl Engine {
             return typed(self.hello());
         }
         if let Err(error) = crate::url_policy::ensure_args_allowed(args) {
-            return Response::err(error);
+            return Response::coded(eoka_protocol::DetailCode::FileUrlBlocked, error);
         }
         let cmd = request.cmd();
         match request {
@@ -476,17 +457,27 @@ impl Engine {
             Request::OperationGet(_)
             | Request::OperationList(_)
             | Request::OperationWait(_)
-            | Request::OperationCancel(_) => match self.operations.query(cmd, args).await {
+            | Request::OperationCancel(_)
+            | Request::ScriptSave(_)
+            | Request::ScriptShow
+            | Request::ScriptClear => match self.operations.query(cmd, args).await {
                 Some(response) => response,
-                None => Response::err(format!("Unknown command: {cmd}")),
+                None => Response::coded(
+                    eoka_protocol::DetailCode::UnknownCommand,
+                    format!("Unknown command: {cmd}"),
+                ),
             },
             query @ (Request::DownloadList
             | Request::DownloadGet(_)
             | Request::DownloadWait(_)
             | Request::DownloadCancel(_)) => match self.downloads.query(&query).await {
                 Some(response) => response,
-                None => Response::err(format!("Unknown command: {cmd}")),
+                None => Response::coded(
+                    eoka_protocol::DetailCode::UnknownCommand,
+                    format!("Unknown command: {cmd}"),
+                ),
             },
+            Request::ScriptRun(run) => self.script_run(run).await,
             Request::ActionPerform(_) => self.handle_action(cmd, args).await,
             Request::ActionBatch(batch) => self.action_batch(batch).await,
             action if action.is_convenience_action() => self.handle_action(cmd, args).await,
@@ -506,7 +497,10 @@ impl Engine {
         if (!crate::operations::commands::is_action(command) && command != "download_start")
             || command == "action_perform"
         {
-            return Response::err("Invalid convenience action");
+            return Response::coded(
+                eoka_protocol::DetailCode::UnknownCommand,
+                "Invalid convenience action",
+            );
         }
         let mut arguments = envelope.arguments;
         if !arguments.is_object() {
@@ -529,30 +523,26 @@ impl Engine {
         if matches!(request, Request::Close | Request::TabClose(_)) {
             self.operations.stop().await;
         }
-        let idle = self.idle_fetch_drain.take();
-        self.stop_fetch_drain(idle).await;
-        self.drain_fetch_events().await;
-        let response = match self.dispatch_guarded(request, args).await {
+        match self.dispatch_guarded(request, args).await {
             Ok(resp) => resp,
             Err(e) => e.into_response(),
-        };
-        self.drain_fetch_events().await;
-        response
+        }
     }
 
     async fn dispatch(&mut self, request: Request) -> Result<Response, EngineError> {
         match request {
             request @ (page_ops::page_request!()) => self.on_current_page(request).await,
+            request @ (scope::scoped_request!()) => {
+                if matches!(request, Request::Snapshot(_) | Request::Emulate(_)) {
+                    self.ensure_browser().await?;
+                }
+                self.scope().dispatch(request).await
+            }
             query @ (Request::DownloadList
             | Request::DownloadGet(_)
             | Request::DownloadWait(_)
             | Request::DownloadCancel(_)) => Ok(self.downloads.answer(&query).await),
             Request::Open(args) => self.cmd_open(&args).await,
-            Request::Snapshot(args) => self.cmd_snapshot(&args).await,
-            Request::Observe(args) => self.cmd_observe(&args).await,
-            Request::Screenshot(args) => self.cmd_screenshot(args).await,
-            Request::Emulate(args) => self.cmd_emulate(&args).await,
-            Request::Find(args) => self.cmd_find(&args).await,
             Request::RecordingStart(args) => self.cmd_recording_start(args).await,
             Request::RecordingGet(args) => {
                 self.cmd_recording_control(RecordingControl::Get, &args)
@@ -566,43 +556,20 @@ impl Engine {
                 self.cmd_recording_control(RecordingControl::Cancel, &args)
                     .await
             }
-            Request::Scroll(args) => self.cmd_scroll(&args).await,
             Request::Eval(args) => self.script("eval", eval::Script::Eval(args)).await,
             Request::Exec(args) => self.script("exec", eval::Script::Exec(args)).await,
-            Request::FrameEval(args) => {
-                self.script("frame_eval", eval::Script::FrameEval(args))
-                    .await
-            }
             Request::CaptchaInject(args) => self.cmd_captcha_inject(&args).await,
-            Request::CaptchaDetect => self.cmd_captcha_detect().await,
             Request::DialogAccept(args) => self.cmd_dialog(Some(args.prompt_text.as_deref())).await,
             Request::DialogDismiss => self.cmd_dialog(None).await,
             Request::Fetch(args) => self.cmd_fetch(args).await,
-            Request::Cookies => self.cmd_cookies().await,
-            Request::SetCookie(args) => self.cmd_set_cookie(&args).await,
-            Request::DeleteCookie(args) => self.cmd_delete_cookie(&args).await,
-            Request::ClearCookies => self.cmd_clear_cookies().await,
-            Request::Storage(args) => self.cmd_storage(&args).await,
-            Request::SetStorage(args) => self.cmd_set_storage(&args).await,
-            Request::DumpStorage => self.cmd_dump_storage().await,
-            Request::SaveState(args) => self.cmd_save_state(&args).await,
             Request::LoadState(args) => self.cmd_load_state(&args).await,
-            Request::Headers(args) => self.cmd_headers(&args).await,
-            Request::Console(args) => self.cmd_console(&args).await,
-            Request::Errors(args) => self.cmd_errors(&args).await,
             Request::TabList => self.cmd_tab_list().await,
             Request::TabNew(args) => self.cmd_tab_new(&args).await,
             Request::TabSwitch(args) => self.cmd_tab_switch(&args).await,
             Request::TabClose(args) => self.cmd_tab_close(&args).await,
             Request::TabAttach(args) => self.cmd_tab_attach(&args).await,
             Request::CloneFrom(args) => self.cmd_clone_from(&args).await,
-            Request::SpaInfo => self.cmd_spa_info().await,
-            Request::SpaNavigate(args) => self.cmd_spa_navigate(&args).await,
             Request::FakeCamera(args) => self.cmd_fake_camera(&args).await,
-            Request::WasmInfo => self.cmd_wasm_info().await,
-            Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
-            Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
-            Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
             Request::InterceptAdd(args) => self.cmd_intercept_add(&args).await,
             Request::InterceptList => self.cmd_intercept_list().await,
             Request::InterceptRemove(args) => self.cmd_intercept_remove(&args).await,
@@ -630,6 +597,10 @@ impl Engine {
             | Request::OperationList(_)
             | Request::OperationWait(_)
             | Request::OperationCancel(_)
+            | Request::ScriptSave(_)
+            | Request::ScriptRun(_)
+            | Request::ScriptShow
+            | Request::ScriptClear
             | Request::Click(_)
             | Request::DblClick(_)
             | Request::Fill(_)
@@ -643,43 +614,39 @@ impl Engine {
             | Request::Reload
             | Request::DownloadStart(_)
             | Request::CaptchaDatadome(_)
-            | Request::Shutdown) => {
-                Err(format!("Unknown command: {}", before_the_page.cmd()).into())
-            }
+            | Request::Shutdown) => Err(EngineError::coded(
+                eoka_protocol::DetailCode::UnknownCommand,
+                format!("Unknown command: {}", before_the_page.cmd()),
+            )),
         }
     }
 
     async fn on_current_page(&mut self, request: Request) -> Result<Response, EngineError> {
         let page = self.require_tab()?.page.clone();
-        let drain = match &request {
-            Request::Wait(args) if args.ms.is_none() => self.start_fetch_drain(),
-            Request::CaptchaTurnstile(_) => self.start_fetch_drain(),
-            _ => None,
-        };
-        let result = page_ops::execute(&page, request).await;
-        if !self.stop_fetch_drain(drain).await {
-            return Err("Request interception cleanup failed".into());
-        }
-        Ok(result?)
-    }
-
-    fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), String> {
-        let state = self
-            .state
-            .as_ref()
-            .ok_or_else(|| "No browser open. Use 'open' first.".to_string())?;
-        let tab = state
-            .current_tab()
-            .ok_or("No tab open. Use 'open' first.")?;
-        Ok((tab, state.config.viewport_only))
+        Ok(page_ops::execute(&page, request).await?)
     }
 }
-async fn eval_json_or_string(page: &eoka::Page, js: &str) -> Result<Value, String> {
-    let result: String = page.eval(js).no_await().await.map_err(|e| e.to_string())?;
+
+fn no_browser() -> EngineError {
+    EngineError::coded(
+        eoka_protocol::DetailCode::NoBrowserOpen,
+        "No browser open. Use 'open' first.",
+    )
+}
+
+fn no_tab() -> EngineError {
+    EngineError::coded(
+        eoka_protocol::DetailCode::NoActiveTab,
+        "No tab open. Use 'open' first.",
+    )
+}
+
+async fn eval_json_or_string(page: &eoka::Page, js: &str) -> Result<Value, EngineError> {
+    let result: String = page.eval(js).no_await().await?;
     Ok(serde_json::from_str(&result).unwrap_or(Value::String(result)))
 }
-async fn tab_summary(tab: &Tab) -> Result<(String, String), String> {
-    let url = tab.page.url().await.map_err(|e| e.to_string())?;
+async fn tab_summary(tab: &Tab) -> Result<(String, String), EngineError> {
+    let url = tab.page.url().await?;
     let title = title_nonblocking(&tab.page).await;
     Ok((url, title))
 }

@@ -27,7 +27,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.28.3`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.3).
+   [`v0.28.9`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.9).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation.
@@ -46,7 +46,7 @@ the resulting server.
 ## Action migration
 
 `Launch` and `Connect` send `server.hello` with protocol 4.0 before creating
-a browser session. The client requires major 3; server/core
+a browser session. The client requires major 4; server/core
 package versions are diagnostic information, not substitutes for protocol
 compatibility. `Browser.ServerInfo()` returns the negotiated versions, supported
 methods, capabilities and server limits. Missing required launch or connect support,
@@ -69,10 +69,61 @@ way under its catalog name. The generated `Op*` constants name them (`OpConsole`
 `OpNetworkRecordStart`), and `CatalogMethods` lists them all.
 
 Click/type/key methods accept `ActionOptions{Expect: ...}` and require a fresh
-observable completion condition. Use `NewOperationID` plus `Page.Perform` to retain
-the ID before transmission; `Operation` and `WaitOperation` recover the record after
-a lost response. Actions are never replayed automatically.
+observable completion condition. `Page.Perform` generates an operation ID when
+given `""`; pass your own (for example from `NewOperationID`) to retain it before
+transmission. `Operation` and `WaitOperation` recover the record after a lost
+response; `WaitOperation` with a zero timeout uses the server's 30s default.
+Actions are never replayed automatically.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.
+
+### Verified actions
+
+`Goto`, `Click`, `Fill`, `TypeInto`, `Select`, `Hover`, `PressKey` and the other
+convenience actions return `nil` only when the operation record is `finished`,
+its outcome and its receipt's outcome are both `verified_complete`, it carries
+no `error_code`, and the record and receipt belong to the requested operation
+and page. Anything else is an `*eoka.OperationError` whose `Err` is an
+`*eoka.Error` carrying the record's `error_code` (or `OperationRunning`, or the
+outcome), so `eoka.HasCode(err, "action_timeout")` works. `Uncertain` is false
+only for `not_dispatched`. A record or receipt for another operation or page
+fails with `ErrCodeProtocol`, as does an inconsistent `AgentStep` record.
+
+`click`, `type`, `press_key`, `submit`, `drag` and `insert_text` fail before
+dispatch with `ErrCodeExpectationRequired` (`expectation_required`) when
+`ActionOptions.Expect` is empty, through both the convenience methods and
+`Perform`. The error is an `*eoka.OperationError` with `Uncertain` false.
+
+`Fill` and `TypeInto` send `input_mode: "sequential"` (one native input event
+per character); `HumanFill` sends `"human"` (trusted key presses at irregular
+intervals, so raise `TimeoutMS` for long text);
+`FillWithMode`/`TypeWithMode` send the given mode, `"sequential"` when empty.
+`ActionOptions.WaitForTarget` set to `false` fails at once, without input, when
+the target is missing or not actionable.
+
+`NewPage(ctx, url, options...)` opens an empty tab and, when `url` is not empty,
+navigates it with a verified `Goto` using `options`. If that navigation fails the
+tab is closed and the navigation error is returned (joined with the close error
+if closing fails too). If `ctx` ends while `browser.new_page` is in flight, the
+late tab is closed in the background; `Close` waits for that cleanup and reports
+its failure.
+
+### Deadlines
+
+A convenience action without `ActionOptions.TimeoutMS` gets a 30s server budget
+when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
+With a `ctx` deadline, the server budget is the time remaining less a grace of
+up to 10s (half the remaining time for short deadlines), so the server reports
+a verified timeout before the context ends. An explicit `TimeoutMS` is sent
+unchanged. A still-running operation at the deadline returns an uncertain
+`OperationError` (`OperationRunning`, or the context's deadline error).
+
+Every other call made with a context that has no deadline gets a 120s default
+deadline, extended to any server-side wait it requests plus 10s. Expiry returns
+an error that matches `errors.Is(err, context.DeadlineExceeded)` and names the
+method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`;
+`d <= 0` disables it. `server.shutdown` and `browser.close` never get one.
+`WaitFor`, `WaitForVisible` and `WaitForText` use 30s when the timeout is zero
+and reject a negative timeout before dispatch.
 
 ## Usage
 
@@ -113,6 +164,13 @@ typed state; applications should persist it with owner-only permissions.
 `WithProxy` accepts authenticated `socks5://` and `http://` URLs. Credentials
 are split from the browser proxy endpoint before the JSON-RPC request and are
 never included in client validation errors.
+
+The browser session records verified navigations and actions. `SaveScript`
+returns them as eoka-runner YAML (typed text becomes required params unless
+`InlineValues` is set), and `RunScript(ctx, yaml, eoka.ScriptRunOptions{Params: ...})`
+replays it, returning a `*ScriptRunError` whose `Result` names the failed step,
+the steps left and a fresh observation when a step is not verified.
+`ShowScript` and `ClearScript` read and reset the recording.
 
 See [`example/main.go`](example/main.go) for a full runnable program
 (`go run ./example`) — it requires a real `eoka-server` binary and Chrome,

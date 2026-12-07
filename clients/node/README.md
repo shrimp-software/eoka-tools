@@ -38,11 +38,26 @@ const heading = await page.getText("h1");
 const count = await page.evaluate(() => document.querySelectorAll("li").length);
 ```
 
-String targets are CSS selectors. An action resolves only after its result is verified. `click`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result.
+String targets are CSS selectors. An action resolves only after its result is verified. `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result.
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
 - **Waits:** `waitFor`, `waitForVisible`, `waitForText`
-- **Actions:** `goto`, `fill`, `select`, `hover`, `click`, `type`, `pressKey`, `submit`, `drag`
+- **Actions:** `goto`, `fill`, `humanFill`, `select`, `hover`, `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
+- **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
+
+`clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.
+
+The raw input methods send one event each and verify nothing. `mouseDown(x, y, { button })` and `mouseUp` default to the left button; coordinates are viewport CSS pixels. A held button or key stays held until its matching up event, so call `releaseAllInputs()` in a `finally`:
+
+```js
+await page.mouseMove(100, 200);
+await page.mouseDown(100, 200);
+try {
+  await page.mouseMove(300, 200);
+} finally {
+  await page.releaseAllInputs();
+}
+```
 
 `evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible (no `undefined`, `NaN`, `Date` or DOM nodes) and at most 1 MiB. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
@@ -57,6 +72,15 @@ Every page-scoped operation in the `eoka` CLI's catalog is available under `page
 await page.ops.networkRecordStart();
 const logs = await page.ops.console({ clear: true });
 const cookies = await page.ops.cookies();
+```
+
+### Save and replay
+
+The browser session records verified navigations and actions. `saveScript()` returns them as eoka-runner YAML, with typed text turned into required params unless `inlineValues` is set, and `runScript(yaml, { params })` replays it. A run that stops early throws `ScriptRunError`; its `result` names the failed step, the steps left and a fresh observation, so you can continue with `step` and save again. `showScript()` and `clearScript()` read and reset the recording.
+
+```js
+const saved = await page.saveScript({ name: "Log in" });
+await page.runScript(saved.yaml, { params: { email: "ada@example.com", password: process.env.PASSWORD ?? "" } });
 ```
 
 ### Timeouts
@@ -131,7 +155,15 @@ if (challenge) {
 }
 ```
 
-`page.solveTurnstile({ timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
+`page.solveTurnstile({ solveTimeoutMs, timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
+
+`solveTimeoutMs` is how long the server tries, from 1 to 120000 ms (default 30000); a value outside that range is refused before anything is sent. `timeoutMs` is the local deadline and defaults to the solve deadline plus 10 seconds. For compatibility, a `timeoutMs` given without `solveTimeoutMs` is still used as the solve deadline, as in earlier releases, with the local deadline 10 seconds past it.
+
+```js
+const { clicks } = await page.solveTurnstile({ solveTimeoutMs: 60000 });
+```
+
+`page.solveCaptcha({ apiKey, websiteUrl, websiteKey, enterprisePayload?, apiDomain?, callback? })` solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token into the page, resolving with `{ kind, updatedCount, created, callbacks, errors, solverUserAgent? }`. It needs a server built with the `anti-captcha` feature (`browser.supports("page.solve_captcha")`); otherwise it rejects with `UnsupportedMethod`. The solve can take minutes, so pass a `timeoutMs` above the 120-second default.
 
 ### Automatic challenge handling
 

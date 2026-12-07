@@ -16,29 +16,6 @@ pub struct GapMatch {
 const EDGE_THRESHOLD: i32 = 60;
 const ALPHA_THRESHOLD: u8 = 40;
 
-pub fn crop_to_alpha(img: &RgbaImage) -> Option<(RgbaImage, u32, u32)> {
-    let (w, h) = img.dimensions();
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0u32, 0u32);
-    for (x, y, p) in img.enumerate_pixels() {
-        if p.0[3] > ALPHA_THRESHOLD {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-    }
-    if min_x == w || min_y == h {
-        return None;
-    }
-    let cw = max_x - min_x + 1;
-    let ch = max_y - min_y + 1;
-    Some((
-        image::imageops::crop_imm(img, min_x, min_y, cw, ch).to_image(),
-        min_x,
-        min_y,
-    ))
-}
-
 fn edge_map(img: &RgbaImage) -> Vec<u8> {
     let (w, h) = img.dimensions();
     let (w_us, h_us) = (w as usize, h as usize);
@@ -323,26 +300,6 @@ mod tests {
             (30, 100, 99),
         ] {
             assert_gap_found(gx, gy, seed);
-        }
-    }
-
-    #[test]
-    fn alpha_crop_rejects_empty_and_transparent_images() {
-        for (width, height) in [(0, 0), (0, 8), (8, 0), (8, 8)] {
-            assert!(crop_to_alpha(&RgbaImage::new(width, height)).is_none());
-        }
-    }
-
-    #[test]
-    fn alpha_crop_preserves_pixels_and_offsets_at_image_edges() {
-        for (x, y) in [(0, 0), (7, 0), (0, 7), (7, 7), (3, 4)] {
-            let mut image = RgbaImage::new(8, 8);
-            image.put_pixel(x, y, Rgba([10, 20, 30, ALPHA_THRESHOLD + 1]));
-            image.put_pixel(1, 1, Rgba([40, 50, 60, ALPHA_THRESHOLD]));
-            let (cropped, offset_x, offset_y) = crop_to_alpha(&image).unwrap();
-            assert_eq!((offset_x, offset_y), (x, y));
-            assert_eq!(cropped.dimensions(), (1, 1));
-            assert_eq!(cropped.get_pixel(0, 0), image.get_pixel(x, y));
         }
     }
 

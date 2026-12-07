@@ -30,6 +30,9 @@ type Browser struct {
 	closeOnce   sync.Once
 	closeDone   chan struct{}
 	closeErr    error
+	cleanupMu   sync.Mutex
+	cleanups    []chan struct{}
+	cleanupErrs []error
 }
 
 type TabInfo struct {
@@ -61,6 +64,7 @@ type options struct {
 	autoSolveCloudflare  bool
 	cloudflareInterval   time.Duration
 	cloudflareTimeout    time.Duration
+	defaultTimeout       time.Duration
 }
 
 type BrowserOwnership string
@@ -168,21 +172,25 @@ func WithAutoSolveCloudflare(interval, timeout time.Duration) Option {
 	}
 }
 
-func (o options) cloudflareParams() (map[string]any, error) {
-	params := map[string]any{}
+func (o options) addCloudflareParams(params map[string]any) error {
+	if !o.autoSolveCloudflare {
+		return nil
+	}
+	cloudflare := map[string]any{}
 	if o.cloudflareInterval != 0 {
 		if o.cloudflareInterval < 100*time.Millisecond || o.cloudflareInterval > time.Minute {
-			return nil, errors.New("eoka: Cloudflare poll interval must be between 100ms and 60s")
+			return errors.New("eoka: Cloudflare poll interval must be between 100ms and 60s")
 		}
-		params["intervalMs"] = o.cloudflareInterval.Milliseconds()
+		cloudflare["intervalMs"] = o.cloudflareInterval.Milliseconds()
 	}
 	if o.cloudflareTimeout != 0 {
 		if err := validateTurnstileTimeout(o.cloudflareTimeout); err != nil {
-			return nil, err
+			return err
 		}
-		params["timeoutMs"] = o.cloudflareTimeout.Milliseconds()
+		cloudflare["timeoutMs"] = o.cloudflareTimeout.Milliseconds()
 	}
-	return params, nil
+	params["autoSolveCloudflare"] = cloudflare
+	return nil
 }
 
 func validateTurnstileTimeout(timeout time.Duration) error {
@@ -190,6 +198,10 @@ func validateTurnstileTimeout(timeout time.Duration) error {
 		return errors.New("eoka: Turnstile timeout must be between 1ms and 120s")
 	}
 	return nil
+}
+
+func WithDefaultTimeout(timeout time.Duration) Option {
+	return func(o *options) { o.defaultTimeout = timeout }
 }
 
 func WithServerPath(path string) Option {
@@ -221,7 +233,7 @@ func resolveServerPath(ctx context.Context, explicit string, allowDownload bool)
 }
 
 func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
-	o := options{headless: true, sandbox: true, stderr: io.Discard}
+	o := options{headless: true, sandbox: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -233,7 +245,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 }
 
 func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, error) {
-	o := options{headless: true, stderr: io.Discard}
+	o := options{headless: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -245,12 +257,8 @@ func Connect(ctx context.Context, wsEndpoint string, opts ...Option) (*Browser, 
 		return nil, errors.New("eoka: Connect requires a ws:// browser DevTools endpoint; wss:// is not supported")
 	}
 	params := map[string]any{"wsEndpoint": wsEndpoint}
-	if o.autoSolveCloudflare {
-		cloudflare, err := o.cloudflareParams()
-		if err != nil {
-			return nil, err
-		}
-		params["autoSolveCloudflare"] = cloudflare
+	if err := o.addCloudflareParams(params); err != nil {
+		return nil, err
 	}
 	return startBrowser(ctx, o, "browser.connect", params)
 }
@@ -282,6 +290,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 
 	t := newTransport(stdin, stdout)
+	t.defaultTimeout = o.defaultTimeout
 	go t.readLoop()
 
 	b := &Browser{cmd: cmd, t: t, processDone: make(chan struct{}), closeDone: make(chan struct{})}
@@ -310,12 +319,8 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 
 func (o options) launchParams() (map[string]any, error) {
 	params := map[string]any{"headless": o.headless, "sandbox": o.sandbox}
-	if o.autoSolveCloudflare {
-		cloudflare, err := o.cloudflareParams()
-		if err != nil {
-			return nil, err
-		}
-		params["autoSolveCloudflare"] = cloudflare
+	if err := o.addCloudflareParams(params); err != nil {
+		return nil, err
 	}
 	if o.executablePathSet || o.executablePath != "" {
 		if !filepath.IsAbs(o.executablePath) {
@@ -413,19 +418,92 @@ func parseProxy(value string) (proxyConfig, error) {
 	}, nil
 }
 
-func (b *Browser) NewPage(ctx context.Context, url string) (*Page, error) {
-	var urlParam any
-	if url != "" {
-		urlParam = url
-	}
-
-	var res struct {
-		PageID string `json:"pageId"`
-	}
-	if err := b.t.call(ctx, "browser.new_page", map[string]any{"url": urlParam}, &res); err != nil {
+func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOptions) (*Page, error) {
+	pageID, err := b.createPage(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return &Page{id: res.PageID, b: b}, nil
+	page := &Page{id: pageID, b: b}
+	if url == "" {
+		return page, nil
+	}
+	if err := page.performAndWait(ctx, map[string]any{"kind": "navigate", "url": url}, options); err != nil {
+		if cleanupErr := b.closeCreatedTab(pageID); cleanupErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("eoka: closing the new tab after its navigation failed: %w", cleanupErr))
+		}
+		return nil, err
+	}
+	return page, nil
+}
+
+type createdPage struct {
+	id  string
+	err error
+}
+
+func (b *Browser) createPage(ctx context.Context) (string, error) {
+	if ctx.Err() != nil {
+		return "", contextError(ctx)
+	}
+	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	created := make(chan createdPage, 1)
+	go func() {
+		var res struct {
+			PageID string `json:"pageId"`
+		}
+		err := b.t.call(callCtx, "browser.new_page", map[string]any{}, &res)
+		if err == nil && res.PageID == "" {
+			err = &Error{Code: ErrCodeProtocol, Message: "browser.new_page returned no pageId"}
+		}
+		created <- createdPage{id: res.PageID, err: err}
+	}()
+	select {
+	case page := <-created:
+		cancel()
+		return page.id, page.err
+	case <-ctx.Done():
+		b.cleanUpAbandonedCreation(created, cancel)
+		return "", contextError(ctx)
+	}
+}
+
+func (b *Browser) cleanUpAbandonedCreation(created <-chan createdPage, cancel context.CancelFunc) {
+	finished := make(chan struct{})
+	b.cleanupMu.Lock()
+	b.cleanups = append(b.cleanups, finished)
+	b.cleanupMu.Unlock()
+	go func() {
+		defer close(finished)
+		defer cancel()
+		timer := time.NewTimer(closeTimeout)
+		defer timer.Stop()
+		select {
+		case page := <-created:
+			var serverError *Error
+			switch {
+			case page.err == nil:
+				if err := b.closeCreatedTab(page.id); err != nil {
+					b.recordCleanupFailure(fmt.Errorf("eoka: closing a tab created after its NewPage was abandoned: %w", err))
+				}
+			case !errors.As(page.err, &serverError):
+				b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage may have left a tab open: %w", page.err))
+			}
+		case <-timer.C:
+			b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage did not return its page ID within %s; a borrowed browser may retain the tab", closeTimeout))
+		}
+	}()
+}
+
+func (b *Browser) recordCleanupFailure(err error) {
+	b.cleanupMu.Lock()
+	b.cleanupErrs = append(b.cleanupErrs, err)
+	b.cleanupMu.Unlock()
+}
+
+func (b *Browser) closeCreatedTab(pageID string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+	return b.CloseTab(ctx, pageID)
 }
 
 func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error) {
@@ -472,8 +550,10 @@ func (b *Browser) close(grace time.Duration) {
 	defer close(b.closeDone)
 	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
+	b.awaitCreationCleanups(ctx)
 	b.closeErr = b.t.call(ctx, "server.shutdown", map[string]any{}, nil)
 	b.t.shutdown()
+	defer b.joinCleanupFailures()
 	if b.processDone == nil {
 		return
 	}
@@ -492,6 +572,28 @@ func (b *Browser) close(grace time.Duration) {
 		if b.closeErr == nil {
 			b.closeErr = fmt.Errorf("eoka: graceful shutdown exceeded %s: %w", grace, ctx.Err())
 		}
+	}
+}
+
+func (b *Browser) awaitCreationCleanups(ctx context.Context) {
+	b.cleanupMu.Lock()
+	pending := append([]chan struct{}(nil), b.cleanups...)
+	b.cleanupMu.Unlock()
+	for _, finished := range pending {
+		select {
+		case <-finished:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (b *Browser) joinCleanupFailures() {
+	b.cleanupMu.Lock()
+	failures := append([]error(nil), b.cleanupErrs...)
+	b.cleanupMu.Unlock()
+	if len(failures) != 0 {
+		b.closeErr = errors.Join(append([]error{b.closeErr}, failures...)...)
 	}
 }
 

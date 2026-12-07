@@ -67,6 +67,10 @@ release_all_inputs
 reload
 save_state
 screenshot
+script_clear
+script_run
+script_save
+script_show
 scroll
 select
 session_storage_get

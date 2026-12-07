@@ -32,9 +32,9 @@ eoka-runner automation.yaml
 
 - **YAML configs** — define automation flows without writing code
 - **Parameterized configs** — `${variable}` substitution for reusable flows
-- **30 action types** — navigation, clicking, input, scrolling, cookies, JS, conditionals
+- **35 action types** — navigation, clicking, input, scrolling, cookies, JS, email, conditionals
 - **Text targeting** — click by visible text, not just CSS selectors
-- **Human-like actions** — optional mouse movement and typing delays
+- **Human-like actions** — `human: true` clicks and `input_mode: human` typing
 - **Durable actions** — stable operation IDs, explicit completion evidence, no replay of uncertain input
 - **Success conditions** — verify URL or text content after completion
 - **Failure screenshots** — capture state on error for debugging
@@ -110,7 +110,24 @@ one attempt are rejected. Use the operation ID to inspect an uncertain result.
 See [docs/operations.md](../../docs/operations.md) for the canonical `perform` request and
 recovery commands.
 
+Unknown keys are errors, at every level: the top level, `browser`, `params`,
+`success`, `on_failure`, each action and anything nested in it (`expect`,
+`imap`, `filter`, included flows). The error names the key, where it is and
+the valid keys, and suggests a near miss:
+
+```text
+unknown key `valeu` in `click.expect`; valid keys: `contains`, `kind`, `value`; did you mean `value`?
+```
+
+Each action is a list item with exactly one key, and `back`, `forward` and
+`reload` take no keys. `click` has no `scroll_into_view` (clicks always scroll
+their target into view), and `fill`/`type` have no `human` (use
+`input_mode: human`).
+
 ## Action Types
+
+### Durable actions
+- `perform: { operation_id?, frame?, action, options? }` — Any typed action request, as in [docs/operations.md](../../docs/operations.md); without `operation_id` each run generates a fresh one. `frame: { url?, name?, index? }` addresses an iframe: the runner waits up to the step's `timeout_ms` for the first frame whose URL without query or fragment equals `url` and whose name equals `name` (`index` picks a later match, counted from 0 in page order), and locators with `frame_id: '@frame'` run in it. `eoka script save` writes this for steps taken inside an iframe.
 
 ### Navigation
 - `goto: { url }` — Navigate to URL
@@ -131,11 +148,11 @@ recovery commands.
 ### Clicking
 - `click: { selector | text, human, expect, operation_id?, timeout_ms? }`
 - `try_click: { selector | text, expect }` — Skip only a target unavailable before dispatch
-- `try_click_any: { texts, expect }` — Try candidates until one completes or has an uncertain result
+- `try_click_any: { selectors?, texts?, expect }` — Try candidates in order (selectors first) until one completes; stops at the first uncertain result
 
 ### Input
-- `fill: { selector | text, value, human }` — Clear and type
-- `type: { selector | text, value, expect }` — Append text
+- `fill: { selector | text, value, input_mode?, expect? }` — Replace the value; `input_mode` is `sequential` (default), `bulk` or `human`
+- `type: { selector | text, value, input_mode?, expect }` — Append text
 - `clear: { selector | text }` — Clear input field
 - `select: { selector | text, value }` — Select dropdown option
 - `press_key: { key, expect }` — Press key (Enter, Tab, Escape, ArrowDown, etc.)
@@ -151,7 +168,7 @@ recovery commands.
 - `execute: { js }` — Run arbitrary JavaScript
 
 ### Scrolling
-- `scroll: { direction, amount }`
+- `scroll: { direction, amount? }` — `up`, `down`, `left` or `right`, 300px per unit
 - `scroll_to: { selector | text }`
 
 ### Debug

@@ -48,7 +48,7 @@ impl DownloadJob {
         if !self.owned {
             return self.snapshot();
         }
-        let mut gate = self.publication.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gate = crate::sync::lock(&self.publication);
         if *gate == Publication::Open && !self.record.borrow().state.is_terminal() {
             *gate = Publication::Canceled;
             self.cancel.send_replace(true);
@@ -178,7 +178,9 @@ impl DownloadManager {
         match request {
             Request::DownloadList => match serde_json::to_value(self.list()) {
                 Ok(list) => Response::ok(list),
-                Err(error) => Response::err(error.to_string()),
+                Err(error) => {
+                    Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string())
+                }
             },
             Request::DownloadGet(args) => match self.get(&args.id) {
                 Ok(job) => record_response(job.snapshot()),
@@ -186,7 +188,10 @@ impl DownloadManager {
             },
             Request::DownloadCancel(args) => start_response(self.cancel(&args.id)),
             Request::DownloadWait(args) => self.wait(&args.id, args.timeout_ms).await,
-            other => Response::err(format!("Unknown command: {}", other.cmd())),
+            other => Response::coded(
+                eoka_protocol::DetailCode::UnknownCommand,
+                format!("Unknown command: {}", other.cmd()),
+            ),
         }
     }
 
@@ -234,7 +239,7 @@ impl DownloadManager {
                     "Could not restore download history",
                 )
             })?;
-        let mut jobs = self.inner.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = crate::sync::lock(&self.inner.jobs);
         for record in records {
             if let Some(job) = jobs.iter().find(|j| j.snapshot().id == record.id) {
                 if !job.owned {
@@ -282,10 +287,7 @@ impl DownloadManager {
     }
 
     pub fn list(&self) -> Vec<DownloadRecord> {
-        self.inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::sync::lock(&self.inner.jobs)
             .iter()
             .rev()
             .map(DownloadJob::snapshot)
@@ -293,10 +295,7 @@ impl DownloadManager {
     }
 
     pub fn get(&self, id: &str) -> Result<DownloadJob, ErrorDetail> {
-        self.inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::sync::lock(&self.inner.jobs)
             .iter()
             .find(|job| job.record.borrow().id == id)
             .cloned()
@@ -362,11 +361,7 @@ impl DownloadManager {
     }
 
     pub async fn stop(&self) {
-        let jobs: Vec<_> = self
-            .inner
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let jobs: Vec<_> = crate::sync::lock(&self.inner.jobs)
             .iter()
             .filter(|job| job.owned)
             .cloned()
@@ -556,7 +551,7 @@ impl DownloadManager {
                 publication: Arc::new(Mutex::new(Publication::Open)),
             };
             {
-                let mut jobs = self.inner.jobs.lock().unwrap_or_else(|e| e.into_inner());
+                let mut jobs = crate::sync::lock(&self.inner.jobs);
                 jobs.push_back(job.clone());
             }
             let (dispatched, _dispatched_rx) = tokio::sync::oneshot::channel();
@@ -688,7 +683,7 @@ async fn diagnose(
 pub fn record_response(record: DownloadRecord) -> Response {
     match serde_json::to_value(eoka_protocol::DownloadResult::from(record)) {
         Ok(record) => Response::ok(record),
-        Err(error) => Response::err(error.to_string()),
+        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
     }
 }
 
@@ -723,7 +718,7 @@ pub fn error_with_record(record: DownloadRecord, mut error: ErrorDetail) -> Resp
             response.data = Some(record);
             response
         }
-        Err(error) => Response::err(error.to_string()),
+        Err(error) => Response::coded(eoka_protocol::DetailCode::Serialization, error.to_string()),
     }
 }
 

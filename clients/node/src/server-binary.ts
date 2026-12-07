@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { access, lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { access, lstat, readFile, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { ConfigurationError } from './errors.js';
 import { InstallationError } from './install-errors.js';
-import { detectPlatform } from './platform.js';
+import { accessibleExecutable, pathOption } from './paths.js';
+import { detectPlatform, glibcRuntimeVersion } from './platform.js';
 import { releaseManifest } from './release.js';
 
 export interface ServerBinaryOptions {
-  serverPath?: string;
+  serverPath?: string | undefined;
   env?: NodeJS.ProcessEnv;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface ServerBinaryResolution {
@@ -55,14 +55,7 @@ export async function resolveServerBinary(options: ServerBinaryOptions = {}): Pr
   const env = options.env ?? process.env;
   const override = options.serverPath ?? env.EOKA_SERVER_BIN;
   if (override !== undefined) {
-    if (typeof override !== 'string' || override.trim() === '' || override.includes('\0')) throw new ConfigurationError('serverPath or EOKA_SERVER_BIN must be a nonempty filesystem path');
-    const executablePath = resolve(override);
-    try {
-      if (!(await stat(executablePath)).isFile()) throw new Error('not a regular file');
-      await access(executablePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
-    } catch (cause) {
-      throw new ConfigurationError(`serverPath is not an accessible executable: ${executablePath}`, { cause });
-    }
+    const executablePath = await accessibleExecutable(pathOption(override, 'serverPath or EOKA_SERVER_BIN'), 'serverPath');
     checkAbort(signal);
     return { executablePath, source: options.serverPath === undefined ? 'environment' : 'explicit' };
   }
@@ -76,19 +69,19 @@ export async function resolveServerBinary(options: ServerBinaryOptions = {}): Pr
   }
   if (pin.sha256 === null || pin.size === null) throw new InstallationError('ReleaseNotPrepared', `The SDK has no staged server integrity pin for ${platform}. Use a prepared SDK plus its matching platform package, or set serverPath explicitly.`);
   if (pin.minimumGlibc !== null && pin.minimumGlibc !== '2.35') {
-    const report = process.report.getReport() as { header: { glibcVersionRuntime?: string } };
-    const current = report.header.glibcVersionRuntime?.split('.').map(Number);
+    const current = glibcRuntimeVersion()?.split('.').map(Number);
     const minimum = pin.minimumGlibc.split('.').map(Number);
     if (!current || current[0]! < minimum[0]! || (current[0] === minimum[0] && current[1]! < minimum[1]!)) throw new InstallationError('UnsupportedPlatform', `This ${pin.development ? 'host-development' : 'release'} server requires glibc >= ${pin.minimumGlibc}. The SDK never substitutes another binary.`);
   }
   try {
+    const readOptions = { encoding: 'utf8' as const, signal };
     const packageRoot = await realpath(dirname(packagePath));
-    const packageMetadata = JSON.parse(await readFile(packagePath, { encoding: 'utf8', ...(signal === undefined ? {} : { signal }) })) as Record<string, unknown>;
+    const packageMetadata = JSON.parse(await readFile(packagePath, readOptions)) as Record<string, unknown>;
     const [os, arch] = platform.split('-');
     if (packageMetadata.name !== pin.packageName || packageMetadata.version !== pin.packageVersion || !isSingleton(packageMetadata.os, os!) || !isSingleton(packageMetadata.cpu, arch!) || (os === 'linux' && !isSingleton(packageMetadata.libc, 'glibc'))) throw new Error('Package name, exact version, OS, architecture or libc does not match the SDK pin');
     const metadataPath = join(packageRoot, 'release-metadata.json');
     if (!(await lstat(metadataPath)).isFile()) throw new Error('Release metadata must be a regular file, not a symlink');
-    const metadata = JSON.parse(await readFile(metadataPath, { encoding: 'utf8', ...(signal === undefined ? {} : { signal }) })) as Record<string, unknown>;
+    const metadata = JSON.parse(await readFile(metadataPath, readOptions)) as Record<string, unknown>;
     const expectedMetadata: Record<string, unknown> = {
       schemaVersion: 1, sdkVersion: releaseManifest.sdkVersion, packageName: pin.packageName, packageVersion: pin.packageVersion,
       platform, target: pin.target, serverVersion: releaseManifest.server.version, protocolVersion: releaseManifest.server.protocolVersion,
@@ -112,7 +105,7 @@ export async function resolveServerBinary(options: ServerBinaryOptions = {}): Pr
     if (contained.startsWith(`..${sep}`) || contained === '..' || resolve(packageRoot, contained) !== canonical) throw new Error('Binary escapes its platform package');
     await access(executablePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
     const hash = createHash('sha256');
-    const stream = createReadStream(executablePath, signal === undefined ? {} : { signal });
+    const stream = createReadStream(executablePath, { signal });
     for await (const chunk of stream) hash.update(chunk);
     checkAbort(signal);
     if (hash.digest('hex') !== pin.sha256) throw new InstallationError('IntegrityMismatch', `The server binary in ${pin.packageName} does not match the SDK's SHA-256 pin. Reinstall the exact SDK/platform release.`);

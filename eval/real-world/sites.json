@@ -1,0 +1,43 @@
+{
+  "detectors": [
+    {"id": "sannysoft", "url": "https://bot.sannysoft.com/", "detector": "sannysoft"},
+    {"id": "creepjs", "url": "https://abrahamjuliot.github.io/creepjs/", "detector": "creepjs", "settle_s": 25},
+    {"id": "rebrowser", "url": "https://bot-detector.rebrowser.net/", "detector": "rebrowser"},
+    {"id": "areyouheadless", "url": "https://arh.antoinevastel.com/bots/areyouheadless", "detector": "areyouheadless"},
+    {"id": "deviceandbrowserinfo", "url": "https://deviceandbrowserinfo.com/are_you_a_bot", "detector": "deviceandbrowserinfo"},
+    {"id": "browserscan", "url": "https://www.browserscan.net/bot-detection", "detector": "browserscan", "settle_s": 20},
+    {"id": "fingerprint-bot", "url": "https://fingerprint.com/products/bot-detection/", "detector": "fingerprint", "settle_s": 20}
+  ],
+  "protected": [
+    {"id": "scrapingcourse-cf", "url": "https://www.scrapingcourse.com/cloudflare-challenge", "vendor": "cloudflare"},
+    {"id": "nowsecure", "url": "https://nowsecure.nl/", "vendor": "cloudflare"},
+    {"id": "g2", "url": "https://www.g2.com/products/slack/reviews", "vendor": "cloudflare"},
+    {"id": "indeed", "url": "https://www.indeed.com/jobs?q=rust+developer", "vendor": "cloudflare"},
+    {"id": "glassdoor", "url": "https://www.glassdoor.com/Reviews/index.htm", "vendor": "cloudflare"},
+    {"id": "crunchbase", "url": "https://www.crunchbase.com/organization/anthropic", "vendor": "cloudflare"},
+    {"id": "udemy", "url": "https://www.udemy.com/courses/search/?q=rust", "vendor": "cloudflare"},
+    {"id": "leboncoin", "url": "https://www.leboncoin.fr/recherche?text=velo", "vendor": "datadome"},
+    {"id": "tripadvisor", "url": "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html", "vendor": "datadome"},
+    {"id": "etsy", "url": "https://www.etsy.com/search?q=mug", "vendor": "datadome"},
+    {"id": "footlocker", "url": "https://www.footlocker.com/category/mens/shoes.html", "vendor": "datadome"},
+    {"id": "hermes", "url": "https://www.hermes.com/us/en/", "vendor": "datadome"},
+    {"id": "soundcloud", "url": "https://soundcloud.com/discover", "vendor": "datadome"},
+    {"id": "nike", "url": "https://www.nike.com/w/mens-shoes-nik1zy7ok", "vendor": "akamai"},
+    {"id": "homedepot", "url": "https://www.homedepot.com/s/drill", "vendor": "akamai"},
+    {"id": "lowes", "url": "https://www.lowes.com/search?searchTerm=drill", "vendor": "akamai"},
+    {"id": "ups", "url": "https://www.ups.com/us/en/home", "vendor": "akamai"},
+    {"id": "zara", "url": "https://www.zara.com/us/", "vendor": "akamai"},
+    {"id": "zillow", "url": "https://www.zillow.com/homes/Seattle,-WA_rb/", "vendor": "perimeterx"},
+    {"id": "walmart", "url": "https://www.walmart.com/search?q=headphones", "vendor": "perimeterx"},
+    {"id": "stockx", "url": "https://stockx.com/sneakers", "vendor": "perimeterx"},
+    {"id": "wayfair", "url": "https://www.wayfair.com/keyword.php?keyword=desk", "vendor": "perimeterx"},
+    {"id": "ssense", "url": "https://www.ssense.com/en-us/men", "vendor": "perimeterx"},
+    {"id": "canadagoose", "url": "https://www.canadagoose.com/us/en/", "vendor": "kasada"},
+    {"id": "hyatt", "url": "https://www.hyatt.com/", "vendor": "kasada"},
+    {"id": "realestate-au", "url": "https://www.realestate.com.au/buy", "vendor": "kasada"},
+    {"id": "whoscored", "url": "https://www.whoscored.com/", "vendor": "imperva"},
+    {"id": "google-search", "url": "https://www.google.com/search?q=rust+async+runtime", "vendor": "google"},
+    {"id": "amazon-search", "url": "https://www.amazon.com/s?k=usb+c+cable", "vendor": "amazon"},
+    {"id": "linkedin-jobs", "url": "https://www.linkedin.com/jobs/search/?keywords=rust", "vendor": "linkedin"}
+  ]
+}

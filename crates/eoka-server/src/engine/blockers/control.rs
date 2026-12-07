@@ -41,12 +41,7 @@ pub async fn admit(
     if policy == Policy::Free {
         return None;
     }
-    let grace = if policy == Policy::Navigate {
-        Duration::ZERO
-    } else {
-        NAVIGATION_GRACE
-    };
-    match confirmed(page, grace).await? {
+    match confirmed(page, grace(policy == Policy::Navigate)).await? {
         Blocker::Navigation(_) if policy == Policy::Navigate => {
             supersede_navigation(operations, page).await;
             None
@@ -136,7 +131,11 @@ pub async fn stop_loading(page: &Page) -> bool {
     .is_ok_and(|answer| answer.is_ok());
     if stopped {
         let watcher = watcher(page);
-        if let Some(state) = watcher.sessions().0.get_mut(page.session().session_id()) {
+        if let Some(state) = watcher
+            .sessions()
+            .states
+            .get_mut(page.session().session_id())
+        {
             state.navigations.remove(page.target_id());
         }
         watcher.bump();
@@ -163,12 +162,7 @@ pub fn release_when_finished(
             .await
             .is_ok_and(|record| !matches!(record.state, eoka_protocol::OperationState::Running));
         if finished {
-            let grace = if navigation_action {
-                Duration::ZERO
-            } else {
-                NAVIGATION_GRACE
-            };
-            abandon_navigation(&page, grace).await;
+            abandon_navigation(&page, grace(navigation_action)).await;
         }
     });
 }
@@ -187,7 +181,15 @@ pub async fn wait_unless_dialog(
     }
 }
 
-fn navigates(action: &str) -> bool {
+fn grace(navigation_action: bool) -> Duration {
+    if navigation_action {
+        Duration::ZERO
+    } else {
+        NAVIGATION_GRACE
+    }
+}
+
+pub(super) fn navigates(action: &str) -> bool {
     matches!(
         action,
         "navigate" | "navigate_with_headers" | "reload" | "back" | "forward" | "history"
@@ -230,14 +232,34 @@ pub async fn answer(
     operations: &crate::operations::OperationManager,
     page: &Page,
     accept: Option<Option<&str>>,
-) -> eoka::Result<String> {
+) -> Result<String, eoka_protocol::sidecar::ServerError> {
     match accept {
-        Some(prompt_text) => {
-            page.accept_dialog(prompt_text).await?;
-            Ok("Dialog accepted".into())
-        }
+        Some(prompt_text) => page
+            .accept_dialog(prompt_text)
+            .await
+            .map(|()| "Dialog accepted".into()),
         None => dismiss(operations, page).await,
     }
+    .map_err(unanswered)
+}
+
+const NO_DIALOG: &str =
+    "No JavaScript dialog is open on this page, so there is nothing to accept or dismiss";
+
+pub fn unanswered(error: eoka::Error) -> eoka_protocol::sidecar::ServerError {
+    let no_dialog = matches!(
+        error.cdp_context(),
+        Some((Some("Page.handleJavaScriptDialog"), Some(-32602)))
+    );
+    let mut server = eoka_protocol::sidecar::ServerError::from(error);
+    if no_dialog {
+        server.message = NO_DIALOG.into();
+        server.data.get_or_insert_with(Default::default).detail = Some(ErrorDetail::coded(
+            eoka_protocol::DetailCode::NoDialog,
+            NO_DIALOG,
+        ));
+    }
+    server
 }
 
 pub async fn dismiss(
@@ -302,12 +324,7 @@ pub async fn finish_navigation(
         }
         return None;
     }
-    let grace = if navigation_action {
-        Duration::ZERO
-    } else {
-        NAVIGATION_GRACE
-    };
-    abandon_navigation(page, grace).await
+    abandon_navigation(page, grace(navigation_action)).await
 }
 
 fn operation_id(response: &Response) -> Option<String> {
@@ -380,39 +397,35 @@ fn with_operation(
     detail
 }
 
-impl crate::engine::Engine {
-    pub(in crate::engine) fn named(
-        &self,
-        remedies: &Remedies<'_>,
-        command: &str,
-        arguments: &Value,
-    ) -> String {
+pub struct Guard {
+    pub(in crate::engine) operations: crate::operations::OperationManager,
+    pub(in crate::engine) page: Option<Page>,
+    pub(in crate::engine) session: String,
+    pub(in crate::engine) spoken: Option<String>,
+    pub(in crate::engine) live: bool,
+}
+
+impl Guard {
+    fn named(&self, remedies: &Remedies<'_>, command: &str, arguments: &Value) -> String {
         match &self.spoken {
             Some(spoken) => spoken.clone(),
             None => remedies.name(command, arguments),
         }
     }
 
-    pub fn current_page(&self) -> Option<Page> {
-        self.state
-            .as_ref()
-            .and_then(|state| state.current_tab())
-            .map(|tab| tab.page.clone())
-    }
-
-    pub(in crate::engine) async fn refuse_blocked(
-        &mut self,
+    pub(in crate::engine) async fn refuse(
+        &self,
         command: &str,
         arguments: &Value,
         policy: Policy,
     ) -> Option<Response> {
-        let page = self.current_page()?;
-        if command == "open" && self.state.as_ref().is_some_and(|state| state.is_live) {
-            watch(&page);
+        let page = self.page.as_ref()?;
+        if command == "open" && self.live {
+            watch(page);
             return None;
         }
-        let blocker = admit(&self.operations, &page, policy).await?;
-        let remedies = Remedies::new(Some(&self.session_name));
+        let blocker = admit(&self.operations, page, policy).await?;
+        let remedies = Remedies::new(Some(&self.session));
         let mut response = Response::err_detail(blocker.detail(
             &remedies,
             &self.named(&remedies, command, arguments),
@@ -427,53 +440,68 @@ impl crate::engine::Engine {
         Some(response)
     }
 
-    pub(in crate::engine) async fn dispatch_guarded(
-        &mut self,
-        request: eoka_protocol::Request,
+    pub(in crate::engine) async fn run<E>(
+        &self,
+        command: &str,
         arguments: &Value,
-    ) -> Result<Response, crate::engine::EngineError> {
-        let command = request.cmd();
+        work: impl Future<Output = Result<Response, E>>,
+    ) -> Result<Response, E> {
         let policy = policy(command, arguments);
         let sleeps = matches!(command, "wait" | "network_wait") && policy == Policy::Free;
         if !sleeps && !matches!(policy, Policy::Read | Policy::Wait | Policy::Capture) {
-            return Box::pin(self.dispatch(request)).await;
+            return work.await;
         }
-        let page = self.current_page();
-        let session = self.session_name.clone();
-        let remedies = Remedies::new(Some(&session));
+        let remedies = Remedies::new(Some(&self.session));
         let name = self.named(&remedies, command, arguments);
         guard(
-            page.as_ref(),
+            self.page.as_ref(),
             remedies,
             &name,
             policy,
             limit(policy, arguments),
-            Box::pin(self.dispatch(request)),
+            work,
         )
         .await
     }
 
-    pub(in crate::engine) async fn diagnose_blocked(
-        &mut self,
+    pub(in crate::engine) async fn script<E>(
+        &self,
+        command: &str,
+        work: impl Future<Output = Result<Response, E>>,
+    ) -> Result<Response, E> {
+        let remedies = Remedies::new(Some(&self.session));
+        let name = self.named(&remedies, command, &Value::Null);
+        guard(
+            self.page.as_ref(),
+            remedies,
+            &name,
+            Policy::Script,
+            None,
+            work,
+        )
+        .await
+    }
+
+    pub(in crate::engine) async fn diagnose(
+        &self,
         command: &str,
         arguments: &Value,
         policy: Policy,
         response: &mut Response,
     ) {
-        let session = self.session_name.clone();
-        let remedies = Remedies::new(Some(&session));
+        let remedies = Remedies::new(Some(&self.session));
         explain(response, &remedies);
         if response.ok || policy == Policy::Free {
             return;
         }
-        let Some(page) = self.current_page() else {
+        let Some(page) = self.page.as_ref() else {
             return;
         };
-        watch(&page);
+        watch(page);
         let id = operation_id(response);
         let navigation_action = policy == Policy::Navigate;
-        let pending = || matches!(current(&page), Some(Blocker::Navigation(_)));
-        let dialog = matches!(current(&page), Some(Blocker::Dialog(_)));
+        let pending = || matches!(current(page), Some(Blocker::Navigation(_)));
+        let dialog = matches!(current(page), Some(Blocker::Dialog(_)));
         if let Some(id) = id
             .as_deref()
             .filter(|_| !dialog && (navigation_action || pending()))
@@ -491,17 +519,12 @@ impl crate::engine::Engine {
                     navigation_action,
                 );
             }
-            let grace = if navigation_action {
-                Duration::ZERO
-            } else {
-                NAVIGATION_GRACE
-            };
             let stopped = match running {
                 true => None,
-                false => match abandon_navigation(&page, grace).await {
+                false => match abandon_navigation(page, grace(navigation_action)).await {
                     Some(navigation) => Some(navigation),
                     None if navigation_action && timed_out(response) => {
-                        stopped_recently(&page, RECENTLY_STOPPED)
+                        stopped_recently(page, RECENTLY_STOPPED)
                     }
                     None => None,
                 },
@@ -532,12 +555,43 @@ impl crate::engine::Engine {
         if !timed_out(response) {
             return;
         }
-        let Some(stop) = after_timeout(&page, true).await else {
+        let Some(stop) = after_timeout(page, true).await else {
             return;
         };
         let name = self.named(&remedies, command, arguments);
         let detail = stop.detail(&remedies, &name, policy.interrupted());
         replace_error(response, with_operation(detail, &remedies, id.as_deref()));
+    }
+}
+
+impl crate::engine::Engine {
+    pub fn current_page(&self) -> Option<Page> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.current_tab())
+            .map(|tab| tab.page.clone())
+    }
+
+    pub(in crate::engine) fn guard(&self) -> Guard {
+        Guard {
+            operations: self.operations.clone(),
+            page: self.current_page(),
+            session: self.session_name.clone(),
+            spoken: self.spoken.clone(),
+            live: self.state.as_ref().is_some_and(|state| state.is_live),
+        }
+    }
+
+    pub(in crate::engine) async fn dispatch_guarded(
+        &mut self,
+        request: eoka_protocol::Request,
+        arguments: &Value,
+    ) -> Result<Response, crate::engine::EngineError> {
+        let command = request.cmd();
+        let guard = self.guard();
+        guard
+            .run(command, arguments, Box::pin(self.dispatch(request)))
+            .await
     }
 }
 

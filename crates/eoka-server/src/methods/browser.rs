@@ -1,9 +1,9 @@
 use serde_json::{json, Value};
 
 use crate::proxy::ProxyConfig;
-use eoka::Browser;
+use eoka::{Browser, StealthConfig};
 
-use super::{parse_params, PageIdParams};
+use super::{encode, parse_params, PageIdParams};
 use crate::state::AppState;
 use eoka_protocol::sidecar::{
     BrowserOwnership, BrowserSessionResult, CloseTabResult, CloudflareAutoSolve, ConnectParams,
@@ -21,38 +21,45 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
     if state.is_launched() {
         return Err(ServerError::internal("browser already connected"));
     }
-    let params: LaunchParams = parse_params(params)?;
+    let mut params: LaunchParams = parse_params(params)?;
     params.validate()?;
-    let proxy = resolve_proxy(params.proxy)?;
-    let auto_solve = params.auto_solve_cloudflare;
-    let browser = Browser::launch_with(|config| {
-        config.headless = params.headless;
-        config.user_agent = params.user_agent;
-        config.timezone = params.timezone;
-        config.user_data_dir = params.user_data_dir;
-        config.chrome_path = params.executable_path;
-        config.runtime_dir = params.runtime_dir;
-        config.sandbox = params.sandbox;
-        // eoka 0.11 removed aggressive CDP evasion; the wire field is accepted and ignored.
-        let _ = params.aggressive_cdp_evasion;
-        config.geo_align = params.geo_align;
-        if !params.extra_args.is_empty() {
-            config.extra_args = params.extra_args;
-        }
-        config.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
-        if let Some(width) = params.viewport_width {
-            config.viewport_width = width;
-        }
-        if let Some(height) = params.viewport_height {
-            config.viewport_height = height;
-        }
-        if let Some(proxy) = proxy {
-            config.proxy = Some(proxy.into());
-            config.cdp_timeout = std::time::Duration::from_secs(90);
-        }
-    })
-    .await?;
+    let auto_solve = params.auto_solve_cloudflare.take();
+    let browser = match crate::warm::acquire_for(&params).await {
+        Some(browser) => browser,
+        None => Browser::launch_with_config(stealth_config(params)?).await?,
+    };
     initialize_browser(state, browser, auto_solve).await
+}
+
+pub(crate) fn stealth_config(params: LaunchParams) -> Result<StealthConfig, ServerError> {
+    let proxy = resolve_proxy(params.proxy)?;
+    let mut config = {
+        let mut c = StealthConfig::default();
+        c.headless = params.headless;
+        c.user_agent = params.user_agent;
+        c.timezone = params.timezone;
+        c.user_data_dir = params.user_data_dir;
+        c.chrome_path = params.executable_path;
+        c.runtime_dir = params.runtime_dir;
+        c.sandbox = params.sandbox;
+        c.geo_align = params.geo_align;
+        c.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
+        c
+    };
+    if !params.extra_args.is_empty() {
+        config.extra_args = params.extra_args;
+    }
+    if let Some(width) = params.viewport_width {
+        config.viewport_width = width;
+    }
+    if let Some(height) = params.viewport_height {
+        config.viewport_height = height;
+    }
+    if let Some(proxy) = proxy {
+        config.proxy = Some(proxy.into());
+        config.cdp_timeout = std::time::Duration::from_secs(90);
+    }
+    Ok(config)
 }
 
 fn validate_endpoint(endpoint: &str) -> Result<(), ServerError> {
@@ -101,11 +108,10 @@ async fn initialize_browser(
     let initialization = async {
         let browser_version = state.browser()?.version().await?;
         state.reconcile_pages().await?;
-        serde_json::to_value(BrowserSessionResult {
+        encode(BrowserSessionResult {
             ownership,
             browser_version,
         })
-        .map_err(|error| ServerError::internal(error.to_string()))
     }
     .await;
     match initialization {
@@ -160,10 +166,9 @@ pub async fn new_page(state: &AppState, params: Value) -> Result<Value, ServerEr
     if let Some(url) = params.url {
         navigate_opened_page(&page, &url).await?;
     }
-    serde_json::to_value(NewPageResult {
+    encode(NewPageResult {
         page_id: page.target_id().to_string(),
     })
-    .map_err(|error| ServerError::internal(error.to_string()))
 }
 
 const OPENED_PAGE_SETTLE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -198,8 +203,7 @@ pub async fn tabs(state: &AppState, _params: Value) -> Result<Value, ServerError
             url: tab.url,
         })
         .collect();
-    serde_json::to_value(TabsResult { tabs })
-        .map_err(|error| ServerError::internal(error.to_string()))
+    encode(TabsResult { tabs })
 }
 
 const CLOSING_INPUT_RELEASE: std::time::Duration = std::time::Duration::from_secs(3);

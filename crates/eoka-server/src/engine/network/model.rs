@@ -205,6 +205,7 @@ pub struct NetworkStore {
     pub(super) active: bool,
     pub(super) session_id: Option<String>,
     pub(super) target_id: Option<String>,
+    pub(super) recorded: HashMap<String, String>,
     pub(super) config: NetworkConfig,
     pub(super) entries: BTreeMap<u64, NetworkEntry>,
     pub(super) active_by_key: HashMap<String, u64>,

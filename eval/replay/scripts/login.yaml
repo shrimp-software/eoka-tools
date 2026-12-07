@@ -1,0 +1,45 @@
+# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.
+name: login
+params:
+  base:
+    required: true
+    description: Fixture origin and run prefix, such as http://127.0.0.1:PORT/RUN
+  username:
+    required: true
+    description: Text entered into role:textbox:Username
+  password:
+    required: true
+    description: Text entered into label:Password
+target:
+  url: ${base}/login
+actions:
+- perform:
+    action:
+      kind: fill
+      target:
+        query:
+          kind: role
+          name: Username
+          role: textbox
+      value: ${username}
+- perform:
+    action:
+      kind: fill
+      target:
+        query:
+          kind: label
+          text: Password
+      value: ${password}
+- perform:
+    action:
+      kind: click
+      target:
+        query:
+          kind: role
+          name: Sign in
+          role: button
+    options:
+      expect:
+        kind: url
+        contains: true
+        value: /login/account

@@ -2,10 +2,11 @@ use eoka_server::eoka::{Browser, Page, StealthConfig};
 use eoka_server::{annotate, observe, spa, InteractiveElement};
 
 async fn open(html: &str) -> (Browser, Page) {
-    let browser = Browser::launch_with_config(StealthConfig {
-        headless: true,
-        geo_align: false,
-        ..Default::default()
+    let browser = Browser::launch_with_config({
+        let mut c = StealthConfig::default();
+        c.headless = true;
+        c.geo_align = false;
+        c
     })
     .await
     .unwrap();

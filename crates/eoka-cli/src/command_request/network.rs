@@ -1,10 +1,9 @@
-use std::path::{Path, PathBuf};
-
+use super::absolute_path;
 use crate::cli::{InterceptAction, NetworkAction, NetworkRecordAction};
-use crate::protocol::{NetworkExportArgs, Request};
+use eoka_protocol::{NetworkExportArgs, Request};
 
-pub(super) fn network_action_to_request(action: &NetworkAction) -> Request {
-    match action.clone() {
+pub(super) fn network_action_to_request(action: NetworkAction) -> Request {
+    match action {
         NetworkAction::Record { action } => match action {
             NetworkRecordAction::Start(args) => Request::NetworkRecordStart(args),
             NetworkRecordAction::Stop => Request::NetworkRecordStop,
@@ -31,18 +30,7 @@ pub(super) fn network_action_to_request(action: &NetworkAction) -> Request {
 
 fn network_export_request(args: NetworkExportArgs) -> Request {
     Request::NetworkExport(NetworkExportArgs {
-        path: absolute_output_path(Path::new(&args.path))
-            .to_string_lossy()
-            .to_string(),
+        path: absolute_path(args.path),
         ..args
     })
-}
-
-fn absolute_output_path(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_path_buf();
-    }
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join(path)
 }

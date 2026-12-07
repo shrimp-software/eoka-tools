@@ -1,5 +1,5 @@
 use crate::cli::Cli;
-use crate::launch_spec::{self, LaunchSpec};
+use eoka_protocol::launch_spec::{self, LaunchSpec};
 
 pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
     if cli.auto_solve_cloudflare && (cli.cdp.is_some() || cli.auto_connect) {
@@ -80,8 +80,4 @@ fn resolve_profile_spec(spec: &str) -> Result<std::path::PathBuf, String> {
         return Err(format!("Profile path does not exist: {}", p.display()));
     }
     Ok(p)
-}
-
-pub(crate) fn effective_session(cli: &Cli, _spec: &LaunchSpec) -> String {
-    cli.session.clone()
 }

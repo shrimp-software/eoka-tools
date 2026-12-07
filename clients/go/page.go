@@ -61,6 +61,13 @@ type FetchResponse struct {
 
 const maxFetchBytes = 16 * 1024 * 1024
 
+const defaultWaitTimeout = 30 * time.Second
+
+const (
+	inputModeSequential = "sequential"
+	inputModeHuman      = "human"
+)
+
 func (p *Page) ID() string { return p.id }
 
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error {
@@ -82,13 +89,13 @@ func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64
 	if err := validateScale(scale); err != nil {
 		return err
 	}
-	return p.call(ctx, "emulate", map[string]any{
+	return p.call(ctx, OpEmulate, map[string]any{
 		"width": width, "height": height, "dpr": scale, "desktop": true,
 	}, nil)
 }
 
 func (p *Page) ResetViewport(ctx context.Context) error {
-	return p.call(ctx, "emulate", map[string]any{"reset": true}, nil)
+	return p.call(ctx, OpEmulate, map[string]any{"reset": true}, nil)
 }
 
 func (p *Page) Goto(ctx context.Context, url string, options ...ActionOptions) error {
@@ -112,26 +119,26 @@ func (p *Page) HumanClickText(ctx context.Context, text string, options ...Actio
 }
 
 func (p *Page) Fill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, ""), options)
+	return p.performAndWait(ctx, fillAction(selector, value, inputModeSequential), options)
 }
 
 func (p *Page) HumanFill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, "sequential"), options)
+	return p.performAndWait(ctx, fillAction(selector, value, inputModeHuman), options)
 }
 
 func (p *Page) TypeInto(ctx context.Context, selector, text string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, typeAction(selector, text, ""), options)
+	return p.performAndWait(ctx, typeAction(selector, text, inputModeSequential), options)
 }
 
 func (p *Page) Text(ctx context.Context) (string, error) {
 	var text string
-	err := p.call(ctx, "text", nil, &text)
+	err := p.call(ctx, OpText, nil, &text)
 	return text, err
 }
 
 func (p *Page) Content(ctx context.Context) (string, error) {
 	var html string
-	err := p.call(ctx, "content", nil, &html)
+	err := p.call(ctx, OpContent, nil, &html)
 	return html, err
 }
 
@@ -152,13 +159,13 @@ type pageInfo struct {
 
 func (p *Page) info(ctx context.Context) (pageInfo, error) {
 	var info pageInfo
-	err := p.call(ctx, "info", nil, &info)
+	err := p.call(ctx, OpInfo, nil, &info)
 	return info, err
 }
 
 func (p *Page) GetText(ctx context.Context, selector string) (string, error) {
 	var text string
-	err := p.call(ctx, "get_text", map[string]any{"selector": selector}, &text)
+	err := p.call(ctx, OpGetText, map[string]any{"selector": selector}, &text)
 	return text, err
 }
 
@@ -166,7 +173,7 @@ func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value s
 	var res struct {
 		Value *string `json:"value"`
 	}
-	if err = p.call(ctx, "get_attribute", map[string]any{"selector": selector, "name": name}, &res); err != nil {
+	if err = p.call(ctx, OpGetAttribute, map[string]any{"selector": selector, "name": name}, &res); err != nil {
 		return "", false, err
 	}
 	if res.Value == nil {
@@ -179,25 +186,36 @@ func (p *Page) Exists(ctx context.Context, selector string) (bool, error) {
 	var res struct {
 		Exists bool `json:"exists"`
 	}
-	err := p.call(ctx, "exists", map[string]any{"selector": selector}, &res)
+	err := p.call(ctx, OpExists, map[string]any{"selector": selector}, &res)
 	return res.Exists, err
 }
 
 func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error {
-	return p.call(ctx, "wait", map[string]any{"selector": selector, "state": "attached", "timeout": timeout.Milliseconds()}, nil)
+	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"}, timeout)
 }
 
 func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error {
-	return p.call(ctx, "wait", map[string]any{"selector": selector, "state": "visible", "timeout": timeout.Milliseconds()}, nil)
+	return p.wait(ctx, map[string]any{"selector": selector, "state": "visible"}, timeout)
 }
 
 func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Duration) error {
-	return p.call(ctx, "wait", map[string]any{"text": text, "timeout": timeout.Milliseconds()}, nil)
+	return p.wait(ctx, map[string]any{"text": text}, timeout)
+}
+
+func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.Duration) error {
+	if timeout < 0 {
+		return errors.New("eoka: wait timeout must not be negative")
+	}
+	if timeout == 0 {
+		timeout = defaultWaitTimeout
+	}
+	condition["timeout"] = max(1, timeout.Milliseconds())
+	return p.call(ctx, OpWait, condition, nil)
 }
 
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error) {
 	var result json.RawMessage
-	err := p.call(ctx, "eval", map[string]any{"code": function, "function": true, "arguments": append([]any{}, arguments...)}, &result)
+	err := p.call(ctx, OpEval, functionCall(function, arguments), &result)
 	return result, err
 }
 
@@ -217,7 +235,11 @@ func EvaluateAs[T any](ctx context.Context, page *Page, js string) (T, error) {
 }
 
 func (p *Page) Execute(ctx context.Context, function string, arguments ...any) error {
-	return p.call(ctx, "exec", map[string]any{"code": function, "function": true, "arguments": append([]any{}, arguments...)}, nil)
+	return p.call(ctx, OpExec, functionCall(function, arguments), nil)
+}
+
+func functionCall(function string, arguments []any) map[string]any {
+	return map[string]any{"code": function, "function": true, "arguments": append([]any{}, arguments...)}
 }
 
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error) {
@@ -243,7 +265,7 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 		Truncated   bool              `json:"truncated"`
 		BodyOmitted *string           `json:"bodyOmitted"`
 	}
-	if err := p.call(ctx, "fetch", params, &response); err != nil {
+	if err := p.call(ctx, OpFetch, params, &response); err != nil {
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
@@ -278,7 +300,7 @@ func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (Turns
 		Clicks    int   `json:"clicks"`
 		ElapsedMs int64 `json:"elapsed_ms"`
 	}
-	err := p.call(ctx, "captcha.turnstile", params, &solved)
+	err := p.call(ctx, OpCaptchaTurnstile, params, &solved)
 	return TurnstileResult{Clicks: solved.Clicks, ElapsedMs: solved.ElapsedMs}, err
 }
 
@@ -326,7 +348,7 @@ func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	var res struct {
 		DataBase64 string `json:"dataBase64"`
 	}
-	if err := p.call(ctx, "screenshot", map[string]any{"inline": true}, &res); err != nil {
+	if err := p.call(ctx, OpScreenshot, map[string]any{"inline": true}, &res); err != nil {
 		return nil, err
 	}
 	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
@@ -349,50 +371,41 @@ func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption
 }
 
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, "mouse.down", map[string]any{"x": x, "y": y, "button": button}, nil)
+	return p.call(ctx, OpMouseDown, map[string]any{"x": x, "y": y, "button": button}, nil)
 }
 
 func (p *Page) MouseMove(ctx context.Context, x, y float64) error {
-	return p.call(ctx, "mouse.move", map[string]any{"x": x, "y": y}, nil)
+	return p.call(ctx, OpMouseMove, map[string]any{"x": x, "y": y}, nil)
 }
 
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, "mouse.up", map[string]any{"x": x, "y": y, "button": button}, nil)
+	return p.call(ctx, OpMouseUp, map[string]any{"x": x, "y": y, "button": button}, nil)
 }
 
 func (p *Page) KeyDown(ctx context.Context, key string) error {
-	return p.call(ctx, "key.down", map[string]any{"key": key}, nil)
+	return p.call(ctx, OpKeyDown, map[string]any{"key": key}, nil)
 }
 
 func (p *Page) KeyUp(ctx context.Context, key string) error {
-	return p.call(ctx, "key.up", map[string]any{"key": key}, nil)
+	return p.call(ctx, OpKeyUp, map[string]any{"key": key}, nil)
 }
 
 func (p *Page) ReleaseAllInputs(ctx context.Context) error {
-	return p.call(ctx, "release_all_inputs", nil, nil)
+	return p.call(ctx, OpReleaseAllInputs, nil, nil)
 }
 
 func (p *Page) Close(ctx context.Context) error {
-	var closed struct {
-		CleanupError *string `json:"cleanupError"`
-	}
-	if err := p.call(ctx, "browser.close_tab", nil, &closed); err != nil {
-		return err
-	}
-	if closed.CleanupError != nil {
-		return fmt.Errorf("eoka: tab closed but cleanup failed: %s", *closed.CleanupError)
-	}
-	return nil
+	return p.b.CloseTab(ctx, p.id)
 }
 
 func (p *Page) EvaluateRaw(ctx context.Context, js string) (json.RawMessage, error) {
 	var result json.RawMessage
-	err := p.call(ctx, "eval", map[string]any{"code": js, "raw": true, "json": true}, &result)
+	err := p.call(ctx, OpEval, map[string]any{"code": js, "raw": true, "json": true}, &result)
 	return result, err
 }
 
 func (p *Page) ExecuteRaw(ctx context.Context, js string) error {
-	return p.call(ctx, "exec", map[string]any{"code": js, "raw": true}, nil)
+	return p.call(ctx, OpExec, map[string]any{"code": js, "raw": true}, nil)
 }
 
 func (p *Page) FillWithMode(ctx context.Context, selector, value, inputMode string, options ...ActionOptions) error {
@@ -416,17 +429,16 @@ func clickAction(target map[string]any, human bool) map[string]any {
 }
 
 func fillAction(selector, value, inputMode string) map[string]any {
-	action := map[string]any{"kind": "fill", "target": cssTarget(selector), "value": value}
-	if inputMode != "" {
-		action["input_mode"] = inputMode
-	}
-	return action
+	return map[string]any{"kind": "fill", "target": cssTarget(selector), "value": value, "input_mode": orSequential(inputMode)}
 }
 
 func typeAction(selector, text, inputMode string) map[string]any {
-	action := map[string]any{"kind": "type", "target": cssTarget(selector), "text": text}
-	if inputMode != "" {
-		action["input_mode"] = inputMode
+	return map[string]any{"kind": "type", "target": cssTarget(selector), "text": text, "input_mode": orSequential(inputMode)}
+}
+
+func orSequential(inputMode string) string {
+	if inputMode == "" {
+		return inputModeSequential
 	}
-	return action
+	return inputMode
 }

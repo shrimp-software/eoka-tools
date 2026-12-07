@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eoka::Page;
-use parking_lot::Mutex;
 
 use crate::cloudflare::CloudflareWatcher;
+use crate::sync::lock;
 use crate::InteractiveElement;
 
 pub struct Tab {
@@ -25,15 +25,15 @@ impl Tab {
     }
 
     pub fn invalidate(&self) {
-        self.elements.lock().clear();
+        lock(&self.elements).clear();
     }
 
     pub fn elements(&self) -> Vec<InteractiveElement> {
-        self.elements.lock().clone()
+        lock(&self.elements).clone()
     }
 
     pub fn set_elements(&self, elements: Vec<InteractiveElement>) {
-        *self.elements.lock() = elements;
+        *lock(&self.elements) = elements;
     }
 
     pub fn console_injected(&self) -> bool {
@@ -68,7 +68,7 @@ impl Tabs {
     pub fn insert(&self, id: impl Into<String>, page: Page) -> Arc<Tab> {
         crate::engine::blockers::watch(&page);
         let tab = Arc::new(Tab::new(page));
-        let mut registry = self.registry.lock();
+        let mut registry = lock(&self.registry);
         registry.tabs.insert(id.into(), tab.clone());
         registry.publish();
         tab
@@ -76,7 +76,7 @@ impl Tabs {
 
     pub fn insert_missing(&self, id: impl Into<String>, page: Page) -> Arc<Tab> {
         crate::engine::blockers::watch(&page);
-        let mut registry = self.registry.lock();
+        let mut registry = lock(&self.registry);
         let tab = registry
             .tabs
             .entry(id.into())
@@ -87,7 +87,7 @@ impl Tabs {
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<Tab>> {
-        self.registry.lock().tabs.get(id).cloned()
+        lock(&self.registry).tabs.get(id).cloned()
     }
 
     pub fn page(&self, id: &str) -> Option<Page> {
@@ -95,11 +95,11 @@ impl Tabs {
     }
 
     pub fn contains(&self, id: &str) -> bool {
-        self.registry.lock().tabs.contains_key(id)
+        lock(&self.registry).tabs.contains_key(id)
     }
 
     pub fn len(&self) -> usize {
-        self.registry.lock().tabs.len()
+        lock(&self.registry).tabs.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -107,12 +107,11 @@ impl Tabs {
     }
 
     pub fn any_id(&self) -> Option<String> {
-        self.registry.lock().tabs.keys().next().cloned()
+        lock(&self.registry).tabs.keys().next().cloned()
     }
 
     pub fn entries(&self) -> Vec<(String, Page)> {
-        self.registry
-            .lock()
+        lock(&self.registry)
             .tabs
             .iter()
             .map(|(id, tab)| (id.clone(), tab.page.clone()))
@@ -120,8 +119,7 @@ impl Tabs {
     }
 
     pub fn pages(&self) -> Vec<Page> {
-        self.registry
-            .lock()
+        lock(&self.registry)
             .tabs
             .values()
             .map(|tab| tab.page.clone())
@@ -129,25 +127,25 @@ impl Tabs {
     }
 
     pub fn remove(&self, id: &str) -> Option<Arc<Tab>> {
-        let mut registry = self.registry.lock();
+        let mut registry = lock(&self.registry);
         let tab = registry.tabs.remove(id);
         registry.publish();
         tab
     }
 
     pub fn clear(&self) {
-        let mut registry = self.registry.lock();
+        let mut registry = lock(&self.registry);
         registry.tabs.clear();
         registry.publish();
     }
 
     pub fn watch_cloudflare(&self, interval: Duration, timeout: Duration) {
-        let mut registry = self.registry.lock();
+        let mut registry = lock(&self.registry);
         registry.cloudflare = Some(CloudflareWatcher::start(interval, timeout));
         registry.publish();
     }
 
     pub fn take_cloudflare(&self) -> Option<CloudflareWatcher> {
-        self.registry.lock().cloudflare.take()
+        lock(&self.registry).cloudflare.take()
     }
 }

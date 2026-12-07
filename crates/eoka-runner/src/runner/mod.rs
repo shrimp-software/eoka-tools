@@ -9,6 +9,13 @@ use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, info, warn};
 
+#[cfg(test)]
+pub(crate) fn prepare_for_tests(
+    action: &crate::config::Action,
+) -> Result<(eoka_protocol::ActionPerformArgs, bool)> {
+    operations::prepare(action)
+}
+
 #[derive(Debug)]
 pub struct RunResult {
     pub success: bool,
@@ -31,15 +38,16 @@ impl Runner {
             .map(eoka_server::proxy::parse)
             .transpose()
             .map_err(|error| crate::Error::Config(error.to_string()))?;
-        let stealth = eoka::StealthConfig {
-            headless: config.headless,
-            cdp_timeout: std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 }),
-            proxy: proxy.clone().map(Into::into),
-            user_agent: config.user_agent.clone(),
-            viewport_width: config.viewport.as_ref().map(|v| v.width).unwrap_or(1280),
-            viewport_height: config.viewport.as_ref().map(|v| v.height).unwrap_or(720),
-            sandbox: true,
-            ..Default::default()
+        let stealth = {
+            let mut c = eoka::StealthConfig::default();
+            c.headless = config.headless;
+            c.cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
+            c.proxy = proxy.clone().map(Into::into);
+            c.user_agent = config.user_agent.clone();
+            c.viewport_width = config.viewport.as_ref().map(|v| v.width).unwrap_or(1280);
+            c.viewport_height = config.viewport.as_ref().map(|v| v.height).unwrap_or(720);
+            c.sandbox = true;
+            c
         };
 
         debug!(
@@ -108,41 +116,37 @@ impl Runner {
     }
 
     async fn handle_failure(&self, config: &Config) {
-        if let Some(ref on_failure) = config.on_failure {
-            if let Some(ref screenshot_path) = on_failure.screenshot {
-                let timestamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
-                info!("Saving failure screenshot to: {}", path);
-                if let Ok(data) = self.page.screenshot().await {
-                    if let Err(e) = tokio::fs::write(&path, data).await {
-                        warn!("Failed to save screenshot: {}", e);
-                    }
-                }
+        let Some(screenshot_path) = config
+            .on_failure
+            .as_ref()
+            .and_then(|on_failure| on_failure.screenshot.as_ref())
+        else {
+            return;
+        };
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
+        info!("Saving failure screenshot to: {}", path);
+        if let Ok(data) = self.page.screenshot().await {
+            if let Err(e) = tokio::fs::write(&path, data).await {
+                warn!("Failed to save screenshot: {}", e);
             }
         }
     }
 
     async fn run_once(&mut self, config: &Config, ctx: &ExecutionContext) -> Result<RunResult> {
         info!("Navigating to: {}", config.target.url);
-        operations::run(
-            &self.page,
-            ctx,
-            (
-                eoka_protocol::ActionPerformArgs {
-                    operation_id: uuid::Uuid::new_v4().to_string(),
-                    action: eoka::Action::Navigate {
-                        url: config.target.url.clone(),
-                        referrer: None,
-                    },
-                    options: Default::default(),
-                },
-                false,
-            ),
-        )
-        .await?;
+        let navigate = eoka_protocol::ActionPerformArgs {
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            action: eoka::Action::Navigate {
+                url: config.target.url.clone(),
+                referrer: None,
+            },
+            options: Default::default(),
+        };
+        operations::run(&self.page, ctx, navigate, false).await?;
 
         let mut actions_executed = 0;
         for (i, action) in config.actions.iter().enumerate() {

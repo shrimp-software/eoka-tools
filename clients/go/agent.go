@@ -37,6 +37,7 @@ type AgentControl struct {
 	Disabled          bool    `json:"disabled"`
 	Checked           *bool   `json:"checked"`
 	Expanded          *bool   `json:"expanded"`
+	Frame             *string `json:"frame,omitempty"`
 }
 
 type AgentObservation struct {
@@ -62,15 +63,11 @@ type AgentStepResult struct {
 
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error) {
 	var result AgentObservation
-	params, err := json.Marshal(options)
+	params, err := structParams(options)
 	if err != nil {
 		return result, err
 	}
-	var input map[string]any
-	if err := json.Unmarshal(params, &input); err != nil {
-		return result, err
-	}
-	err = p.call(ctx, "agent.observe", input, &result)
+	err = p.call(ctx, "agent.observe", params, &result)
 	return result, err
 }
 
@@ -84,22 +81,33 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 		request.OperationID = id
 	}
 	result.OperationID = request.OperationID
-	if err := p.b.t.requireCapability("durableActions"); err != nil {
-		return result, operationError(request.OperationID, OperationRecord{}, err)
+	if err := p.admitOperation(ctx, request.OperationID); err != nil {
+		return result, err
 	}
-	if err := ctx.Err(); err != nil {
-		return result, &OperationError{OperationID: request.OperationID, Err: err}
-	}
-	params, err := json.Marshal(request)
+	params, err := structParams(request)
 	if err != nil {
 		return result, err
 	}
-	var input map[string]any
-	if err := json.Unmarshal(params, &input); err != nil {
-		return result, err
-	}
-	if err := p.call(ctx, "agent.step", input, &result); err != nil {
+	if err := p.call(ctx, "agent.step", params, &result); err != nil {
 		return result, operationError(request.OperationID, OperationRecord{}, err)
 	}
+	if result.OperationID != request.OperationID {
+		return result, &OperationError{OperationID: request.OperationID, Uncertain: true, Err: &Error{Code: ErrCodeProtocol, Message: "server returned a different operation ID; recover explicitly"}}
+	}
+	if result.Operation != nil {
+		if err := validateOperationRecord(*result.Operation, request.OperationID, p.id); err != nil {
+			return result, err
+		}
+	}
 	return result, nil
+}
+
+func structParams(value any) (map[string]any, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(data, &params)
+	return params, err
 }

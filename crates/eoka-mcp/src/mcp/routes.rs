@@ -196,11 +196,21 @@ pub(super) struct Route {
 }
 
 impl Route {
-    pub(super) fn unknown_argument(&self, given: &Value) -> Option<String> {
-        let schema = match self.alias {
+    fn schema(&self) -> Value {
+        match self.alias {
             Some(alias) => alias.schema(),
             None => input_schema_for_cmd(self.operation.cmd),
-        };
+        }
+    }
+
+    fn description(&self) -> &'static str {
+        self.alias
+            .and_then(|alias| alias.about)
+            .unwrap_or(self.operation.description)
+    }
+
+    pub(super) fn unknown_argument(&self, given: &Value) -> Option<String> {
+        let schema = self.schema();
         let known = schema["properties"].as_object()?;
         given
             .as_object()?
@@ -243,15 +253,13 @@ pub(super) fn route(tool: &str) -> Option<Route> {
         })
 }
 
-fn add(
-    router: &mut ToolRouter<EokaServer>,
-    name: String,
-    route: Route,
-    about: &str,
-    schema: Value,
-) {
+fn add(router: &mut ToolRouter<EokaServer>, name: String, route: Route) {
     let operation = route.operation;
-    let mut tool = Tool::new(name.clone(), about.to_owned(), rmcp::model::object(schema));
+    let mut tool = Tool::new(
+        name.clone(),
+        route.description(),
+        rmcp::model::object(route.schema()),
+    );
     tool.annotations = Some(
         ToolAnnotations::new()
             .read_only(operation.read_only)
@@ -284,14 +292,7 @@ pub(super) fn router(include_opt_in: bool) -> ToolRouter<EokaServer> {
             operation,
             alias: Some(alias),
         };
-        let about = alias.about.unwrap_or(operation.description);
-        add(
-            &mut router,
-            alias.tool.to_owned(),
-            route,
-            about,
-            alias.schema(),
-        );
+        add(&mut router, alias.tool.to_owned(), route);
     }
     for operation in eoka_protocol::sidecar::page_operations() {
         let name = tool_name(operation);
@@ -307,13 +308,7 @@ pub(super) fn router(include_opt_in: bool) -> ToolRouter<EokaServer> {
             operation,
             alias: None,
         };
-        add(
-            &mut router,
-            name,
-            route,
-            operation.description,
-            input_schema_for_cmd(operation.cmd),
-        );
+        add(&mut router, name, route);
     }
     #[cfg(feature = "anti-captcha")]
     super::solve_captcha::register(&mut router);

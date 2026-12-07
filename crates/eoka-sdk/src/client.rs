@@ -52,18 +52,13 @@ impl EokaClient {
         send_command(&self.session_name, request, self.spec.clone()).await
     }
 
-    pub async fn agent_observe(
-        &self,
-        args: eoka_protocol::AgentObserveArgs,
-    ) -> anyhow::Result<Response> {
-        self.call(Request::AgentObserve(args)).await
-    }
     pub async fn operation(&self, id: impl Into<String>) -> anyhow::Result<Response> {
         self.call(Request::OperationGet(eoka_protocol::OperationIdArgs {
             id: id.into(),
         }))
         .await
     }
+
     pub async fn wait_operation(
         &self,
         id: impl Into<String>,
@@ -75,6 +70,7 @@ impl EokaClient {
         }))
         .await
     }
+
     pub async fn cancel_operation(&self, id: impl Into<String>) -> anyhow::Result<Response> {
         self.call(Request::OperationCancel(eoka_protocol::OperationIdArgs {
             id: id.into(),
@@ -82,13 +78,14 @@ impl EokaClient {
         .await
     }
 
-    pub async fn captcha_inject(&self, args: CaptchaInjectArgs) -> anyhow::Result<Response> {
-        self.call(Request::CaptchaInject(args)).await
-    }
-
     forward_requests! {
         fn perform(request: eoka_protocol::ActionPerformArgs) => ActionPerform;
+        fn agent_observe(args: eoka_protocol::AgentObserveArgs) => AgentObserve;
         fn agent_step(args: eoka_protocol::AgentStepArgs) => AgentStep;
+        fn script_save(args: eoka_protocol::ScriptSaveArgs) => ScriptSave;
+        fn script_run(args: eoka_protocol::ScriptRunArgs) => ScriptRun;
+        fn script_show() => ScriptShow;
+        fn script_clear() => ScriptClear;
         fn open(args: OpenArgs) => Open;
         fn back(args: eoka_protocol::ActionSettings) => Back;
         fn forward(args: eoka_protocol::ActionSettings) => Forward;
@@ -170,8 +167,10 @@ impl EokaClient {
         fn shutdown() => Shutdown;
         fn captcha_datadome(args: CaptchaDatadomeArgs) => CaptchaDatadome;
         fn captcha_turnstile(args: CaptchaTurnstileArgs) => CaptchaTurnstile;
+        fn captcha_inject(args: CaptchaInjectArgs) => CaptchaInject;
     }
 }
+
 pub async fn send_command(
     session_name: &str,
     mut request: Request,
@@ -208,18 +207,14 @@ pub async fn send_command(
             }
         }
     }
-    if let Request::Open(args) = &mut request {
-        args.operation
-            .operation_id
-            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
-    }
-    if let Request::DownloadStart(args) = &mut request {
-        args.operation_id
-            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
-    }
-    if let Request::AgentStep(args) = &mut request {
-        args.operation_id
-            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
+    let operation_id = match &mut request {
+        Request::Open(args) => Some(&mut args.operation.operation_id),
+        Request::DownloadStart(args) => Some(&mut args.operation_id),
+        Request::AgentStep(args) => Some(&mut args.operation_id),
+        _ => None,
+    };
+    if let Some(id) = operation_id {
+        id.get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
     }
     if request.is_convenience_action()
         || matches!(
@@ -273,10 +268,6 @@ enum Lost {
     Disconnected,
 }
 
-fn request_wire(request: &Request) -> anyhow::Result<serde_json::Value> {
-    Ok(wire::request(request))
-}
-
 async fn exchange(
     stream: UnixStream,
     frame: Option<&serde_json::Value>,
@@ -319,6 +310,9 @@ fn reply_budget(request: &Request, command_limit_ms: Option<u64>) -> Duration {
         Request::CaptchaDatadome(_) => number(&args["timeout_ms"])
             .map(|limit| limit.saturating_mul(number(&args["max_attempts"]).unwrap_or(1).max(1))),
         Request::CaptchaTurnstile(_) => number(&args["timeout_ms"]),
+        Request::ScriptRun(_) => number(&args["timeout_ms"])
+            .unwrap_or(300_000)
+            .checked_add(LAUNCH_MARGIN_MS),
         Request::Open(_) => Some(
             number(&args["timeout_ms"])
                 .unwrap_or(30_000)
@@ -375,11 +369,15 @@ fn other_version(session_name: &str) -> Response {
         )
         .retryable(false)
         .hint(format!("`eoka update --kill-daemons` stops daemons from other versions, or `eoka {flag}kill` stops this one; both close its browser."))
-        .context(eoka_protocol::ErrorContext {
-            action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
-            ..Default::default()
-        }),
+        .context(not_attempted()),
     )
+}
+
+fn not_attempted() -> eoka_protocol::ErrorContext {
+    eoka_protocol::ErrorContext {
+        action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
+        ..Default::default()
+    }
 }
 
 fn silent_daemon(session_name: &str) -> Response {
@@ -397,10 +395,7 @@ fn silent_daemon(session_name: &str) -> Response {
             "Check it with `eoka {flag}status`; the daemon log is {}. If it stays silent, `eoka {flag}kill` force-stops the daemon and closes its browser, losing page state.",
             log_path(session_name)
         ))
-        .context(eoka_protocol::ErrorContext {
-            action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
-            ..Default::default()
-        }),
+        .context(not_attempted()),
     )
 }
 
@@ -524,7 +519,7 @@ async fn send_download(
                 }),
         )
     };
-    let stream = match UnixStream::connect(session::socket_path(session_name)).await {
+    let stream = match connect_session(session_name).await {
         Ok(stream) => stream,
         Err(_) if !matches!(request, Request::DownloadStart(_)) => {
             match async {
@@ -558,16 +553,15 @@ async fn send_download(
     } else {
         request.clone()
     };
-    let exchanged = match request_wire(&wire) {
-        Ok(message) => exchange(stream, Some(&message), reply_budget(request, reply_limit))
-            .await
-            .ok(),
-        Err(_) => None,
-    };
+    let exchanged = exchange(
+        stream,
+        Some(&wire::request(&wire)),
+        reply_budget(request, reply_limit),
+    )
+    .await
+    .ok();
     let mut response = match exchanged {
-        Some(response) if response.error.as_deref().is_some_and(|message| {
-            message.contains("unknown variant") || message.contains("unknown eoka protocol command")
-        }) => disconnected(
+        Some(response) if rejects_unknown_command(&response) => disconnected(
             "unsupported_operation",
             "This daemon does not support downloads. Restart it explicitly after upgrading; no action was replayed.",
             ActionStatus::NotAttempted,
@@ -614,18 +608,32 @@ async fn send_existing_session(
             "Existing session unavailable; open the intended page first. No browser was launched.",
         );
     };
-    let exchanged = match request_wire(request) {
-        Ok(wire) => exchange(stream, Some(&wire), reply_budget(request, reply_limit))
-            .await
-            .ok(),
-        Err(_) => None,
-    };
+    let exchanged = exchange(
+        stream,
+        Some(&wire::request(request)),
+        reply_budget(request, reply_limit),
+    )
+    .await
+    .ok();
     match exchanged {
-        Some(response) if response.error.as_deref().is_some_and(|error| error.contains(request.cmd()) && (error.contains("unknown variant") || error.contains("unknown eoka protocol command"))) =>
-            non_retryable_error("unsupported_operation", unsupported_message),
+        Some(response)
+            if rejects_unknown_command(&response)
+                && response
+                    .error
+                    .as_deref()
+                    .is_some_and(|error| error.contains(request.cmd())) =>
+        {
+            non_retryable_error("unsupported_operation", unsupported_message)
+        }
         Some(response) => response,
         None => non_retryable_error(transport_error, "Session transport failed; the request may have executed. Inspect the existing page before retrying. No replay was attempted."),
     }
+}
+
+fn rejects_unknown_command(response: &Response) -> bool {
+    response.error.as_deref().is_some_and(|error| {
+        error.contains("unknown variant") || error.contains("unknown eoka protocol command")
+    })
 }
 
 async fn send_command_once(
@@ -647,7 +655,7 @@ async fn send_command_once(
         Err(_) => return Ok(no_session(session_name)),
     };
 
-    let wire = request_wire(&request)?;
+    let wire = wire::request(&request);
     Ok(
         match exchange(stream, Some(&wire), reply_budget(&request, reply_limit)).await {
             Ok(response) => response,
@@ -676,6 +684,7 @@ async fn wait_for_socket(session_name: &str) -> anyhow::Result<UnixStream> {
         }
     }
 }
+
 static DAEMON_PROGRAM: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 pub fn serve_daemons_from(program: std::path::PathBuf) {
@@ -802,56 +811,34 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
     );
     Ok(())
 }
+
 pub fn is_daemon_running(session_name: &str) -> bool {
     session::trusted_socket_path(session_name)
         .is_ok_and(|sock| std::os::unix::net::UnixStream::connect(sock).is_ok())
 }
+
 pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     let sock = session::trusted_socket_path(session_name)?;
     let daemon_is_listening = std::os::unix::net::UnixStream::connect(&sock).is_ok();
     let pid_path = session::pid_path(session_name);
     let original_pid = std::fs::read_to_string(&pid_path).ok();
-    let killed = if let Some(pid_str) = original_pid.as_ref().filter(|_| daemon_is_listening) {
-        if let Ok(pid) = pid_str.trim().parse::<u32>() {
-            StdCommand::new("kill")
-                .arg(pid.to_string())
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false)
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-    if killed {
+    let pid = original_pid
+        .as_deref()
+        .filter(|_| daemon_is_listening)
+        .and_then(|pid| pid.trim().parse::<libc::pid_t>().ok())
+        .filter(|pid| *pid > 0);
+    let killed = pid.is_some_and(|pid| signal(pid, libc::SIGTERM));
+    if let Some(pid) = pid.filter(|_| killed) {
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        while std::fs::read_to_string(&pid_path).ok() == original_pid {
-            if let Some(pid) = original_pid.as_deref() {
-                let alive = StdCommand::new("kill")
-                    .args(["-0", pid.trim()])
-                    .output()?
-                    .status
-                    .success();
-                if !alive {
-                    break;
-                }
-            }
+        while std::fs::read_to_string(&pid_path).ok() == original_pid && signal(pid, 0) {
             if std::time::Instant::now() >= deadline {
                 anyhow::bail!("Daemon is still shutting down; its socket was retained");
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        if let Some(pid) = original_pid.as_deref() {
-            let exited = std::time::Instant::now() + Duration::from_secs(5);
-            while std::time::Instant::now() < exited
-                && StdCommand::new("kill")
-                    .args(["-0", pid.trim()])
-                    .output()
-                    .is_ok_and(|probe| probe.status.success())
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+        let exited = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < exited && signal(pid, 0) {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
     if std::fs::read_to_string(&pid_path).ok() == original_pid {
@@ -859,6 +846,10 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
         let _ = std::fs::remove_file(&pid_path);
     }
     Ok(killed)
+}
+
+fn signal(pid: libc::pid_t, signal: libc::c_int) -> bool {
+    unsafe { libc::kill(pid, signal) == 0 }
 }
 
 async fn send_operation(

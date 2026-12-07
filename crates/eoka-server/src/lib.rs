@@ -19,13 +19,16 @@ pub mod proxy;
 pub mod recordings;
 pub mod runtime;
 pub mod saved_state;
+pub mod script;
 pub mod snapshot;
 pub mod spa;
 pub mod state;
+mod sync;
 pub mod tabs;
 pub mod target;
 pub mod transport;
 pub mod url_policy;
+pub mod warm;
 
 pub use browser::{InteractiveElement, ObserveConfig};
 pub use eoka;

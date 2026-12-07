@@ -46,6 +46,13 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil || count != 4 {
 		t.Fatalf("bulk replacement must emit one input event: %d %v", count, err)
 	}
+	if err := page.HumanFill(ctx, "#name", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	value, err := EvaluateAs[string](ctx, page, "()=>document.querySelector('#name').value")
+	if err != nil || value != "ok" {
+		t.Fatalf("human fill: %q %v", value, err)
+	}
 	for i := 0; i < 2; i++ {
 		value, err := page.Evaluate(ctx, "value=>{const local=value;return local}", map[string]any{"quoted": "é😀\""})
 		if err != nil {
@@ -62,5 +69,21 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	view, err := page.AgentObserve(ctx, AgentObserveOptions{})
 	if err != nil || len(view.Controls) != 1 || !view.Controls[0].Editable {
 		t.Fatalf("view: %#v %v", view, err)
+	}
+	if err := page.Execute(ctx, "()=>{const b=document.createElement('button');b.id='go';b.textContent='go';b.onclick=()=>{b.textContent='done'};document.body.append(b)}"); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Click(ctx, "#go"); !HasCode(err, ErrCodeExpectationRequired) {
+		t.Fatalf("click without expectation: %v", err)
+	}
+	if err := page.Click(ctx, "#go", ActionOptions{Expect: map[string]any{"kind": "text", "target": cssTarget("#go"), "value": "done"}}); err != nil {
+		t.Fatalf("verified click: %v", err)
+	}
+	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{TimeoutMS: 5000}); err == nil {
+		t.Fatal("navigation to a closed port must fail")
+	}
+	tabs, err := browser.Tabs(ctx)
+	if err != nil || len(tabs) != 1 {
+		t.Fatalf("NewPage must leave no extra tab after its navigation fails: %d tabs, %v", len(tabs), err)
 	}
 }

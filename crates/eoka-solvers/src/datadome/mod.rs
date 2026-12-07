@@ -94,6 +94,8 @@ fn is_block_notice(text: &str) -> bool {
     })
 }
 
+const BODY_TEXT_JS: &str = "document.body?.innerText || ''";
+
 type CookieKey = (String, String, String, String);
 
 enum Observation {
@@ -170,7 +172,7 @@ impl DataDomeSolver {
                 return Ok(SolveOutcome::IpBanned);
             }
             let text: String = page
-                .eval("document.body?.innerText || ''")
+                .eval(BODY_TEXT_JS)
                 .frame(eoka::Frame::Id(frame.id.clone()))
                 .await?;
             if is_block_notice(&text) {
@@ -275,10 +277,7 @@ async fn observe(
     let challenge_present = frames
         .iter()
         .any(|f| detect::classify_url(&f.url) != Detection::NotPresent);
-    let top_text: String = page
-        .eval("document.body?.innerText || ''")
-        .no_await()
-        .await?;
+    let top_text: String = page.eval(BODY_TEXT_JS).no_await().await?;
     if is_block_notice(&top_text) {
         return Ok(Observation::Settled(SolveOutcome::Blocked));
     }
@@ -289,7 +288,7 @@ async fn observe(
             return Ok(Observation::Settled(SolveOutcome::IpBanned));
         }
         let text: String = match page
-            .eval("document.body?.innerText || ''")
+            .eval(BODY_TEXT_JS)
             .frame(eoka::Frame::Id(frame.id.clone()))
             .await
         {

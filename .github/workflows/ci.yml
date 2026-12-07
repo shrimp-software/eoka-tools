@@ -4,6 +4,10 @@ on:
   pull_request:
     branches: [main, master, "sdk/**"]
   merge_group:
+  # Main writes the caches every pull request and merge group restores
+  # (caches saved on other refs are not shared) and runs the browser suites.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,11 +21,13 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   # Pull requests and merge queue entries run only the jobs for the areas
   # they touch; skipped jobs still satisfy the CI OK gate. Manual runs run
-  # everything.
+  # everything. Pull requests into main run only the fast static checks
+  # (fmt, clippy, dependency policy, Go); the merge queue runs every test.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -64,33 +70,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Release versions are consistent
         run: node scripts/bump-release.mjs --check
-      - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
         if: env.RUST == 'true'
         with:
           components: rustfmt, clippy
+          save-cache: ${{ github.event_name == 'push' }}
       - if: env.RUST == 'true'
         run: cargo fmt --all -- --check
       - if: env.RUST == 'true'
         run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
-      - name: Builds without plugins
-        if: env.RUST == 'true'
-        run: |
-          for package in eoka-solvers eoka-server eoka-mcp eoka-cli; do
-            cargo clippy --locked -p "$package" --all-targets --no-default-features -- -D warnings
-          done
       - name: CLI does not depend on eoka-mcp
         if: env.RUST == 'true'
         run: "! cargo tree -p eoka-cli -e normal --depth 1 | grep -q eoka-mcp"
-      - name: Dependency policy
-        if: env.RUST == 'true'
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+
+  deny:
+    name: Dependency policy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
+
+  feature-builds:
+    name: Builds without plugins
+    needs: changes
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'main') && needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          components: clippy
+          cache-key: feature-builds
+          save-cache: ${{ github.event_name == 'push' }}
+      - run: |
+          for package in eoka-solvers eoka-server eoka-mcp eoka-cli; do
+            cargo clippy --locked -p "$package" --all-targets --no-default-features -- -D warnings
+          done
 
   unit:
     name: Unit (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'main') && needs.changes.outputs.rust == 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -106,7 +130,9 @@ jobs:
               -p eoka-email
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          save-cache: ${{ github.event_name == 'push' }}
       # macOS's per-user TMPDIR is long enough to push session socket paths
       # past the 104-byte limit; give the runtime directory a short base.
       - name: Short runtime directory
@@ -137,14 +163,15 @@ jobs:
   node:
     name: Node SDK
     needs: changes
-    if: needs.changes.outputs.node == 'true' || needs.changes.outputs.rust == 'true'
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'main') && (needs.changes.outputs.node == 'true' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
         with:
           cache-key: node-schema
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+          save-cache: ${{ github.event_name == 'push' }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
       - name: Install SDK dependencies
         run: mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
       - name: Check generated contracts against the Rust schema export
@@ -155,19 +182,24 @@ jobs:
         run: mise exec -- node clients/node/scripts/typecheck.mjs
 
   # Builds once for every browser job: the server and CLI, the Node SDK, and
-  # a nextest archive of all Rust test binaries.
+  # a nextest archive of all Rust test binaries. Pull requests into main skip
+  # the browser suites; the merge queue runs them before anything lands, and
+  # pushes to main run them too, so a merge that bypassed the queue is tested.
   browser-build:
     name: Browser build
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.node == 'true'
+    if: >-
+      !(github.event_name == 'pull_request' && github.base_ref == 'main') &&
+      (needs.changes.outputs.rust == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.node == 'true')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: shrimp-software/eoka/.github/actions/rust@e6662c5f7faf03b5f6c2979903367003c426b5d4
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
         with:
           cache-key: browser
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+          save-cache: ${{ github.event_name == 'push' }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
           tool: cargo-nextest
       - name: Build native client, SDK and test archive
@@ -177,14 +209,15 @@ jobs:
           cargo nextest archive --workspace --all-features --locked --archive-file nextest.tar.zst
           mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
           mise run node-build
-          tar -czf browser-build.tgz nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
+          tar --zstd -cf browser-build.tar.zst nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: browser-build
-          path: browser-build.tgz
+          path: browser-build.tar.zst
           retention-days: 1
+          compression-level: 0
 
-  # Real-Chrome tests from the shared build: the Rust suite in two shards,
+  # Real-Chrome tests from the shared build: the Rust suite in three shards,
   # and the Node and Go test suites against the staged native client.
   browser:
     name: Browser (${{ matrix.suite }})
@@ -194,7 +227,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [rust 1/2, rust 2/2, clients]
+        suite: [rust 1/3, rust 2/3, rust 3/3, clients]
     env:
       EOKA_RELIABILITY_SERVER: ${{ github.workspace }}/target/debug/eoka-server
     steps:
@@ -212,15 +245,15 @@ jobs:
         if: matrix.suite == 'clients'
         with:
           go-version: "1.21"
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         if: matrix.suite != 'clients'
         with:
           tool: cargo-nextest
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: browser-build
-      - run: tar -xzf browser-build.tgz
+      - run: tar --zstd -xf browser-build.tar.zst
       - name: Cache the pinned Chrome download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -255,7 +288,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, lint, unit, go, node, browser-build, browser]
+    needs: [changes, lint, deny, feature-builds, unit, go, node, browser-build, browser]
     runs-on: ubuntu-latest
     steps:
       - env:

@@ -10,6 +10,7 @@ import { detectPlatform, platformIds, selectPlatform } from '../dist/platform.js
 import { releaseManifest, validateReleaseManifest } from '../dist/release.js';
 import { nodeEngineMismatch, resolveServerBinary } from '../dist/server-binary.js';
 import { stageRelease } from '../scripts/stage-release.mjs';
+import { pinServer, writePlatformPackage } from './fixtures/release-support.mjs';
 
 const exec = promisify(execFile);
 
@@ -106,27 +107,13 @@ async function fixture(run) {
   try {
     const platform = detectPlatform();
     const manifest = structuredClone(releaseManifest);
-    const pin = manifest.server.platforms[platform];
     const contents = Buffer.from('pinned package executable integrity fixture');
-    pin.sha256 = createHash('sha256').update(contents).digest('hex');
-    pin.size = contents.length;
+    const pin = pinServer(manifest, platform, contents);
     await cp(new URL('../dist/', import.meta.url), join(directory, 'dist'), { recursive: true });
     await writeFile(join(directory, 'package.json'), '{"type":"module"}');
     await writeFile(join(directory, 'dist', 'release-manifest.json'), JSON.stringify(manifest));
     const packageRoot = join(directory, 'node_modules', pin.packageName);
-    await mkdir(join(packageRoot, 'bin'), { recursive: true });
-    const [os, arch] = platform.split('-');
-    const packageJson = { name: pin.packageName, version: pin.packageVersion, os: [os], cpu: [arch], ...(os === 'linux' ? { libc: ['glibc'] } : {}) };
-    const metadata = {
-      schemaVersion: 1, sdkVersion: manifest.sdkVersion, packageName: pin.packageName, packageVersion: pin.packageVersion,
-      platform, target: pin.target, serverVersion: manifest.server.version, protocolVersion: manifest.server.protocolVersion,
-      minimumGlibc: pin.minimumGlibc, development: pin.development, binary: { path: pin.executablePath, sha256: pin.sha256, size: pin.size },
-    };
-    const binary = join(packageRoot, pin.executablePath);
-    await writeFile(binary, contents);
-    await chmod(binary, 0o755);
-    await writeFile(join(packageRoot, 'package.json'), JSON.stringify(packageJson));
-    await writeFile(join(packageRoot, 'release-metadata.json'), JSON.stringify(metadata));
+    const { packageJson, metadata, binary } = await writePlatformPackage(packageRoot, manifest, platform, contents);
     const probe = async ({ nodeVersion } = {}) => {
       const pretend = nodeVersion === undefined ? '' : `Object.defineProperty(process.versions,'node',{value:${JSON.stringify(nodeVersion)}});`;
       const result = await exec(process.execPath, ['--input-type=module', '--eval', `${pretend}const {resolveServerBinary}=await import('./dist/server-binary.js');try{console.log(JSON.stringify(await resolveServerBinary({env:{}})))}catch(error){console.log(JSON.stringify({code:error.code,message:error.message}))}`], { cwd: directory, env: { ...process.env, PATH: '' } });

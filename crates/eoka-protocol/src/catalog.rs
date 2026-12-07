@@ -13,11 +13,15 @@ define_operations! {
     OperationList { path: "operations.list", cmd: "operation_list", description: "List durable operation records", capability: Interaction, exposure: DefaultAgent, read_only: true, destructive: false, input: OperationListArgs, result: Vec<OperationRecord>, needs: Nothing, reply: Envelope, lock_free: true },
     OperationWait { path: "operations.wait", cmd: "operation_wait", description: "Wait for a durable operation without canceling it on timeout", capability: Interaction, exposure: DefaultAgent, read_only: true, destructive: false, input: OperationWaitArgs, result: ActionResult, needs: Nothing, reply: Envelope, lock_free: true },
     OperationCancel { path: "operations.cancel", cmd: "operation_cancel", description: "Request cancellation of a running operation", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: false, input: OperationIdArgs, result: OperationRecord, needs: Nothing, reply: Envelope, lock_free: true },
+    ScriptSave { path: "script.save", cmd: "script_save", description: "Turn this session's verified steps into a replayable eoka-runner YAML script and return its text. Every verified navigation and action is recorded (never eval, coordinates, held input or failed and unverified steps); view targets become role:<role>:<name> locators. Typed text becomes required ${params} unless inline_values is set, so passwords stay out of the YAML. Use it after finishing a task you will repeat, then replay it later with script_run instead of redoing it step by step.", capability: Interaction, exposure: DefaultAgent, read_only: true, destructive: false, input: ScriptSaveArgs, result: ScriptSaveResult, needs: Nothing, reply: Envelope, lock_free: true },
+    ScriptRun { path: "script.run", cmd: "script_run", description: "Replay a script from script_save in this session with no model calls: open its URL, then each step with a fresh operation ID and its recorded expectation. Use it first when a saved script exists for the task. It stops at the first step that is not verified and returns that step, its error, the steps not run and a fresh observation; continue from there by hand, then script_save again to capture the replayed and new steps together. The run starts a fresh recording.", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: ScriptRunArgs, result: ScriptRunResult, needs: Browser, launch: true, reply: Envelope },
+    ScriptShow { path: "script.show", cmd: "script_show", description: "List the steps this session has recorded for script_save, numbered as from_step counts them, with typed text redacted and unstable steps explained", capability: Interaction, exposure: DefaultAgent, read_only: true, destructive: false, result: ScriptTrace, needs: Nothing, reply: Envelope, lock_free: true },
+    ScriptClear { path: "script.clear", cmd: "script_clear", description: "Forget the steps this session has recorded, so the next script_save starts from the next verified step", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, result: ScriptClearResult, needs: Nothing, reply: Envelope, lock_free: true },
     Open { cmd: "open", description: "Navigate to URL", capability: Navigation, exposure: DefaultAgent, read_only: false, destructive: false, input: OpenArgs, result: ActionResult, needs: Browser, launch: true, reply: Envelope },
     Back { cmd: "back", description: "Go back", capability: Navigation, exposure: DefaultAgent, read_only: false, destructive: false, input: ActionSettings, result: ActionResult, reply: Action },
     Forward { cmd: "forward", description: "Go forward", capability: Navigation, exposure: DefaultAgent, read_only: false, destructive: false, input: ActionSettings, result: ActionResult, reply: Action },
     HistoryGo { cmd: "history_go", description: "Navigate browser history by delta steps: -1 goes back, 1 forward, -2 back twice. Works with both SPAs and regular pages.", capability: Navigation, exposure: Lifecycle, read_only: false, destructive: false, input: HistoryGoArgs, result: ActionResult, reply: Action },
-    Reload { cmd: "reload", description: "Reload page", capability: Navigation, exposure: DefaultAgent, read_only: false, destructive: false, result: ActionResult },
+    Reload { cmd: "reload", description: "Reload page", capability: Navigation, exposure: DefaultAgent, read_only: false, destructive: false, result: ActionResult, reply: Action },
     Snapshot { cmd: "snapshot", description: "Accessibility snapshot", capability: Observation, exposure: DefaultAgent, read_only: true, destructive: false, input: SnapshotArgs, result: String, launch: true },
     Observe { cmd: "observe", description: "Inspect page URL, document readiness, visible text and interactive elements; readiness does not imply application readiness", capability: Observation, exposure: DefaultAgent, read_only: true, destructive: false, input: ObserveArgs, result: ObserveResult },
     Screenshot { cmd: "screenshot", description: "Take screenshot", capability: Observation, exposure: DefaultAgent, read_only: true, destructive: false, input: ScreenshotArgs, result: ScreenshotResult, reply: Image },
@@ -35,7 +39,7 @@ define_operations! {
     RecordingStop { path: "recording.stop", cmd: "recording_stop", description: "Stop a recording and finalize its file", capability: Media, exposure: OptIn, read_only: false, destructive: false, input: RecordingIdArgs, result: sidecar::RecordingRecord },
     RecordingCancel { path: "recording.cancel", cmd: "recording_cancel", description: "Cancel a recording and discard its file", capability: Media, exposure: OptIn, read_only: false, destructive: false, input: RecordingIdArgs, result: sidecar::RecordingRecord },
     Click { cmd: "click", description: "Click a target by its text (Join or text:Join), placeholder:, css:, id:, or a ref from view. Pass expect to verify the result: a condition that is false now and true after the click, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. The CLI and SDKs require expect. In MCP, omit it when the result is unknown; the click then runs unverified, so read the page next and do not repeat it blindly.", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: ClickArgs, result: ActionResult, reply: Action },
-    DblClick { path: "double_click", cmd: "dblclick", name: "double_click", description: "Double click target", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: TargetArgs, cli: "dblclick", result: ActionResult },
+    DblClick { path: "double_click", cmd: "dblclick", name: "double_click", description: "Double click target", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: TargetArgs, cli: "dblclick", result: ActionResult, reply: Action },
     Fill { cmd: "fill", description: "Type into an input found by its label (Email or text:Email), placeholder:, css:, id:, or a ref from view. The typed value is verified, so expect is optional.", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: FillArgs, result: ActionResult, reply: Action },
     Select { cmd: "select", description: "Select option", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: true, input: SelectArgs, result: ActionResult, reply: Action },
     Hover { cmd: "hover", description: "Hover target", capability: Interaction, exposure: DefaultAgent, read_only: false, destructive: false, input: TargetArgs, result: ActionResult, reply: Action },
@@ -110,6 +114,88 @@ define_operations! {
     CaptchaInject { path: "captcha.inject", cmd: "captcha_inject", name: "captcha.inject", description: "Inject a solved CAPTCHA token", capability: Captcha, exposure: OptIn, read_only: false, destructive: true, input: CaptchaInjectArgs, result: CaptchaInjectResult },
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct OperationSpec {
+    pub id: OperationId,
+    pub path: &'static str,
+    pub cmd: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub capability: OperationCapability,
+    pub exposure: OperationExposure,
+    pub read_only: bool,
+    pub destructive: bool,
+    pub feature: Option<&'static str>,
+    pub needs: OperationNeeds,
+    pub auto_launch: bool,
+    pub reply: OperationReply,
+    pub lock_free: bool,
+}
+
+pub fn all_operations() -> &'static [OperationSpec] {
+    OPERATIONS
+}
+
+pub fn operation_by_path(path: &str) -> Option<&'static OperationSpec> {
+    OPERATIONS.iter().find(|operation| operation.path == path)
+}
+
+pub fn operation_by_cmd(cmd: &str) -> Option<&'static OperationSpec> {
+    OPERATIONS.iter().find(|operation| operation.cmd == cmd)
+}
+
+pub fn default_agent_operations() -> impl Iterator<Item = &'static OperationSpec> {
+    exposed_operations(false)
+}
+
+pub fn exposed_operations(include_opt_in: bool) -> impl Iterator<Item = &'static OperationSpec> {
+    OPERATIONS.iter().filter(move |operation| {
+        operation.exposure == OperationExposure::DefaultAgent
+            || (include_opt_in && operation.exposure == OperationExposure::OptIn)
+    })
+}
+
+pub fn request_from_operation_path(
+    path: &str,
+    input: serde_json::Value,
+) -> Result<Request, String> {
+    let operation =
+        operation_by_path(path).ok_or_else(|| format!("unknown eoka operation path: {path}"))?;
+    request_from_cmd(operation.cmd, input)
+}
+
+pub fn input_schema_for_operation(operation: &OperationSpec) -> serde_json::Value {
+    input_schema_for_cmd(operation.cmd)
+}
+
+pub fn tags_for_operation(operation: &OperationSpec) -> Vec<&'static str> {
+    vec!["eoka", operation.capability.as_str()]
+}
+
+pub fn manifest_entry_for_operation(
+    namespace: &str,
+    operation: &OperationSpec,
+) -> ToolManifestEntry {
+    ToolManifestEntry {
+        path: format!("{}.{}", namespace, operation.path),
+        cmd: operation.cmd,
+        name: operation.name,
+        description: operation.description,
+        capability: operation.capability.as_str(),
+        exposure: operation.exposure.as_str(),
+        read_only: operation.read_only,
+        destructive: operation.destructive,
+        input_schema: input_schema_for_operation(operation),
+        tags: tags_for_operation(operation),
+    }
+}
+
+pub fn manifest_for_operations(namespace: &str, include_opt_in: bool) -> Vec<ToolManifestEntry> {
+    exposed_operations(include_opt_in)
+        .map(|operation| manifest_entry_for_operation(namespace, operation))
+        .collect()
+}
+
 impl OperationSpec {
     pub fn cli_command(&self) -> String {
         match self.cli_override() {
@@ -134,6 +220,13 @@ impl Request {
                 | Request::HistoryGo(_)
                 | Request::Reload
         )
+    }
+
+    pub fn args_json(&self) -> serde_json::Value {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|value| value.get("args").cloned())
+            .unwrap_or_else(|| serde_json::json!({}))
     }
 
     pub fn spec(&self) -> &'static OperationSpec {
@@ -168,6 +261,10 @@ fn same_json(left: &serde_json::Value, right: &serde_json::Value) -> bool {
         }
         _ => left == right,
     }
+}
+
+fn closed_object_schema() -> serde_json::Value {
+    serde_json::json!({ "type": "object", "additionalProperties": false })
 }
 
 fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {

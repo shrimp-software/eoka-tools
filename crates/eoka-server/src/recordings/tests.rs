@@ -66,7 +66,10 @@ fn distinct_id_limit_preserves_recovery_and_conflict_precedence() {
     );
     assert_eq!(data.path.as_deref(), Some(rejected.path.as_str()));
     assert!(data.recording.is_none());
-    assert_eq!(manager.history.lock().entries.len(), MAX_SESSION_RECORDINGS);
+    assert_eq!(
+        manager.history.lock().unwrap().entries.len(),
+        MAX_SESSION_RECORDINGS
+    );
     assert!(manager.entry(&rejected.recording_id).is_err());
     RecordingManager::default().admit(rejected).unwrap();
 }
@@ -78,7 +81,7 @@ fn retained_parameter_budget_has_exact_utf8_boundary_without_consuming_rejection
     let last_bytes = parameter_bytes(&last);
     let first = sized_params(0, MAX_SESSION_RECORDING_PARAMETER_BYTES - last_bytes);
     manager.admit(first).unwrap();
-    let before = manager.history.lock().retained_parameter_bytes;
+    let before = manager.history.lock().unwrap().retained_parameter_bytes;
     let oversized = sized_params(2, MAX_SESSION_RECORDING_PARAMETER_BYTES + 1);
     assert_eq!(
         manager.admit(oversized).unwrap_err().code,
@@ -90,13 +93,16 @@ fn retained_parameter_budget_has_exact_utf8_boundary_without_consuming_rejection
     assert!(error
         .message
         .contains("16777216 retained start-parameter bytes"));
-    assert_eq!(manager.history.lock().retained_parameter_bytes, before);
-    assert_eq!(manager.history.lock().entries.len(), 1);
+    assert_eq!(
+        manager.history.lock().unwrap().retained_parameter_bytes,
+        before
+    );
+    assert_eq!(manager.history.lock().unwrap().entries.len(), 1);
     assert!(manager.entry(&indexed_params(2).recording_id).is_err());
     assert!(manager.entry(&indexed_params(3).recording_id).is_err());
     manager.admit(last.clone()).unwrap();
     assert_eq!(
-        manager.history.lock().retained_parameter_bytes,
+        manager.history.lock().unwrap().retained_parameter_bytes,
         MAX_SESSION_RECORDING_PARAMETER_BYTES
     );
     manager.admit(last.clone()).unwrap();
@@ -110,9 +116,9 @@ fn retained_parameter_budget_has_exact_utf8_boundary_without_consuming_rejection
         manager.admit(indexed_params(4)).unwrap_err().code,
         ErrorCode::ServerBusy
     );
-    assert_eq!(manager.history.lock().entries.len(), 2);
+    assert_eq!(manager.history.lock().unwrap().entries.len(), 2);
     assert_eq!(
-        manager.history.lock().retained_parameter_bytes,
+        manager.history.lock().unwrap().retained_parameter_bytes,
         MAX_SESSION_RECORDING_PARAMETER_BYTES
     );
 }
@@ -123,16 +129,19 @@ fn invalid_parameters_do_not_consume_history_capacity() {
     for index in 0..MAX_SESSION_RECORDINGS - 1 {
         manager.admit(indexed_params(index)).unwrap();
     }
-    let bytes = manager.history.lock().retained_parameter_bytes;
+    let bytes = manager.history.lock().unwrap().retained_parameter_bytes;
     let mut invalid = indexed_params(MAX_SESSION_RECORDINGS);
     invalid.fps = Some(0);
     assert_eq!(
         manager.admit(invalid).unwrap_err().code,
         ErrorCode::InvalidParams
     );
-    assert_eq!(manager.history.lock().retained_parameter_bytes, bytes);
     assert_eq!(
-        manager.history.lock().entries.len(),
+        manager.history.lock().unwrap().retained_parameter_bytes,
+        bytes
+    );
+    assert_eq!(
+        manager.history.lock().unwrap().entries.len(),
         MAX_SESSION_RECORDINGS - 1
     );
     manager
@@ -189,10 +198,16 @@ async fn terminal_outcomes_retain_slots_and_remain_recoverable_at_capacity() {
             .code,
         ErrorCode::ServerBusy
     );
-    let bytes = manager.history.lock().retained_parameter_bytes;
+    let bytes = manager.history.lock().unwrap().retained_parameter_bytes;
     manager.shutdown().await.unwrap();
-    assert_eq!(manager.history.lock().entries.len(), MAX_SESSION_RECORDINGS);
-    assert_eq!(manager.history.lock().retained_parameter_bytes, bytes);
+    assert_eq!(
+        manager.history.lock().unwrap().entries.len(),
+        MAX_SESSION_RECORDINGS
+    );
+    assert_eq!(
+        manager.history.lock().unwrap().retained_parameter_bytes,
+        bytes
+    );
     for (params, state) in [
         (completed, RecordingState::Completed),
         (cancelled, RecordingState::Cancelled),
@@ -236,7 +251,7 @@ async fn capacity_rejection_does_not_reserve_launch_or_stage() {
         .join("rejected.mp4")
         .to_string_lossy()
         .into_owned();
-    let bytes = manager.history.lock().retained_parameter_bytes;
+    let bytes = manager.history.lock().unwrap().retained_parameter_bytes;
     assert_eq!(
         manager
             .start(
@@ -253,8 +268,14 @@ async fn capacity_rejection_does_not_reserve_launch_or_stage() {
         manager.get(&rejected.recording_id).await.unwrap_err().code,
         ErrorCode::RecordingNotFound
     );
-    assert_eq!(manager.history.lock().entries.len(), MAX_SESSION_RECORDINGS);
-    assert_eq!(manager.history.lock().retained_parameter_bytes, bytes);
+    assert_eq!(
+        manager.history.lock().unwrap().entries.len(),
+        MAX_SESSION_RECORDINGS
+    );
+    assert_eq!(
+        manager.history.lock().unwrap().retained_parameter_bytes,
+        bytes
+    );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     assert_eq!(
         manager
@@ -307,7 +328,7 @@ fn concurrent_new_ids_cannot_exceed_count_or_parameter_byte_limits() {
         for error in results.into_iter().filter_map(Result::err) {
             assert_eq!(error.code, ErrorCode::ServerBusy);
         }
-        let history = manager.history.lock();
+        let history = manager.history.lock().unwrap();
         if byte_limited {
             assert_eq!(history.entries.len(), 9);
             assert_eq!(
@@ -387,7 +408,7 @@ async fn shared_waiters_observe_one_terminal_result_and_abort_does_not_cancel() 
     let first = tokio::spawn(async move { first_manager.stop(&first_id).await.unwrap() });
     tokio::task::yield_now().await;
     first.abort();
-    assert!(!entry.state.lock().cancelled);
+    assert!(!entry.state.lock().unwrap().cancelled);
     assert_eq!(*entry.control.borrow(), Control::Stop);
     let other_manager = manager.clone();
     let second = tokio::spawn(async move { other_manager.stop(&id).await.unwrap() });
@@ -459,7 +480,7 @@ impl RecordingSource for FakeSource {
         Ok(())
     }
     async fn read_chunk(&self) -> Result<eoka::RecordingChunk, RecordingError> {
-        self.chunks.lock().pop_front().unwrap()
+        self.chunks.lock().unwrap().pop_front().unwrap()
     }
     async fn close(&self) -> Result<(), RecordingError> {
         if self.close_fails {
@@ -507,7 +528,7 @@ async fn cancellation_during_finalization_retains_unpublished_partial() {
     let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
         .await
         .unwrap();
-    entry.retain_partial_path(stage.partial.to_string_lossy().into_owned());
+    entry.retain_partial_path(stage.partial_path());
     let mut control = entry.control.subscribe();
     let source = ClosingSource {
         source: FakeSource {
@@ -811,7 +832,7 @@ async fn blocked_commit_does_not_block_status_cancel_or_shutdown_arbitration() {
         stage.write(mp4::VALID_MP4).await.unwrap();
         repair_stage(&mut stage).await.unwrap();
         stage.seal().await.unwrap();
-        entry.retain_partial_path(stage.partial.to_string_lossy().into_owned());
+        entry.retain_partial_path(stage.partial_path());
         let (ready, waiting) = std::sync::mpsc::channel();
         let (release, blocked) = std::sync::mpsc::channel();
         let publisher = entry.clone();
@@ -879,7 +900,7 @@ async fn late_staging_after_terminal_shutdown_keeps_path_without_changing_outcom
     let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
         .await
         .unwrap();
-    entry.retain_partial_path(stage.partial.to_string_lossy().into_owned());
+    entry.retain_partial_path(stage.partial_path());
     finish_cancel(&entry, None, &mut stage, None).await;
     let record = manager.get(&entry.params.recording_id).await.unwrap();
     assert_eq!(record.state, RecordingState::Failed);

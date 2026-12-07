@@ -34,6 +34,17 @@ export type {
   RecordOptions,
   ShadowClickResult,
   TurnstileResult,
+  SolveTurnstileOptions,
+  SolveCaptchaOptions,
+  CaptchaInjection,
+  MouseButton,
+  MouseButtonOptions,
+  TextClickOptions,
+  ScriptSaveOptions,
+  ScriptRunOptions,
+  ScriptSaveResult,
+  ScriptRunResult,
+  ScriptTrace,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
 export type { WaitOptions } from "./operations.js";
@@ -46,6 +57,7 @@ export {
   TransportError,
   ProtocolError,
   ServerOperationError,
+  ScriptRunError,
 } from "./errors.js";
 export type { ErrorDetails, RequestState } from "./errors.js";
 export type { CallOptions, InvokeClient } from "./client.js";

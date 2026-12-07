@@ -1,7 +1,7 @@
 use super::*;
 
 impl Engine {
-    pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, String> {
+    pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, EngineError> {
         if let Some(recorder) = self.network.clone() {
             return Ok(recorder);
         }
@@ -14,18 +14,34 @@ impl Engine {
         Ok(recorder)
     }
 
-    pub(super) async fn sync_network_recording(&mut self) -> Result<(), String> {
+    pub(super) async fn sync_network_recording(&mut self) -> Result<(), EngineError> {
         let Some(recorder) = self.network.clone() else {
             return Ok(());
         };
         if !recorder.is_active().await {
             return Ok(());
         }
-        let session = self.require_tab()?.page.session().clone();
-        recorder.update_session(&session).await
+        let current = self.require_tab()?.page.session().clone();
+        for page in self.open_pages() {
+            let session = page.session();
+            if session.session_id() != current.session_id() {
+                let _ = recorder.update_session(session).await;
+            }
+        }
+        recorder
+            .update_session(&current)
+            .await
+            .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)
     }
 
-    pub(super) async fn sync_current_target_features(&mut self) -> Result<(), String> {
+    pub(super) fn open_pages(&self) -> Vec<eoka::Page> {
+        self.state
+            .as_ref()
+            .map(|state| state.tabs.pages())
+            .unwrap_or_default()
+    }
+
+    pub(super) async fn sync_current_target_features(&mut self) -> Result<(), EngineError> {
         self.sync_fetch_interception().await?;
         self.sync_network_recording().await
     }
@@ -42,12 +58,7 @@ impl Engine {
         args: &NetworkRecordStartArgs,
     ) -> Result<Response, EngineError> {
         self.ensure_browser().await?;
-        if self
-            .state
-            .as_ref()
-            .and_then(|state| state.current_tab())
-            .is_none()
-        {
+        if self.current_page().is_none() {
             self.require_state_mut()?.ensure_blank_tab().await?;
         }
         let patterns = Some(args.patterns.clone())
@@ -64,21 +75,29 @@ impl Engine {
         let session = self.require_tab()?.page.session().clone();
         let recorder = self.network_recorder()?;
         if clear {
-            let _ = recorder.clear().await?;
+            let _ = recorder
+                .clear()
+                .await
+                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
         }
-        Ok(typed(recorder.start(&session, config).await?))
+        recorder
+            .start(&session, config)
+            .await
+            .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
+        self.sync_network_recording().await?;
+        Ok(typed(recorder.status().await))
     }
 
     pub(super) async fn cmd_network_record_stop(&mut self) -> Result<Response, EngineError> {
         let Some(recorder) = self.network.clone() else {
             return Ok(typed(self.network_idle()));
         };
-        let session = self
-            .state
-            .as_ref()
-            .and_then(|state| state.current_tab())
-            .map(|tab| tab.page.session().clone());
-        Ok(typed(recorder.stop(session).await?))
+        Ok(typed(
+            recorder
+                .stop()
+                .await
+                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
+        ))
     }
 
     pub(super) async fn cmd_network_record_status(&mut self) -> Result<Response, EngineError> {
@@ -128,7 +147,7 @@ impl Engine {
         let body = args.body;
         let max_body = args.max_body;
         let Some(recorder) = self.network.as_ref() else {
-            return Err(format!("Network entry #{} not found", id).into());
+            return Err(entry_not_found(id));
         };
         if body {
             recorder.settle(5000).await;
@@ -137,7 +156,7 @@ impl Engine {
             .show(id, body, max_body)
             .await
             .map(typed)
-            .ok_or_else(|| format!("Network entry #{} not found", id).into())
+            .ok_or_else(|| entry_not_found(id))
     }
 
     pub(super) async fn cmd_network_export(
@@ -148,12 +167,13 @@ impl Engine {
         let format = args.format.as_str();
         let settle_ms = args.settle_ms;
         let Some(recorder) = self.network.as_ref() else {
-            return Err("No network recorder has been started".into());
+            return Err(recorder_idle());
         };
         Ok(typed(
             recorder
                 .export(std::path::Path::new(path), format, settle_ms)
-                .await?,
+                .await
+                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
         ))
     }
 
@@ -161,27 +181,17 @@ impl Engine {
         &mut self,
         args: &NetworkWaitArgs,
     ) -> Result<Response, EngineError> {
-        let Some(recorder) = self.network.as_ref() else {
-            return Err("No network recorder has been started".into());
-        };
-        let timeout = args.timeout.unwrap_or(10_000);
-        let pattern = args.pattern.as_deref();
-        let method = args.method.as_deref();
-        let status = args.status;
-        let since = args.since;
-        let include_existing = args.include_existing;
-        recorder
-            .wait(pattern, method, status, since, include_existing, timeout)
-            .await
-            .map(typed)
-            .ok_or_else(|| {
-                format!("Timed out waiting {}ms for matching network entry", timeout).into()
-            })
+        wait(self.network.as_ref(), args).await
     }
 
     pub(super) async fn cmd_network_clear(&mut self) -> Result<Response, EngineError> {
         match self.network.as_ref() {
-            Some(recorder) => Ok(typed(recorder.clear().await?)),
+            Some(recorder) => Ok(typed(
+                recorder
+                    .clear()
+                    .await
+                    .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
+            )),
             None => Ok(typed(eoka_protocol::NetworkCleared {
                 cleared: true,
                 meta: self.network_empty_meta(),
@@ -235,7 +245,6 @@ impl Engine {
     }
 
     pub(super) async fn cmd_intercept_list(&mut self) -> Result<Response, EngineError> {
-        self.drain_fetch_events().await;
         Ok(typed(self.intercept.list()))
     }
 
@@ -249,12 +258,17 @@ impl Engine {
             self.sync_fetch_interception().await?;
             Ok(Response::ok_text("Removed all intercept rules"))
         } else {
-            let id_num: usize = id.parse().map_err(|_| "Invalid rule ID")?;
+            let id_num: usize = id.parse().map_err(|_| {
+                EngineError::coded(eoka_protocol::DetailCode::InvalidInput, "Invalid rule ID")
+            })?;
             if self.intercept.remove_rule(id_num) {
                 self.sync_fetch_interception().await?;
                 Ok(Response::ok_text(format!("Removed rule #{}", id_num)))
             } else {
-                Err(format!("Rule #{} not found", id_num).into())
+                Err(EngineError::coded(
+                    eoka_protocol::DetailCode::InterceptRuleNotFound,
+                    format!("Rule #{} not found", id_num),
+                ))
             }
         }
     }
@@ -263,7 +277,7 @@ impl Engine {
         &mut self,
         args: &ClearFlagArgs,
     ) -> Result<Response, EngineError> {
-        self.drain_fetch_events().await;
+        self.settle_fetch_worker().await;
         if let Some(recorder) = self.network.clone() {
             self.intercept
                 .resolve_network_links(|session_id, network_id, url, method| {
@@ -292,4 +306,45 @@ impl Engine {
         }
         Ok(typed(result))
     }
+}
+
+pub(super) async fn wait(
+    recorder: Option<&NetworkRecorder>,
+    args: &NetworkWaitArgs,
+) -> Result<Response, EngineError> {
+    let Some(recorder) = recorder else {
+        return Err(recorder_idle());
+    };
+    let timeout = args.timeout.unwrap_or(10_000);
+    recorder
+        .wait(
+            args.pattern.as_deref(),
+            args.method.as_deref(),
+            args.status,
+            args.since,
+            args.include_existing,
+            timeout,
+        )
+        .await
+        .map(typed)
+        .ok_or_else(|| {
+            EngineError::coded(
+                eoka_protocol::DetailCode::NetworkWaitTimeout,
+                format!("Timed out waiting {}ms for matching network entry", timeout),
+            )
+        })
+}
+
+fn recorder_idle() -> EngineError {
+    EngineError::coded(
+        eoka_protocol::DetailCode::NetworkRecorderIdle,
+        "No network recorder has been started",
+    )
+}
+
+fn entry_not_found(id: u64) -> EngineError {
+    EngineError::coded(
+        eoka_protocol::DetailCode::NetworkEntryNotFound,
+        format!("Network entry #{} not found", id),
+    )
 }

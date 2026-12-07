@@ -19,17 +19,11 @@ impl Engine {
                 .clone();
             match call {
                 AgentCall::Observe(args) => Ok(Response::ok(serde_json::to_value(
-                    self.agent
-                        .lock()
-                        .await
-                        .observe(&state.browser, &page, args)
-                        .await?,
+                    self.agent.observe(&state.browser, &page, args).await?,
                 )?)),
                 AgentCall::Step(args) => Ok(Response::agent_result(
                     self.agent
-                        .lock()
-                        .await
-                        .step_selected(&state.browser, &page, &self.operations, args)
+                        .step_selected(&state.browser, state, &page, &self.operations, args)
                         .await?,
                 )),
             }

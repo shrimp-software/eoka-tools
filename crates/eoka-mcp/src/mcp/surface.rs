@@ -60,15 +60,14 @@ pub(super) fn text(result: &CallToolResult) -> String {
 }
 
 fn changed_lines(expected: &str, actual: &str) -> String {
-    let short = |line: &str| line.chars().take(240).collect::<String>();
     let removed = expected
         .lines()
         .filter(|line| !actual.lines().any(|other| other == *line))
-        .map(|line| format!("- {}", short(line)));
+        .map(|line| format!("- {line}"));
     let added = actual
         .lines()
         .filter(|line| !expected.lines().any(|other| other == *line))
-        .map(|line| format!("+ {}", short(line)));
+        .map(|line| format!("+ {line}"));
     removed.chain(added).collect::<Vec<_>>().join("\n")
 }
 
@@ -194,8 +193,6 @@ fn without_identifiers(text: &str) -> String {
         if is_uuid(&window) {
             out.push_str("<uuid>");
             index += 36;
-            // An element ref is `@<observation>:<backend node id>`; Chrome numbers
-            // DOM nodes differently from run to run.
             let digits = characters[index..]
                 .iter()
                 .skip(1)
@@ -413,6 +410,15 @@ async fn every_mcp_tool_answers() {
             json!({"id": "00000000-0000-4000-8000-000000000000"}),
         ),
         ("operation_list", json!({"limit": 1, "before_ms": 1})),
+        ("script_clear", json!({})),
+        ("fill", json!({"target": "css:#i", "text": "Ada"})),
+        ("script_show", json!({})),
+        ("script_save", json!({"name": "sweep"})),
+        (
+            "script_run",
+            json!({"yaml": format!("name: sweep\nparams:\n  name: {{required: true}}\ntarget:\n  url: {origin}/\nactions:\n- perform:\n    action:\n      kind: fill\n      target: {{query: {{kind: css, selector: '#i'}}}}\n      value: ${{name}}\n"), "params": {"name": "Grace"}}),
+        ),
+        ("script_run", json!({"yaml": "name: broken\n"})),
         (
             "batch",
             json!({"actions": [{"operation_id": batched, "action": {"kind": "reload"}}]}),

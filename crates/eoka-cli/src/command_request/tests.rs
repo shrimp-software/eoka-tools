@@ -180,57 +180,6 @@ fn derived_cli_args_default_like_protocol_input() {
 }
 
 #[test]
-fn click_accepts_bracketed_observe_target_at_cli_layer() {
-    let (_cli, command) = parsed_command(&["eoka", "click", "[38]"]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "click");
-    assert_eq!(request.args_json()["target"], "[38]");
-}
-
-#[test]
-fn fetch_body_only_sets_body_only_and_preserves_max_body() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "fetch",
-        "https://example.com/app.js",
-        "--body-only",
-        "--max-body",
-        "16",
-    ]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "fetch");
-    assert_eq!(request.args_json()["body_only"], true);
-    assert_eq!(request.args_json()["max_body"], 16);
-}
-
-#[test]
-fn open_load_state_maps_to_daemon_request() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "open",
-        "/camping/campsites/71576",
-        "--load-state",
-        "auth.json",
-    ]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "open");
-    assert_eq!(request.args_json()["url"], "/camping/campsites/71576");
-    assert_eq!(request.args_json()["load_state"], "auth.json");
-}
-
-#[test]
-fn agent_mode_requests_structured_observe() {
-    let (_cli, command) = parsed_command(&["eoka", "observe"]);
-    let request = command_to_request(&command, true);
-
-    assert_eq!(request.cmd(), "observe");
-    assert_eq!(request.args_json()["structured"], true);
-}
-
-#[test]
 fn turnstile_maps_to_catalog_operation_with_timeout() {
     let (_, command) = parsed_command(&["eoka", "captcha", "turnstile", "--timeout-ms", "5000"]);
     let request = command_to_request(&command, false);
@@ -273,97 +222,127 @@ fn datadome_maps_to_existing_session_operation() {
 }
 
 #[test]
-fn captcha_inject_maps_to_daemon_request() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "captcha",
-        "inject",
-        "token-123",
-        "--captcha-type",
-        "recaptcha",
-        "--callback",
-        "window.onCaptcha",
-        "--click-after",
-        "text:Continue Booking",
-    ]);
-    let request = command_to_request(&command, false);
+fn cli_flags_reach_their_request_fields() {
+    let cases: &[(&[&str], &str, serde_json::Value)] = &[
+        (
+            &["eoka", "click", "[38]"],
+            "click",
+            json!({"target": "[38]"}),
+        ),
+        (
+            &[
+                "eoka",
+                "fetch",
+                "https://example.com/app.js",
+                "--body-only",
+                "--max-body",
+                "16",
+            ],
+            "fetch",
+            json!({"body_only": true, "max_body": 16}),
+        ),
+        (
+            &[
+                "eoka",
+                "open",
+                "/camping/campsites/71576",
+                "--load-state",
+                "auth.json",
+            ],
+            "open",
+            json!({"url": "/camping/campsites/71576", "load_state": "auth.json"}),
+        ),
+        (
+            &[
+                "eoka",
+                "captcha",
+                "inject",
+                "token-123",
+                "--captcha-type",
+                "recaptcha",
+                "--callback",
+                "window.onCaptcha",
+                "--click-after",
+                "text:Continue Booking",
+            ],
+            "captcha_inject",
+            json!({
+                "token": "token-123",
+                "captcha_type": "recaptcha",
+                "callback": "window.onCaptcha",
+                "click_after": "text:Continue Booking",
+            }),
+        ),
+        (
+            &["eoka", "network", "intercept", "add", "*api*", "--json"],
+            "intercept_add",
+            json!({"url_pattern": "*api*"}),
+        ),
+        (
+            &[
+                "eoka",
+                "network",
+                "record",
+                "start",
+                "--pattern",
+                "*/api/*",
+                "--clear",
+            ],
+            "network_record_start",
+            json!({"patterns": ["*/api/*"], "clear": true}),
+        ),
+        (
+            &[
+                "eoka",
+                "network",
+                "wait",
+                "--pattern",
+                "*/api/*",
+                "--status",
+                "200",
+                "--timeout",
+                "5000",
+            ],
+            "network_wait",
+            json!({"pattern": "*/api/*", "status": 200, "timeout": 5000, "include_existing": false}),
+        ),
+        (
+            &[
+                "eoka",
+                "network",
+                "export",
+                "capture.json",
+                "--format",
+                "json",
+            ],
+            "network_export",
+            json!({"format": "json"}),
+        ),
+    ];
+    for (argv, cmd, fields) in cases {
+        let (_cli, command) = parsed_command(argv);
+        let request = command_to_request(&command, false);
+        assert_eq!(request.cmd(), *cmd, "{argv:?}");
+        let args = request.args_json();
+        for (field, value) in fields.as_object().unwrap() {
+            assert_eq!(&args[field], value, "{argv:?} {field}");
+        }
+    }
 
-    assert_eq!(request.cmd(), "captcha_inject");
-    assert_eq!(request.args_json()["token"], "token-123");
-    assert_eq!(request.args_json()["captcha_type"], "recaptcha");
-    assert_eq!(request.args_json()["callback"], "window.onCaptcha");
-    assert_eq!(request.args_json()["click_after"], "text:Continue Booking");
-}
-
-#[test]
-fn network_intercept_subcommand_accepts_trailing_json_flag() {
-    let (cli, command) =
-        parsed_command(&["eoka", "network", "intercept", "add", "*api*", "--json"]);
-    let request = command_to_request(&command, false);
-
+    let (cli, _) = parsed_command(&["eoka", "network", "intercept", "add", "*api*", "--json"]);
     assert!(cli.json);
-    assert_eq!(request.cmd(), "intercept_add");
-    assert_eq!(request.args_json()["url_pattern"], "*api*");
-}
-
-#[test]
-fn network_record_start_clear_maps_to_typed_request() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "network",
-        "record",
-        "start",
-        "--pattern",
-        "*/api/*",
-        "--clear",
-    ]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "network_record_start");
-    assert_eq!(request.args_json()["patterns"], json!(["*/api/*"]));
-    assert_eq!(request.args_json()["clear"], true);
-}
-
-#[test]
-fn network_wait_defaults_to_new_entries() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "network",
-        "wait",
-        "--pattern",
-        "*/api/*",
-        "--status",
-        "200",
-        "--timeout",
-        "5000",
-    ]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "network_wait");
-    assert_eq!(request.args_json()["pattern"], "*/api/*");
-    assert_eq!(request.args_json()["status"], 200);
-    assert_eq!(request.args_json()["timeout"], 5000);
-    assert_eq!(request.args_json()["include_existing"], false);
-}
-
-#[test]
-fn network_export_json_resolves_path_and_format() {
-    let (_cli, command) = parsed_command(&[
-        "eoka",
-        "network",
-        "export",
-        "capture.json",
-        "--format",
-        "json",
-    ]);
-    let request = command_to_request(&command, false);
-
-    assert_eq!(request.cmd(), "network_export");
-    assert_eq!(request.args_json()["format"], "json");
-    assert!(request.args_json()["path"]
-        .as_str()
-        .unwrap()
-        .ends_with("capture.json"));
+    let (_cli, command) = parsed_command(&["eoka", "network", "export", "capture.json"]);
+    let path = command_to_request(&command, false).args_json()["path"].clone();
+    assert!(
+        std::path::Path::new(path.as_str().unwrap()).is_absolute(),
+        "{path}"
+    );
+    assert!(path.as_str().unwrap().ends_with("/capture.json"), "{path}");
+    let (_cli, command) = parsed_command(&["eoka", "observe"]);
+    assert_eq!(
+        command_to_request(&command, true).args_json()["structured"],
+        true
+    );
 }
 
 #[test]
@@ -570,10 +549,15 @@ fn daemon_backed_cli_commands_map_to_cataloged_protocol_operations() {
         "history_go",
         "shutdown",
     ];
+    let built_by_script_command = ["script_save", "script_run", "script_show", "script_clear"];
     let unreachable: Vec<&str> = eoka_protocol::all_operations()
         .iter()
         .map(|operation| operation.cmd)
-        .filter(|cmd| !reached.contains(cmd) && !not_cli_commands.contains(cmd))
+        .filter(|cmd| {
+            !reached.contains(cmd)
+                && !not_cli_commands.contains(cmd)
+                && !built_by_script_command.contains(cmd)
+        })
         .collect();
     assert!(
         unreachable.is_empty(),

@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.18.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5424fc227828c34dda7fae21d898a5bcbadd1fc082048d19cad010e51469a4b9"
+checksum = "6eba526dda57d7646b520ecd5670b4f4e9244915cc07efe983e8c2cd5a66ad61"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -653,12 +653,13 @@ dependencies = [
 
 [[package]]
 name = "eoka-cli"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "clap",
  "eoka",
  "eoka-protocol",
+ "eoka-runner",
  "eoka-sdk",
  "eoka-server",
  "eoka-solvers",
@@ -666,6 +667,7 @@ dependencies = [
  "flate2",
  "libc",
  "serde_json",
+ "serde_yaml",
  "sha2",
  "shlex 2.0.1",
  "tack-core",
@@ -679,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-email"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "imap",
  "mailparse",
@@ -693,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-mcp"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -709,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-protocol"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "clap",
  "eoka",
@@ -722,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-runner"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "clap",
  "eoka",
@@ -730,6 +732,7 @@ dependencies = [
  "eoka-protocol",
  "eoka-server",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -742,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-sdk"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "eoka-protocol",
@@ -754,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-server"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -765,12 +768,12 @@ dependencies = [
  "futures-util",
  "hmac",
  "libc",
- "parking_lot",
  "percent-encoding",
  "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_yaml",
  "sha2",
  "tempfile",
  "time",
@@ -785,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-solvers"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "base64 0.23.1",
  "eoka",
@@ -804,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "eoka-tack"
-version = "0.28.3"
+version = "0.28.9"
 dependencies = [
  "async-trait",
  "eoka-protocol",
@@ -2305,9 +2308,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.16"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pin-utils"

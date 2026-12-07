@@ -1,0 +1,1023 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka_protocol::{
+    ErrorDetail, OperationStatus, Request, Response, ScriptSaveArgs, ScriptStep, ScriptStepKind,
+    SCRIPT_MAX_STEPS,
+};
+use serde_json::{json, Value};
+
+use super::*;
+use crate::engine::blockers::{Remedies, Surface};
+
+fn remedies() -> Remedies<'static> {
+    Remedies::for_surface(Surface::Cli, Some("work"))
+}
+
+fn css(selector: &str) -> LocatorSpec {
+    LocatorSpec::css(selector)
+}
+
+fn label(text: &str) -> LocatorSpec {
+    LocatorSpec::new(LocatorQuery::Label {
+        text: text.into(),
+        exact: false,
+    })
+}
+
+fn backend(id: i64) -> LocatorSpec {
+    LocatorSpec::new(LocatorQuery::BackendNode { id })
+}
+
+fn expect(value: Value) -> ActionOptions {
+    let mut options = ActionOptions::default();
+    options.expect = Some(serde_json::from_value(value).unwrap());
+    options
+}
+
+fn saved_status() -> ActionOptions {
+    expect(
+        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}),
+    )
+}
+
+fn login_controls() -> Vec<Control> {
+    [
+        (11, "textbox", "Email"),
+        (12, "textbox", "Password"),
+        (13, "button", "Sign in"),
+        (14, "button", "Sign in with SSO"),
+        (15, "button", ""),
+        (16, "button", ""),
+    ]
+    .into_iter()
+    .map(|(backend, role, name)| Control {
+        frame: None,
+        backend,
+        role: role.into(),
+        name: name.into(),
+    })
+    .collect()
+}
+
+fn through_view(command: &str, id: i64) -> Origin {
+    Origin::new(command).with_target(Some(replayable(
+        &login_controls(),
+        id,
+        &format!("@ns:{id}"),
+    )))
+}
+
+fn navigate(url: &str) -> Action {
+    Action::Navigate {
+        url: url.into(),
+        referrer: None,
+    }
+}
+
+fn fill(target: LocatorSpec, value: &str) -> Action {
+    Action::Fill {
+        target,
+        value: value.into(),
+        input_mode: InputMode::Sequential,
+    }
+}
+
+fn click(target: LocatorSpec) -> Action {
+    Action::Click {
+        target,
+        human: false,
+        double: false,
+    }
+}
+
+fn perform(step: &ScriptStep) -> (&Value, &Value) {
+    match &step.kind {
+        ScriptStepKind::Perform {
+            action, options, ..
+        } => (action, options),
+        other => panic!("not a perform step: {other:?}"),
+    }
+}
+
+fn login_trace() -> Vec<ScriptStep> {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    recorder.record(
+        Some(&Origin::new("open")),
+        &navigate("https://shop.test/login"),
+        &defaults,
+        &[],
+    );
+    recorder.landed("https://shop.test/login".into());
+    recorder.record(
+        Some(&through_view("fill", 11)),
+        &fill(backend(11), "ada@example.com"),
+        &defaults,
+        &[],
+    );
+    recorder.record(
+        Some(&through_view("fill", 12)),
+        &fill(backend(12), "hunter2-secret"),
+        &defaults,
+        &[],
+    );
+    recorder.record(
+        Some(&Origin::new("step")),
+        &Action::Type {
+            target: label("Email"),
+            text: "ada@example.com".into(),
+            input_mode: InputMode::Sequential,
+        },
+        &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
+    );
+    recorder.record(
+        Some(&through_view("click", 13)),
+        &click(backend(13)),
+        &expect(json!({"kind":"url","value":"/account","contains":true})),
+        &[],
+    );
+    recorder.record(
+        Some(&Origin::new("select")),
+        &Action::SelectOption {
+            target: label("Plan"),
+            value: "pro".into(),
+        },
+        &defaults,
+        &[],
+    );
+    recorder.steps()
+}
+
+fn options(name: &str) -> ScriptSaveArgs {
+    ScriptSaveArgs {
+        name: Some(name.into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
+    let mut recorder = Recorder::default();
+    recorder.record(
+        Some(&Origin::new("open")),
+        &navigate("https://shop.test/login"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(None, &click(css("#save")), &saved_status(), &[]);
+    recorder.record(
+        Some(&Origin::new("back")),
+        &Action::Back,
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        None,
+        &Action::NavigateWithHeaders {
+            url: "https://shop.test/".into(),
+            headers: [("authorization".into(), "secret".into())].into(),
+        },
+        &ActionOptions::default(),
+        &[],
+    );
+    let steps = recorder.steps();
+    assert_eq!(steps.len(), 3);
+    assert_eq!(
+        steps[0].kind,
+        ScriptStepKind::Goto {
+            url: "https://shop.test/login".into()
+        }
+    );
+    assert_eq!(steps[0].command, "open");
+    let (action, options) = perform(&steps[1]);
+    assert_eq!(steps[1].command, "click");
+    assert_eq!(action["kind"], "click");
+    assert_eq!(
+        action["target"]["query"],
+        json!({"kind": "css", "selector": "#save"})
+    );
+    assert_eq!(options["expect"]["value"], "Saved");
+    assert!(options.get("timeout_ms").is_none());
+    assert_eq!(perform(&steps[2]).0["kind"], "back");
+    assert!(steps.iter().all(|step| step.unstable.is_none()));
+    assert_eq!(recorder.clear(), 3);
+    assert!(recorder.steps().is_empty());
+}
+
+#[test]
+fn view_targets_become_role_and_name_locators() {
+    let controls = login_controls();
+    let sign_in = replayable(&controls, 13, "@ns:13");
+    assert_eq!(
+        serde_json::to_value(&sign_in.locator).unwrap(),
+        json!({"query": {"kind": "role", "role": "button", "name": "Sign in", "exact": false}, "frame_id": null, "index": 0})
+    );
+    assert!(sign_in.unstable.is_none());
+    let sso = replayable(&controls, 14, "@ns:14");
+    assert_eq!(sso.locator.index, None);
+    let email = replayable(&controls, 11, "@ns:11");
+    assert_eq!(
+        serde_json::to_value(&email.locator.query).unwrap(),
+        json!({"kind": "role", "role": "textbox", "name": "Email", "exact": false})
+    );
+
+    let mut recorder = Recorder::default();
+    recorder.record(
+        Some(&through_view("step", 12)),
+        &click(backend(12)),
+        &saved_status(),
+        &[],
+    );
+    let step = &recorder.steps()[0];
+    assert_eq!(perform(step).0["target"]["query"]["name"], "Password");
+    assert_eq!(step.command, "step");
+    assert!(step.unstable.is_none());
+}
+
+#[test]
+fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
+    let controls = login_controls();
+    let nameless = replayable(&controls, 15, "@ns:15");
+    assert!(nameless
+        .unstable
+        .as_deref()
+        .unwrap()
+        .contains("no accessible name"));
+    let unknown = replayable(&controls, 99, "@ns:99");
+    assert!(unknown.unstable.as_deref().unwrap().contains("@ns:99"));
+
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &navigate("https://shop.test/login"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        Some(&Origin::new("click").with_target(Some(nameless))),
+        &click(backend(15)),
+        &saved_status(),
+        &[],
+    );
+    recorder.record(
+        Some(&Origin::new("perform")),
+        &click(backend(40)),
+        &saved_status(),
+        &[],
+    );
+    let mut framed = css("#pay");
+    framed.frame_id = Some("F1".into());
+    recorder.record(None, &click(framed), &saved_status(), &[]);
+    let steps = recorder.steps();
+    assert!(steps[2]
+        .unstable
+        .as_deref()
+        .unwrap()
+        .contains("backend node 40"));
+    assert!(steps[3].unstable.as_deref().unwrap().contains("frame F1"));
+
+    let refused = save(&steps, &options("flow"), remedies()).unwrap_err();
+    for step in ["step 2:", "step 3:", "step 4:", "--allow-unstable"] {
+        assert!(refused.contains(step), "{refused}");
+    }
+    let saved = save(
+        &steps,
+        &ScriptSaveArgs {
+            allow_unstable: true,
+            ..options("flow")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert_eq!(saved.warnings.len(), 3);
+    let mcp = save(
+        &steps,
+        &options("flow"),
+        Remedies::for_surface(Surface::Mcp, None),
+    )
+    .unwrap_err();
+    assert!(mcp.contains("`allow_unstable`"), "{mcp}");
+}
+
+#[test]
+fn typed_values_become_params_and_passwords_are_never_written() {
+    let steps = login_trace();
+    let saved = save(&steps, &options("login"), remedies()).unwrap();
+    assert!(!saved.yaml.contains("hunter2"), "{}", saved.yaml);
+    assert!(!saved.yaml.contains("ada@example.com"), "{}", saved.yaml);
+    assert_eq!(saved.params, vec!["email", "password"]);
+    assert_eq!(saved.steps, 6);
+    assert_eq!(saved.url, "https://shop.test/login");
+    assert!(saved.yaml.contains("${email}"));
+    assert!(saved.yaml.contains("${password}"));
+    assert!(saved.yaml.contains("value: pro"), "{}", saved.yaml);
+    assert!(saved.yaml.contains("role: textbox"), "{}", saved.yaml);
+
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &navigate("https://shop.test/"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        None,
+        &fill(css("#q"), "secret words"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        None,
+        &click(css("#go")),
+        &expect(json!({"kind":"text","target":{"query":{"kind":"css","selector":"#echo"}},"value":"secret words"})), &[],
+    );
+    let later = save(&recorder.steps(), &options("echo"), remedies()).unwrap();
+    assert!(!later.yaml.contains("secret words"), "{}", later.yaml);
+    assert_eq!(later.yaml.matches("${q}").count(), 2, "{}", later.yaml);
+
+    let inline = save(
+        &steps,
+        &ScriptSaveArgs {
+            inline_values: true,
+            ..options("login")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert!(inline.params.is_empty());
+    assert!(inline.yaml.contains("hunter2-secret"));
+    let unnamed = save(&steps, &ScriptSaveArgs::default(), remedies()).unwrap();
+    assert_eq!(unnamed.name, DEFAULT_NAME);
+}
+
+#[test]
+fn the_trace_redacts_typed_text() {
+    let mut recorder = Recorder::default();
+    for step in login_trace() {
+        let ScriptStepKind::Perform {
+            action, options, ..
+        } = step.kind
+        else {
+            continue;
+        };
+        if action["kind"] == "fill" {
+            let action: Action = serde_json::from_value(action).unwrap();
+            let options: ActionOptions = serde_json::from_value(options).unwrap();
+            recorder.record(Some(&Origin::new("fill")), &action, &options, &[]);
+        }
+    }
+    let trace = serde_json::to_value(recorder.trace()).unwrap();
+    assert_eq!(trace["steps"][0]["index"], 1);
+    assert_eq!(trace["steps"][1]["action"]["value"], "<14 characters>");
+    assert!(!trace.to_string().contains("hunter2"));
+}
+
+#[test]
+fn saving_from_a_later_step_starts_at_that_page() {
+    let steps = login_trace();
+    let saved = save(
+        &steps,
+        &ScriptSaveArgs {
+            from_step: 5,
+            ..options("tail")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert_eq!(saved.url, "https://shop.test/login");
+    assert_eq!(saved.steps, 3);
+    assert!(saved.params.is_empty());
+    assert!(save(
+        &steps,
+        &ScriptSaveArgs {
+            from_step: 9,
+            ..options("x")
+        },
+        remedies(),
+    )
+    .is_err());
+    assert!(save(&[], &options("x"), remedies())
+        .unwrap_err()
+        .contains("Nothing is recorded"));
+}
+
+fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
+#[test]
+fn every_saved_script_plans_for_replay() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let missing = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap_err();
+    assert!(missing.contains("email, password"), "{missing}");
+    assert!(missing.contains("--param NAME=VALUE"), "{missing}");
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "grace@example.com"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    assert_eq!(planned.steps.len(), 6);
+    assert!(
+        matches!(&planned.steps[0], Planned::Goto(open) if open.url == "https://shop.test/login")
+    );
+    let Planned::Perform(fill, None) = &planned.steps[2] else {
+        panic!("not a perform step");
+    };
+    assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
+    assert!(plan(&saved.yaml, &values(&[("nope", "1")]), remedies())
+        .unwrap_err()
+        .contains("`nope`"));
+}
+
+#[test]
+fn replay_refuses_runner_only_steps_before_any_input() {
+    for (yaml, expected) in [
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - wait: { ms: 5 }\n",
+            "eoka-runner",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - reload\n",
+            "eoka-runner",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nsuccess: { any: [ { url_contains: x } ] }\n",
+            "eoka-runner",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: nope } }\n",
+            "actions[0].perform",
+        ),
+    ] {
+        let error = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        assert!(error.contains(expected), "{yaml}: {error}");
+    }
+}
+
+fn verified() -> Response {
+    Response::ok(
+        json!({"id": "11111111-1111-4111-8111-111111111111", "status": "verified_complete"}),
+    )
+}
+
+fn failed(status: &str) -> Response {
+    let mut response =
+        Response::err_detail(ErrorDetail::new("target_unavailable", "no element matched"));
+    response.data = Some(json!({"id": "11111111-1111-4111-8111-111111111111", "status": status}));
+    response
+}
+
+fn observation() -> Value {
+    json!({
+        "observation_id": "obs",
+        "tab_id": "tab",
+        "page": {"tab_id": "tab", "url": "https://shop.test/login", "title": "Login", "ready_state": "complete",
+                 "headings": [], "messages": [], "text_excerpt": "", "truncated": false},
+        "tabs": [],
+        "controls": [{"target": "@ns:11", "role": "textbox", "name": "Email", "disabled": false, "checked": null,
+                      "expanded": null, "focused": false, "editable": true, "readonly": false, "required": false,
+                      "invalid": false, "validation_message": null}],
+        "truncated": false,
+        "next_cursor": null,
+        "total_controls": 1,
+        "warnings": []
+    })
+}
+
+struct Fake<F> {
+    answer: F,
+    sent: Arc<Mutex<Vec<Request>>>,
+}
+
+impl<F: FnMut(&Request, usize) -> Response + Send> Driver for Fake<F> {
+    fn send(&mut self, request: Request) -> Sent<'_> {
+        let count = {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push(request.clone());
+            sent.len()
+        };
+        let response = (self.answer)(&request, count);
+        Box::pin(async move { response })
+    }
+}
+
+#[tokio::test]
+async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "a@b.c"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |request: &Request, count| match (request, count) {
+            (Request::AgentObserve(_), _) => Response::ok(observation()),
+            (_, 1..=4) => verified(),
+            _ => failed("not_dispatched"),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    let response = Response::script_result(result, detail);
+    assert!(!response.ok);
+    assert_eq!(response.exit_code(), 1);
+    let detail = response.error_detail.clone().unwrap();
+    assert_eq!(detail.code, "script_step_failed");
+    let data = response.data.unwrap();
+    assert_eq!(data["status"], "not_dispatched");
+    assert_eq!(data["completed"], 4);
+    assert_eq!(data["total"], 6);
+    assert_eq!(data["failed_step"]["index"], 5);
+    assert_eq!(data["failed_step"]["action"], "click");
+    assert_eq!(
+        data["failed_step"]["locator"],
+        "role:button:Sign in [match 1]"
+    );
+    assert_eq!(data["failed_step"]["status"], "not_dispatched");
+    assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
+    assert_eq!(
+        data["remaining"],
+        json!([{"index": 6, "action": "select_option", "locator": "label:Plan"}])
+    );
+    assert_eq!(data["observation"]["controls"][0]["name"], "Email");
+    let next = data["next"].as_str().unwrap();
+    assert!(next.contains("Steps 1-4 replayed"), "{next}");
+    assert!(
+        next.contains("`eoka --session work script save FILE`"),
+        "{next}"
+    );
+    assert_eq!(detail.hint.as_deref(), Some(next));
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 6);
+    let ids: std::collections::BTreeSet<String> = sent
+        .iter()
+        .filter_map(|request| match request {
+            Request::ActionPerform(perform) => Some(perform.operation_id.clone()),
+            Request::Open(open) => open.operation.operation_id.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids.len(), 5);
+    assert!(matches!(sent[5], Request::AgentObserve(_)));
+
+    let mut unknown = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, _| match request {
+            Request::AgentObserve(_) => Response::err("tab closed"),
+            _ => failed("outcome_unknown"),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut unknown, 60_000, remedies()).await;
+    let response = Response::script_result(result, detail);
+    assert_eq!(response.exit_code(), 4);
+    let data = response.data.unwrap();
+    assert_eq!(data["completed"], 0);
+    assert_eq!(data["observation_error"], "tab closed");
+
+    let mut done = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |_: &Request, _| verified(),
+    };
+    let (result, detail) = replay(&planned, &mut done, 60_000, remedies()).await;
+    assert!(detail.is_none());
+    assert_eq!(result.status, OperationStatus::VerifiedComplete);
+    assert_eq!(result.completed, 6);
+    let response = Response::script_result(result, None);
+    assert!(response.ok);
+    assert_eq!(response.exit_code(), 0);
+}
+
+#[tokio::test]
+async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
+    struct Slow;
+    impl Driver for Slow {
+        fn send(&mut self, request: Request) -> Sent<'_> {
+            Box::pin(async move {
+                match request {
+                    Request::AgentObserve(_) => Response::ok(observation()),
+                    _ => {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        verified()
+                    }
+                }
+            })
+        }
+    }
+    let planned = plan(
+        "name: t\ntarget: { url: https://a.test }\n",
+        &BTreeMap::new(),
+        remedies(),
+    )
+    .unwrap();
+    let (result, detail) = replay(&planned, &mut Slow, 20, remedies()).await;
+    assert_eq!(result.status, OperationStatus::OutcomeUnknown);
+    assert_eq!(
+        result.failed_step.unwrap().error.unwrap().code,
+        "script_timeout"
+    );
+    assert!(detail.is_some());
+}
+
+#[test]
+fn a_relative_navigation_is_saved_as_the_url_it_reached() {
+    let mut recorder = Recorder::default();
+    recorder.record(None, &navigate("/login"), &ActionOptions::default(), &[]);
+    recorder.landed("https://shop.test/login".into());
+    recorder.record(None, &fill(css("#q"), "x"), &ActionOptions::default(), &[]);
+    recorder.landed("https://shop.test/login".into());
+    let steps = recorder.steps();
+    assert_eq!(
+        steps[0].kind,
+        ScriptStepKind::Goto {
+            url: "https://shop.test/login".into()
+        }
+    );
+    assert_eq!(
+        steps[1].page_url.as_deref(),
+        Some("https://shop.test/login")
+    );
+}
+
+#[test]
+fn the_trace_is_bounded() {
+    let mut recorder = Recorder::default();
+    for _ in 0..SCRIPT_MAX_STEPS + 3 {
+        recorder.record(
+            None,
+            &navigate("https://a.test/"),
+            &ActionOptions::default(),
+            &[],
+        );
+    }
+    let trace = recorder.trace();
+    assert_eq!(trace.steps.len(), SCRIPT_MAX_STEPS);
+    assert_eq!(trace.dropped, 3);
+}
+
+#[test]
+fn the_operation_manager_answers_script_queries_without_a_browser() {
+    let recorder = Mutex::new(Recorder::default());
+    recorder.lock().unwrap().record(
+        None,
+        &navigate("https://a.test/"),
+        &ActionOptions::default(),
+        &[],
+    );
+    let shown = answer(&recorder, "script_show", &Value::Null).unwrap();
+    assert_eq!(shown.data.unwrap()["steps"][0]["url"], "https://a.test/");
+    let saved = answer(&recorder, "script_save", &json!({"name": "a"})).unwrap();
+    assert!(saved.ok, "{saved:?}");
+    assert!(saved.data.unwrap()["yaml"]
+        .as_str()
+        .unwrap()
+        .contains("url: https://a.test/"));
+    let refused = answer(&recorder, "script_save", &json!({"from_step": 4})).unwrap();
+    assert_eq!(refused.error_detail.unwrap().code, "script_not_saved");
+    let cleared = answer(&recorder, "script_clear", &Value::Null).unwrap();
+    assert_eq!(cleared.data.unwrap()["cleared"], 1);
+    assert!(answer(&recorder, "operation_get", &Value::Null).is_none());
+}
+
+fn frame(id: &str, url: &str, name: Option<&str>) -> eoka_protocol::FrameSummary {
+    eoka_protocol::FrameSummary {
+        id: id.into(),
+        url: url.into(),
+        name: name.map(str::to_owned),
+    }
+}
+
+fn checkout_frames(ids: [&str; 4]) -> Vec<eoka_protocol::FrameSummary> {
+    vec![
+        frame(ids[0], "https://shop.test/checkout", None),
+        frame(ids[1], "https://pay.test:8443/card?session=1#x", None),
+        frame(ids[2], "https://pay.test:8443/card?session=2", None),
+        frame(ids[3], "about:srcdoc", None),
+    ]
+}
+
+fn in_frame(mut locator: LocatorSpec, frame_id: &str) -> LocatorSpec {
+    locator.frame_id = Some(frame_id.into());
+    locator
+}
+
+fn framed_trace() -> Vec<ScriptStep> {
+    let frames = checkout_frames(["T", "F1", "F2", "F3"]);
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &navigate("https://shop.test/checkout"),
+        &ActionOptions::default(),
+        &[],
+    );
+    let mut options = expect(json!({"kind": "all", "conditions": [
+        {"kind": "value", "target": {"query": {"kind": "label", "text": "Card", "exact": false}, "frame_id": "F2"}, "value": "4242"},
+        {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#total"}}}
+    ]}));
+    options.timeout_ms = 150;
+    recorder.record(
+        Some(
+            &Origin::new("step").with_target(Some(Replayable::live(in_frame(label("Card"), "F2")))),
+        ),
+        &fill(in_frame(backend(7), "F2"), "4242"),
+        &options,
+        &frames,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#pay"), "T")),
+        &ActionOptions::default(),
+        &frames,
+    );
+    recorder.steps()
+}
+
+#[test]
+fn a_step_inside_an_iframe_records_the_frame_address_instead_of_its_id() {
+    let steps = framed_trace();
+    let ScriptStepKind::Perform {
+        action,
+        options,
+        frame,
+    } = &steps[1].kind
+    else {
+        panic!("not a perform step");
+    };
+    assert!(steps[1].unstable.is_none(), "{:?}", steps[1].unstable);
+    assert_eq!(
+        frame,
+        &Some(eoka_protocol::ScriptFrame {
+            url: Some("https://pay.test:8443/card".into()),
+            name: None,
+            index: Some(1),
+        })
+    );
+    assert_eq!(action["target"]["frame_id"], "@frame");
+    assert_eq!(action["target"]["query"]["kind"], "label");
+    let expectations = &options["expect"]["conditions"];
+    assert_eq!(expectations[0]["target"]["frame_id"], "@frame");
+    assert!(expectations[1]["target"]["frame_id"].is_null());
+    let (top, _) = perform(&steps[2]);
+    assert!(top["target"]["frame_id"].is_null());
+    assert!(steps[2].unstable.is_none());
+    assert!(!serde_json::to_string(&steps).unwrap().contains("F2"));
+}
+
+#[test]
+fn frames_without_an_address_stay_unstable() {
+    let frames = checkout_frames(["T", "F1", "F2", "F3"]);
+    let mut blank = frames.clone();
+    blank[3] = frame("F3", "about:blank", None);
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F3")),
+        &ActionOptions::default(),
+        &blank,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F1")),
+        &expect(json!({"kind": "visible", "target": {"query": {"kind": "css", "selector": "#b"}, "frame_id": "F3"}})),
+        &frames,
+    );
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "GONE")),
+        &ActionOptions::default(),
+        &frames,
+    );
+    let steps = recorder.steps();
+    let reasons: Vec<&str> = steps
+        .iter()
+        .map(|step| step.unstable.as_deref().unwrap())
+        .collect();
+    assert!(
+        reasons[0].contains("neither a stable URL nor a name"),
+        "{}",
+        reasons[0]
+    );
+    assert!(reasons[1].contains("2 different iframes"), "{}", reasons[1]);
+    assert!(reasons[2].contains("frame GONE"), "{}", reasons[2]);
+    let mut named = blank;
+    named[3].name = Some("widget".into());
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &click(in_frame(css("#a"), "F3")),
+        &ActionOptions::default(),
+        &named,
+    );
+    let ScriptStepKind::Perform { frame, .. } = &recorder.steps()[0].kind else {
+        panic!("not a perform step");
+    };
+    assert_eq!(
+        frame.as_ref().unwrap(),
+        &eoka_protocol::ScriptFrame {
+            url: None,
+            name: Some("widget".into()),
+            index: None,
+        }
+    );
+}
+
+#[test]
+fn a_framed_step_saves_its_address_and_plans_with_it() {
+    let saved = save(&framed_trace(), &options("pay"), remedies()).unwrap();
+    assert!(
+        saved
+            .yaml
+            .contains("- perform:\n    frame:\n      url: https://pay.test:8443/card\n      index: 1\n    action:"),
+        "{}",
+        saved.yaml
+    );
+    assert!(saved.yaml.contains("frame_id: '@frame'"), "{}", saved.yaml);
+    assert!(!saved.yaml.contains("F2"), "{}", saved.yaml);
+    let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
+    let Planned::Perform(_, Some(frame)) = &planned.steps[1] else {
+        panic!("the frame address was not planned");
+    };
+    assert_eq!(frame.index, Some(1));
+    assert_eq!(
+        planned.steps[1].summary(2).frame.as_deref(),
+        Some("iframe (url https://pay.test:8443/card, match 2)")
+    );
+    for (yaml, expected) in [
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { url: https://b.test/ }, action: { kind: click, target: { query: { kind: css, selector: a } } } }\n",
+            "no locator names frame_id",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "no frame address",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { selector: iframe }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "unknown field `selector`",
+        ),
+        (
+            "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { index: 1 }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
+            "url or a name",
+        ),
+    ] {
+        let error = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
+        assert!(error.contains(expected), "{yaml}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn replay_finds_the_frame_again_and_sends_its_current_id() {
+    let saved = save(&framed_trace(), &options("pay"), remedies()).unwrap();
+    let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |request: &Request, count| match request {
+            Request::Frames if count < 3 => {
+                Response::ok(json!([frame("N0", "https://shop.test/checkout", None)]))
+            }
+            Request::Frames => Response::ok(
+                serde_json::to_value(checkout_frames(["N0", "N1", "N2", "N3"])).unwrap(),
+            ),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none(), "{detail:?}");
+    assert_eq!(result.completed, 3);
+    let sent = sent.lock().unwrap().clone();
+    let performed: Vec<Value> = sent
+        .iter()
+        .filter_map(|request| match request {
+            Request::ActionPerform(perform) => Some(serde_json::to_value(perform).unwrap()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(performed[0]["action"]["target"]["frame_id"], "N2");
+    assert_eq!(performed[0]["action"]["value"], "5555");
+    assert_eq!(
+        performed[0]["options"]["expect"]["conditions"][0]["target"]["frame_id"],
+        "N2"
+    );
+    assert!(performed[0]["options"]["expect"]["conditions"][1]["target"]["frame_id"].is_null());
+    assert!(performed[1]["action"]["target"]["frame_id"].is_null());
+    assert_eq!(
+        sent.iter()
+            .filter(|request| matches!(request, Request::Frames))
+            .count(),
+        2
+    );
+
+    let mut missing = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, _| match request {
+            Request::Frames => Response::ok(json!([
+                frame("N0", "https://shop.test/checkout", None),
+                frame("N1", "https://ads.test/banner", None)
+            ])),
+            Request::AgentObserve(_) => Response::ok(observation()),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut missing, 60_000, remedies()).await;
+    let response = Response::script_result(result, detail);
+    let data = response.data.unwrap();
+    assert_eq!(data["completed"], 1);
+    assert_eq!(data["status"], "not_dispatched");
+    let failed = &data["failed_step"];
+    assert_eq!(failed["index"], 2);
+    assert_eq!(failed["error"]["code"], "frame_not_found");
+    assert_eq!(
+        failed["frame"],
+        "iframe (url https://pay.test:8443/card, match 2)"
+    );
+    let message = failed["error"]["message"].as_str().unwrap();
+    assert!(message.contains("https://ads.test/banner"), "{message}");
+    assert!(failed["operation_id"].is_null());
+    assert!(response
+        .error_detail
+        .unwrap()
+        .message
+        .contains("No iframe (url https://pay.test:8443/card"));
+}
+
+#[tokio::test]
+async fn replay_follows_a_step_into_the_tab_it_opened() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "a@b.c"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |_: &Request, count| match count {
+            2 => Response::ok(json!({
+                "id": "11111111-1111-4111-8111-111111111111",
+                "status": "verified_complete",
+                "target_id": "first",
+                "receipt": {"destination_target_id": "second"}
+            })),
+            _ => verified(),
+        },
+    };
+    let (_, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none());
+    let sent = sent.lock().unwrap().clone();
+    assert!(
+        matches!(&sent[2], Request::TabSwitch(args) if args.tab_id == "second"),
+        "{:?}",
+        sent[2]
+    );
+    assert_eq!(
+        sent.iter()
+            .filter(|request| matches!(request, Request::TabSwitch(_)))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_step_that_opened_a_dialog_is_not_resent() {
+    let saved = save(&login_trace(), &options("login"), remedies()).unwrap();
+    let planned = plan(
+        &saved.yaml,
+        &values(&[("email", "a@b.c"), ("password", "pw")]),
+        remedies(),
+    )
+    .unwrap();
+    let mut driver = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, count| match (request, count) {
+            (Request::AgentObserve(_), _) => Response::ok(observation()),
+            (_, 1..=4) => verified(),
+            _ => {
+                let mut response = Response::err_detail(ErrorDetail::new(
+                    "dialog_open",
+                    "a confirm dialog is open",
+                ));
+                response.data = Some(
+                    json!({"id": "11111111-1111-4111-8111-111111111111", "status": "outcome_unknown"}),
+                );
+                response
+            }
+        },
+    };
+    let (result, _) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    let next = result.next.unwrap();
+    assert!(
+        next.contains("Step 5 was sent and a dialog is open"),
+        "{next}"
+    );
+    assert!(next.contains("do not repeat step 5"), "{next}");
+    assert!(next.contains("continue from step 6"), "{next}");
+}

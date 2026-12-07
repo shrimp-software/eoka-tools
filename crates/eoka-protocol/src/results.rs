@@ -112,7 +112,7 @@ pub enum ScrollResult {
 #[serde(untagged)]
 pub enum ObserveResult {
     Text(String),
-    Structured(StructuredObservation),
+    Structured(Box<StructuredObservation>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

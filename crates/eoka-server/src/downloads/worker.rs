@@ -159,12 +159,7 @@ impl Transfer {
                 "Could not restore browser download settings; restart the browser before another download",
             )))
             .and(auxiliary_cleanup);
-        let published = *self
-            .job
-            .publication
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            == Publication::Published;
+        let published = *crate::sync::lock(&self.job.publication) == Publication::Published;
         drop(self.permit);
         let final_record = self
             .job

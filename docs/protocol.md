@@ -45,11 +45,18 @@ consume those contracts.
   `dialog.dismiss` always, and `browser.close_tab` while the page has an open
   dialog or a pending navigation. Later requests for the page still wait for them.
 - Catalog operations that act on one page alone run on that page: the reads
-  and waits, held input, `click_shadow`, `captcha.turnstile`, `eval`, `exec`,
-  `fetch`, `screenshot` without `annotate`, and `emulate` with `desktop` or
-  `reset`. The other catalog operations share one engine and run one at a time
-  across pages, so a slow one delays only those operations on other pages.
-  `agent.observe` and `agent.step` likewise share one agent session.
+  and waits, `snapshot`, `observe`, `find`, `scroll`, `screenshot`, `emulate`,
+  held input, `click_shadow`, `captcha.turnstile`, `captcha.detect`, `eval`,
+  `exec`, `frame_eval`, `fetch`, cookies, storage, `save_state`, `headers`,
+  `console`, `errors`, `spa.*` and `wasm.*`. Catalog actions (`click`,
+  `double_click`, `fill`, `select`, `hover`, `key`, `back`, `forward`,
+  `reload`), `open`, `network.wait` and the download queries use the shared
+  engine only to start; their waits run on the page. The remaining catalog
+  operations change browser-session state (interception, `js.*`, the network
+  recorder, `download.start`, `load_state`, `clone_from`, `fake_camera`,
+  `captcha.inject`, `captcha.datadome`, catalog recordings) and run one at a
+  time across pages. `agent.observe` and `agent.step` run per page; their
+  observation targets are kept per page.
 - `operations.wait` and `operations.list` run outside the page queues, and so do
   `operations.get` and `operations.cancel` for an admitted ID; an unknown ID
   waits only for an earlier queued request carrying it. They still count toward
@@ -106,6 +113,14 @@ holds structured evidence such as an operation ID, an action receipt or the
 canonical `ErrorDetail` in `data.detail`, which every failed catalog operation
 carries with a `hint` naming the next step. Branch on codes and fields, not
 text. An absent receipt is not proof that nothing was dispatched.
+
+Every error reply, catalog or hand-written method, carries `data.detail`. Its
+`code` is the precise snake_case code (an eoka core code such as
+`precondition_failed` or `target_stale`, or a server code such as `no_dialog`,
+`invalid_page` or `download_not_found`); the top-level `code` is the coarser
+wire class. `eoka_protocol::codes::DetailCode` lists every detail code with its
+wire class, default `hint`, `retryable` advice and CLI exit code; a reply keeps
+a more specific hint when the server has one.
 
 Invalid envelopes or parameters, unknown methods, incompatible protocols,
 message-size violations, overload and shutdown are explicit protocol errors.
@@ -200,7 +215,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `server.hello` | `protocol` | `HelloResult` |
 | `server.shutdown` | none | `Empty` |
 
-Catalog operations (83), each taking its catalog input plus `pageId`: `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.show`, `network.wait`, `observe`, `open`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
+Catalog operations (87), each taking its catalog input plus `pageId`: `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.show`, `network.wait`, `observe`, `open`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
 <!-- /generated:methods -->
 
 The sections below describe behavior the schemas can't express.
@@ -244,7 +259,9 @@ network recorder and its log, the download slot, and the JavaScript policy
 (`js.*`). The policy applies to navigations made by catalog `open` and
 `reload`, not to `back`, `forward` or a link that leaves the host, because
 their destination is not known before the navigation starts. Interception rules
-are re-applied to whichever page a catalog call addresses. Catalog actions reach
+and network recording follow the page addressed by the latest catalog action,
+`open` or session-state operation; page-local operations do not move them, and
+an action on another page moves them even while an earlier action still waits. Catalog actions reach
 a page behind another tab the same way `actions.perform` does (see
 [Durable actions](#durable-actions-and-operation-queries)).
 

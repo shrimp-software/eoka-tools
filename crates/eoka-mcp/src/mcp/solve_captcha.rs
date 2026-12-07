@@ -1,11 +1,11 @@
 use rmcp::handler::server::common::schema_for_type;
 use rmcp::handler::server::router::tool::{ToolRoute, ToolRouter};
 use rmcp::handler::server::tool::ToolCallContext;
-use rmcp::model::{CallToolResult, ContentBlock, ErrorData, Tool};
+use rmcp::model::{CallToolResult, ErrorData, Tool};
 use serde::Deserialize;
 
 use super::error::internal;
-use super::helpers::text_ok;
+use super::reply::{text_ok, unparsed};
 use super::EokaServer;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -59,10 +59,7 @@ pub(super) fn register(router: &mut ToolRouter<EokaServer>) {
             Box::pin(async move {
                 match serde_json::from_value(arguments) {
                     Ok(request) => solve(request).await.map(Into::into),
-                    Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-                        "failed to deserialize parameters: {error}"
-                    ))])
-                    .into()),
+                    Err(error) => Ok(unparsed(error).into()),
                 }
             })
         },

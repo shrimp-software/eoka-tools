@@ -1,0 +1,258 @@
+use std::collections::VecDeque;
+
+use eoka::{Action, ActionOptions};
+use eoka_protocol::{
+    rebind_script_frame, script_frame_ids, FrameSummary, ScriptFrame, ScriptStep, ScriptStepKind,
+    ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
+};
+use serde_json::{json, Value};
+
+use super::locator::Replayable;
+
+#[derive(Debug, Clone)]
+pub struct Origin {
+    pub command: String,
+    pub target: Option<Replayable>,
+}
+
+impl Origin {
+    pub fn new(command: impl Into<String>) -> Self {
+        Self {
+            command: command.into(),
+            target: None,
+        }
+    }
+
+    pub fn with_target(mut self, target: Option<Replayable>) -> Self {
+        self.target = target;
+        self
+    }
+}
+
+#[derive(Default)]
+pub struct Recorder {
+    steps: VecDeque<ScriptStep>,
+    dropped: usize,
+    url: Option<String>,
+}
+
+pub fn is_absolute(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+fn options_value(options: &ActionOptions) -> Value {
+    let mut value = serde_json::to_value(options).unwrap_or_default();
+    let defaults = serde_json::to_value(ActionOptions::default()).unwrap_or_default();
+    if let Value::Object(map) = &mut value {
+        map.retain(|key, field| !field.is_null() && defaults.get(key) != Some(field));
+    }
+    value
+}
+
+pub fn typed_key(action: &Value) -> Option<&'static str> {
+    match action["kind"].as_str()? {
+        "fill" => Some("value"),
+        "type" | "insert_text" => Some("text"),
+        _ => None,
+    }
+}
+
+pub fn redacted(step: &ScriptStep) -> ScriptStep {
+    let mut step = step.clone();
+    if let ScriptStepKind::Perform { action, .. } = &mut step.kind {
+        if let Some(key) = typed_key(action) {
+            if let Some(text) = action[key].as_str() {
+                action[key] = json!(format!("<{} characters>", text.chars().count()));
+            }
+        }
+    }
+    step
+}
+
+fn flag_unstable(value: &Value, reasons: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            match map
+                .get("query")
+                .and_then(|query| query.get("kind"))
+                .and_then(Value::as_str)
+            {
+                Some("backend_node") => reasons.push(format!(
+                    "backend node {} has no replayable locator; act on it through a view target or a role:, label:, placeholder: or css: locator",
+                    map["query"]["id"]
+                )),
+                Some("node") => reasons.push("a DOM node id cannot be replayed".into()),
+                Some(_) => {}
+                None => map
+                    .values()
+                    .for_each(|child| flag_unstable(child, reasons)),
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| flag_unstable(item, reasons)),
+        _ => {}
+    }
+}
+
+pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>) -> bool {
+    let mut ids = Vec::new();
+    script_frame_ids(&serde_json::to_value(action).unwrap_or_default(), &mut ids);
+    script_frame_ids(&options_value(options), &mut ids);
+    if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
+        ids.extend(target.locator.frame_id.clone());
+    }
+    !ids.is_empty()
+}
+
+fn address(
+    action: &mut Value,
+    options: &mut Value,
+    frames: &[FrameSummary],
+    reasons: &mut Vec<String>,
+) -> Option<ScriptFrame> {
+    let mut ids = Vec::new();
+    script_frame_ids(action, &mut ids);
+    script_frame_ids(options, &mut ids);
+    if let Some(top) = frames.first() {
+        if ids.contains(&top.id) {
+            rebind_script_frame(action, &top.id, None);
+            rebind_script_frame(options, &top.id, None);
+            ids.retain(|id| *id != top.id);
+        }
+    }
+    let id = match ids.as_slice() {
+        [] => return None,
+        [id] => id,
+        many => {
+            reasons.push(format!(
+                "the step acts in {} different iframes, and a saved step addresses one",
+                many.len()
+            ));
+            return None;
+        }
+    };
+    let Some(frame) = ScriptFrame::of(id, frames) else {
+        reasons.push(match frames.iter().find(|frame| frame.id == *id) {
+            Some(frame) => format!(
+                "its iframe ({}) has neither a stable URL nor a name to find it by",
+                frame.url.chars().take(100).collect::<String>()
+            ),
+            None => format!("frame {id} was not on the page when the step ran"),
+        });
+        return None;
+    };
+    rebind_script_frame(action, id, Some(SCRIPT_FRAME_MARKER));
+    rebind_script_frame(options, id, Some(SCRIPT_FRAME_MARKER));
+    Some(frame)
+}
+
+pub fn recordable(action: &Action) -> bool {
+    !matches!(action, Action::NavigateWithHeaders { .. })
+}
+
+impl Recorder {
+    pub fn trace(&self) -> ScriptTrace {
+        ScriptTrace {
+            steps: self
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(index, step)| ScriptTraceStep {
+                    index: index + 1,
+                    step: redacted(step),
+                })
+                .collect(),
+            dropped: self.dropped,
+        }
+    }
+
+    pub fn steps(&self) -> Vec<ScriptStep> {
+        self.steps.iter().cloned().collect()
+    }
+
+    pub fn clear(&mut self) -> usize {
+        let cleared = self.steps.len();
+        self.steps.clear();
+        self.dropped = 0;
+        cleared
+    }
+
+    pub fn record(
+        &mut self,
+        origin: Option<&Origin>,
+        action: &Action,
+        options: &ActionOptions,
+        frames: &[FrameSummary],
+    ) {
+        if !recordable(action) {
+            return;
+        }
+        let command =
+            origin.map_or_else(|| action.kind().to_owned(), |origin| origin.command.clone());
+        let kind = match action {
+            Action::Navigate {
+                url,
+                referrer: None,
+            } if options.expect.is_none() => ScriptStepKind::Goto { url: url.clone() },
+            _ => {
+                let mut reasons = Vec::new();
+                let mut action = serde_json::to_value(action).unwrap_or_default();
+                if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
+                    action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
+                    reasons.extend(target.unstable.clone());
+                }
+                let mut options = options_value(options);
+                let frame = address(&mut action, &mut options, frames, &mut reasons);
+                flag_unstable(&action, &mut reasons);
+                flag_unstable(&options, &mut reasons);
+                return self.push(ScriptStep {
+                    command,
+                    page_url: self.url.clone(),
+                    kind: ScriptStepKind::Perform {
+                        action,
+                        options,
+                        frame,
+                    },
+                    unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
+                });
+            }
+        };
+        self.push(ScriptStep {
+            command,
+            page_url: self.url.clone(),
+            kind,
+            unstable: None,
+        });
+    }
+
+    fn push(&mut self, step: ScriptStep) {
+        if self.steps.len() >= SCRIPT_MAX_STEPS {
+            self.steps.pop_front();
+            self.dropped += 1;
+        }
+        self.steps.push_back(step);
+    }
+
+    pub fn landed(&mut self, url: String) {
+        if let Some(ScriptStep {
+            kind: ScriptStepKind::Goto { url: requested },
+            ..
+        }) = self.steps.back_mut()
+        {
+            if !is_absolute(requested) {
+                *requested = url.clone();
+            }
+        }
+        self.url = Some(url);
+    }
+
+    pub fn visited(&mut self, url: String) {
+        self.url = Some(url);
+    }
+}

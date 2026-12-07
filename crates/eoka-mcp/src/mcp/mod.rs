@@ -2,7 +2,6 @@ mod blocked;
 #[cfg(test)]
 mod decoded;
 mod error;
-mod helpers;
 mod reply;
 mod routes;
 #[cfg(feature = "anti-captcha")]
@@ -12,6 +11,7 @@ mod surface;
 #[cfg(test)]
 mod through_client;
 
+use eoka_server::engine::blockers::{self, Policy};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext},
     model::*,
@@ -23,7 +23,7 @@ use tokio::sync::Mutex;
 
 use eoka_protocol::{OperationId, OperationNeeds, OperationReply, Request as Operation};
 
-use error::{internal, invalid, is_transport_error_msg, AgentError};
+use error::{internal, invalid, is_transport_error_msg};
 
 #[derive(Clone)]
 pub struct EokaServer {
@@ -75,18 +75,14 @@ impl EokaServer {
         let operation = route.operation;
         let given = Value::Object(arguments.unwrap_or_default());
         if let Some(error) = route.unknown_argument(&given) {
-            return Ok(CallToolResult::error(vec![ContentBlock::text(error)]));
+            return Ok(reply::tool_error(error));
         }
         let arguments = route.arguments(&given);
         let request = match eoka_protocol::request_from_cmd(operation.cmd, arguments.clone()) {
             Ok(request) => request,
-            Err(error) => {
-                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-                    "failed to deserialize parameters: {error}"
-                ))]))
-            }
+            Err(error) => return Ok(reply::unparsed(error)),
         };
-        helpers::ensure_action_urls_allowed(&arguments)?;
+        eoka_server::url_policy::ensure_args_allowed(&arguments).map_err(invalid)?;
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
         }
@@ -166,10 +162,10 @@ impl EokaServer {
         let answered = tokio::spawn(async move {
             let mut engine = engine.lock_owned().await;
             if needs != OperationNeeds::Nothing && !engine.is_open() {
-                return Err(AgentError::NoBrowser);
+                return Err(invalid("No browser open. Use navigate first."));
             }
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
-                return Err(AgentError::NoTab);
+                return Err(invalid("No tab open. Use navigate first."));
             }
             let response = Box::pin(engine.handle_as(Some(&spoken), operation)).await;
             Ok((response, engine.current_page()))
@@ -209,7 +205,7 @@ impl EokaServer {
             let _ = Box::pin(engine.handle_as(None, Operation::Close)).await;
         }
         if !engine.is_open() {
-            let proxy = helpers::parse_proxy_env().map_err(internal)?;
+            let proxy = proxy_from_env().map_err(internal)?;
             Box::pin(engine.launch_with(launch_spec(self.headless, proxy)))
                 .await
                 .map_err(internal)?;
@@ -249,7 +245,6 @@ impl ServerHandler for EokaServer {
         self.started(&tool);
         let context = ToolCallContext::new(self, request, context);
         let call = self.tool_router.call(context);
-        use eoka_server::engine::blockers::{self, Policy};
         let result = match &page {
             Some(page)
                 if matches!(
@@ -305,6 +300,28 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
         let _ = Box::pin(engine.handle_as(None, Operation::Close)).await;
         eprintln!("[eoka-mcp] browser closed.");
     }
+}
+
+fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
+    let Ok(path) = std::env::var(eoka_protocol::env::PROXY_FILE) else {
+        return Ok(std::env::var(eoka_protocol::env::PROXY).ok());
+    };
+    let contents = std::fs::read_to_string(path)?;
+    let lines: Vec<&str> = contents
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    if lines.is_empty() {
+        return Err(eoka_server::eoka::Error::launch(
+            "proxy file does not contain a proxy",
+        ));
+    }
+    let index = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as usize % lines.len())
+        .unwrap_or(0);
+    Ok(Some(lines[index].to_owned()))
 }
 
 fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_spec::LaunchSpec {

@@ -88,3 +88,64 @@ async fn retry_settings_cannot_replay_a_workflow() {
     assert_eq!(runner.page().url().await.unwrap(), "about:blank");
     runner.close().await.unwrap();
 }
+
+fn serve(listener: std::net::TcpListener, body: String) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let mut request = [0u8; 4096];
+                let _ = std::io::Read::read(&mut stream, &mut request);
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            });
+        }
+    });
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; a perform step finds its cross-site iframe by address"]
+async fn a_perform_step_acts_inside_the_iframe_its_frame_address_names() {
+    let shop = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let auth = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let login = format!(
+        "http://localhost:{}/login",
+        auth.local_addr().unwrap().port()
+    );
+    let start = format!("http://127.0.0.1:{}/", shop.local_addr().unwrap().port());
+    serve(
+        auth,
+        "<!doctype html><label>Email <input id=email></label><button onclick=\"parent.postMessage(document.getElementById('email').value, '*')\">Sign in</button>".into(),
+    );
+    serve(
+        shop,
+        format!("<!doctype html><p id=result></p><iframe src='{login}?state=1'></iframe><script>addEventListener('message', event => {{ document.getElementById('result').textContent = event.data; }});</script>"),
+    );
+    let email = json!({"query": {"kind": "label", "text": "Email"}, "frame_id": "@frame"});
+    let config = Config::parse(
+        &json!({
+            "name": "Framed login",
+            "browser": {"headless": true},
+            "target": {"url": start},
+            "actions": [
+                {"perform": {"frame": {"url": login}, "action": {"kind": "fill", "target": email, "value": "ada@x.test"}}},
+                {"perform": {"frame": {"url": login}, "action": {"kind": "click", "target": {"query": {"kind": "role", "role": "button", "name": "Sign in"}, "frame_id": "@frame"}},
+                    "options": {"expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "#result"}}, "value": "ada@x.test"}}}}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    let result = runner.run(&config).await.unwrap();
+    assert!(result.success, "{result:?}");
+    assert_eq!(result.actions_executed, 2);
+    runner.close().await.unwrap();
+}

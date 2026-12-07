@@ -43,6 +43,12 @@ capture to or respond from local files. Catalog tools need an open page;
 `navigate` first. Action tools generate an operation ID when none is given and
 return the operation record.
 
+Verified navigations and actions are recorded as the agent works.
+`script_save` returns them as eoka-runner YAML (typed text becomes required
+params unless `inline_values` is set), and `script_run` replays that YAML with
+new `params`, stopping at the first unverified step with the steps left and a
+fresh observation; `script_show` and `script_clear` read and reset the recording.
+
 ## Action defaults
 
 - `operation_id` is optional. One is generated when omitted and returned as `id`. Send your own UUID to retry safely after a lost response.

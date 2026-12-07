@@ -11,8 +11,8 @@ import { browserCacheDirectory, createBrowserInstaller } from '../dist/browser-i
 import { installBrowser } from '../dist/browser-install.js';
 import { sanitizeInstallationDiagnostic } from '../dist/browser-install-diagnostics.js';
 import { chromeArchive } from './fixtures/browser-install-archive.mjs';
+import { assertNoOwnedInstallState, localChromeRelease, pinnedBuildId as buildId } from './fixtures/release-support.mjs';
 
-const buildId = JSON.parse(await readFile(new URL('../release-manifest.json', import.meta.url), 'utf8')).chrome.buildId;
 const supported = process.platform === 'linux' && process.arch === 'x64';
 
 async function fixture(t, { data = chromeArchive(), stall = false } = {}) {
@@ -39,7 +39,7 @@ async function fixture(t, { data = chromeArchive(), stall = false } = {}) {
     }
     await rm(cacheDir, { recursive: true, force: true });
   });
-  const release = { platform: 'linux-x64-gnu', buildId, pin: { url: `http://127.0.0.1:${server.address().port}/chrome-for-testing-public/${buildId}/linux64/chrome-linux64.zip`, sha256: data.sha256, platform: 'linux', executablePath: 'chrome-linux64/chrome' } };
+  const release = localChromeRelease(`http://127.0.0.1:${server.address().port}/chrome-for-testing-public/${buildId}/linux64/chrome-linux64.zip`, data.sha256);
   const install = createBrowserInstaller(release);
   return { cacheDir, release, install, requests, server };
 }
@@ -69,9 +69,7 @@ async function snapshot(root) {
 
 async function assertUnpublished(cacheDir) {
   assert.deepEqual((await readdir(cacheDir)).filter(name => !name.startsWith('.')), []);
-  assert.deepEqual(await readdir(path.join(cacheDir, '.staging')).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error)), []);
-  const locks = await readdir(path.join(cacheDir, '.locks')).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
-  for (const lock of locks) assert.deepEqual(await readdir(path.join(cacheDir, '.locks', lock)), []);
+  await assertNoOwnedInstallState(cacheDir);
 }
 
 test('cache precedence is explicit, environment, then per-user default', () => {

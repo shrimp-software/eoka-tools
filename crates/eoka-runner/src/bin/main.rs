@@ -33,9 +33,15 @@ struct Cli {
 }
 
 #[tokio::main]
-async fn main() -> eoka_runner::Result<()> {
+async fn main() {
     let cli = Cli::parse();
+    if let Err(error) = run(cli).await {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
 
+async fn run(cli: Cli) -> eoka_runner::Result<()> {
     let level = if cli.quiet {
         Level::ERROR
     } else {

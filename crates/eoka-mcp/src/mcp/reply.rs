@@ -4,20 +4,31 @@ use serde_json::Value;
 
 use super::blocked;
 use super::error::internal;
-use super::helpers::text_ok;
 
 const EXPECT_REQUIRED_HINT: &str = "Add expect with what the action should change, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. If the result is unknown, use the click tool without expect.";
 const EXPECT_SATISFIED_HINT: &str = "This expect was already true before the action, so it cannot prove the action worked. Use a condition that is false now, or omit expect if the result is unknown.";
 const UNVERIFIED_NOTE: &str = "The action ran, but its result was not verified because no expect was given. Read the page with page_text or observe to see what happened. Do not repeat the action unless the page shows it failed.";
 
+pub(super) fn text_ok(text: impl Into<String>) -> Result<CallToolResult, ErrorData> {
+    Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+}
+
+pub(super) fn tool_error(text: impl Into<String>) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(text)])
+}
+
+pub(super) fn unparsed(error: impl std::fmt::Display) -> CallToolResult {
+    tool_error(format!("failed to deserialize parameters: {error}"))
+}
+
 pub(super) fn envelope(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
     let text = serde_json::to_string(&response).map_err(internal)?;
-    Ok(if ok {
-        CallToolResult::success(vec![ContentBlock::text(text)])
+    if ok {
+        text_ok(text)
     } else {
-        CallToolResult::error(vec![ContentBlock::text(text)])
-    })
+        Ok(tool_error(text))
+    }
 }
 
 fn data(
@@ -31,9 +42,9 @@ fn data(
     if let Some(detail) = blocked::blocked_detail(&error) {
         return Err(blocked::refusal(detail));
     }
-    Err(CallToolResult::error(vec![ContentBlock::text(
+    Err(tool_error(
         serde_json::to_string(&error).unwrap_or_else(|_| error.message.clone()),
-    )]))
+    ))
 }
 
 pub(super) fn unwrapped(

@@ -82,11 +82,14 @@ pub async fn inspect(
     page: &Page,
     viewport_only: bool,
     args: &eoka_protocol::ObserveArgs,
-) -> std::result::Result<(Vec<InteractiveElement>, eoka_protocol::ObserveResult), String> {
-    validate_filter(args.filter.as_deref())?;
-    let elements = observe(page, viewport_only)
-        .await
-        .map_err(|error| error.to_string())?;
+) -> std::result::Result<
+    (Vec<InteractiveElement>, eoka_protocol::ObserveResult),
+    eoka_protocol::sidecar::ServerError,
+> {
+    validate_filter(args.filter.as_deref()).map_err(|message| {
+        eoka_protocol::sidecar::ServerError::coded(eoka_protocol::DetailCode::InvalidInput, message)
+    })?;
+    let elements = observe(page, viewport_only).await?;
     let context = crate::page_context::capture(page).await;
     let mut text = context
         .as_ref()
@@ -136,11 +139,11 @@ pub async fn inspect(
         }
     }
     let data = if args.structured {
-        eoka_protocol::ObserveResult::Structured(eoka_protocol::StructuredObservation {
+        eoka_protocol::ObserveResult::Structured(Box::new(eoka_protocol::StructuredObservation {
             text,
             elements: objects,
             page: context,
-        })
+        }))
     } else {
         eoka_protocol::ObserveResult::Text(text)
     };

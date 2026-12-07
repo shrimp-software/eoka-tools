@@ -1,7 +1,6 @@
 mod batch;
 mod captcha_cmd;
 mod cli;
-mod client;
 #[cfg(feature = "tack")]
 mod code;
 mod command_request;
@@ -10,10 +9,8 @@ mod download_cmd;
 #[cfg(test)]
 mod help_coverage;
 mod launch;
-mod launch_spec;
 mod output;
-mod protocol;
-mod session;
+mod script;
 mod sessions;
 mod skill;
 #[cfg(test)]
@@ -24,11 +21,11 @@ use clap::Parser;
 use cli::{CaptchaAction, Cli, Command, ToolsAction};
 #[cfg(feature = "tack")]
 use eoka_protocol::OperationCapability;
-use eoka_protocol::{Response, ResponseMeta, ToolManifestEntry};
+use eoka_protocol::{LaunchSpec, Response, ResponseMeta, ToolManifestEntry};
+use eoka_sdk::session;
 #[cfg(feature = "tack")]
 use eoka_tack::EokaToolFilter;
-use launch_spec::LaunchSpec;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[tokio::main]
 async fn main() {
@@ -38,21 +35,19 @@ async fn main() {
     let cli = Cli::parse();
     let agent_mode = cli.agent;
     let json_mode = cli.json || agent_mode;
+    let spec = launch::resolve_launch_spec(&cli);
     if cli.daemon {
-        let spec = match launch::resolve_launch_spec(&cli) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("[eoka] {}", e);
-                std::process::exit(1);
-            }
-        };
+        let spec = spec.unwrap_or_else(|e| {
+            eprintln!("[eoka] {}", e);
+            std::process::exit(1);
+        });
         if let Err(e) = daemon::run(&cli.session, spec, daemon::idle_timeout()).await {
             eprintln!("[eoka] daemon error: {}", e);
             std::process::exit(1);
         }
         return;
     }
-    let spec = match launch::resolve_launch_spec(&cli) {
+    let spec = match spec {
         Ok(s) => s,
         Err(e) => {
             let response = Response::err(e);
@@ -64,122 +59,79 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let effective_session = launch::effective_session(&cli, &spec);
+    let session = cli.session.as_str();
 
-    let command = match cli.command {
-        Some(cmd) => cmd,
-        None => {
-            use clap::CommandFactory;
-            if let Err(e) = Cli::command().print_help() {
-                eprintln!("Error: failed to print help: {}", e);
-                std::process::exit(1);
-            }
-            println!();
-            return;
+    let Some(command) = &cli.command else {
+        use clap::CommandFactory;
+        if let Err(e) = Cli::command().print_help() {
+            eprintln!("Error: failed to print help: {}", e);
+            std::process::exit(1);
         }
+        println!();
+        return;
     };
-    match &command {
+    let meta = |cmd: &str| response_meta(session, cmd);
+    match command {
         Command::Sessions => {
             sessions::print_sessions(json_mode).await;
             return;
         }
         Command::Captcha {
-            action: action @ CaptchaAction::Solve(_),
+            action: CaptchaAction::Solve(args),
         } => {
-            let response =
-                captcha_cmd::solve_captcha_command(action, &effective_session, spec.clone())
-                    .await
-                    .unwrap_or_else(protocol::Response::err)
-                    .with_meta(response_meta(&effective_session, "captcha_solve"));
-            output::print_response(&response, json_mode);
-            if !response.ok {
-                std::process::exit(1);
-            }
-            return;
+            let response = captcha_cmd::solve_captcha_command(args, session, spec)
+                .await
+                .unwrap_or_else(Response::err)
+                .with_meta(meta("captcha_solve"));
+            return finish(&response, json_mode);
         }
         Command::Status => {
-            let status = sessions::status(&effective_session).await;
+            let status = sessions::status(session).await;
             if json_mode {
-                let response = protocol::Response::ok(status)
-                    .with_meta(response_meta(&effective_session, "status"));
-                output::print_response(&response, true);
+                output::print_response(&Response::ok(status).with_meta(meta("status")), true);
             } else {
                 print!("{}", sessions::status_text(&status));
             }
             return;
         }
         Command::Doctor => {
-            let response = doctor_response(&effective_session, &spec).await;
-            output::print_response(&response, json_mode);
-            return;
+            let response = doctor_response(session, &spec).await;
+            return finish(&response, json_mode);
         }
         Command::Update(args) => {
-            let response = update::run(args)
-                .await
-                .with_meta(response_meta(&effective_session, "update"));
-            output::print_response(&response, json_mode);
-            if !response.ok {
-                std::process::exit(1);
-            }
-            return;
+            let response = update::run(args).await.with_meta(meta("update"));
+            return finish(&response, json_mode);
         }
         Command::Skill { action } => {
-            let response = skill::run(action).with_meta(response_meta(&effective_session, "skill"));
-            output::print_response(&response, json_mode);
-            if !response.ok {
-                std::process::exit(1);
-            }
-            return;
+            let response = skill::run(action).with_meta(meta("skill"));
+            return finish(&response, json_mode);
         }
         Command::Kill => {
-            let result = client::kill_daemon(&effective_session);
-            if json_mode {
-                let response = match &result {
-                    Ok(killed) => protocol::Response::ok(json!({
-                        "killed": killed,
-                        "session": effective_session,
-                    })),
-                    Err(e) => protocol::Response::err(e.to_string()),
-                }
-                .with_meta(response_meta(&effective_session, "kill"));
-                output::print_response(&response, true);
-            } else {
-                match &result {
-                    Ok(true) => println!("Daemon killed (session={})", effective_session),
-                    Ok(false) => println!("No daemon running (session={})", effective_session),
-                    Err(e) => eprintln!("Error: {}", e),
-                }
-            }
-            if result.is_err() {
-                std::process::exit(1);
-            }
-            return;
+            return report(
+                eoka_sdk::kill_daemon(session),
+                json_mode,
+                meta("kill"),
+                |killed| json!({"killed": killed, "session": session}),
+                |killed| match killed {
+                    true => format!("Daemon killed (session={session})"),
+                    false => format!("No daemon running (session={session})"),
+                },
+            )
         }
         Command::CdpUrl { port } => {
-            let p = port
+            let port = port
                 .or_else(|| match &spec {
                     LaunchSpec::Connect { ws_url } => parse_port_from_ws(ws_url),
                     _ => None,
                 })
                 .unwrap_or(9222);
-            let result = eoka::cdp::discover_browser_ws("127.0.0.1", p);
-            if json_mode {
-                let response = match &result {
-                    Ok(url) => protocol::Response::ok_text(url.clone()),
-                    Err(e) => protocol::Response::err(e.to_string()),
-                }
-                .with_meta(response_meta(&effective_session, "cdp_url"));
-                output::print_response(&response, true);
-            } else {
-                match &result {
-                    Ok(url) => println!("{}", url),
-                    Err(e) => eprintln!("Error: {}", e),
-                }
-            }
-            if result.is_err() {
-                std::process::exit(1);
-            }
-            return;
+            return report(
+                eoka::cdp::discover_browser_ws("127.0.0.1", port),
+                json_mode,
+                meta("cdp_url"),
+                |url| json!(url),
+                String::clone,
+            );
         }
         #[cfg(not(feature = "tack"))]
         Command::Tack { raw_json, .. } => {
@@ -190,9 +142,8 @@ async fn main() {
                 )
                 .retryable(false),
             )
-            .with_meta(response_meta(&effective_session, "tack"));
-            output::print_response(&response, json_mode || *raw_json);
-            std::process::exit(1);
+            .with_meta(meta("tack"));
+            return finish(&response, json_mode || *raw_json);
         }
         #[cfg(feature = "tack")]
         Command::Tack {
@@ -203,42 +154,22 @@ async fn main() {
             all_tools,
             capabilities,
         } => {
-            let filter = match tack_filter(*all_tools, capabilities) {
-                Ok(filter) => filter,
-                Err(error) => {
-                    let response =
-                        Response::err(error).with_meta(response_meta(&effective_session, "tack"));
-                    output::print_response(&response, json_mode || *raw_json);
-                    std::process::exit(1);
-                }
-            };
-            let response = match code::run_code_command(
-                &effective_session,
-                spec.clone(),
-                code.as_deref(),
-                file.as_ref().map(|path| path.as_path()),
-                *timeout_ms,
-                *raw_json,
-                filter,
-            )
-            .await
-            {
-                Ok(response) => response,
-                Err(error) => protocol::Response::err(error),
+            let response = match tack_filter(*all_tools, capabilities) {
+                Ok(filter) => code::run_code_command(
+                    session,
+                    spec,
+                    code.as_deref(),
+                    file.as_deref(),
+                    *timeout_ms,
+                    *raw_json,
+                    filter,
+                )
+                .await
+                .unwrap_or_else(Response::err),
+                Err(error) => Response::err(error),
             }
-            .with_meta(response_meta(&effective_session, "tack"));
-            if *raw_json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&response).unwrap_or_default()
-                );
-            } else {
-                output::print_response(&response, json_mode);
-            }
-            if !response.ok {
-                std::process::exit(1);
-            }
-            return;
+            .with_meta(meta("tack"));
+            return finish(&response, json_mode || *raw_json);
         }
         Command::Tools {
             action: ToolsAction::Manifest { all, json },
@@ -246,109 +177,47 @@ async fn main() {
             print_tools_manifest(*all, *json || json_mode);
             return;
         }
+        Command::Batch { input, file, bail } => {
+            let response =
+                batch::run_batch(session, spec, input.as_deref(), file.as_deref(), *bail)
+                    .await
+                    .unwrap_or_else(Response::err)
+                    .with_meta(meta("batch"));
+            return finish(&response, json_mode);
+        }
+        Command::Script { action } => {
+            let code = script::run(action, session, spec, json_mode, meta("script")).await;
+            std::process::exit(code);
+        }
+        Command::Download(args) => {
+            let response =
+                download_cmd::run(args, session, spec, json_mode, cli.operation_id.clone())
+                    .await
+                    .with_meta(meta("download"));
+            return finish(&response, json_mode);
+        }
         _ => {}
     }
 
-    if let Command::Batch { input, file, bail } = &command {
-        let response = match batch::run_batch(
-            &effective_session,
-            spec.clone(),
-            input.as_deref(),
-            file.as_ref(),
-            *bail,
-        )
-        .await
-        {
-            Ok(resp) => resp,
-            Err(error) => protocol::Response::err(error),
-        }
-        .with_meta(response_meta(&effective_session, "batch"));
-        output::print_response(&response, json_mode);
-        if !response.ok {
-            std::process::exit(1);
-        }
-        return;
-    }
-    if let Command::Download(args) = &command {
-        let response = download_cmd::run(
-            args,
-            &effective_session,
-            spec,
-            json_mode,
-            cli.operation_id.clone(),
-        )
-        .await
-        .with_meta(response_meta(&effective_session, "download"));
-        output::print_response(&response, json_mode);
-        if !response.ok {
-            std::process::exit(1);
-        }
-        return;
-    }
-    let mut request = command_request::command_to_request(&command, agent_mode);
-    let settings = eoka_protocol::ActionSettings {
-        operation_id: cli.operation_id,
-        expect: cli
-            .expect
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()
-            .unwrap_or_else(|error| {
-                eprintln!("Invalid --expect: {error}");
-                std::process::exit(2)
-            }),
-        timeout_ms: cli.action_timeout_ms,
-    };
-    match &mut request {
-        eoka_protocol::Request::AgentStep(args) => {
-            if settings.operation_id.is_some() {
-                args.operation_id = settings.operation_id;
-            }
-            if settings.expect.is_some() {
-                args.expect = settings.expect;
-            }
-            if let Some(timeout) = settings.timeout_ms {
-                args.action_timeout_ms = timeout;
-            }
-        }
-        eoka_protocol::Request::Click(args) => args.element.operation = settings,
-        eoka_protocol::Request::DblClick(args) | eoka_protocol::Request::Hover(args) => {
-            args.operation = settings
-        }
-        eoka_protocol::Request::Fill(args) => args.operation = settings,
-        eoka_protocol::Request::Open(args) => args.operation = settings,
-        eoka_protocol::Request::Wait(args) => args.expect = settings.expect,
-        eoka_protocol::Request::Select(args) => args.operation = settings,
-        eoka_protocol::Request::Key(args) => args.operation = settings,
-        eoka_protocol::Request::Back(_)
-        | eoka_protocol::Request::Forward(_)
-        | eoka_protocol::Request::Reload => {
-            request = eoka_protocol::Request::ActionCommand(eoka_protocol::ActionCommandArgs {
-                operation_id: settings
-                    .operation_id
-                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                command: request.cmd().into(),
-                arguments: serde_json::json!({"expect":settings.expect,"timeout_ms":settings.timeout_ms}),
-            });
-        }
-        _ if settings.operation_id.is_some()
-            || settings.expect.is_some()
-            || settings.timeout_ms.is_some() =>
-        {
-            eprintln!(
-                "{} does not take --expect, --operation-id or --action-timeout-ms",
-                request.cmd()
-            );
-            std::process::exit(2)
-        }
-        _ => {}
-    }
+    let expect = cli.expect.as_deref().map(|raw| {
+        serde_json::from_str(raw).unwrap_or_else(|error| {
+            command_request::usage_error(format!("Invalid --expect: {error}"))
+        })
+    });
+    let request = command_request::with_action_settings(
+        command_request::command_to_request(command, agent_mode),
+        eoka_protocol::ActionSettings {
+            operation_id: cli.operation_id.clone(),
+            expect,
+            timeout_ms: cli.action_timeout_ms,
+        },
+    );
     let request_cmd = request.cmd();
 
-    let response = client::send_command(&effective_session, request, spec.clone())
+    let response = eoka_sdk::send_command(session, request, spec)
         .await
-        .unwrap_or_else(|error| protocol::Response::err(error.to_string()))
-        .with_meta(response_meta(&effective_session, request_cmd));
+        .unwrap_or_else(|error| Response::err(error.to_string()))
+        .with_meta(meta(request_cmd));
 
     output::print_response(&response, json_mode);
 
@@ -356,7 +225,34 @@ async fn main() {
         std::process::exit(response.exit_code());
     }
     if matches!(command, Command::Close) {
-        let _ = client::kill_daemon(&effective_session);
+        let _ = eoka_sdk::kill_daemon(session);
+    }
+}
+
+fn finish(response: &Response, json_mode: bool) {
+    output::print_response(response, json_mode);
+    if !response.ok {
+        std::process::exit(1);
+    }
+}
+
+fn report<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+    json_mode: bool,
+    meta: ResponseMeta,
+    data: impl FnOnce(&T) -> Value,
+    text: impl FnOnce(&T) -> String,
+) {
+    match &result {
+        Ok(value) if !json_mode => println!("{}", text(value)),
+        Err(error) if !json_mode => eprintln!("Error: {}", error),
+        Ok(value) => output::print_response(&Response::ok(data(value)).with_meta(meta), true),
+        Err(error) => {
+            output::print_response(&Response::err(error.to_string()).with_meta(meta), true)
+        }
+    }
+    if result.is_err() {
+        std::process::exit(1);
     }
 }
 
@@ -365,12 +261,7 @@ fn response_meta(session: &str, cmd: &str) -> ResponseMeta {
         session: Some(session.to_string()),
         cmd: Some(cmd.to_string()),
         socket: Some(session::socket_path(session).to_string_lossy().to_string()),
-        log: Some(
-            session::socket_path(session)
-                .with_extension("log")
-                .to_string_lossy()
-                .to_string(),
-        ),
+        log: Some(sessions::log_path(session).to_string_lossy().to_string()),
     }
 }
 
@@ -393,18 +284,10 @@ fn tack_filter(all_tools: bool, capabilities: &[String]) -> Result<EokaToolFilte
 }
 
 async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
-    let daemon = client::send_command(
-        session,
-        eoka_protocol::Request::SessionHello,
-        LaunchSpec::Reuse,
-    )
-    .await
-    .ok()
-    .filter(|r| r.ok)
-    .and_then(|r| r.data);
+    let daemon = sessions::hello(session).await;
     let socket = session::socket_path(session);
     let pid = session::pid_path(session);
-    let log = socket.with_extension("log");
+    let log = sessions::log_path(session);
     let cdp = match spec {
         LaunchSpec::Reuse => json!({"mode":"reuse"}),
         LaunchSpec::Connect { ws_url } => json!({
@@ -424,7 +307,7 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
         "runtime_dir": socket.parent().map(|path| path.to_string_lossy().to_string()),
         "socket": socket.to_string_lossy(),
         "socket_exists": socket.exists(),
-        "daemon_running": client::is_daemon_running(session),
+        "daemon_running": eoka_sdk::is_daemon_running(session),
         "pid_file": pid.to_string_lossy(),
         "pid_file_exists": pid.exists(),
         "log": log.to_string_lossy(),

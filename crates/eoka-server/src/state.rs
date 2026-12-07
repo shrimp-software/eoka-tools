@@ -1,13 +1,16 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eoka::{Browser, Page};
-use parking_lot::Mutex;
 
 use eoka_protocol::sidecar::ServerError;
+
+use crate::sync::lock;
+
+const ENGINE_SESSION: &str = "sidecar";
 
 pub fn catalog_result(
     response: eoka_protocol::Response,
@@ -22,27 +25,51 @@ pub fn catalog_result(
     }) {
         return Ok(record.clone());
     }
+    if let Some(run) = response.data.as_ref().filter(|data| {
+        serde_json::from_value::<eoka_protocol::ScriptRunResult>((*data).clone()).is_ok()
+    }) {
+        return Ok(run.clone());
+    }
+    let evidence = response
+        .data
+        .as_ref()
+        .and_then(eoka_protocol::sidecar::ErrorData::from_evidence);
     let mut error = match response.error_detail {
         Some(detail) if ErrorCode::for_blocker_detail(&detail.code).is_some() => match page {
             Some(page) => crate::methods::blocked::blocked_detail(detail, page),
             None => ServerError::blocked(detail, None),
         },
-        Some(detail) => match eoka_protocol::sidecar::core_error_code(&detail.code) {
-            Some(code) => ServerError::new(code, detail.message.clone()).with_data(
-                eoka_protocol::sidecar::ErrorData {
-                    detail: Some(detail),
-                    ..Default::default()
-                },
-            ),
-            None => ServerError::from_detail(detail),
-        },
-        None => ServerError::new(
-            ErrorCode::Operation,
+        Some(detail) => {
+            let mut error = ServerError::from_detail(detail);
+            if let Some(message) = response.error {
+                error.message = message;
+            }
+            error
+        }
+        None => ServerError::coded(
+            eoka_protocol::DetailCode::Operation,
             response
                 .error
                 .unwrap_or_else(|| "Operation failed".to_owned()),
         ),
     };
+    if let Some(evidence) = evidence {
+        if evidence.receipt.is_some() {
+            error.code = ErrorCode::Action;
+        } else if evidence.cdp.is_some() {
+            error.code = ErrorCode::Cdp;
+        }
+        let data = error.data.get_or_insert_with(Default::default);
+        data.receipt = data.receipt.take().or(evidence.receipt);
+        data.cdp = data.cdp.take().or(evidence.cdp);
+        data.source = data.source.take().or(evidence.source);
+        data.recording_id = data.recording_id.take().or(evidence.recording_id);
+        data.recording = data.recording.take().or(evidence.recording);
+        data.path = data.path.take().or(evidence.path);
+        data.partial_path = data.partial_path.take().or(evidence.partial_path);
+        data.blocker = data.blocker.take().or(evidence.blocker);
+        data.operation_id = data.operation_id.take().or(evidence.operation_id);
+    }
     let operation_id = response.data.as_ref().and_then(|data| {
         data["operation_id"]
             .as_str()
@@ -71,33 +98,41 @@ struct Shared {
     shutdown: AtomicBool,
 }
 
+impl crate::agent::AttachTab for AppState {
+    async fn attach_tab(&self, id: &str) -> anyhow::Result<Page> {
+        self.attach_page(id)
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))
+    }
+}
+
 impl AppState {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub fn set_browser(&self, browser: Browser) {
-        *self.shared.browser.lock() = Some(Arc::new(browser));
+        *lock(&self.shared.browser) = Some(Arc::new(browser));
     }
 
     pub async fn take_browser(&self) -> Option<Arc<Browser>> {
         *self.shared.engine.lock().await = None;
-        self.shared.browser.lock().take()
+        lock(&self.shared.browser).take()
     }
 
     fn abandon_browser(&self) {
         if let Ok(mut engine) = self.shared.engine.try_lock() {
             *engine = None;
         }
-        self.shared.browser.lock().take();
+        lock(&self.shared.browser).take();
     }
 
     pub fn is_launched(&self) -> bool {
-        self.shared.browser.lock().is_some()
+        lock(&self.shared.browser).is_some()
     }
 
     pub fn browser(&self) -> Result<Arc<Browser>, ServerError> {
-        self.shared.browser.lock().clone().ok_or_else(|| {
+        lock(&self.shared.browser).clone().ok_or_else(|| {
             ServerError::internal(
                 "browser not connected; call browser.launch or browser.connect first",
             )
@@ -138,22 +173,39 @@ impl AppState {
             ))
             .await;
         }
-        let response = self.respond(page_id, request, spoken).await?;
+        let response = if crate::engine::PageScope::serves(&request) {
+            let tab = self
+                .shared
+                .tabs
+                .get(page_id)
+                .ok_or_else(|| ServerError::invalid_page(page_id))?;
+            let scope = crate::engine::PageScope::on_tab(
+                tab,
+                self.agent.clone(),
+                self.operations.clone(),
+                ENGINE_SESSION,
+                spoken,
+            );
+            Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
+        } else {
+            let begun = self.begin(page_id, request, spoken).await?;
+            Box::pin(begun.finish()).await
+        };
         catalog_result(response, Some(&page))
     }
 
-    pub async fn respond(
+    async fn begin(
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
         spoken: Option<&str>,
-    ) -> Result<eoka_protocol::Response, ServerError> {
+    ) -> Result<crate::engine::Begun, ServerError> {
         self.page(page_id)?;
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
         let engine = engine.get_or_insert_with(|| {
             crate::engine::Engine::adopt(
-                "sidecar",
+                ENGINE_SESSION,
                 browser,
                 self.shared.tabs.clone(),
                 self.operations.clone(),
@@ -161,7 +213,7 @@ impl AppState {
                 self.agent.clone(),
             )
         });
-        Ok(Box::pin(engine.handle_on(page_id, request, spoken)).await)
+        Ok(Box::pin(engine.begin_on(page_id, request, spoken)).await)
     }
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {
@@ -249,27 +301,16 @@ impl AppState {
         let mut cleanup_error = self.recordings.shutdown().await.err();
         for page in self.pages() {
             if let Err(error) = page.release_all_inputs().await {
-                let error = ServerError::from(error);
-                if let Some(existing) = &mut cleanup_error {
-                    existing.message.push_str("; input cleanup failed: ");
-                    existing.message.push_str(&error.message);
-                } else {
-                    cleanup_error = Some(error);
-                }
+                note_failure(&mut cleanup_error, "input cleanup failed", error);
             }
         }
         self.clear_pages();
         if let Some(browser) = self.take_browser().await {
             let browser = Arc::try_unwrap(browser).map_err(|_| {
-                let mut error = cleanup_error.take().unwrap_or_else(|| {
-                    ServerError::internal("browser is still in use during shutdown")
-                });
-                if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
-                    error
-                        .message
-                        .push_str("; browser is still in use during shutdown");
-                }
-                error
+                noted(
+                    cleanup_error.take(),
+                    "browser is still in use during shutdown",
+                )
             })?;
             let result = if browser.owns_process() {
                 browser.close().await
@@ -277,11 +318,7 @@ impl AppState {
                 browser.disconnect().await
             };
             if let Err(error) = result {
-                if let Some(existing) = &mut cleanup_error {
-                    let _ = write!(existing.message, "; browser cleanup failed: {error}");
-                } else {
-                    cleanup_error = Some(error.into());
-                }
+                note_failure(&mut cleanup_error, "browser cleanup failed", error);
             }
         }
         match cleanup_error {
@@ -323,16 +360,32 @@ impl AppState {
             Ok(result) => result,
             Err(_) => {
                 self.abandon_cleanup();
-                let mut error = self.recordings.shutdown_timeout_error().unwrap_or_else(|| {
-                    ServerError::internal("browser cleanup exceeded the 5 second deadline")
-                });
-                if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
-                    error
-                        .message
-                        .push_str("; browser cleanup exceeded the 5 second deadline");
-                }
-                Err(error)
+                Err(noted(
+                    self.recordings.shutdown_timeout_error(),
+                    "browser cleanup exceeded the 5 second deadline",
+                ))
             }
         }
+    }
+}
+
+fn note_failure(slot: &mut Option<ServerError>, context: &str, error: eoka::Error) {
+    match slot {
+        Some(existing) => {
+            let _ = write!(existing.message, "; {context}: {error}");
+        }
+        None => *slot = Some(error.into()),
+    }
+}
+
+fn noted(error: Option<ServerError>, note: &str) -> ServerError {
+    match error {
+        Some(mut error) => {
+            if error.code != eoka_protocol::sidecar::ErrorCode::Internal {
+                let _ = write!(error.message, "; {note}");
+            }
+            error
+        }
+        None => ServerError::internal(note),
     }
 }

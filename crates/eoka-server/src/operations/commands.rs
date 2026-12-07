@@ -61,18 +61,19 @@ pub fn live_locator(target: &str) -> Result<LocatorSpec> {
         },
         Target::Live(LivePattern::Text(text)) => LocatorQuery::Text { text, exact: false },
         Target::Live(LivePattern::Placeholder(text)) => LocatorQuery::Placeholder { text },
-        Target::Live(LivePattern::Role(role)) => LocatorQuery::Role { role },
+        Target::Live(LivePattern::Label(text)) => LocatorQuery::Label { text, exact: false },
+        Target::Live(LivePattern::Role { role, name }) => LocatorQuery::Role {
+            role,
+            name,
+            exact: false,
+        },
         _ => {
             return Err(anyhow!(
                 "Snapshot references and indices require the originating observation"
             ))
         }
     };
-    Ok(LocatorSpec {
-        query,
-        frame_id: None,
-        index: None,
-    })
+    Ok(LocatorSpec::new(query))
 }
 
 pub fn is_action(cmd: &str) -> bool {
@@ -186,9 +187,11 @@ impl super::OperationManager {
             },
             "operation_list" => match serde_json::from_value(args.clone()) {
                 Ok(args) => response(self.list(args).await),
-                Err(error) => Response::err(error.to_string()),
+                Err(error) => {
+                    Response::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
+                }
             },
-            _ => return None,
+            _ => return self.script_query(cmd, args),
         })
     }
 }

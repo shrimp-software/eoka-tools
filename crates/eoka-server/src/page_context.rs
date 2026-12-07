@@ -1,16 +1,85 @@
-use eoka::Page;
-use eoka_protocol::PageContext;
+use eoka::{FrameSession, Page};
+use eoka_protocol::{FrameContext, PageContext};
+use serde_json::json;
 use std::{fmt::Write, time::Duration};
 
+const SCRIPT: &str = include_str!("js/page_context.js");
+const MAX_FRAMES: usize = 8;
+const FRAME_TEXT: usize = 1000;
+
 pub async fn capture(page: &Page) -> Option<PageContext> {
-    let mut context: PageContext = tokio::time::timeout(
-        Duration::from_secs(2),
-        page.eval(include_str!("js/page_context.js")).no_await(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let (context, frames) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(2), page.eval(SCRIPT).no_await()),
+        tokio::time::timeout(Duration::from_secs(2), frames(page)),
+    );
+    let mut context: PageContext = context.ok()?.ok()?;
     context.tab_id = page.target_id().to_owned();
+    if let Ok((frames, more)) = frames {
+        context.truncated |= more;
+        context.frames = frames;
+    }
+    Some(context)
+}
+
+async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
+    let Ok(sessions) = page.frame_sessions().await else {
+        return (Vec::new(), false);
+    };
+    let reads: Vec<_> = sessions
+        .into_iter()
+        .filter(|frame| frame.parent_id.is_some())
+        .map(|frame| tokio::spawn(frame_context(frame)))
+        .collect();
+    let mut contexts = Vec::new();
+    let mut more = false;
+    for read in reads {
+        let Ok(Some(context)) = read.await else {
+            continue;
+        };
+        if context.headings.is_empty()
+            && context.messages.is_empty()
+            && context.text_excerpt.is_empty()
+        {
+            continue;
+        }
+        if contexts.len() == MAX_FRAMES {
+            more = true;
+            break;
+        }
+        contexts.push(context);
+    }
+    (contexts, more)
+}
+
+async fn frame_context(frame: FrameSession) -> Option<FrameContext> {
+    let session = frame.session();
+    let world: serde_json::Value = session
+        .send(
+            "Page.createIsolatedWorld",
+            &json!({"frameId": frame.info.id, "worldName": "eoka-context"}),
+        )
+        .await
+        .ok()?;
+    let reply: serde_json::Value = session
+        .send(
+            "Runtime.evaluate",
+            &json!({
+                "expression": SCRIPT,
+                "contextId": world["executionContextId"],
+                "returnByValue": true,
+            }),
+        )
+        .await
+        .ok()?;
+    if reply.get("exceptionDetails").is_some() {
+        return None;
+    }
+    let mut context: FrameContext =
+        serde_json::from_value(reply["result"]["value"].clone()).ok()?;
+    if context.text_excerpt.chars().count() > FRAME_TEXT {
+        context.text_excerpt = context.text_excerpt.chars().take(FRAME_TEXT).collect();
+        context.truncated = true;
+    }
     Some(context)
 }
 
@@ -19,17 +88,43 @@ pub fn format(context: &PageContext) -> String {
         "URL: {}\nTitle: {}\nDocument: {} (application readiness not inferred)\n",
         context.url, context.title, context.ready_state
     );
-    for heading in &context.headings {
-        let _ = writeln!(text, "Heading: {heading}");
-    }
-    for message in &context.messages {
-        let _ = writeln!(text, "Page message: {message}");
-    }
-    if !context.text_excerpt.is_empty() {
-        let _ = writeln!(text, "Page text: {}", context.text_excerpt);
+    write_content(
+        &mut text,
+        "",
+        &context.headings,
+        &context.messages,
+        &context.text_excerpt,
+    );
+    for frame in &context.frames {
+        let _ = writeln!(text, "Frame: {}", frame.url);
+        write_content(
+            &mut text,
+            "  ",
+            &frame.headings,
+            &frame.messages,
+            &frame.text_excerpt,
+        );
     }
     if context.truncated {
         text.push_str("Page context truncated.\n");
     }
     text
+}
+
+fn write_content(
+    text: &mut String,
+    indent: &str,
+    headings: &[String],
+    messages: &[String],
+    excerpt: &str,
+) {
+    for heading in headings {
+        let _ = writeln!(text, "{indent}Heading: {heading}");
+    }
+    for message in messages {
+        let _ = writeln!(text, "{indent}Page message: {message}");
+    }
+    if !excerpt.is_empty() {
+        let _ = writeln!(text, "{indent}Page text: {excerpt}");
+    }
 }

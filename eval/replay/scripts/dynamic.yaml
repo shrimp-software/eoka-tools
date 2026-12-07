@@ -1,0 +1,43 @@
+# Recorded by eoka script save. Replay it in a browser session with script run, or run it with eoka-runner.
+name: dynamic
+params:
+  base:
+    required: true
+    description: Fixture origin and run prefix, such as http://127.0.0.1:PORT/RUN
+target:
+  url: ${base}/dynamic
+actions:
+- perform:
+    action:
+      kind: click
+      target:
+        query:
+          kind: role
+          name: Prepare report
+          role: button
+    options:
+      expect:
+        kind: enabled
+        enabled: true
+        target:
+          query:
+            kind: role
+            name: Generate report
+            role: button
+- perform:
+    action:
+      kind: click
+      target:
+        query:
+          kind: role
+          name: Generate report
+          role: button
+    options:
+      expect:
+        kind: text
+        contains: false
+        target:
+          query:
+            kind: role
+            role: status
+        value: Report generated
