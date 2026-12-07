@@ -150,6 +150,9 @@ impl BrowserState {
             c.user_data_dir = user_data_dir;
             c.geo_align = geo_align && !no_stealth;
             c.sandbox = sandbox;
+            c.chrome_path = std::env::var(eoka_protocol::env::CHROME_PATH)
+                .ok()
+                .filter(|path| !path.is_empty());
             c
         };
         let browser = Browser::launch_with_config(config).await?;

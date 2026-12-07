@@ -24,7 +24,7 @@ variables! {
     NO_STEALTH = "EOKA_NO_STEALTH", ["eoka-cli"], "Disable stealth CDP filtering and evasion script injection (`--no-stealth`)";
     PERSIST = "EOKA_PERSIST", ["eoka-cli"], "Keep a durable Chrome profile for the session across restarts (`--persist`)";
     NO_GEO_ALIGN = "EOKA_NO_GEO_ALIGN", ["eoka-cli"], "Disable IP-geolocation timezone and language alignment (`--no-geo-align`)";
-    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`)";
+    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`)";
     NO_JS = "EOKA_NO_JS", ["eoka-cli"], "Start with JavaScript blocked by default (`--no-js`)";
     AUTO_SOLVE_CLOUDFLARE = "EOKA_AUTO_SOLVE_CLOUDFLARE", ["eoka-cli", "eoka-mcp"], "Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`)";
     PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy URL for a launched browser (`--proxy`)";
@@ -39,6 +39,7 @@ variables! {
     STATE_DIR = "EOKA_STATE_DIR", ["eoka-server"], "Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory)";
     ALLOW_FILE_URLS = "EOKA_ALLOW_FILE_URLS", ["eoka-server"], "Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts";
     PATCH_BINARY = "EOKA_PATCH_BINARY", ["eoka-server"], "Patch the Chrome binary when the launch does not decide (`1` or `true`; default off)";
+    CHROME_PATH = "EOKA_CHROME_PATH", ["eoka-server"], "Chrome executable to launch instead of the discovered one";
     CHROME_ARGS = "EOKA_CHROME_ARGS", ["eoka-server"], "Extra Chrome command-line arguments, separated by `:`";
     WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0)";
 }

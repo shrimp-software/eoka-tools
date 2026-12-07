@@ -49,8 +49,7 @@ impl EokaServer {
         let headless =
             std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
-        let mut engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
-        engine.patch_binary(true);
+        let engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
         Self {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),
@@ -89,7 +88,9 @@ impl EokaServer {
                 .store(false, std::sync::atomic::Ordering::Release);
         }
         if operation.auto_launch {
-            self.ensure_browser().await?;
+            if let Err(error) = self.ensure_browser().await? {
+                return reply::envelope(Err(error));
+            }
         }
         if operation.reply == OperationReply::Action {
             return self.action(tool, operation.cmd, arguments).await;
@@ -198,7 +199,9 @@ impl EokaServer {
         Ok((response, page))
     }
 
-    async fn ensure_browser(&self) -> Result<(), ErrorData> {
+    async fn ensure_browser(
+        &self,
+    ) -> Result<Result<(), eoka_protocol::sidecar::ServerError>, ErrorData> {
         let mut engine = self.engine.lock().await;
         if self
             .unhealthy
@@ -209,11 +212,9 @@ impl EokaServer {
         }
         if !engine.is_open() {
             let proxy = proxy_from_env().map_err(internal)?;
-            Box::pin(engine.launch_with(launch_spec(self.headless, proxy)))
-                .await
-                .map_err(internal)?;
+            return Ok(Box::pin(engine.launch_with(launch_spec(self.headless, proxy))).await);
         }
-        Ok(())
+        Ok(Ok(()))
     }
 }
 
@@ -336,7 +337,8 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         geo_align: false,
         auto_solve_cloudflare: std::env::var(eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE)
             .is_ok_and(|value| value == "1" || value == "true"),
-        sandbox: true,
+        sandbox: std::env::var(eoka_protocol::env::NO_SANDBOX)
+            .map_or(true, |value| value == "0" || value == "false"),
     }
 }
 

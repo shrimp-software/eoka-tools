@@ -16,6 +16,16 @@ fn version_flag_prints_the_crate_version() {
 }
 
 #[test]
+fn help_names_the_variables_that_choose_chrome() {
+    let output = eoka_mcp().arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    for variable in ["EOKA_CHROME_PATH", "EOKA_NO_SANDBOX", "EOKA_PATCH_BINARY"] {
+        assert!(help.contains(variable), "{variable} missing from:\n{help}");
+    }
+}
+
+#[test]
 fn an_unknown_argument_is_a_usage_error() {
     let output = eoka_mcp().arg("serve").output().unwrap();
     assert_eq!(output.status.code(), Some(2));

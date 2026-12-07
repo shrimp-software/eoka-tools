@@ -187,8 +187,8 @@ detail_codes! {
         "A value could not be converted to or from JSON. Check the arguments and the page's result.";
     Io = "io", Internal, YES, 1,
         "A file or process operation failed. Check the path and its permissions, then retry.";
-    Patching = "patching", Internal, YES, 1,
-        "Binary patching failed. Launch without patching the browser.";
+    Patching = "patching", Internal, NO, 1,
+        "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.";
 
     NoBrowserOpen = "no_browser_open", Operation, YES, 1,
         "Run eoka open before browser observation or interaction commands.";
