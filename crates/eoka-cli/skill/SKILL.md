@@ -66,9 +66,10 @@ fresh state. Both `step` and convenience commands like `click` and `fill` accept
 | Scoped reference | exact `target` from `view` |
 | Text | `text:Submit` or `Submit` |
 | Placeholder | `placeholder:Email` |
+| Label | `label:Email` (its `<label>`, `aria-label` or `aria-labelledby`) |
 | CSS | `css:#submit` (quote it in the shell) |
 | ID | `id:login` |
-| Role | `role:button` |
+| Role | `role:button`, or with an accessible name `role:button:Save` |
 
 Scoped references stay bound to their node; observe again after navigation.
 Live locators resolve at action time and can match a replacement node. Never act
