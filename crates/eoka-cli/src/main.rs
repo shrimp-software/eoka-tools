@@ -27,14 +27,36 @@ use eoka_sdk::session;
 use eoka_tack::EokaToolFilter;
 use serde_json::{json, Value};
 
+fn parse_arguments() -> Cli {
+    match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            let wants_json =
+                std::env::args().any(|argument| argument == "--agent" || argument == "--json");
+            let shown = matches!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayHelp
+                    | clap::error::ErrorKind::DisplayVersion
+                    | clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            );
+            if wants_json && !shown {
+                command_request::report_usage_errors_as_json(true);
+                command_request::usage_error(error.render().to_string().trim_end());
+            }
+            error.exit()
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     if let Ok(program) = std::env::current_exe() {
         eoka_sdk::serve_daemons_from(program);
     }
-    let cli = Cli::parse();
+    let cli = parse_arguments();
     let agent_mode = cli.agent;
     let json_mode = cli.json || agent_mode;
+    command_request::report_usage_errors_as_json(json_mode);
     let spec = launch::resolve_launch_spec(&cli);
     if cli.daemon {
         let spec = spec.unwrap_or_else(|e| {
