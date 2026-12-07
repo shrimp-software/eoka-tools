@@ -14,7 +14,7 @@ page let the browser in. It answers two questions every night:
 
 | Kind | What counts as a pass |
 |---|---|
-| `detectors` | The detector's own verdict: sannysoft has no failed rows, CreepJS reports 0% headless and 0% stealth, rebrowser shows no red tests, areyouheadless, deviceandbrowserinfo, BrowserScan and Fingerprint say human. |
+| `detectors` | The detector's own verdict: sannysoft has no failed rows, CreepJS reports 0% headless, 0% stealth and no lies (the score lists the APIs it caught lying), rebrowser shows no red tests, areyouheadless, deviceandbrowserinfo, BrowserScan and Fingerprint say human. |
 | `protected` | The real page rendered: HTTP status below 400, no challenge or block page, and at least 400 characters of text. |
 
 The `vendor` of a protected site is the protection it is believed to use
