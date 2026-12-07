@@ -2,7 +2,7 @@ use crate::config::actions::{
     EmailAction, EmailExtractAction, EmailFilterAction, ImapConfigAction, ScrollDirection,
     WaitForEmailAction,
 };
-use crate::config::{Action, Config, Params};
+use crate::config::{Action, Config, Params, PerformAction};
 use crate::{Error, Result};
 use eoka::Page;
 use eoka_email::{
@@ -96,7 +96,13 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (request, optional) = super::operations::prepare(action)?;
+            let (mut request, optional) = super::operations::prepare(action)?;
+            if let Action::Perform(PerformAction {
+                frame: Some(frame), ..
+            }) = action
+            {
+                request = super::operations::framed(page, frame, request).await?;
+            }
             super::operations::run(page, ctx, request, optional).await?;
         }
         Action::Wait(a) => {

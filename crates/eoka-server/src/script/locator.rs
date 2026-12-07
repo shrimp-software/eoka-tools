@@ -59,6 +59,7 @@ pub fn summary(action: &Value) -> (String, Option<String>) {
 
 #[derive(Debug, Clone)]
 pub struct Control {
+    pub frame: Option<String>,
     pub backend: i64,
     pub role: String,
     pub name: String,

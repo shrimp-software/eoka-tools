@@ -7,7 +7,9 @@ use crate::{
     Error, Result,
 };
 use eoka::{Action as Core, ActionOptions, LocatorSpec, Page};
-use eoka_protocol::{ActionOutcome, ActionPerformArgs, ActionSettings, OperationState};
+use eoka_protocol::{
+    ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationState, ScriptFrame,
+};
 
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const TARGET_UNAVAILABLE: &str = "target_unavailable";
@@ -29,8 +31,8 @@ fn locator(target: &Target) -> Result<LocatorSpec> {
 pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     let defaults = ActionSettings::default();
     let (action, settings, optional) = match action {
-        Action::Perform(request) => {
-            let mut request = request.clone();
+        Action::Perform(perform) => {
+            let mut request = perform.request.clone();
             if request.operation_id.is_empty() {
                 request.operation_id = uuid::Uuid::new_v4().to_string();
             }
@@ -176,6 +178,44 @@ async fn settle(
             Ok(false)
         }
         outcome => Err(failed(id, outcome, record.error_code)),
+    }
+}
+
+const FRAME_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+pub(super) async fn framed(
+    page: &Page,
+    frame: &ScriptFrame,
+    request: ActionPerformArgs,
+) -> Result<ActionPerformArgs> {
+    let started = tokio::time::Instant::now();
+    let deadline = started + std::time::Duration::from_millis(request.options.timeout_ms);
+    loop {
+        let frames: Vec<FrameSummary> = page
+            .frames()
+            .await
+            .map(|frames| {
+                frames
+                    .into_iter()
+                    .map(|frame| FrameSummary {
+                        id: frame.id,
+                        url: frame.url,
+                        name: frame.name,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(found) = frame.find(&frames) {
+            return eoka_protocol::bind_script_frame(request, &found.id).map_err(config_error);
+        }
+        if tokio::time::Instant::now() + FRAME_POLL > deadline {
+            return Err(Error::ActionFailed(format!(
+                "No {} appeared within {} ms",
+                frame.describe(),
+                started.elapsed().as_millis()
+            )));
+        }
+        tokio::time::sleep(FRAME_POLL).await;
     }
 }
 

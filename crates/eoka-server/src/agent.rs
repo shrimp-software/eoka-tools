@@ -100,8 +100,9 @@ async fn document_identity(page: &Page) -> Result<String> {
 
 fn controls(refs: &[SnapshotRef]) -> Vec<script::Control> {
     refs.iter()
-        .filter(|node| node.frame.is_none() && control_role(&node.role))
+        .filter(|node| control_role(&node.role))
         .map(|node| script::Control {
+            frame: node.frame.as_ref().map(|frame| frame.id.clone()),
             backend: node.backend_node_id,
             role: node.role.clone(),
             name: node.name.clone(),
@@ -110,15 +111,14 @@ fn controls(refs: &[SnapshotRef]) -> Vec<script::Control> {
 }
 
 fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
-    match pinned.frame_id {
-        Some(_) => script::Replayable {
-            locator: pinned.clone().locator(),
-            unstable: Some(format!(
-                "{target} is inside an iframe, and saved scripts address the top frame only"
-            )),
-        },
-        None => script::replayable(controls, pinned.backend_node_id, target),
-    }
+    let same_frame: Vec<script::Control> = controls
+        .iter()
+        .filter(|control| control.frame == pinned.frame_id)
+        .cloned()
+        .collect();
+    let mut replayable = script::replayable(&same_frame, pinned.backend_node_id, target);
+    replayable.locator.frame_id = pinned.frame_id.clone();
+    replayable
 }
 
 fn named_field(refs: &[SnapshotRef], command: &str, text: &str) -> Result<Option<Pinned>> {
@@ -1059,6 +1059,7 @@ mod replayable_tests {
 
     fn control(backend: i64, name: &str) -> script::Control {
         script::Control {
+            frame: None,
             backend,
             role: "button".into(),
             name: name.into(),
@@ -1077,13 +1078,23 @@ mod replayable_tests {
     }
 
     #[test]
-    fn a_ref_inside_an_iframe_is_unstable() {
+    fn a_ref_inside_an_iframe_uses_the_controls_of_its_own_frame() {
+        let in_frame = |frame: &str, backend: i64, name: &str| script::Control {
+            frame: Some(frame.into()),
+            ..control(backend, name)
+        };
+        let controls = [
+            control(7, "Pay"),
+            in_frame("F", 7, "Pay"),
+            in_frame("G", 8, "Pay"),
+        ];
         let pinned = Pinned {
             frame_id: Some("F".into()),
             backend_node_id: 7,
         };
-        let replayable = replayable(&[control(7, "Save")], &pinned, "@a:7");
-        assert!(replayable.unstable.unwrap().contains("iframe"));
+        let replayable = replayable(&controls, &pinned, "@a:f1:7");
+        assert!(replayable.unstable.is_none());
+        assert_eq!(script::describe(&replayable.locator), "role:button:Pay");
         assert_eq!(replayable.locator.frame_id.as_deref(), Some("F"));
     }
 }

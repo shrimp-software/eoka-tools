@@ -159,10 +159,30 @@ first URL, and every later step is a `goto` or a `perform` without an
 - `fill`/`select` text targets that the daemon resolved by field name become the
   matching field's role and name, or `label:<text>`.
 - Live targets (`label:`, `role:`, `placeholder:`, `css:`, `text:`) are kept.
+- A target inside an iframe (a `view` reference with `frame`, or a locator with
+  a `frame_id`) is saved with its role and name among that iframe's controls,
+  `frame_id: '@frame'`, and a `frame` address on the step. Frame IDs change on
+  every load, so the address names the iframe by what stays the same: its URL
+  without query or fragment, the iframe's `name` only when the URL is shared or
+  unusable (`about:blank`, `blob:`, `data:`), and an `index` among the
+  remaining matches in page order. Nested iframes are found the same way, by
+  their own URL. Expectation targets in the same iframe get `'@frame'` too.
+
+```yaml
+- perform:
+    frame:
+      url: https://auth.example.com/login
+    action:
+      kind: fill
+      target:
+        query: { kind: role, role: textbox, name: Email }
+        frame_id: '@frame'
+      value: ${email}
+```
 
 A step whose target cannot be replayed (an unknown reference, an unnamed control
-among several, a frame ID) is listed and refused; `--allow-unstable` saves it
-anyway. Filled and typed text becomes a required param named after the field
+among several, an iframe with neither a stable URL nor a name, a step acting in
+two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
 (`${email}`), also where an expectation repeats it; `--inline-values` writes the
 text instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
@@ -171,8 +191,11 @@ a later step, taking the page it ran on as `target.url`.
 param must be given, and only `goto` and `perform` steps are replayed (other
 runner actions say to use eoka-runner). It clears the recording, opens
 `target.url` and performs each step with a fresh operation ID and its recorded
-expectation. At the first step that is not verified it stops and reports
-`failed_step` (index, action, locator, operation ID, status, error and the
+expectation. A step with a `frame` first waits, up to its own `timeout_ms`, for a
+matching iframe and sends the action with that iframe's current frame ID; if
+none appears the step fails with `frame_not_found`, naming the address and the
+iframes on the page. At the first step that is not verified it stops and reports
+`failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`
 observation; the exit code is the failed step's (1 not dispatched, 4 outcome
 unknown). Continue by hand from that step and `script save` again.

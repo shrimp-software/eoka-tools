@@ -4,21 +4,24 @@ use std::pin::Pin;
 
 use eoka::{Action, ActionOptions};
 use eoka_protocol::{
-    ActionPerformArgs, ActionSettings, AgentObserveArgs, ErrorDetail, OpenArgs, OperationStatus,
-    Request, Response, ScriptFailedStep, ScriptRunResult, ScriptStepSummary,
+    bind_script_frame, check_script_frame, ActionPerformArgs, ActionSettings, AgentObserveArgs,
+    ErrorDetail, FrameSummary, OpenArgs, OperationStatus, Request, Response, ScriptFailedStep,
+    ScriptFrame, ScriptRunResult, ScriptStepSummary,
 };
 use serde_json::{json, Value};
+use std::time::Duration;
 use tokio::time::Instant;
 
 use super::locator;
 use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
+const FRAME_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone)]
 pub enum Planned {
     Goto(OpenArgs),
-    Perform(ActionPerformArgs),
+    Perform(ActionPerformArgs, Option<ScriptFrame>),
 }
 
 #[derive(Debug)]
@@ -41,16 +44,18 @@ impl Planned {
             locator: None,
             url: None,
             detail: None,
+            frame: None,
         };
         match self {
             Planned::Goto(open) => {
                 summary.action = "goto".into();
                 summary.url = Some(open.url.clone());
             }
-            Planned::Perform(request) => {
+            Planned::Perform(request, frame) => {
                 let action = serde_json::to_value(&request.action).unwrap_or_default();
                 let (kind, detail) = locator::summary(&action);
                 summary.action = kind;
+                summary.frame = frame.as_ref().map(ScriptFrame::describe);
                 if action.get("target").is_some() {
                     summary.locator = detail;
                 } else {
@@ -61,19 +66,102 @@ impl Planned {
         summary
     }
 
-    fn request(&self) -> (Request, String) {
+    fn frame(&self) -> Option<&ScriptFrame> {
+        match self {
+            Planned::Perform(_, frame) => frame.as_ref(),
+            Planned::Goto(_) => None,
+        }
+    }
+
+    fn deadline(&self, run: Instant) -> Instant {
+        match self {
+            Planned::Perform(request, _) => {
+                run.min(Instant::now() + Duration::from_millis(request.options.timeout_ms))
+            }
+            Planned::Goto(_) => run,
+        }
+    }
+
+    fn request(&self, frame_id: Option<&str>) -> Result<(Request, String), String> {
         let fresh = uuid::Uuid::new_v4().to_string();
         let request = match self.clone() {
             Planned::Goto(mut open) => {
                 open.operation.operation_id = Some(fresh.clone());
                 Request::Open(open)
             }
-            Planned::Perform(mut request) => {
+            Planned::Perform(mut request, _) => {
+                if let Some(frame_id) = frame_id {
+                    request = bind_script_frame(request, frame_id)?;
+                }
                 request.operation_id = fresh.clone();
                 Request::ActionPerform(request)
             }
         };
-        (request, fresh)
+        Ok((request, fresh))
+    }
+}
+
+fn frames_of(response: Response) -> Result<Vec<FrameSummary>, String> {
+    if !response.ok {
+        return Err(response
+            .error_detail
+            .map(|detail| detail.message)
+            .or(response.error)
+            .unwrap_or_else(|| "frames unavailable".into()));
+    }
+    serde_json::from_value(response.data.unwrap_or_default()).map_err(|error| error.to_string())
+}
+
+fn frame_missing(
+    frame: &ScriptFrame,
+    waited: Duration,
+    last: Result<Vec<FrameSummary>, String>,
+) -> Response {
+    let seen = match last {
+        Ok(frames) if frames.len() > 1 => format!(
+            "iframes on the page: {}",
+            frames[1..]
+                .iter()
+                .take(8)
+                .map(|frame| frame.url.chars().take(120).collect::<String>())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Ok(_) => "the page has no iframes".into(),
+        Err(error) => format!("frames could not be read: {error}"),
+    };
+    let mut response = Response::err_detail(
+        ErrorDetail::new(
+            "frame_not_found",
+            format!(
+                "No {} appeared within {} ms; {seen}",
+                frame.describe(),
+                waited.as_millis()
+            ),
+        )
+        .retryable(false),
+    );
+    response.data = Some(json!({"status": OperationStatus::NotDispatched}));
+    response
+}
+
+async fn locate<D: Driver>(
+    driver: &mut D,
+    frame: &ScriptFrame,
+    deadline: Instant,
+) -> Result<String, Response> {
+    let started = Instant::now();
+    loop {
+        let listed = frames_of(driver.send(Request::Frames).await);
+        if let Ok(frames) = &listed {
+            if let Some(found) = frame.find(frames) {
+                return Ok(found.id.clone());
+            }
+        }
+        if Instant::now() + FRAME_POLL > deadline {
+            return Err(frame_missing(frame, started.elapsed(), listed));
+        }
+        tokio::time::sleep(FRAME_POLL).await;
     }
 }
 
@@ -161,11 +249,20 @@ fn step(index: usize, entry: &Value) -> Result<Planned, String> {
                 }
                 _ => ActionOptions::default(),
             };
-            Ok(Planned::Perform(ActionPerformArgs {
+            let frame: Option<ScriptFrame> = match body.get("frame") {
+                Some(frame) if !frame.is_null() => {
+                    Some(serde_json::from_value(frame.clone()).map_err(invalid)?)
+                }
+                _ => None,
+            };
+            let request = ActionPerformArgs {
                 operation_id: String::new(),
                 action,
                 options,
-            }))
+            };
+            check_script_frame(&request, frame.as_ref())
+                .map_err(|problem| format!("actions[{index}].perform: {problem}"))?;
+            Ok(Planned::Perform(request, frame))
         }
         other => Err(unsupported(index, other)),
     }
@@ -249,6 +346,26 @@ pub fn plan(
     Ok(Plan { name, steps })
 }
 
+fn destination(response: &Response) -> Option<String> {
+    let data = response.data.as_ref()?;
+    let receipt = data.get("receipt")?;
+    let destination = receipt.get("destination_target_id")?.as_str()?;
+    let source = data.get("target_id").and_then(serde_json::Value::as_str);
+    (Some(destination) != source).then(|| destination.to_owned())
+}
+
+fn dialog_open(response: &Response) -> bool {
+    let code =
+        |detail: Option<&ErrorDetail>| detail.is_some_and(|detail| detail.code == "dialog_open");
+    code(response.error_detail.as_ref())
+        || response
+            .data
+            .as_ref()
+            .and_then(|data| data.get("error"))
+            .and_then(|error| serde_json::from_value::<ErrorDetail>(error.clone()).ok())
+            .is_some_and(|detail| detail.code == "dialog_open")
+}
+
 fn status(response: &Response) -> OperationStatus {
     if let Some(status) = response
         .data
@@ -308,13 +425,33 @@ pub async fn replay<D: Driver>(
         next: None,
     };
     for (index, planned) in plan.steps.iter().enumerate() {
-        let (request, operation_id) = planned.request();
-        let response = tokio::time::timeout_at(deadline, driver.send(request))
-            .await
-            .unwrap_or_else(|_| timed_out(timeout_ms));
+        let located = match planned.frame() {
+            Some(frame) => Some(locate(driver, frame, planned.deadline(deadline)).await),
+            None => None,
+        };
+        let (response, operation_id) = match located {
+            Some(Err(missing)) => (missing, None),
+            located => {
+                let frame_id = located.and_then(Result::ok);
+                match planned.request(frame_id.as_deref()) {
+                    Ok((request, operation_id)) => (
+                        tokio::time::timeout_at(deadline, driver.send(request))
+                            .await
+                            .unwrap_or_else(|_| timed_out(timeout_ms)),
+                        Some(operation_id),
+                    ),
+                    Err(error) => (crate::script::refused("script_invalid", error), None),
+                }
+            }
+        };
         let step_status = status(&response);
         if step_status == OperationStatus::VerifiedComplete && response.ok {
             result.completed = index + 1;
+            if let Some(tab_id) = destination(&response) {
+                driver
+                    .send(Request::TabSwitch(eoka_protocol::TabIdArgs { tab_id }))
+                    .await;
+            }
             continue;
         }
         let observed = driver
@@ -330,7 +467,7 @@ pub async fn replay<D: Driver>(
         }
         let failed = ScriptFailedStep {
             step: planned.summary(index + 1),
-            operation_id: Some(operation_id),
+            operation_id,
             status: match step_status {
                 OperationStatus::VerifiedComplete => OperationStatus::NotDispatched,
                 other => other,
@@ -343,9 +480,17 @@ pub async fn replay<D: Driver>(
             1 => "Step 1 replayed".to_owned(),
             _ => format!("Steps 1-{index} replayed"),
         };
+        let resume = match dialog_open(&response) {
+            true => format!(
+                "Step {} was sent and a dialog is open: answer the dialog, do not repeat step {}, then continue from step {} by hand",
+                index + 1,
+                index + 1,
+                index + 2,
+            ),
+            false => format!("Continue from step {} by hand", index + 1),
+        };
         let next = format!(
-            "{replayed}. Continue from step {} by hand ({}, then {}); when the task is done, {} records the replayed and new steps together.",
-            index + 1,
+            "{replayed}. {resume} ({}, then {}); when the task is done, {} records the replayed and new steps together.",
             remedies.view(),
             remedies.step(),
             remedies.script_save(),
