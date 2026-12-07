@@ -26,7 +26,7 @@ const scenarios = {
     call: async ({ page }) => await page.fill('#missing', 'x', { actionOptions: { timeout_ms: 2000 } }),
   },
   fillMissingDefault: {
-    budgetMs: 32000,
+    budgetMs: 8000,
     background: true,
     call: async ({ page }) => await page.fill('#missing', 'x'),
   },
@@ -87,6 +87,12 @@ function expectActionTimeout(outcome, ...patterns) {
   expectMessage(outcome, ...patterns);
 }
 
+function expectCode(outcome, code, ...patterns) {
+  const error = rejection(outcome);
+  assert.equal(error.code, code, `expected code ${code}; ${describeOutcome(outcome)}`);
+  expectMessage(outcome, ...patterns);
+}
+
 function expectMessage(outcome, ...patterns) {
   const { message } = rejection(outcome);
   for (const pattern of patterns) {
@@ -131,9 +137,9 @@ const rows = [
   },
   {
     id: 'K4',
-    title: 'fill on a missing selector with no timeout options rejects as action_timeout within 32 s',
+    title: 'fill on a missing selector with no timeout options rejects as target_unavailable within 8 s',
     scenario: 'fillMissingDefault',
-    check: outcome => expectActionTimeout(outcome),
+    check: outcome => expectCode(outcome, 'target_unavailable', '#missing', /matched nothing after 5s/),
   },
   {
     id: 'K5',

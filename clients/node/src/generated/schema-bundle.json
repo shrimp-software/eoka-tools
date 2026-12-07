@@ -554,6 +554,13 @@
                 "default": null,
                 "description": "Completion condition; required for actions without an intrinsic result."
               },
+              "missing_target_ms": {
+                "description": "How long to wait, in milliseconds, for a target that matches nothing before failing with `target_unavailable`; the wait restarts on navigation and lasts while the document is still loading (default 5000). Present but hidden or disabled targets wait out `timeout_ms`.",
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "timeout_ms": {
                 "default": 30000,
                 "description": "Total action deadline in milliseconds, including queueing, from 1 to 86400000 (24 hours).",
@@ -25751,6 +25758,13 @@
           ],
           "default": null,
           "description": "Completion condition; required for actions without an intrinsic result."
+        },
+        "missing_target_ms": {
+          "description": "How long to wait, in milliseconds, for a target that matches nothing before failing with `target_unavailable`; the wait restarts on navigation and lasts while the document is still loading (default 5000). Present but hidden or disabled targets wait out `timeout_ms`.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
         },
         "timeout_ms": {
           "default": 30000,
