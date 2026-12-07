@@ -149,7 +149,7 @@ impl AppState {
             Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
         } else {
             let begun = self.begin(page_id, request, spoken).await?;
-            Box::pin(begun.finish()).await
+            begun.await
         };
         catalog_result(response, Some(&page))
     }

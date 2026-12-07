@@ -106,62 +106,18 @@ pub enum Prepared {
     Open(Result<Box<OpenPlan>, ServerError>),
 }
 
-pub enum Begun {
-    Answered(Box<Answer>),
-    Scoped(Box<PageScope>, Request, Prepared),
-    NetworkWait(Guard, Option<NetworkRecorder>, NetworkWaitArgs),
-    Downloads(Guard, crate::downloads::DownloadManager, Request),
-    Detached(Guard, Request, Detached),
+pub type Begun = std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>>;
+
+fn answered(answer: Answer) -> Begun {
+    Box::pin(std::future::ready(answer))
 }
 
-pub struct Detached(Work);
-
-enum Work {
-    LoadState(Arc<Tab>, Box<super::storage::LoadStatePlan>),
-    #[cfg(feature = "datadome")]
-    Datadome(Box<super::captcha::DatadomeRun>),
-}
-
-impl Detached {
-    async fn run(self) -> Answer {
-        match self.0 {
-            Work::LoadState(tab, plan) => plan.run(tab).await,
-            #[cfg(feature = "datadome")]
-            Work::Datadome(run) => run.run().await,
-        }
-    }
-}
-
-impl Begun {
-    pub async fn finish(self) -> Answer {
-        match self {
-            Begun::Answered(answer) => *answer,
-            Begun::Scoped(scope, request, prepared) => scope.handle(request, prepared).await,
-            Begun::NetworkWait(guard, recorder, args) => {
-                let request = Request::NetworkWait(args.clone());
-                guarded(&guard, &request, async {
-                    guard
-                        .run(
-                            "network_wait",
-                            &request.args_json(),
-                            network_ops::wait(recorder.as_ref(), &args),
-                        )
-                        .await
-                })
-                .await
-            }
-            Begun::Downloads(guard, downloads, request) => {
-                guarded(&guard, &request, async {
-                    downloads
-                        .query(&request)
-                        .await
-                        .unwrap_or_else(|| Err(super::unknown_command(request.cmd())))
-                })
-                .await
-            }
-            Begun::Detached(guard, request, work) => guarded(&guard, &request, work.run()).await,
-        }
-    }
+fn later(
+    guard: Guard,
+    request: Request,
+    work: impl std::future::Future<Output = Answer> + Send + 'static,
+) -> Begun {
+    Box::pin(async move { guarded(&guard, &request, work).await })
 }
 
 async fn guarded(
@@ -231,25 +187,44 @@ impl Engine {
                 | Request::CaptchaDatadome(_)
         ) && !request.is_convenience_action()
         {
-            return Begun::Answered(Box::new(self.handle_on(tab_id, request, spoken).await));
+            return answered(self.handle_on(tab_id, request, spoken).await);
         }
         if let Err(error) = self.select(tab_id).await {
-            return Begun::Answered(Box::new(Err(error)));
+            return answered(Err(error));
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
             Request::NetworkWait(args) => {
-                Begun::NetworkWait(self.guard(), self.network.clone(), args)
+                let recorder = self.network.clone();
+                let request = Request::NetworkWait(args.clone());
+                let args_json = request.args_json();
+                let waiter = self.guard();
+                later(self.guard(), request, async move {
+                    waiter
+                        .run(
+                            "network_wait",
+                            &args_json,
+                            network_ops::wait(recorder.as_ref(), &args),
+                        )
+                        .await
+                })
             }
             query @ (Request::DownloadList
             | Request::DownloadGet(_)
             | Request::DownloadWait(_)
             | Request::DownloadCancel(_)) => {
-                Begun::Downloads(self.guard(), self.downloads.clone(), query)
+                let downloads = self.downloads.clone();
+                let work = query.clone();
+                later(self.guard(), query, async move {
+                    downloads
+                        .query(&work)
+                        .await
+                        .unwrap_or_else(|| Err(super::unknown_command(work.cmd())))
+                })
             }
-            Request::LoadState(args) => match self.detach_load_state(&args) {
-                Ok(work) => Begun::Detached(self.guard(), Request::LoadState(args), work),
-                Err(error) => Begun::Answered(Box::new(Err(error))),
+            Request::LoadState(args) => match self.load_state_plan(&args) {
+                Ok((tab, plan)) => later(self.guard(), Request::LoadState(args), plan.run(tab)),
+                Err(error) => answered(Err(error)),
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
             Request::Open(args) => {
@@ -257,15 +232,17 @@ impl Engine {
                     plan.script_enabled = self.open_script(&plan.url);
                     Box::new(plan)
                 });
-                Begun::Scoped(
-                    Box::new(self.scope()),
-                    Request::Open(args),
-                    Prepared::Open(plan),
-                )
+                let scope = self.scope();
+                Box::pin(async move {
+                    scope
+                        .handle(Request::Open(args), Prepared::Open(plan))
+                        .await
+                })
             }
             action => {
                 let script = self.reload_script(action.cmd(), &action.args_json()).await;
-                Begun::Scoped(Box::new(self.scope()), action, Prepared::Action(script))
+                let scope = self.scope();
+                Box::pin(async move { scope.handle(action, Prepared::Action(script)).await })
             }
         };
         self.spoken = None;
@@ -274,35 +251,31 @@ impl Engine {
 }
 
 impl Engine {
-    fn detach_load_state(&self, args: &LoadStateArgs) -> Result<Detached, ServerError> {
+    fn load_state_plan(
+        &self,
+        args: &LoadStateArgs,
+    ) -> Result<(Arc<Tab>, super::storage::LoadStatePlan), ServerError> {
         crate::url_policy::ensure_args_allowed(&serde_json::to_value(args).unwrap_or_default())
             .map_err(|error| {
                 ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
             })?;
         let plan = super::storage::LoadStatePlan::new(args)?;
-        Ok(Detached(Work::LoadState(
-            self.require_tab()?,
-            Box::new(plan),
-        )))
+        Ok((self.require_tab()?, plan))
     }
 
     #[cfg(feature = "datadome")]
     fn detach_datadome(&self, args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
         let request = Request::CaptchaDatadome(args.clone());
         match self.prepare_datadome(args) {
-            Ok(run) => Begun::Detached(
-                self.guard(),
-                request,
-                Detached(Work::Datadome(Box::new(run))),
-            ),
-            Err(refusal) => Begun::Answered(Box::new(Err(refusal))),
+            Ok(run) => later(self.guard(), request, run.run()),
+            Err(refusal) => answered(Err(refusal)),
         }
     }
 
     #[cfg(not(feature = "datadome"))]
     #[expect(clippy::unused_self, reason = "same signature as the datadome build")]
     fn detach_datadome(&self, _args: eoka_protocol::CaptchaDatadomeArgs) -> Begun {
-        Begun::Answered(Box::new(Err(crate::features::unavailable("datadome"))))
+        answered(Err(crate::features::unavailable("datadome")))
     }
 }
 
