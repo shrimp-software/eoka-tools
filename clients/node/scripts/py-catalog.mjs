@@ -203,10 +203,11 @@ export function generatePythonOperations({ bundle, catalog, header }) {
       .map(([name, property]) => {
         const type = pyType(property, root, { ...context, title: `${title}_${name}` });
         const description = property.description ?? (property.$ref ? root.$defs?.[property.$ref.replace("#/$defs/", "")]?.description : undefined);
-        return { name, type: required.has(name) ? type : `NotRequired[${type}]`, description };
+        const fallback = `The ${JSON.stringify(name)} field${context.input ? (required.has(name) ? "; required" : "; leave it out for the server default") : (required.has(name) ? "" : "; absent when the server omits it")}`;
+        return { name, type: required.has(name) ? type : `NotRequired[${type}]`, description: description ?? fallback };
       });
     return declare(title, context.prefix, name => {
-      const summary = schema.description ? sentence(schema.description) : "Part of a catalog operation's result.";
+      const summary = schema.description ? sentence(schema.description) : context.input ? `Part of the ${context.method} operation's input.` : "Part of a catalog operation's result.";
       if (!fields.every(field => identifier(field.name))) {
         return `${name} = TypedDict(${JSON.stringify(name)}, {${fields.map(field => `${JSON.stringify(field.name)}: ${field.type}`).join(", ")}})\n${docstring(summary, "")}`;
       }
@@ -229,9 +230,10 @@ export function generatePythonOperations({ bundle, catalog, header }) {
       .map(([key, property]) => {
         let python = identifier(key) ? key : `${snake(key)}_`;
         if (reservedArguments.has(python) || pyKeywords.has(python)) python = `${python}_`;
-        const type = pyType(property, params, { method, prefix: pascal(method), title: `${pascal(method)}_${key}` });
+        const type = pyType(property, params, { method, input: true, prefix: pascal(method), title: `${pascal(method)}_${key}` });
         const description = property.description ?? (property.$ref ? params.$defs?.[property.$ref.replace("#/$defs/", "")]?.description : undefined);
-        return { wire: key, python, type, required: required.has(key), description };
+        const fallback = required.has(key) ? `The ${JSON.stringify(key)} parameter` : `The ${JSON.stringify(key)} parameter; None leaves it to the server default`;
+        return { wire: key, python, type, required: required.has(key), description: description ?? fallback };
       });
     const resultTitle = result.title && !result.title.startsWith("Array_of_") && !["string", "boolean", "integer", "number", "null", "Empty"].includes(result.title) ? result.title : `${pascal(method)}Result`;
     let output = pyType(result, result, { method, prefix: pascal(method), title: resultTitle });

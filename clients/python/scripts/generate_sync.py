@@ -49,9 +49,9 @@ def call_arguments(args: ast.arguments) -> str:
 def wrap(expression: str, returns: ast.expr | None) -> str:
     text = ast.unparse(returns) if returns is not None else ""
     if text in WRAPPED:
-        return f"{text}({expression}, self._runner)"
+        return f"{text}._wrap({expression}, self._runner)"
     if text.startswith("list[") and text[5:-1] in WRAPPED:
-        return f"[{text[5:-1]}(item, self._runner) for item in {expression}]"
+        return f"[{text[5:-1]}._wrap(item, self._runner) for item in {expression}]"
     return expression
 
 
@@ -87,7 +87,7 @@ def member(node: ast.FunctionDef | ast.AsyncFunctionDef, used: set[str]) -> list
     lines += docstring(node, "        ")
     if "property" in decorators:
         if name == "ops":
-            lines.append("        return self._ops")
+            lines.append("        return self._operations")
         else:
             lines.append(f"        return {wrap(f'self._inner.{name}', node.returns)}")
         return lines
@@ -105,21 +105,49 @@ def render_class(name: str, module: str, used: set[str]) -> list[str]:
     tree = ast.parse((SOURCE / f"{module}.py").read_text())
     node = next(item for item in tree.body if isinstance(item, ast.ClassDef) and item.name == name)
     lines = [f"class {name}:", *docstring(node, "    "), ""]
+    init = next(item for item in node.body if isinstance(item, ast.FunctionDef) and item.name == "__init__")
     lines += [
-        f"    def __init__(self, inner: {module}.{name}, runner: Runner) -> None:",
-        f'        """Wraps an async ``{name}``; applications get one from ``eoka.sync.launch`` or ``connect``."""',
-        "        self._inner = inner",
-        "        self._runner = runner",
+        f"    _inner: {module}.{name}",
+        "    _runner: Runner",
     ]
     if name == "Page":
-        lines.append("        self._ops = ops.SyncOperations(self)")
-    lines.append("")
+        lines.append("    _operations: ops.SyncOperations")
+    if name == "Browser":
+        lines.append("    _closed_with: tuple[BaseException, ...] | None")
+    lines += [
+        "",
+        "    def __init__(self, *args: object, **kwargs: object) -> None:",
+        *docstring(init, "        "),
+        f"        raise TypeError({init.body[-1].exc.args[0].value!r})"
+        if isinstance(init.body[-1], ast.Raise) and isinstance(init.body[-1].exc, ast.Call) and isinstance(init.body[-1].exc.args[0], ast.Constant)
+        else "        raise TypeError",
+        "",
+        "    @classmethod",
+        f"    def _wrap(cls, inner: {module}.{name}, runner: Runner) -> {name}:",
+        "        wrapper = cls.__new__(cls)",
+        "        wrapper._inner = inner",
+        "        wrapper._runner = runner",
+    ]
+    if name == "Page":
+        lines.append("        wrapper._operations = ops.SyncOperations(wrapper)")
+    if name == "Browser":
+        lines.append("        wrapper._closed_with = None")
+    lines += ["        return wrapper", ""]
     if name == "Browser":
         lines += [
             "    def close(self) -> None:",
             *docstring(next(item for item in node.body if isinstance(item, ast.AsyncFunctionDef) and item.name == "close"), "        "),
+            "        if self._closed_with is not None:",
+            "            if self._closed_with:",
+            "                raise self._closed_with[0]",
+            "            return",
             "        try:",
             "            self._runner.run(self._inner.close())",
+            "        except BaseException as error:",
+            "            self._closed_with = (error,)",
+            "            raise",
+            "        else:",
+            "            self._closed_with = ()",
             "        finally:",
             "            self._runner.stop()",
             "",
@@ -147,7 +175,7 @@ def starter(name: str, used: set[str]) -> list[str]:
         *doc,
         "    runner = Runner()",
         "    try:",
-        f"        return Browser(runner.run(_browser.{name}({call_arguments(ast.arguments(posonlyargs=[], args=[ast.arg('self')] + node.args.args, vararg=node.args.vararg, kwonlyargs=node.args.kwonlyargs, kw_defaults=node.args.kw_defaults, kwarg=node.args.kwarg, defaults=node.args.defaults))})._start()), runner)",
+        f"        return Browser._wrap(runner.run(_browser.{name}({call_arguments(ast.arguments(posonlyargs=[], args=[ast.arg('self')] + node.args.args, vararg=node.args.vararg, kwonlyargs=node.args.kwonlyargs, kw_defaults=node.args.kw_defaults, kwarg=node.args.kwarg, defaults=node.args.defaults))})._start()), runner)",
         "    except BaseException:",
         "        runner.stop()",
         "        raise",

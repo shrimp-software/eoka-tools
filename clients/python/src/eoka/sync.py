@@ -68,10 +68,19 @@ __all__ = ["Browser", "Page", "Recording", "connect", "launch"]
 class Recording:
     """A native page recording, addressed by ID. Get one from ``page.record`` or ``browser.recording``."""
 
-    def __init__(self, inner: _recording.Recording, runner: Runner) -> None:
-        """Wraps an async ``Recording``; applications get one from ``eoka.sync.launch`` or ``connect``."""
-        self._inner = inner
-        self._runner = runner
+    _inner: _recording.Recording
+    _runner: Runner
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: get a recording from ``page.record`` or ``browser.recording``."""
+        raise TypeError("get a Recording from page.record() or browser.recording()")
+
+    @classmethod
+    def _wrap(cls, inner: _recording.Recording, runner: Runner) -> Recording:
+        wrapper = cls.__new__(cls)
+        wrapper._inner = inner
+        wrapper._runner = runner
+        return wrapper
 
     @property
     def id(self) -> str:
@@ -114,11 +123,21 @@ class Page:
     (or ``with``) closes it explicitly.
     """
 
-    def __init__(self, inner: _page.Page, runner: Runner) -> None:
-        """Wraps an async ``Page``; applications get one from ``eoka.sync.launch`` or ``connect``."""
-        self._inner = inner
-        self._runner = runner
-        self._ops = ops.SyncOperations(self)
+    _inner: _page.Page
+    _runner: Runner
+    _operations: ops.SyncOperations
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: get pages from ``browser.new_page``, ``browser.page`` or ``browser.pages``."""
+        raise TypeError("get a Page from browser.new_page(), browser.page() or browser.pages()")
+
+    @classmethod
+    def _wrap(cls, inner: _page.Page, runner: Runner) -> Page:
+        wrapper = cls.__new__(cls)
+        wrapper._inner = inner
+        wrapper._runner = runner
+        wrapper._operations = ops.SyncOperations(wrapper)
+        return wrapper
 
     @property
     def id(self) -> str:
@@ -132,7 +151,7 @@ class Page:
         For example ``page.ops.console()`` or ``page.ops.cookies()``. Inputs and
         results are wire-shaped; catalog actions return their record without verifying it.
         """
-        return self._ops
+        return self._operations
 
     def __repr__(self) -> str:
         """The page's ID."""
@@ -681,7 +700,7 @@ class Page:
         ``fps`` (1 to 120) is a frame-rate ceiling. Pass your own UUID ``recording_id`` to
         hold the ID before the recording starts.
         """
-        return Recording(
+        return Recording._wrap(
             self._runner.run(self._inner.record(path, fps=fps, max_width=max_width, max_height=max_height, recording_id=recording_id, timeout=timeout)),
             self._runner,
         )
@@ -817,10 +836,21 @@ class Browser:
     eoka-server, and Chrome too when eoka launched it; a connected Chrome keeps running.
     """
 
-    def __init__(self, inner: _browser.Browser, runner: Runner) -> None:
-        """Wraps an async ``Browser``; applications get one from ``eoka.sync.launch`` or ``connect``."""
-        self._inner = inner
-        self._runner = runner
+    _inner: _browser.Browser
+    _runner: Runner
+    _closed_with: tuple[BaseException, ...] | None
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: start a browser with ``eoka.launch`` or ``eoka.connect``."""
+        raise TypeError("start a Browser with eoka.launch() or eoka.connect()")
+
+    @classmethod
+    def _wrap(cls, inner: _browser.Browser, runner: Runner) -> Browser:
+        wrapper = cls.__new__(cls)
+        wrapper._inner = inner
+        wrapper._runner = runner
+        wrapper._closed_with = None
+        return wrapper
 
     def close(self) -> None:
         """Ends the session: stops eoka-server, and Chrome too when eoka launched it.
@@ -830,8 +860,17 @@ class Browser:
         it, so a later ``close`` waits for the same shutdown and reports its result. A
         failed shutdown raises ``Code.CLEANUP_FAILED`` or ``Code.CLEANUP_UNCERTAIN``.
         """
+        if self._closed_with is not None:
+            if self._closed_with:
+                raise self._closed_with[0]
+            return
         try:
             self._runner.run(self._inner.close())
+        except BaseException as error:
+            self._closed_with = (error,)
+            raise
+        else:
+            self._closed_with = ()
         finally:
             self._runner.stop()
 
@@ -877,11 +916,11 @@ class Browser:
         call is cancelled while the tab is being created, the late tab is closed in the
         background and ``close`` reports any failure to close it.
         """
-        return Page(self._runner.run(self._inner.new_page(url, referrer=referrer, headers=headers, expect=expect, timeout=timeout)), self._runner)
+        return Page._wrap(self._runner.run(self._inner.new_page(url, referrer=referrer, headers=headers, expect=expect, timeout=timeout)), self._runner)
 
     def page(self, page_id: str) -> Page:
         """A handle on an existing tab by ID, such as one from ``tabs``. Nothing is sent until you use it."""
-        return Page(self._inner.page(page_id), self._runner)
+        return Page._wrap(self._inner.page(page_id), self._runner)
 
     def tabs(self, *, timeout: float | None = None) -> list[TabInfo]:
         """The open tabs."""
@@ -889,7 +928,7 @@ class Browser:
 
     def pages(self, *, timeout: float | None = None) -> list[Page]:
         """A ``Page`` for every open tab."""
-        return [Page(item, self._runner) for item in self._runner.run(self._inner.pages(timeout=timeout))]
+        return [Page._wrap(item, self._runner) for item in self._runner.run(self._inner.pages(timeout=timeout))]
 
     def close_tab(self, page_id: str, *, timeout: float | None = None) -> None:
         """Closes a tab by ID; ``Page.close`` does the same for a handle."""
@@ -897,7 +936,7 @@ class Browser:
 
     def recording(self, recording_id: str) -> Recording:
         """A handle on a recording by ID, to read, stop or cancel it."""
-        return Recording(self._inner.recording(recording_id), self._runner)
+        return Recording._wrap(self._inner.recording(recording_id), self._runner)
 
     def operation(self, operation_id: str, *, timeout: float | None = None) -> OperationRecord:
         """The current record of an operation, to recover an action after a lost reply."""
@@ -957,7 +996,7 @@ def launch(
     """
     runner = Runner()
     try:
-        return Browser(
+        return Browser._wrap(
             runner.run(
                 _browser.launch(
                     headless=headless,
@@ -1000,7 +1039,7 @@ def connect(
     """
     runner = Runner()
     try:
-        return Browser(
+        return Browser._wrap(
             runner.run(
                 _browser.connect(
                     ws_endpoint,

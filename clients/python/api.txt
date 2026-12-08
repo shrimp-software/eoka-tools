@@ -77,7 +77,7 @@ eoka.class BoundedFetchResponse()
   body_omitted: str | None
 eoka.class Browser()
   async def __aenter__(self) -> 'Self'
-  def __init__(self, session: 'Session', process: 'ServerProcess', info: 'ServerInfo', session_info: 'BrowserSessionInfo') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   async def cancel_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
   async def close(self) -> 'None'
   async def close_tab(self, page_id: 'str', *, timeout: 'float | None' = None) -> 'None'
@@ -100,13 +100,13 @@ eoka.class BrowserSessionInfo()
   browser_version: str
 eoka.class BrowserStart()
   async def __aenter__(self) -> 'Browser'
-  def __init__(self, method: 'str', params: 'dict[str, Any]', server_path: 'str | os.PathLike[str] | None', auto_download: 'bool', default_timeout: 'float | None') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
 eoka.class BrowserState(dict)
   cookies: list[SessionCookie]
-  userAgent: str
+  user_agent: str
   url: str
-  localStorage: dict[str, str]
-  sessionStorage: dict[str, str]
+  local_storage: dict[str, str]
+  session_storage: dict[str, str]
 eoka.class CaptchaInjection()
   kind: str
   updated_count: int
@@ -417,7 +417,7 @@ eoka.class Outcome(StrEnum)
   VERIFIED_COMPLETE = 'verified_complete'
 eoka.class Page()
   async def __aenter__(self) -> 'Self'
-  def __init__(self, session: 'Session', page_id: 'str') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   async def back(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   async def capture_state(self, *, timeout: 'float | None' = None) -> 'BrowserState'
   async def clear_script(self, *, timeout: 'float | None' = None) -> 'int'
@@ -512,7 +512,7 @@ eoka.class Receipt()
   property elapsed
   property started_at
 eoka.class Recording()
-  def __init__(self, session: 'Session', recording_id: 'str', record: 'RecordingRecord | None' = None) -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   async def cancel(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
   property id
   property record
@@ -670,7 +670,7 @@ eoka.def text(value: 'str', *, exact: 'bool' = False) -> 'Locator'
 
 eoka.sync.class Browser()
   def __enter__(self) -> 'Self'
-  def __init__(self, inner: '_browser.Browser', runner: 'Runner') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   def cancel_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
   def close(self) -> 'None'
   def close_tab(self, page_id: 'str', *, timeout: 'float | None' = None) -> 'None'
@@ -687,7 +687,7 @@ eoka.sync.class Browser()
   def wait_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
 eoka.sync.class Page()
   def __enter__(self) -> 'Self'
-  def __init__(self, inner: '_page.Page', runner: 'Runner') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   def back(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   def capture_state(self, *, timeout: 'float | None' = None) -> 'BrowserState'
   def clear_script(self, *, timeout: 'float | None' = None) -> 'int'
@@ -753,7 +753,7 @@ eoka.sync.class Page()
   def wait_for_visible(self, target: 'Locator | str', *, timeout: 'float | None' = None) -> 'None'
   def wait_until(self, expect: 'Expectation', *, timeout: 'float | None' = None) -> 'None'
 eoka.sync.class Recording()
-  def __init__(self, inner: '_recording.Recording', runner: 'Runner') -> 'None'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
   def cancel(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
   property id
   property record

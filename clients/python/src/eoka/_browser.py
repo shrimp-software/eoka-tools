@@ -114,13 +114,25 @@ class Browser:
     eoka-server, and Chrome too when eoka launched it; a connected Chrome keeps running.
     """
 
-    def __init__(self, session: Session, process: ServerProcess, info: ServerInfo, session_info: BrowserSessionInfo) -> None:
-        """Wraps a started session; use ``eoka.launch`` or ``eoka.connect``."""
-        self._session = session
-        self._process = process
-        self._info = info
-        self._session_info = session_info
-        self._closing: asyncio.Task[None] | None = None
+    _session: Session
+    _process: ServerProcess
+    _info: ServerInfo
+    _session_info: BrowserSessionInfo
+    _closing: asyncio.Task[None] | None
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: start a browser with ``eoka.launch`` or ``eoka.connect``."""
+        raise TypeError("start a Browser with eoka.launch() or eoka.connect()")
+
+    @classmethod
+    def _create(cls, session: Session, process: ServerProcess, info: ServerInfo, session_info: BrowserSessionInfo) -> Browser:
+        browser = cls.__new__(cls)
+        browser._session = session
+        browser._process = process
+        browser._info = info
+        browser._session_info = session_info
+        browser._closing = None
+        return browser
 
     @property
     def server_info(self) -> ServerInfo:
@@ -175,7 +187,7 @@ class Browser:
         page_id = fields_of(result).get("pageId")
         if not isinstance(page_id, str) or not page_id:
             raise EokaError(ErrorClass.PROTOCOL, "browser.new_page returned no pageId", code=Code.DECODE_FAILED)
-        page = Page(self._session, page_id)
+        page = Page._create(self._session, page_id)
         if url is None:
             return page
         try:
@@ -207,7 +219,7 @@ class Browser:
                 )
             return
         try:
-            await Page(self._session, result["pageId"]).close(timeout=CLOSE_GRACE)
+            await Page._create(self._session, result["pageId"]).close(timeout=CLOSE_GRACE)
         except EokaError as error:
             self._session.cleanup_errors.append(
                 coded(
@@ -219,7 +231,7 @@ class Browser:
 
     def page(self, page_id: str) -> Page:
         """A handle on an existing tab by ID, such as one from ``tabs``. Nothing is sent until you use it."""
-        return Page(self._session, page_id)
+        return Page._create(self._session, page_id)
 
     async def tabs(self, *, timeout: float | None = None) -> list[TabInfo]:
         """The open tabs."""
@@ -236,7 +248,7 @@ class Browser:
 
     def recording(self, recording_id: str) -> Recording:
         """A handle on a recording by ID, to read, stop or cancel it."""
-        return Recording(self._session, recording_id)
+        return Recording._create(self._session, recording_id)
 
     async def operation(self, operation_id: str, *, timeout: float | None = None) -> OperationRecord:
         """The current record of an operation, to recover an action after a lost reply."""
@@ -334,16 +346,31 @@ def _local(timeout: float | None) -> float | None:
 class BrowserStart:
     """A browser that is starting: ``await`` it for the ``Browser``, or use it with ``async with``."""
 
-    def __init__(
-        self, method: str, params: dict[str, Any], server_path: str | os.PathLike[str] | None, auto_download: bool, default_timeout: float | None
-    ) -> None:
-        """Holds the launch request; use ``eoka.launch`` or ``eoka.connect``."""
-        self._method = method
-        self._params = params
-        self._server_path = server_path
-        self._auto_download = auto_download
-        self._default_timeout = default_timeout
-        self._browser: Browser | None = None
+    _method: str
+    _params: dict[str, Any]
+    _server_path: str | os.PathLike[str] | None
+    _auto_download: bool
+    _default_timeout: float | None
+    _browser: Browser | None
+    _started: bool
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: ``eoka.launch`` and ``eoka.connect`` return one."""
+        raise TypeError("use eoka.launch() or eoka.connect()")
+
+    @classmethod
+    def _create(
+        cls, method: str, params: dict[str, Any], server_path: str | os.PathLike[str] | None, auto_download: bool, default_timeout: float | None
+    ) -> BrowserStart:
+        start = cls.__new__(cls)
+        start._method = method
+        start._params = params
+        start._server_path = server_path
+        start._auto_download = auto_download
+        start._default_timeout = default_timeout
+        start._browser = None
+        start._started = False
+        return start
 
     def __await__(self) -> Generator[Any, None, Browser]:
         """Starts the browser and returns it."""
@@ -360,6 +387,9 @@ class BrowserStart:
             await self._browser.close()
 
     async def _start(self) -> Browser:
+        if self._started:
+            raise invalid("this launch or connect was already started; call eoka.launch() or eoka.connect() again for another browser")
+        self._started = True
         path, source = await asyncio.to_thread(resolve_server, self._server_path, self._auto_download)
         process = await spawn(path)
         stdout, stdin = process.process.stdout, process.process.stdin
@@ -378,7 +408,7 @@ class BrowserStart:
                 raise coded(Code.PROTOCOL_MISMATCH, "eoka-server returned invalid browser ownership or version", request_state=RequestState.ACKNOWLEDGED)
         except BaseException as error:
             placeholder = ServerInfo(ProtocolVersion(PROTOCOL["major"], PROTOCOL["minor"]), "", "", (), (), TransportLimits(MAX_MESSAGE_BYTES, MAX_IN_FLIGHT))
-            browser = Browser(session, process, placeholder, BrowserSessionInfo(BrowserOwnership.BORROWED, ""))
+            browser = Browser._create(session, process, placeholder, BrowserSessionInfo(BrowserOwnership.BORROWED, ""))
             try:
                 await asyncio.shield(browser.close())
             except (EokaError, BaseExceptionGroup) as cleanup:
@@ -387,7 +417,7 @@ class BrowserStart:
                     raise BaseExceptionGroup("starting the browser failed and its cleanup is uncertain", [error, cleanup]) from error
             _with_stderr(error, process)
             raise
-        return Browser(session, process, info, session_info)
+        return Browser._create(session, process, info, session_info)
 
     async def _hello(self, transport: Transport, path: str, source: Source) -> ServerInfo:
         try:
@@ -497,7 +527,7 @@ def launch(
         raise invalid("extra_args is a sequence of Chrome switches such as ['--lang=fr']")
     if extra_args:
         params["extraArgs"] = list(extra_args)
-    return BrowserStart("browser.launch", params, server_path, auto_download, _default(default_timeout))
+    return BrowserStart._create("browser.launch", params, server_path, auto_download, _default(default_timeout))
 
 
 def connect(
@@ -519,7 +549,7 @@ def connect(
     cloudflare = _cloudflare(auto_solve_cloudflare)
     if cloudflare is not None:
         params["autoSolveCloudflare"] = cloudflare
-    return BrowserStart("browser.connect", params, server_path, auto_download, _default(default_timeout))
+    return BrowserStart._create("browser.connect", params, server_path, auto_download, _default(default_timeout))
 
 
 def _default(value: float | None) -> float | None:

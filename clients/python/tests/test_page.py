@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any
 
 import pytest
 
@@ -59,8 +60,9 @@ async def test_do_waits_on_a_running_operation(fake: Fake) -> None:
 
 async def test_a_click_without_expectation_is_refused_before_sending(fake: Fake) -> None:
     async with launch(server_path=fake.path) as browser:
+        untyped: Any = browser.page("P1")
         with pytest.raises(OperationError) as caught:
-            await browser.page("P1").do(Click("css:#go"))  # type: ignore[arg-type]
+            await untyped.do(Click("css:#go"))
     assert caught.value.code == Code.EXPECTATION_REQUIRED
     assert caught.value.not_sent
     assert not caught.value.uncertain

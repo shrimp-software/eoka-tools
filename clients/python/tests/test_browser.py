@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -85,8 +86,9 @@ async def test_launch_sends_options_in_wire_form(fake: Fake, tmp_path: Path) -> 
     ],
 )
 async def test_invalid_launch_options_fail_before_anything_starts(fake: Fake, options: dict[str, object]) -> None:
+    untyped: Any = launch
     with pytest.raises(EokaError) as caught:
-        await launch(server_path=fake.path, **options)  # type: ignore[arg-type]
+        await untyped(server_path=fake.path, **options)
     assert caught.value.code == Code.INVALID_PARAMS
     assert caught.value.not_sent
     assert fake.methods() == []

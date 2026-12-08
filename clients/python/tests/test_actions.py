@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from eoka import (
@@ -59,8 +61,9 @@ def test_wire_shapes() -> None:
     ],
 )
 def test_invalid_actions_fail_before_sending(action: object) -> None:
+    untyped: Any = action
     with pytest.raises(EokaError) as caught:
-        action._wire()  # type: ignore[attr-defined]
+        untyped._wire()
     assert caught.value.code == Code.INVALID_PARAMS
     assert caught.value.not_sent
 

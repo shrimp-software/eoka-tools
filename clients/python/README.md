@@ -46,7 +46,7 @@ with sync.launch() as browser:
 
 `eoka.sync` is generated from the async classes, so every method, argument and docstring matches. It runs the async client on a private event loop thread, so it also works inside a running loop, such as Jupyter, and a sync `Browser` can be shared between threads.
 
-`launch()` returns something you can `await` or use with `async with`; `async with` closes the browser when the block ends, also when it raises. A browser that is never closed keeps eoka-server and Chrome running until your process exits.
+`Browser`, `Page` and `Recording` are not built directly; their constructors raise `TypeError`. `launch()` returns something you can `await` or use with `async with`; `async with` closes the browser when the block ends, also when it raises. A browser that is never closed keeps eoka-server and Chrome running until your process exits.
 
 ## Locators
 
@@ -171,7 +171,7 @@ async def search(page: eoka.Page) -> None:
 
 In `"verify"` mode (the default) clicks, typing and key presses need an expectation; `mode="explore"` runs them and reports what it saw. A failed action is reported in the result, not raised.
 
-The session records verified navigations and actions. `save_script()` returns them as eoka-runner YAML and `run_script(yaml, params=...)` replays it; a run that stops early raises `ScriptRunError`, whose `result` names the failed step and carries a fresh observation. `capture_state()` and `restore_state(state)` move cookies and storage between sessions.
+The session records verified navigations and actions. `save_script()` returns them as eoka-runner YAML and `run_script(yaml, params=...)` replays it; a run that stops early raises `ScriptRunError`, whose `result` names the failed step and carries a fresh observation. `capture_state()` returns a `BrowserState` (`cookies`, `user_agent`, `url`, `local_storage`, `session_storage`; plain JSON, so `json.dumps` it and store it owner-only) and `restore_state(state)` brings it back in another session; camelCase keys are refused before sending.
 
 ## Everything else
 
@@ -192,7 +192,7 @@ Also on `Page`: `screenshot` / `screenshot_to_file` (PNG, JPEG or WebP, clip or 
 
 `browser.close()` stops eoka-server, and Chrome too when eoka launched it. Shutdown has a 45 s grace, after which the server's whole process group is killed. Every `close` call shares one shutdown, which finishes even if the caller is cancelled, and a later `close` reports its result. `page.close()` closes that tab; `browser.page(id)` and `browser.pages()` only make handles and close nothing.
 
-eoka-server runs in its own process group (session on POSIX). If your Python process dies without closing, the server sees its stdin close and shuts Chrome down; the test suite covers a `SIGKILL` of the owning process.
+eoka-server runs in its own process group (session on POSIX). If your Python process dies without closing, the server sees its stdin close and shuts Chrome down; the test suite `SIGKILL`s the owning process with real Chrome and checks that nothing is left running.
 
 The SDK finds eoka-server in this order:
 

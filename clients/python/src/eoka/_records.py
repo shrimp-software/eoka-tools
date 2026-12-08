@@ -677,13 +677,13 @@ class BrowserState(TypedDict):
 
     cookies: list[SessionCookie]
     """Every cookie, HttpOnly included."""
-    userAgent: str
+    user_agent: str
     """The user agent."""
     url: str
     """The page's URL."""
-    localStorage: NotRequired[dict[str, str]]
+    local_storage: NotRequired[dict[str, str]]
     """The origin's local storage."""
-    sessionStorage: NotRequired[dict[str, str]]
+    session_storage: NotRequired[dict[str, str]]
     """The tab's session storage."""
 
 

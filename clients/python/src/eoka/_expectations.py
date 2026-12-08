@@ -7,6 +7,8 @@ from typing import Any
 from ._errors import invalid
 from ._locators import Locator, to_locator
 
+_KINDS = ("url", "text", "value", "visible", "hidden", "focused", "enabled", "checked", "selected", "all", "document_ready", "download_started")
+
 
 @dataclass(frozen=True, slots=True)
 class Expectation:
@@ -20,6 +22,10 @@ class Expectation:
     """The condition kind, such as ``"text"`` or ``"url"``."""
     fields: Mapping[str, Any] = field(default_factory=dict[str, Any])
     """The condition's other fields, in wire form except for targets and nested conditions."""
+
+    def __post_init__(self) -> None:
+        if self.kind not in _KINDS:
+            raise invalid(f"unknown expectation kind {self.kind!r}; use one of {', '.join(_KINDS)} (the expect_* functions build them)")
 
     def _wire(self) -> dict[str, Any]:
         wire: dict[str, Any] = {"kind": self.kind}

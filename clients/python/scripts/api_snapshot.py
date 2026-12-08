@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import importlib
 import inspect
 import sys
 import types
@@ -12,9 +13,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "api.txt"
 sys.path.insert(0, str(ROOT / "src"))
-
-import eoka  # noqa: E402
-from eoka import ops, sync  # noqa: E402
+eoka = importlib.import_module("eoka")
+ops = importlib.import_module("eoka.ops")
+sync = importlib.import_module("eoka.sync")
 
 
 def signature(value: Any) -> str:

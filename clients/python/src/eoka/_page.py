@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import math
 import os
 from collections.abc import Mapping
 from types import TracebackType
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 from urllib.parse import urlsplit
 
 from . import ops as _ops
@@ -161,6 +162,17 @@ def _params(fields: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in fields.items() if value is not None}
 
 
+_STATE_WIRE = {"user_agent": "userAgent", "local_storage": "localStorage", "session_storage": "sessionStorage"}
+_STATE_KEYS = {wire: sdk for sdk, wire in _STATE_WIRE.items()}
+_BUTTONS = ("left", "right", "middle")
+
+
+def _choice(value: str | None, name: str, allowed: tuple[str, ...]) -> str | None:
+    if value is not None and value not in allowed:
+        raise invalid(f"{name} must be one of {', '.join(allowed)}, got {value!r}")
+    return value
+
+
 def _bounded_int(value: Any, name: str, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise invalid(f"{name} must be an int from {low} to {high}, got {value!r}")
@@ -177,11 +189,21 @@ class Page:
     (or ``async with``) closes it explicitly.
     """
 
-    def __init__(self, session: Session, page_id: str) -> None:
-        """Wraps an existing tab; applications get pages from a ``Browser``."""
-        self._session = session
-        self._id = page_id
-        self._ops = _ops.Operations(self)
+    _session: Session
+    _id: str
+    _operations: _ops.Operations
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: get pages from ``browser.new_page``, ``browser.page`` or ``browser.pages``."""
+        raise TypeError("get a Page from browser.new_page(), browser.page() or browser.pages()")
+
+    @classmethod
+    def _create(cls, session: Session, page_id: str) -> Page:
+        page = cls.__new__(cls)
+        page._session = session
+        page._id = page_id
+        page._operations = _ops.Operations(page)
+        return page
 
     @property
     def id(self) -> str:
@@ -195,7 +217,7 @@ class Page:
         For example ``await page.ops.console()`` or ``await page.ops.cookies()``. Inputs and
         results are wire-shaped; catalog actions return their record without verifying it.
         """
-        return self._ops
+        return self._operations
 
     def __repr__(self) -> str:
         """The page's ID."""
@@ -767,12 +789,20 @@ class Page:
 
         The state is plain JSON holding authentication material: store it owner-only.
         """
-        state: BrowserState = (await self.invoke("page.capture_state", timeout=timeout))["state"]
-        return state
+        wire = fields_of(fields_of(await self.invoke("page.capture_state", timeout=timeout)).get("state"))
+        state: dict[str, Any] = {_STATE_KEYS.get(key, key): value for key, value in wire.items()}
+        return cast("BrowserState", state)
 
     async def restore_state(self, state: BrowserState, *, timeout: float | None = None) -> None:
         """Restores a session captured by ``capture_state``."""
-        await self.invoke("page.restore_state", {"state": dict(state)}, timeout=timeout)
+        if not isinstance(state, Mapping):
+            raise invalid(f"restore_state takes the BrowserState from capture_state, got {type(state).__name__}")
+        wire_keys = {wire: sdk for sdk, wire in _STATE_WIRE.items()}
+        camel = sorted(key for key in state if key in wire_keys)
+        if camel:
+            raise invalid(f"BrowserState keys are snake_case; rename {', '.join(f'{key} to {wire_keys[key]}' for key in camel)}")
+        wire = {_STATE_WIRE.get(key, key): value for key, value in state.items()}
+        await self.invoke("page.restore_state", {"state": wire}, timeout=timeout)
 
     async def fetch(
         self,
@@ -809,6 +839,7 @@ class Page:
     ) -> BoundedFetchResponse:
         """Runs ``fetch`` in the page and keeps at most ``max_bytes`` of the body (0 reads status and headers only)."""
         limit = _bounded_int(max_bytes, "max_bytes", 0, MAX_FETCH_BYTES)
+        _choice(redirect, "redirect", ("follow", "manual", "error"))
         params = _params(
             {"url": url, "method": method, "headers": None if headers is None else dict(headers), "body": body, "redirect": redirect, "max_body": limit}
         )
@@ -860,6 +891,15 @@ class Page:
             _bounded_int(quality, "quality", 0, 100)
         if clip is not None and full_page:
             raise invalid("clip and full_page cannot be combined")
+        if clip is not None:
+            missing = [key for key in ("x", "y", "width", "height") if key not in clip]
+            extra = sorted(set(clip) - {"x", "y", "width", "height"})
+            if missing or extra:
+                raise invalid(f"clip takes exactly x, y, width and height in CSS pixels; missing {missing}, unknown {extra}")
+            for key in ("x", "y", "width", "height"):
+                value = clip[key]
+                if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or (key in ("width", "height") and value <= 0):
+                    raise invalid(f"clip {key} must be a number{' above 0' if key in ('width', 'height') else ''}, got {value!r}")
         return _params({"format": format, "quality": quality, "clip": None if clip is None else dict(clip), "full_page": full_page or None})
 
     async def record(
@@ -894,7 +934,7 @@ class Page:
             raise recording_failure(error, identifier, output) from error
         if record.state in (RecordingState.FAILED, RecordingState.CANCELLED):
             raise recording_failure(None, identifier, output, record)
-        return Recording(self._session, identifier, record)
+        return Recording._create(self._session, identifier, record)
 
     async def set_viewport(self, width: int, height: int, device_scale_factor: float = 1.0, *, timeout: float | None = None) -> None:
         """Sets the CSS viewport size and device pixel ratio; ``reset_viewport`` undoes it.
@@ -914,7 +954,7 @@ class Page:
 
     async def mouse_down(self, x: float, y: float, button: MouseButton = "left", *, timeout: float | None = None) -> None:
         """Presses a mouse button at viewport coordinates. Low-level and unverified; pair with ``mouse_up``."""
-        await self.invoke("mouse.down", {"x": x, "y": y, "button": button}, timeout=timeout)
+        await self.invoke("mouse.down", {"x": x, "y": y, "button": _choice(button, "button", _BUTTONS)}, timeout=timeout)
 
     async def mouse_move(self, x: float, y: float, *, timeout: float | None = None) -> None:
         """Moves the pointer to viewport coordinates. Low-level and unverified."""
@@ -922,7 +962,7 @@ class Page:
 
     async def mouse_up(self, x: float, y: float, button: MouseButton = "left", *, timeout: float | None = None) -> None:
         """Releases a mouse button at viewport coordinates. Low-level and unverified."""
-        await self.invoke("mouse.up", {"x": x, "y": y, "button": button}, timeout=timeout)
+        await self.invoke("mouse.up", {"x": x, "y": y, "button": _choice(button, "button", _BUTTONS)}, timeout=timeout)
 
     async def key_down(self, key: str, *, timeout: float | None = None) -> None:
         """Holds a key down. Low-level and unverified; pair with ``key_up``."""

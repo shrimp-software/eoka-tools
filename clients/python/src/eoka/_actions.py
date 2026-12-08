@@ -32,6 +32,15 @@ class Destination(StrEnum):
     """This tab or one new tab the action opened. The server's default."""
 
 
+def _mode(value: InputMode | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        return str(InputMode(value))
+    except ValueError:
+        raise invalid(f"mode must be one of {', '.join(mode.value for mode in InputMode)}, got {value!r}") from None
+
+
 def _target(value: Locator | str) -> dict[str, Any]:
     wire: dict[str, Any] = to_locator(value)._wire()
     return wire
@@ -165,12 +174,12 @@ class Fill:
     """How the text is entered (default ``InputMode.SEQUENTIAL``)."""
 
     def _wire(self) -> dict[str, Any]:
-        return {"kind": "fill", "target": _target(self.target), "value": self.value, "input_mode": str(self.mode or InputMode.SEQUENTIAL)}
+        return {"kind": "fill", "target": _target(self.target), "value": self.value, "input_mode": _mode(self.mode) or str(InputMode.SEQUENTIAL)}
 
     def _agent(self) -> dict[str, Any]:
         wire: dict[str, Any] = {"kind": "fill", "target": _agent_target(self.target), "value": self.value}
         if self.mode is not None:
-            wire["input_mode"] = str(self.mode)
+            wire["input_mode"] = _mode(self.mode)
         return wire
 
 
@@ -190,12 +199,12 @@ class Type:
         return Expecting(self, expect)
 
     def _wire(self) -> dict[str, Any]:
-        return {"kind": "type", "target": _target(self.target), "text": self.text, "input_mode": str(self.mode or InputMode.SEQUENTIAL)}
+        return {"kind": "type", "target": _target(self.target), "text": self.text, "input_mode": _mode(self.mode) or str(InputMode.SEQUENTIAL)}
 
     def _agent(self) -> dict[str, Any]:
         wire: dict[str, Any] = {"kind": "type", "target": _agent_target(self.target), "text": self.text}
         if self.mode is not None:
-            wire["input_mode"] = str(self.mode)
+            wire["input_mode"] = _mode(self.mode)
         return wire
 
 
@@ -232,6 +241,8 @@ class Upload:
 
     def _wire(self) -> dict[str, Any]:
         files = [self.files] if isinstance(self.files, str) else list(self.files)
+        if not files:
+            raise invalid("Upload needs at least one file")
         return {"kind": "upload", "target": _target(self.target), "files": files}
 
 

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from ._codes import Code, ErrorClass
 from ._errors import EokaError, RequestState
 from ._records import Artifact, RecordingRecord, RecordingState, decode
+from ._timing import seconds
 
 if TYPE_CHECKING:
     from ._session import Session
@@ -37,11 +38,21 @@ def recording_failure(error: EokaError | None, recording_id: str, path: str | No
 class Recording:
     """A native page recording, addressed by ID. Get one from ``page.record`` or ``browser.recording``."""
 
-    def __init__(self, session: Session, recording_id: str, record: RecordingRecord | None = None) -> None:
-        """Addresses a recording by ID; applications get one from ``page.record`` or ``browser.recording``."""
-        self._session = session
-        self._id = recording_id
-        self._record = record
+    _session: Session
+    _id: str
+    _record: RecordingRecord | None
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Not for applications: get a recording from ``page.record`` or ``browser.recording``."""
+        raise TypeError("get a Recording from page.record() or browser.recording()")
+
+    @classmethod
+    def _create(cls, session: Session, recording_id: str, record: RecordingRecord | None = None) -> Recording:
+        recording = cls.__new__(cls)
+        recording._session = session
+        recording._id = recording_id
+        recording._record = record
+        return recording
 
     @property
     def id(self) -> str:
@@ -78,8 +89,9 @@ class Recording:
 
     async def _call(self, method: str, timeout: float | None) -> RecordingRecord:
         self._session.require_capability("nativeRecording")
+        local = None if timeout is None else seconds(timeout, "timeout")
         try:
-            record = decode(RecordingRecord, await self._session.call(method, {"recordingId": self._id}, timeout=timeout))
+            record = decode(RecordingRecord, await self._session.call(method, {"recordingId": self._id}, timeout=local))
         except EokaError as error:
             if error.request_state == RequestState.NOT_SENT:
                 raise

@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
+import sys
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 import eoka
-from eoka import Code, InputMode, OperationError, css, expect_text, expect_url_contains, label, role, sync
+from eoka import Code, ErrorClass, InputMode, OperationError, css, expect_text, expect_url_contains, expect_value, label, role, sync
 
 SERVER = os.environ.get("EOKA_RELIABILITY_SERVER")
 CHROME = os.environ.get("EOKA_RELIABILITY_CHROME") or None
@@ -21,6 +26,7 @@ PAGE = b"""<!doctype html><title>Fixture</title>
 <select id=size><option value=s>Small</option><option value=l>Large</option></select>
 <button onclick="document.querySelector('#status').textContent='Saved '+document.querySelector('#name').value">Save</button>
 <a href="/done">Finish</a>
+<button id=ask onclick="window.answer = prompt('Name?')">Ask</button>
 <p id=status></p><script>window.events=0</script>"""
 
 
@@ -80,3 +86,85 @@ def test_sync_client_against_chrome(site: str) -> None:
         page.click("role:button:Save", expect=expect_text("css:#status", "Saved Sync"))
         assert page.get_text("css:#status") == "Saved Sync"
         assert [tab.title for tab in browser.tabs()] == ["Fixture"]
+
+
+async def test_a_dialog_blocks_the_tab_until_it_is_answered(site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(site + "/")
+        with pytest.raises(OperationError) as opened:
+            await page.click("css:#ask", expect=expect_text("css:#status", "never"), timeout=5)
+        assert opened.value.code == Code.DIALOG_OPEN
+        assert opened.value.uncertain
+        with pytest.raises(eoka.EokaError) as blocked:
+            await page.title()
+        assert blocked.value.error_class == ErrorClass.DIALOG_OPEN
+        blocker = blocked.value.blocker
+        assert blocker is not None
+        assert blocker.dialog_type == "prompt"
+        assert blocker.message == "Name?"
+        assert "dialog_accept(prompt_text=" in str(blocked.value)
+        await page.ops.dialog_accept(prompt_text="Ada")
+        assert await page.evaluate("() => window.answer") == "Ada"
+
+
+async def test_a_lost_reply_is_uncertain_and_recovered(site: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("eoka._page.SERVER_GRACE", 0.5)
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(site + "/")
+        browser._session.transport.lose_reply = lambda method: method == "actions.perform"
+        operation_id = eoka.new_operation_id()
+        with pytest.raises(OperationError) as lost:
+            await page.fill("css:#name", "Lin", timeout=1, operation_id=operation_id)
+        browser._session.transport.lose_reply = None
+        assert lost.value.uncertain
+        assert not lost.value.not_sent
+        assert lost.value.operation_id == operation_id
+        recovered = await browser.wait_operation(operation_id)
+        assert recovered.outcome == eoka.Outcome.VERIFIED_COMPLETE
+        await page.wait_until(expect_value("css:#name", "Lin"), timeout=2)
+
+
+OWNER = """
+import asyncio, os, signal, sys
+sys.path.insert(0, {src!r})
+import eoka
+
+async def main():
+    browser = await eoka.launch(server_path={server!r}, executable_path={chrome!r}, sandbox={sandbox!r})
+    await browser.new_page("about:blank")
+    print(browser._process.process.pid, flush=True)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+asyncio.run(main())
+"""
+
+
+def _descendants(pid: int) -> set[int]:
+    found: set[int] = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / "stat").read_text().rsplit(") ", 1)[1].split()
+        except OSError:
+            continue
+        if int(fields[2]) == pid or int(fields[1]) == pid:
+            found.add(int(entry.name))
+    return found
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_killing_the_owner_leaves_no_server_or_chrome(tmp_path: Path) -> None:
+    script = tmp_path / "owner.py"
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    script.write_text(OWNER.format(src=src, server=SERVER, chrome=CHROME, sandbox=SANDBOX), encoding="utf-8")
+    owner = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+    assert owner.stdout is not None
+    with owner.stdout:
+        server = int(owner.stdout.readline())
+        group = os.getpgid(server)
+        assert owner.wait(60) == -signal.SIGKILL
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and _descendants(group):
+        time.sleep(0.1)
+    assert _descendants(group) == set()

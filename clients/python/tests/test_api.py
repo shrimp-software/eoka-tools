@@ -5,6 +5,7 @@ import enum
 import inspect
 import subprocess
 import sys
+import typing
 from pathlib import Path
 from typing import Any
 
@@ -90,3 +91,27 @@ def test_sync_module_is_generated() -> None:
 def test_version_is_the_package_version() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert f'version = "{eoka.__version__}"' in pyproject
+
+
+def test_generated_ops_fields_and_arguments_are_documented() -> None:
+    missing: list[str] = []
+    for name, value in vars(ops).items():
+        if not inspect.isclass(value) or value.__module__ != ops.__name__ or name.startswith("_"):
+            continue
+        try:
+            body = inspect.getsource(value)
+        except (OSError, TypeError):
+            continue
+        if typing.is_typeddict(value):
+            lines = body.splitlines()
+            for field_name in value.__annotations__:
+                index = next((number for number, line in enumerate(lines) if line.startswith(f"    {field_name}: ")), None)
+                if index is None or index + 1 >= len(lines) or not lines[index + 1].strip().startswith('"""'):
+                    missing.append(f"{name}.{field_name}")
+        for member_name, member in vars(value).items():
+            if inspect.isfunction(member) and not member_name.startswith("_"):
+                doc = inspect.getdoc(member) or ""
+                for parameter in list(inspect.signature(member).parameters)[1:]:
+                    if f"{parameter}:" not in doc:
+                        missing.append(f"{name}.{member_name}({parameter})")
+    assert missing == []

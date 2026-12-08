@@ -194,45 +194,70 @@ class FrameContext(TypedDict):
     """Part of a catalog operation's result."""
 
     headings: list[str]
+    """The "headings" field."""
     messages: list[str]
+    """The "messages" field."""
     text_excerpt: str
+    """The "text_excerpt" field."""
     title: str
+    """The "title" field."""
     truncated: bool
+    """The "truncated" field."""
     url: str
+    """The "url" field."""
 
 
 class PageContext(TypedDict):
     """Part of a catalog operation's result."""
 
     frames: NotRequired[list[FrameContext]]
+    """The "frames" field; absent when the server omits it."""
     headings: list[str]
+    """The "headings" field."""
     messages: list[str]
+    """The "messages" field."""
     ready_state: str
+    """The "ready_state" field."""
     tab_id: str
+    """The "tab_id" field."""
     text_excerpt: str
+    """The "text_excerpt" field."""
     title: str
+    """The "title" field."""
     truncated: bool
+    """The "truncated" field."""
     url: str
+    """The "url" field."""
 
 
 class ErrorContext(TypedDict):
     """Part of a catalog operation's result."""
 
     action_status: NotRequired[Literal["not_attempted", "may_have_executed"] | None]
+    """The "action_status" field; absent when the server omits it."""
     download_id: NotRequired[str | None]
+    """The "download_id" field; absent when the server omits it."""
     operation_id: NotRequired[str | None]
+    """The "operation_id" field; absent when the server omits it."""
     page: NotRequired[PageContext | None]
+    """The "page" field; absent when the server omits it."""
     phase: NotRequired[str | None]
+    """The "phase" field; absent when the server omits it."""
 
 
 class ErrorDetail(TypedDict):
     """Part of a catalog operation's result."""
 
     code: str
+    """The "code" field."""
     context: NotRequired[ErrorContext | None]
+    """The "context" field; absent when the server omits it."""
     hint: NotRequired[str | None]
+    """The "hint" field; absent when the server omits it."""
     message: str
+    """The "message" field."""
     retryable: NotRequired[bool | None]
+    """The "retryable" field; absent when the server omits it."""
 
 
 class ActionReceipt(TypedDict):
@@ -276,614 +301,950 @@ class ActionResult(TypedDict):
     """Part of a catalog operation's result."""
 
     action: str
+    """The "action" field."""
     dispatch_intent: bool
+    """The "dispatch_intent" field."""
     error: NotRequired[ErrorDetail | None]
+    """The "error" field; absent when the server omits it."""
     error_code: NotRequired[str | None]
+    """The "error_code" field; absent when the server omits it."""
     finished_at_ms: NotRequired[int | None]
+    """The "finished_at_ms" field; absent when the server omits it."""
     id: str
+    """The "id" field."""
     outcome: Literal["not_dispatched", "outcome_unknown", "verified_complete"]
     """Whether completion is proven, uncertain, or undispatched."""
     preparation_intent: bool
+    """The "preparation_intent" field."""
     receipt: NotRequired[ActionReceipt | None]
+    """The "receipt" field; absent when the server omits it."""
     runtime_id: str
+    """The "runtime_id" field."""
     started_at_ms: int
+    """The "started_at_ms" field."""
     state: Literal["running", "finished", "interrupted", "expired"]
+    """The "state" field."""
     status: Literal["running", "verified_complete", "not_dispatched", "outcome_unknown"]
+    """The "status" field."""
     target_id: str
+    """The "target_id" field."""
 
 
 class CaptchaDatadomeResult(TypedDict):
     """Part of a catalog operation's result."""
 
     elapsed_ms: int
+    """The "elapsed_ms" field."""
     outcome: Literal["challenge_cleared", "not_present", "blocked", "ip_banned", "failed"]
+    """The "outcome" field."""
     tab_id: str
+    """The "tab_id" field."""
 
 
 class CaptchaDetection(TypedDict):
     """Part of a catalog operation's result."""
 
     detected: bool
+    """The "detected" field."""
     sitekey: NotRequired[str | None]
+    """The "sitekey" field; absent when the server omits it."""
     type: NotRequired[str | None]
+    """The "type" field; absent when the server omits it."""
 
 
 class ClickAfter(TypedDict):
     """Part of a catalog operation's result."""
 
     clicked: str
+    """The "clicked" field."""
     target: str
+    """The "target" field."""
 
 
 class CaptchaInjectResult(TypedDict):
     """Part of a catalog operation's result."""
 
     callbacks: list[str]
+    """The "callbacks" field."""
     click_after: NotRequired[ClickAfter | None]
+    """The "click_after" field; absent when the server omits it."""
     created: list[str]
+    """The "created" field."""
     errors: list[str]
+    """The "errors" field."""
     kind: str
+    """The "kind" field."""
     next_action: NotRequired[str | None]
+    """The "next_action" field; absent when the server omits it."""
     solverUserAgent: NotRequired[str | None]
+    """The "solverUserAgent" field; absent when the server omits it."""
     updated_count: int
+    """The "updated_count" field."""
 
 
 class CaptchaTurnstileResult(TypedDict):
     """Part of a catalog operation's result."""
 
     clicks: int
+    """The "clicks" field."""
     elapsed_ms: int
+    """The "elapsed_ms" field."""
     tab_id: str
+    """The "tab_id" field."""
 
 
 class ShadowClick(TypedDict):
     """Part of a catalog operation's result."""
 
     frame_id: str
+    """The "frame_id" field."""
     selector: str
+    """The "selector" field."""
     x: float
+    """The "x" field."""
     y: float
+    """The "y" field."""
 
 
 class ConsoleEntry(TypedDict):
     """Part of a catalog operation's result."""
 
     level: Literal["log", "warn", "error", "info", "debug"]
+    """The "level" field."""
     text: str
+    """The "text" field."""
     ts: int
+    """The "ts" field."""
 
 
 class CookiePartition(TypedDict):
     """Part of a catalog operation's result."""
 
     hasCrossSiteAncestor: NotRequired[bool]
+    """The "hasCrossSiteAncestor" field; absent when the server omits it."""
     topLevelSite: str
+    """The "topLevelSite" field."""
 
 
 class Cookie(TypedDict):
     """Part of a catalog operation's result."""
 
     domain: str
+    """The "domain" field."""
     expires: NotRequired[float | None]
+    """The "expires" field; absent when the server omits it."""
     httpOnly: bool
+    """The "httpOnly" field."""
     name: str
+    """The "name" field."""
     partitionKey: NotRequired[CookiePartition | None]
+    """The "partitionKey" field; absent when the server omits it."""
     path: str
+    """The "path" field."""
     sameSite: NotRequired[str | None]
+    """The "sameSite" field; absent when the server omits it."""
     secure: bool
+    """The "secure" field."""
     value: str
+    """The "value" field."""
 
 
 class DownloadResult(TypedDict):
     """Part of a catalog operation's result."""
 
     completion: NotRequired[str | None]
+    """The "completion" field; absent when the server omits it."""
     created_at_ms: int
+    """The "created_at_ms" field."""
     error: NotRequired[ErrorDetail | None]
+    """The "error" field; absent when the server omits it."""
     id: str
+    """The "id" field."""
     native_complete: NotRequired[bool]
+    """The "native_complete" field; absent when the server omits it."""
     native_guid: NotRequired[str | None]
+    """The "native_guid" field; absent when the server omits it."""
     output: str
+    """The "output" field."""
     published_path: NotRequired[str | None]
+    """The "published_path" field; absent when the server omits it."""
     received_bytes: int
+    """The "received_bytes" field."""
     sha256: NotRequired[str | None]
+    """The "sha256" field; absent when the server omits it."""
     source_url: NotRequired[str | None]
+    """The "source_url" field; absent when the server omits it."""
     staging_path: NotRequired[str | None]
+    """The "staging_path" field; absent when the server omits it."""
     state: Literal["pending", "downloading", "verifying", "completed", "canceled", "failed"]
+    """The "state" field."""
     suggested_filename: NotRequired[str | None]
+    """The "suggested_filename" field; absent when the server omits it."""
     tab_id: str
+    """The "tab_id" field."""
     total_bytes: NotRequired[int | None]
+    """The "total_bytes" field; absent when the server omits it."""
     updated_at_ms: int
+    """The "updated_at_ms" field."""
 
 
 class DownloadRecord(TypedDict):
     """Part of a catalog operation's result."""
 
     created_at_ms: int
+    """The "created_at_ms" field."""
     error: NotRequired[ErrorDetail | None]
+    """The "error" field; absent when the server omits it."""
     id: str
+    """The "id" field."""
     native_complete: NotRequired[bool]
+    """The "native_complete" field; absent when the server omits it."""
     native_guid: NotRequired[str | None]
+    """The "native_guid" field; absent when the server omits it."""
     output: str
+    """The "output" field."""
     published_path: NotRequired[str | None]
+    """The "published_path" field; absent when the server omits it."""
     received_bytes: int
+    """The "received_bytes" field."""
     sha256: NotRequired[str | None]
+    """The "sha256" field; absent when the server omits it."""
     source_url: NotRequired[str | None]
+    """The "source_url" field; absent when the server omits it."""
     staging_path: NotRequired[str | None]
+    """The "staging_path" field; absent when the server omits it."""
     state: Literal["pending", "downloading", "verifying", "completed", "canceled", "failed"]
+    """The "state" field."""
     suggested_filename: NotRequired[str | None]
+    """The "suggested_filename" field; absent when the server omits it."""
     tab_id: str
+    """The "tab_id" field."""
     total_bytes: NotRequired[int | None]
+    """The "total_bytes" field; absent when the server omits it."""
     updated_at_ms: int
+    """The "updated_at_ms" field."""
 
 
 class StorageDump(TypedDict):
     """Part of a catalog operation's result."""
 
     localStorage: dict[str, str]
+    """The "localStorage" field."""
     sessionStorage: dict[str, str]
+    """The "sessionStorage" field."""
 
 
 class Viewport(TypedDict):
     """Part of a catalog operation's result."""
 
     dpr: float
+    """The "dpr" field."""
     height: int
+    """The "height" field."""
     mobile: bool
+    """The "mobile" field."""
     width: int
+    """The "width" field."""
 
 
 class PageError(TypedDict):
     """Part of a catalog operation's result."""
 
     col: int
+    """The "col" field."""
     line: int
+    """The "line" field."""
     message: str
+    """The "message" field."""
     source: str
+    """The "source" field."""
     stack: str
+    """The "stack" field."""
     ts: int
+    """The "ts" field."""
 
 
 class Existence(TypedDict):
     """Part of a catalog operation's result."""
 
     exists: bool
+    """The "exists" field."""
 
 
 class FetchedResponse(TypedDict):
     """Part of a catalog operation's result."""
 
     body: str
+    """The "body" field."""
     bodyOmitted: NotRequired[str | None]
+    """The "bodyOmitted" field; absent when the server omits it."""
     bytesRead: int
+    """The "bytesRead" field."""
     headers: dict[str, str]
+    """The "headers" field."""
     redirected: bool
+    """The "redirected" field."""
     status: int
+    """The "status" field."""
     statusText: str
+    """The "statusText" field."""
     truncated: bool
+    """The "truncated" field."""
     type: str
+    """The "type" field."""
     url: str
+    """The "url" field."""
 
 
 class FrameSummary(TypedDict):
     """Part of a catalog operation's result."""
 
     id: str
+    """The "id" field."""
     name: NotRequired[str | None]
+    """The "name" field; absent when the server omits it."""
     url: str
+    """The "url" field."""
 
 
 class AttributeValue(TypedDict):
     """Part of a catalog operation's result."""
 
     value: NotRequired[str | None]
+    """The "value" field; absent when the server omits it."""
 
 
 class PageInfo(TypedDict):
     """Part of a catalog operation's result."""
 
     title: str
+    """The "title" field."""
     url: str
+    """The "url" field."""
 
 
 class InterceptRuleSummary(TypedDict):
     """Part of a catalog operation's result."""
 
     capture: NotRequired[str | None]
+    """The "capture" field; absent when the server omits it."""
     id: int
+    """The "id" field."""
     pattern: str
+    """The "pattern" field."""
     respond: NotRequired[str | None]
+    """The "respond" field; absent when the server omits it."""
     status: int
+    """The "status" field."""
 
 
 class InterceptLogRecord(TypedDict):
     """Part of a catalog operation's result."""
 
     action: str
+    """The "action" field."""
     has_body: bool
+    """The "has_body" field."""
     method: str
+    """The "method" field."""
     network_entry_id: NotRequired[int | None]
+    """The "network_entry_id" field; absent when the server omits it."""
     network_id: NotRequired[str | None]
+    """The "network_id" field; absent when the server omits it."""
     rule_id: int
+    """The "rule_id" field."""
     session_id: NotRequired[str | None]
+    """The "session_id" field; absent when the server omits it."""
     url: str
+    """The "url" field."""
 
 
 class ScriptPolicy(TypedDict):
     """Part of a catalog operation's result."""
 
     allow: list[str]
+    """The "allow" field."""
     block: list[str]
+    """The "block" field."""
     mode: Literal["allow-all", "block-all"]
+    """The "mode" field."""
 
 
 class NetworkMeta(TypedDict):
     """Part of a catalog operation's result."""
 
     active: bool
+    """The "active" field."""
     body_failed: int
+    """The "body_failed" field."""
     body_pending: int
+    """The "body_pending" field."""
     entry_count: int
+    """The "entry_count" field."""
     in_flight: int
+    """The "in_flight" field."""
     last_id: int
+    """The "last_id" field."""
     namespace: str
+    """The "namespace" field."""
     next_since: int
+    """The "next_since" field."""
     suggested_commands: list[str]
+    """The "suggested_commands" field."""
     warnings: list[str]
+    """The "warnings" field."""
 
 
 class NetworkCleared(TypedDict):
     """Part of a catalog operation's result."""
 
     cleared: bool
+    """The "cleared" field."""
     meta: NetworkMeta
+    """The "meta" field."""
 
 
 class NetworkExport(TypedDict):
     """Part of a catalog operation's result."""
 
     body_omitted: int
+    """The "body_omitted" field."""
     body_pending: int
+    """The "body_pending" field."""
     entries: int
+    """The "entries" field."""
     exported: int
+    """The "exported" field."""
     format: str
+    """The "format" field."""
     meta: NetworkMeta
+    """The "meta" field."""
     path: str
+    """The "path" field."""
     skipped_in_flight: int
+    """The "skipped_in_flight" field."""
     warnings: list[str]
+    """The "warnings" field."""
 
 
 class NetworkBodySummary(TypedDict):
     """Part of a catalog operation's result."""
 
     base64: bool
+    """The "base64" field."""
     bytes: int
+    """The "bytes" field."""
     omitted: NotRequired[str | None]
+    """The "omitted" field; absent when the server omits it."""
 
 
 class NetworkLogEntry(TypedDict):
     """Part of a catalog operation's result."""
 
     complete: bool
+    """The "complete" field."""
     duration_ms: float
+    """The "duration_ms" field."""
     failed: NotRequired[str | None]
+    """The "failed" field; absent when the server omits it."""
     id: int
+    """The "id" field."""
     method: str
+    """The "method" field."""
     request_body: NotRequired[NetworkBodySummary | None]
+    """The "request_body" field; absent when the server omits it."""
     resource_type: NotRequired[str | None]
+    """The "resource_type" field; absent when the server omits it."""
     response_body: NotRequired[NetworkBodySummary | None]
+    """The "response_body" field; absent when the server omits it."""
     status: NotRequired[int | None]
+    """The "status" field; absent when the server omits it."""
     url: str
+    """The "url" field."""
 
 
 class NetworkCompactEntry(TypedDict):
     """Part of a catalog operation's result."""
 
     complete: bool
+    """The "complete" field."""
     id: int
+    """The "id" field."""
     method: str
+    """The "method" field."""
     status: NotRequired[int | None]
+    """The "status" field; absent when the server omits it."""
     url: str
+    """The "url" field."""
 
 
 class NetworkLogFilters(TypedDict):
     """Part of a catalog operation's result."""
 
     compact: bool
+    """The "compact" field."""
     limit: int
+    """The "limit" field."""
     method: NotRequired[str | None]
+    """The "method" field; absent when the server omits it."""
     pattern: NotRequired[str | None]
+    """The "pattern" field; absent when the server omits it."""
     since: NotRequired[int | None]
+    """The "since" field; absent when the server omits it."""
     status: NotRequired[int | None]
+    """The "status" field; absent when the server omits it."""
 
 
 class NetworkLog(TypedDict):
     """Part of a catalog operation's result."""
 
     count: int
+    """The "count" field."""
     entries: list[NetworkLogEntry | NetworkCompactEntry]
+    """The "entries" field."""
     filters: NetworkLogFilters
+    """The "filters" field."""
     meta: NetworkMeta
+    """The "meta" field."""
 
 
 class NetworkStatus(TypedDict):
     """Part of a catalog operation's result."""
 
     active: bool
+    """The "active" field."""
     body_failed: int
+    """The "body_failed" field."""
     body_limit_bytes: int
+    """The "body_limit_bytes" field."""
     body_pending: int
+    """The "body_pending" field."""
     captured_body_bytes: int
+    """The "captured_body_bytes" field."""
     dropped_events: int
+    """The "dropped_events" field."""
     entry_count: int
+    """The "entry_count" field."""
     in_flight: int
+    """The "in_flight" field."""
     lagged_events: int
+    """The "lagged_events" field."""
     last_id: int
+    """The "last_id" field."""
     next_since: int
+    """The "next_since" field."""
     patterns: list[str]
+    """The "patterns" field."""
     per_body_limit_bytes: int
+    """The "per_body_limit_bytes" field."""
     session_id: NotRequired[str | None]
+    """The "session_id" field; absent when the server omits it."""
     started_at: NotRequired[int | None]
+    """The "started_at" field; absent when the server omits it."""
     target_id: NotRequired[str | None]
+    """The "target_id" field; absent when the server omits it."""
 
 
 class NetworkRecording(TypedDict):
     """Part of a catalog operation's result."""
 
     meta: NetworkMeta
+    """The "meta" field."""
     status: NetworkStatus
+    """The "status" field."""
 
 
 class NetworkRequestDetail(TypedDict):
     """Part of a catalog operation's result."""
 
     headers: dict[str, str]
+    """The "headers" field."""
     headers_text: NotRequired[str | None]
+    """The "headers_text" field; absent when the server omits it."""
     post_data: NotRequired[NetworkBodySummary | None]
+    """The "post_data" field; absent when the server omits it."""
 
 
 class NetworkResponseDetail(TypedDict):
     """Part of a catalog operation's result."""
 
     body: NotRequired[NetworkBodySummary | None]
+    """The "body" field; absent when the server omits it."""
     encoded_data_length: NotRequired[float | None]
+    """The "encoded_data_length" field; absent when the server omits it."""
     headers: dict[str, str]
+    """The "headers" field."""
     headers_text: NotRequired[str | None]
+    """The "headers_text" field; absent when the server omits it."""
     mime_type: NotRequired[str | None]
+    """The "mime_type" field; absent when the server omits it."""
     protocol: NotRequired[str | None]
+    """The "protocol" field; absent when the server omits it."""
     redirect_url: NotRequired[str | None]
+    """The "redirect_url" field; absent when the server omits it."""
     remote_ip: NotRequired[str | None]
+    """The "remote_ip" field; absent when the server omits it."""
     remote_port: NotRequired[int | None]
+    """The "remote_port" field; absent when the server omits it."""
     status: NotRequired[int | None]
+    """The "status" field; absent when the server omits it."""
     status_text: NotRequired[str | None]
+    """The "status_text" field; absent when the server omits it."""
     timing: NotRequired[dict[str, float] | None]
+    """The "timing" field; absent when the server omits it."""
 
 
 class NetworkEntryDetail(TypedDict):
     """Part of a catalog operation's result."""
 
     canceled: bool
+    """The "canceled" field."""
     complete: bool
+    """The "complete" field."""
     duration_ms: float
+    """The "duration_ms" field."""
     failure: NotRequired[str | None]
+    """The "failure" field; absent when the server omits it."""
     hop: int
+    """The "hop" field."""
     id: int
+    """The "id" field."""
     method: str
+    """The "method" field."""
     request: NetworkRequestDetail
+    """The "request" field."""
     request_id: str
+    """The "request_id" field."""
     resource_type: NotRequired[str | None]
+    """The "resource_type" field; absent when the server omits it."""
     response: NetworkResponseDetail
+    """The "response" field."""
     session_id: str
+    """The "session_id" field."""
     started_at: NotRequired[float | None]
+    """The "started_at" field; absent when the server omits it."""
     target_id: str
+    """The "target_id" field."""
     url: str
+    """The "url" field."""
 
 
 class NetworkBody(TypedDict):
     """Part of a catalog operation's result."""
 
     base64: bool
+    """The "base64" field."""
     bytes: int
+    """The "bytes" field."""
     mime_type: NotRequired[str | None]
+    """The "mime_type" field; absent when the server omits it."""
     omitted: NotRequired[str | None]
+    """The "omitted" field; absent when the server omits it."""
     text: NotRequired[str | None]
+    """The "text" field; absent when the server omits it."""
     truncated: NotRequired[bool | None]
+    """The "truncated" field; absent when the server omits it."""
 
 
 class NetworkRequestDetail2(TypedDict):
     """Part of a catalog operation's result."""
 
     headers: dict[str, str]
+    """The "headers" field."""
     headers_text: NotRequired[str | None]
+    """The "headers_text" field; absent when the server omits it."""
     post_data: NotRequired[NetworkBody | None]
+    """The "post_data" field; absent when the server omits it."""
 
 
 class NetworkResponseDetail2(TypedDict):
     """Part of a catalog operation's result."""
 
     body: NotRequired[NetworkBody | None]
+    """The "body" field; absent when the server omits it."""
     encoded_data_length: NotRequired[float | None]
+    """The "encoded_data_length" field; absent when the server omits it."""
     headers: dict[str, str]
+    """The "headers" field."""
     headers_text: NotRequired[str | None]
+    """The "headers_text" field; absent when the server omits it."""
     mime_type: NotRequired[str | None]
+    """The "mime_type" field; absent when the server omits it."""
     protocol: NotRequired[str | None]
+    """The "protocol" field; absent when the server omits it."""
     redirect_url: NotRequired[str | None]
+    """The "redirect_url" field; absent when the server omits it."""
     remote_ip: NotRequired[str | None]
+    """The "remote_ip" field; absent when the server omits it."""
     remote_port: NotRequired[int | None]
+    """The "remote_port" field; absent when the server omits it."""
     status: NotRequired[int | None]
+    """The "status" field; absent when the server omits it."""
     status_text: NotRequired[str | None]
+    """The "status_text" field; absent when the server omits it."""
     timing: NotRequired[dict[str, float] | None]
+    """The "timing" field; absent when the server omits it."""
 
 
 class NetworkEntryDetail2(TypedDict):
     """Part of a catalog operation's result."""
 
     canceled: bool
+    """The "canceled" field."""
     complete: bool
+    """The "complete" field."""
     duration_ms: float
+    """The "duration_ms" field."""
     failure: NotRequired[str | None]
+    """The "failure" field; absent when the server omits it."""
     hop: int
+    """The "hop" field."""
     id: int
+    """The "id" field."""
     method: str
+    """The "method" field."""
     request: NetworkRequestDetail2
+    """The "request" field."""
     request_id: str
+    """The "request_id" field."""
     resource_type: NotRequired[str | None]
+    """The "resource_type" field; absent when the server omits it."""
     response: NetworkResponseDetail2
+    """The "response" field."""
     session_id: str
+    """The "session_id" field."""
     started_at: NotRequired[float | None]
+    """The "started_at" field; absent when the server omits it."""
     target_id: str
+    """The "target_id" field."""
     url: str
+    """The "url" field."""
 
 
 class NetworkShow(TypedDict):
     """Part of a catalog operation's result."""
 
     entry: NetworkEntryDetail | NetworkEntryDetail2
+    """The "entry" field."""
     meta: NetworkMeta
+    """The "meta" field."""
 
 
 class NetworkMatch(TypedDict):
     """Part of a catalog operation's result."""
 
     entry: NetworkLogEntry
+    """The "entry" field."""
     matched: bool
+    """The "matched" field."""
     meta: NetworkMeta
+    """The "meta" field."""
 
 
 class ElementBox(TypedDict):
     """Part of a catalog operation's result."""
 
     height: float
+    """The "height" field."""
     width: float
+    """The "width" field."""
     x: float
+    """The "x" field."""
     y: float
+    """The "y" field."""
 
 
 class ObservedElement(TypedDict):
     """Part of a catalog operation's result."""
 
     bbox: ElementBox
+    """The "bbox" field."""
     checked: bool
+    """The "checked" field."""
     disabled: bool
+    """The "disabled" field."""
     index: int
+    """The "index" field."""
     input_type: NotRequired[str | None]
+    """The "input_type" field; absent when the server omits it."""
     placeholder: NotRequired[str | None]
+    """The "placeholder" field; absent when the server omits it."""
     role: NotRequired[str | None]
+    """The "role" field; absent when the server omits it."""
     selector: str
+    """The "selector" field."""
     tag: str
+    """The "tag" field."""
     text: str
+    """The "text" field."""
     value: NotRequired[str | None]
+    """The "value" field; absent when the server omits it."""
     visible: bool
+    """The "visible" field."""
 
 
 class StructuredObservation(TypedDict):
     """Part of a catalog operation's result."""
 
     elements: list[ObservedElement]
+    """The "elements" field."""
     page: NotRequired[PageContext | None]
+    """The "page" field; absent when the server omits it."""
     text: str
+    """The "text" field."""
 
 
 class ScreenshotClip(TypedDict):
-    """Part of a catalog operation's result."""
+    """Part of the screenshot operation's input."""
 
     height: float
+    """The "height" field; required."""
     width: float
+    """The "width" field; required."""
     x: float
+    """The "x" field; required."""
     y: float
+    """The "y" field; required."""
 
 
 class InlineScreenshot(TypedDict):
     """Part of a catalog operation's result."""
 
     dataBase64: str
+    """The "dataBase64" field."""
     elements: NotRequired[str | None]
+    """The "elements" field; absent when the server omits it."""
 
 
 class ScreenshotFile(TypedDict):
     """Part of a catalog operation's result."""
 
     bytes: int
+    """The "bytes" field."""
     elements: NotRequired[str | None]
+    """The "elements" field; absent when the server omits it."""
     mimeType: str
+    """The "mimeType" field."""
     path: str
+    """The "path" field."""
     size: int
+    """The "size" field."""
 
 
 class ScriptClearResult(TypedDict):
     """Part of a catalog operation's result."""
 
     cleared: int
+    """The "cleared" field."""
 
 
 class ScriptFailedStep(TypedDict):
     """Part of a catalog operation's result."""
 
     action: str
+    """The "action" field."""
     detail: NotRequired[str | None]
+    """The "detail" field; absent when the server omits it."""
     error: NotRequired[ErrorDetail | None]
+    """The "error" field; absent when the server omits it."""
     frame: NotRequired[str | None]
     """The iframe the step acts in, as its saved address describes it."""
     index: int
+    """The "index" field."""
     locator: NotRequired[str | None]
+    """The "locator" field; absent when the server omits it."""
     operation_id: NotRequired[str | None]
+    """The "operation_id" field; absent when the server omits it."""
     result: NotRequired[Any]
     """The step's own reply data, such as its operation record."""
     status: Literal["running", "verified_complete", "not_dispatched", "outcome_unknown"]
+    """The "status" field."""
     url: NotRequired[str | None]
+    """The "url" field; absent when the server omits it."""
 
 
 class AgentControl(TypedDict):
     """Part of a catalog operation's result."""
 
     checked: NotRequired[bool | None]
+    """The "checked" field; absent when the server omits it."""
     disabled: bool
+    """The "disabled" field."""
     editable: bool
+    """The "editable" field."""
     expanded: NotRequired[bool | None]
+    """The "expanded" field; absent when the server omits it."""
     focused: bool
+    """The "focused" field."""
     frame: NotRequired[str | None]
+    """The "frame" field; absent when the server omits it."""
     invalid: bool
+    """The "invalid" field."""
     name: str
+    """The "name" field."""
     readonly: bool
+    """The "readonly" field."""
     required: bool
+    """The "required" field."""
     role: str
+    """The "role" field."""
     target: str
+    """The "target" field."""
     validation_message: NotRequired[str | None]
+    """The "validation_message" field; absent when the server omits it."""
 
 
 class AgentTab(TypedDict):
     """Part of a catalog operation's result."""
 
     id: str
+    """The "id" field."""
     selected: bool
+    """The "selected" field."""
     title: str
+    """The "title" field."""
     url: str
+    """The "url" field."""
 
 
 class AgentObservation(TypedDict):
     """Part of a catalog operation's result."""
 
     controls: list[AgentControl]
+    """The "controls" field."""
     next_cursor: NotRequired[str | None]
+    """The "next_cursor" field; absent when the server omits it."""
     observation_id: str
+    """The "observation_id" field."""
     page: NotRequired[PageContext | None]
+    """The "page" field; absent when the server omits it."""
     tab_id: str
+    """The "tab_id" field."""
     tabs: list[AgentTab]
+    """The "tabs" field."""
     total_controls: int
+    """The "total_controls" field."""
     truncated: bool
+    """The "truncated" field."""
     warnings: list[str]
+    """The "warnings" field."""
 
 
 class ScriptStepSummary(TypedDict):
     """Part of a catalog operation's result."""
 
     action: str
+    """The "action" field."""
     detail: NotRequired[str | None]
+    """The "detail" field; absent when the server omits it."""
     frame: NotRequired[str | None]
     """The iframe the step acts in, as its saved address describes it."""
     index: int
+    """The "index" field."""
     locator: NotRequired[str | None]
+    """The "locator" field; absent when the server omits it."""
     url: NotRequired[str | None]
+    """The "url" field; absent when the server omits it."""
 
 
 class ScriptRunResult(TypedDict):
@@ -896,6 +1257,7 @@ class ScriptRunResult(TypedDict):
     first.
     """
     name: str
+    """The "name" field."""
     next: NotRequired[str | None]
     """What to do next after a failure."""
     observation: NotRequired[AgentObservation | None]
@@ -903,6 +1265,7 @@ class ScriptRunResult(TypedDict):
     hand.
     """
     observation_error: NotRequired[str | None]
+    """The "observation_error" field; absent when the server omits it."""
     remaining: list[ScriptStepSummary]
     """Steps after the failed one, not run."""
     status: Literal["running", "verified_complete", "not_dispatched", "outcome_unknown"]
@@ -910,13 +1273,16 @@ class ScriptRunResult(TypedDict):
     status.
     """
     steps: list[ScriptStepSummary]
+    """The "steps" field."""
     total: int
+    """The "total" field."""
 
 
 class ScriptSaveResult(TypedDict):
     """Part of a catalog operation's result."""
 
     name: str
+    """The "name" field."""
     params: list[str]
     """Required params script_run needs values for."""
     steps: int
@@ -937,7 +1303,9 @@ class ScriptTraceStepVariant1(TypedDict):
     """Part of a catalog operation's result."""
 
     step: Literal["goto"]
+    """The "step" field."""
     url: str
+    """The "url" field."""
 
 
 class ScriptFrame(TypedDict):
@@ -958,9 +1326,13 @@ class ScriptTraceStepVariant2(TypedDict):
     """Part of a catalog operation's result."""
 
     action: Any
+    """The "action" field."""
     frame: NotRequired[ScriptFrame | None]
+    """The "frame" field; absent when the server omits it."""
     options: NotRequired[Any]
+    """The "options" field; absent when the server omits it."""
     step: Literal["perform"]
+    """The "step" field."""
 
 
 class ScriptTrace(TypedDict):
@@ -978,17 +1350,24 @@ class SpaInfo(TypedDict):
     """Part of a catalog operation's result."""
 
     can_navigate: bool
+    """The "can_navigate" field."""
     current_path: str
+    """The "current_path" field."""
     router_type: Literal["ReactRouter", "NextJs", "VueRouter", "AngularRouter", "HistoryApi", "Unknown"]
+    """The "router_type" field."""
 
 
 class WasmMemory(TypedDict):
     """Part of a catalog operation's result."""
 
     pages: float
+    """The "pages" field."""
     path: str
+    """The "path" field."""
     size: int
+    """The "size" field."""
     type: str
+    """The "type" field."""
 
 
 class Operations:
@@ -1007,6 +1386,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1016,6 +1396,8 @@ class Operations:
         """Calls the catalog operation "captcha.datadome" on the page.
 
         Args:
+            max_attempts: The "max_attempts" parameter; None leaves it to the server default.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1034,6 +1416,10 @@ class Operations:
         """Calls the catalog operation "captcha.inject" on the page.
 
         Args:
+            token: The "token" parameter.
+            callback: The "callback" parameter; None leaves it to the server default.
+            captcha_type: The "captcha_type" parameter; None leaves it to the server default.
+            click_after: The "click_after" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1043,6 +1429,7 @@ class Operations:
         """Calls the catalog operation "captcha.turnstile" on the page.
 
         Args:
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1067,8 +1454,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1080,6 +1469,7 @@ class Operations:
         Args:
             selector: CSS selector, matched through open and closed shadow roots.
             frame_id: Frame ID from `frames`; the top frame when omitted.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1089,6 +1479,8 @@ class Operations:
         """Calls the catalog operation "clone_from" on the page.
 
         Args:
+            source: The "source" parameter.
+            to: The "to" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1098,6 +1490,8 @@ class Operations:
         """Calls the catalog operation "console" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
+            level: The "level" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1125,6 +1519,8 @@ class Operations:
         """Calls the catalog operation "delete_cookie" on the page.
 
         Args:
+            name: The "name" parameter.
+            domain: The "domain" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1161,6 +1557,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1170,6 +1567,7 @@ class Operations:
         """Calls the catalog operation "download.cancel" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1179,6 +1577,7 @@ class Operations:
         """Calls the catalog operation "download.get" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1199,6 +1598,11 @@ class Operations:
         Args:
             output: Absolute output filename. Must not exist; its parent directory must
                 exist.
+            click: The "click" parameter; None leaves it to the server default.
+            expect_bytes: The "expect_bytes" parameter; None leaves it to the server default.
+            operation_id: The "operation_id" parameter; None leaves it to the server default.
+            start_timeout_ms: The "start_timeout_ms" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1208,6 +1612,8 @@ class Operations:
         """Calls the catalog operation "download.wait" on the page.
 
         Args:
+            id: The "id" parameter.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1226,6 +1632,11 @@ class Operations:
         """Calls the catalog operation "emulate" on the page.
 
         Args:
+            desktop: The "desktop" parameter; None leaves it to the server default.
+            dpr: The "dpr" parameter; None leaves it to the server default.
+            height: The "height" parameter; None leaves it to the server default.
+            reset: The "reset" parameter; None leaves it to the server default.
+            width: The "width" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1235,6 +1646,7 @@ class Operations:
         """Calls the catalog operation "errors" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1244,10 +1656,16 @@ class Operations:
         """Calls the catalog operation "eval" on the page.
 
         Args:
+            arguments: The "arguments" parameter; None leaves it to the server default.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             function: Treat code as function source and call it with arguments as written,
                 without expression or statement wrapping; conflicts with raw.
             json: With raw, return the expression's value as strict JSON, failing on
                 values JSON cannot represent.
+            max_size: The "max_size" parameter; None leaves it to the server default.
+            no_await: The "no_await" parameter; None leaves it to the server default.
+            raw: The "raw" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1257,10 +1675,16 @@ class Operations:
         """Calls the catalog operation "exec" on the page.
 
         Args:
+            arguments: The "arguments" parameter; None leaves it to the server default.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             function: Treat code as function source and call it with arguments as written,
                 without expression or statement wrapping; conflicts with raw.
             json: With raw, return the expression's value as strict JSON, failing on
                 values JSON cannot represent.
+            max_size: The "max_size" parameter; None leaves it to the server default.
+            no_await: The "no_await" parameter; None leaves it to the server default.
+            raw: The "raw" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1280,6 +1704,8 @@ class Operations:
         """Calls the catalog operation "fake_camera" on the page.
 
         Args:
+            file: The "file" parameter.
+            loop_video: The "loop_video" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1289,8 +1715,14 @@ class Operations:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
+            url: The "url" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            body_only: The "body_only" parameter; None leaves it to the server default.
+            headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
+            method: The "method" parameter; None leaves it to the server default.
+            redirect: The "redirect" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1310,6 +1742,7 @@ class Operations:
             input_mode: Text event delivery, independent of pointer pacing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1334,6 +1767,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1347,6 +1781,8 @@ class Operations:
                 id:<frame-id> from frames for explicit/nested selection. Bare URLs and
                 indices are not supported. Evaluation uses an isolated world, not
                 page-owned JavaScript globals.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1386,6 +1822,7 @@ class Operations:
         """Calls the catalog operation "headers" on the page.
 
         Args:
+            headers_json: The "headers_json" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1403,6 +1840,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1421,6 +1859,10 @@ class Operations:
         """Calls the catalog operation "intercept.add" on the page.
 
         Args:
+            url_pattern: The "url_pattern" parameter.
+            capture: The "capture" parameter; None leaves it to the server default.
+            respond: The "respond" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1439,6 +1881,7 @@ class Operations:
         """Calls the catalog operation "intercept.log" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1448,6 +1891,7 @@ class Operations:
         """Calls the catalog operation "intercept.remove" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1457,6 +1901,7 @@ class Operations:
         """Calls the catalog operation "js.allow" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1466,6 +1911,7 @@ class Operations:
         """Calls the catalog operation "js.block" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1484,6 +1930,7 @@ class Operations:
         """Calls the catalog operation "js.mode" on the page.
 
         Args:
+            mode: The "mode" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1493,6 +1940,7 @@ class Operations:
         """Calls the catalog operation "js.remove" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1508,6 +1956,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1537,6 +1986,8 @@ class Operations:
         """Calls the catalog operation "load_state" on the page.
 
         Args:
+            path: The "path" parameter.
+            no_navigate: The "no_navigate" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1590,6 +2041,9 @@ class Operations:
         """Calls the catalog operation "network.export" on the page.
 
         Args:
+            path: The "path" parameter.
+            format: The "format" parameter; None leaves it to the server default.
+            settle_ms: The "settle_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1599,6 +2053,12 @@ class Operations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
+            compact: The "compact" parameter; None leaves it to the server default.
+            limit: The "limit" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            pattern: The "pattern" parameter; None leaves it to the server default.
+            since: The "since" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1608,6 +2068,10 @@ class Operations:
         """Calls the catalog operation "network.record.start" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
+            max_body_bytes: The "max_body_bytes" parameter; None leaves it to the server default.
+            no_bodies: The "no_bodies" parameter; None leaves it to the server default.
+            patterns: The "patterns" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1635,6 +2099,9 @@ class Operations:
         """Calls the catalog operation "network.show" on the page.
 
         Args:
+            id: The "id" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            max_body: The "max_body" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1644,6 +2111,12 @@ class Operations:
         """Calls the catalog operation "network.wait" on the page.
 
         Args:
+            include_existing: The "include_existing" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            pattern: The "pattern" parameter; None leaves it to the server default.
+            since: The "since" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
+            timeout: The "timeout" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1656,6 +2129,7 @@ class Operations:
             filter: Filter: 'inputs' for form elements, 'buttons' for buttons and links, or
                 'all' for all observed elements.
             max: Maximum elements to return.
+            structured: The "structured" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1665,11 +2139,18 @@ class Operations:
         """Calls the catalog operation "open" on the page.
 
         Args:
+            url: The "url" parameter.
+            bypass_csp: The "bypass_csp" parameter; None leaves it to the server default.
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            headers: The "headers" parameter; None leaves it to the server default.
+            inject_js: The "inject_js" parameter; None leaves it to the server default.
+            load_state: The "load_state" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
+            user_agent: The "user_agent" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1707,11 +2188,13 @@ class Operations:
         """Calls the catalog operation "screenshot" on the page.
 
         Args:
+            annotate: The "annotate" parameter; None leaves it to the server default.
             clip: Document-relative CSS pixel region; conflicts with full_page.
             format: Image format; PNG when omitted.
             full_page: Capture the whole scrollable page instead of the viewport.
             inline: Return the image as base64 dataBase64 instead of writing a file;
                 conflicts with output.
+            output: The "output" parameter; None leaves it to the server default.
             quality: JPEG or WebP quality, 0 to 100.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
@@ -1783,6 +2266,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1800,6 +2284,7 @@ class Operations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1809,6 +2294,10 @@ class Operations:
         """Calls the catalog operation "set_cookie" on the page.
 
         Args:
+            name: The "name" parameter.
+            value: The "value" parameter.
+            domain: The "domain" parameter; None leaves it to the server default.
+            path: The "path" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1818,6 +2307,9 @@ class Operations:
         """Calls the catalog operation "set_storage" on the page.
 
         Args:
+            key: The "key" parameter.
+            value: The "value" parameter.
+            session_storage: The "session_storage" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1827,6 +2319,8 @@ class Operations:
         """Calls the catalog operation "snapshot" on the page.
 
         Args:
+            all: The "all" parameter; None leaves it to the server default.
+            interactive: The "interactive" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1855,6 +2349,8 @@ class Operations:
         """Calls the catalog operation "storage" on the page.
 
         Args:
+            key: The "key" parameter; None leaves it to the server default.
+            session_storage: The "session_storage" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1873,9 +2369,15 @@ class Operations:
         """Calls the catalog operation "wait" on the page.
 
         Args:
+            expect: The "expect" parameter; None leaves it to the server default.
+            load: The "load" parameter; None leaves it to the server default.
+            ms: The "ms" parameter; None leaves it to the server default.
             network_idle: Wait until no XHR or fetch request has run for this many milliseconds.
             selector: CSS selector to wait for; see `state`.
             state: What the selector must become. Defaults to visible.
+            text: The "text" parameter; None leaves it to the server default.
+            timeout: The "timeout" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1885,6 +2387,11 @@ class Operations:
         """Calls the catalog operation "wasm.find" on the page.
 
         Args:
+            pattern: The "pattern" parameter.
+            end: The "end" parameter; None leaves it to the server default.
+            max: The "max" parameter; None leaves it to the server default.
+            memory: The "memory" parameter; None leaves it to the server default.
+            start: The "start" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1903,6 +2410,9 @@ class Operations:
         """Calls the catalog operation "wasm.read" on the page.
 
         Args:
+            addr: The "addr" parameter.
+            len: The "len" parameter.
+            memory: The "memory" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1912,6 +2422,9 @@ class Operations:
         """Calls the catalog operation "wasm.write" on the page.
 
         Args:
+            addr: The "addr" parameter.
+            hex: The "hex" parameter.
+            memory: The "memory" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1934,6 +2447,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1943,6 +2457,8 @@ class SyncOperations:
         """Calls the catalog operation "captcha.datadome" on the page.
 
         Args:
+            max_attempts: The "max_attempts" parameter; None leaves it to the server default.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1961,6 +2477,10 @@ class SyncOperations:
         """Calls the catalog operation "captcha.inject" on the page.
 
         Args:
+            token: The "token" parameter.
+            callback: The "callback" parameter; None leaves it to the server default.
+            captcha_type: The "captcha_type" parameter; None leaves it to the server default.
+            click_after: The "click_after" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1970,6 +2490,7 @@ class SyncOperations:
         """Calls the catalog operation "captcha.turnstile" on the page.
 
         Args:
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -1994,8 +2515,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2007,6 +2530,7 @@ class SyncOperations:
         Args:
             selector: CSS selector, matched through open and closed shadow roots.
             frame_id: Frame ID from `frames`; the top frame when omitted.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2016,6 +2540,8 @@ class SyncOperations:
         """Calls the catalog operation "clone_from" on the page.
 
         Args:
+            source: The "source" parameter.
+            to: The "to" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2025,6 +2551,8 @@ class SyncOperations:
         """Calls the catalog operation "console" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
+            level: The "level" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2052,6 +2580,8 @@ class SyncOperations:
         """Calls the catalog operation "delete_cookie" on the page.
 
         Args:
+            name: The "name" parameter.
+            domain: The "domain" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2088,6 +2618,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2097,6 +2628,7 @@ class SyncOperations:
         """Calls the catalog operation "download.cancel" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2106,6 +2638,7 @@ class SyncOperations:
         """Calls the catalog operation "download.get" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2126,6 +2659,11 @@ class SyncOperations:
         Args:
             output: Absolute output filename. Must not exist; its parent directory must
                 exist.
+            click: The "click" parameter; None leaves it to the server default.
+            expect_bytes: The "expect_bytes" parameter; None leaves it to the server default.
+            operation_id: The "operation_id" parameter; None leaves it to the server default.
+            start_timeout_ms: The "start_timeout_ms" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2135,6 +2673,8 @@ class SyncOperations:
         """Calls the catalog operation "download.wait" on the page.
 
         Args:
+            id: The "id" parameter.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2153,6 +2693,11 @@ class SyncOperations:
         """Calls the catalog operation "emulate" on the page.
 
         Args:
+            desktop: The "desktop" parameter; None leaves it to the server default.
+            dpr: The "dpr" parameter; None leaves it to the server default.
+            height: The "height" parameter; None leaves it to the server default.
+            reset: The "reset" parameter; None leaves it to the server default.
+            width: The "width" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2162,6 +2707,7 @@ class SyncOperations:
         """Calls the catalog operation "errors" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2171,10 +2717,16 @@ class SyncOperations:
         """Calls the catalog operation "eval" on the page.
 
         Args:
+            arguments: The "arguments" parameter; None leaves it to the server default.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             function: Treat code as function source and call it with arguments as written,
                 without expression or statement wrapping; conflicts with raw.
             json: With raw, return the expression's value as strict JSON, failing on
                 values JSON cannot represent.
+            max_size: The "max_size" parameter; None leaves it to the server default.
+            no_await: The "no_await" parameter; None leaves it to the server default.
+            raw: The "raw" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2184,10 +2736,16 @@ class SyncOperations:
         """Calls the catalog operation "exec" on the page.
 
         Args:
+            arguments: The "arguments" parameter; None leaves it to the server default.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             function: Treat code as function source and call it with arguments as written,
                 without expression or statement wrapping; conflicts with raw.
             json: With raw, return the expression's value as strict JSON, failing on
                 values JSON cannot represent.
+            max_size: The "max_size" parameter; None leaves it to the server default.
+            no_await: The "no_await" parameter; None leaves it to the server default.
+            raw: The "raw" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2207,6 +2765,8 @@ class SyncOperations:
         """Calls the catalog operation "fake_camera" on the page.
 
         Args:
+            file: The "file" parameter.
+            loop_video: The "loop_video" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2216,8 +2776,14 @@ class SyncOperations:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
+            url: The "url" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            body_only: The "body_only" parameter; None leaves it to the server default.
+            headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
+            method: The "method" parameter; None leaves it to the server default.
+            redirect: The "redirect" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2237,6 +2803,7 @@ class SyncOperations:
             input_mode: Text event delivery, independent of pointer pacing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2261,6 +2828,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2274,6 +2842,8 @@ class SyncOperations:
                 id:<frame-id> from frames for explicit/nested selection. Bare URLs and
                 indices are not supported. Evaluation uses an isolated world, not
                 page-owned JavaScript globals.
+            code: The "code" parameter; None leaves it to the server default.
+            file: The "file" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2313,6 +2883,7 @@ class SyncOperations:
         """Calls the catalog operation "headers" on the page.
 
         Args:
+            headers_json: The "headers_json" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2330,6 +2901,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2348,6 +2920,10 @@ class SyncOperations:
         """Calls the catalog operation "intercept.add" on the page.
 
         Args:
+            url_pattern: The "url_pattern" parameter.
+            capture: The "capture" parameter; None leaves it to the server default.
+            respond: The "respond" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2366,6 +2942,7 @@ class SyncOperations:
         """Calls the catalog operation "intercept.log" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2375,6 +2952,7 @@ class SyncOperations:
         """Calls the catalog operation "intercept.remove" on the page.
 
         Args:
+            id: The "id" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2384,6 +2962,7 @@ class SyncOperations:
         """Calls the catalog operation "js.allow" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2393,6 +2972,7 @@ class SyncOperations:
         """Calls the catalog operation "js.block" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2411,6 +2991,7 @@ class SyncOperations:
         """Calls the catalog operation "js.mode" on the page.
 
         Args:
+            mode: The "mode" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2420,6 +3001,7 @@ class SyncOperations:
         """Calls the catalog operation "js.remove" on the page.
 
         Args:
+            domain: The "domain" parameter.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2435,6 +3017,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2464,6 +3047,8 @@ class SyncOperations:
         """Calls the catalog operation "load_state" on the page.
 
         Args:
+            path: The "path" parameter.
+            no_navigate: The "no_navigate" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2517,6 +3102,9 @@ class SyncOperations:
         """Calls the catalog operation "network.export" on the page.
 
         Args:
+            path: The "path" parameter.
+            format: The "format" parameter; None leaves it to the server default.
+            settle_ms: The "settle_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2526,6 +3114,12 @@ class SyncOperations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
+            compact: The "compact" parameter; None leaves it to the server default.
+            limit: The "limit" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            pattern: The "pattern" parameter; None leaves it to the server default.
+            since: The "since" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2535,6 +3129,10 @@ class SyncOperations:
         """Calls the catalog operation "network.record.start" on the page.
 
         Args:
+            clear: The "clear" parameter; None leaves it to the server default.
+            max_body_bytes: The "max_body_bytes" parameter; None leaves it to the server default.
+            no_bodies: The "no_bodies" parameter; None leaves it to the server default.
+            patterns: The "patterns" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2562,6 +3160,9 @@ class SyncOperations:
         """Calls the catalog operation "network.show" on the page.
 
         Args:
+            id: The "id" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            max_body: The "max_body" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2571,6 +3172,12 @@ class SyncOperations:
         """Calls the catalog operation "network.wait" on the page.
 
         Args:
+            include_existing: The "include_existing" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            pattern: The "pattern" parameter; None leaves it to the server default.
+            since: The "since" parameter; None leaves it to the server default.
+            status: The "status" parameter; None leaves it to the server default.
+            timeout: The "timeout" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2583,6 +3190,7 @@ class SyncOperations:
             filter: Filter: 'inputs' for form elements, 'buttons' for buttons and links, or
                 'all' for all observed elements.
             max: Maximum elements to return.
+            structured: The "structured" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2592,11 +3200,18 @@ class SyncOperations:
         """Calls the catalog operation "open" on the page.
 
         Args:
+            url: The "url" parameter.
+            bypass_csp: The "bypass_csp" parameter; None leaves it to the server default.
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            headers: The "headers" parameter; None leaves it to the server default.
+            inject_js: The "inject_js" parameter; None leaves it to the server default.
+            load_state: The "load_state" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
+            user_agent: The "user_agent" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2634,11 +3249,13 @@ class SyncOperations:
         """Calls the catalog operation "screenshot" on the page.
 
         Args:
+            annotate: The "annotate" parameter; None leaves it to the server default.
             clip: Document-relative CSS pixel region; conflicts with full_page.
             format: Image format; PNG when omitted.
             full_page: Capture the whole scrollable page instead of the viewport.
             inline: Return the image as base64 dataBase64 instead of writing a file;
                 conflicts with output.
+            output: The "output" parameter; None leaves it to the server default.
             quality: JPEG or WebP quality, 0 to 100.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
@@ -2710,6 +3327,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2727,6 +3345,7 @@ class SyncOperations:
                 after the action has already run.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
+            timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2736,6 +3355,10 @@ class SyncOperations:
         """Calls the catalog operation "set_cookie" on the page.
 
         Args:
+            name: The "name" parameter.
+            value: The "value" parameter.
+            domain: The "domain" parameter; None leaves it to the server default.
+            path: The "path" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2745,6 +3368,9 @@ class SyncOperations:
         """Calls the catalog operation "set_storage" on the page.
 
         Args:
+            key: The "key" parameter.
+            value: The "value" parameter.
+            session_storage: The "session_storage" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2754,6 +3380,8 @@ class SyncOperations:
         """Calls the catalog operation "snapshot" on the page.
 
         Args:
+            all: The "all" parameter; None leaves it to the server default.
+            interactive: The "interactive" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2782,6 +3410,8 @@ class SyncOperations:
         """Calls the catalog operation "storage" on the page.
 
         Args:
+            key: The "key" parameter; None leaves it to the server default.
+            session_storage: The "session_storage" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2800,9 +3430,15 @@ class SyncOperations:
         """Calls the catalog operation "wait" on the page.
 
         Args:
+            expect: The "expect" parameter; None leaves it to the server default.
+            load: The "load" parameter; None leaves it to the server default.
+            ms: The "ms" parameter; None leaves it to the server default.
             network_idle: Wait until no XHR or fetch request has run for this many milliseconds.
             selector: CSS selector to wait for; see `state`.
             state: What the selector must become. Defaults to visible.
+            text: The "text" parameter; None leaves it to the server default.
+            timeout: The "timeout" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2812,6 +3448,11 @@ class SyncOperations:
         """Calls the catalog operation "wasm.find" on the page.
 
         Args:
+            pattern: The "pattern" parameter.
+            end: The "end" parameter; None leaves it to the server default.
+            max: The "max" parameter; None leaves it to the server default.
+            memory: The "memory" parameter; None leaves it to the server default.
+            start: The "start" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2830,6 +3471,9 @@ class SyncOperations:
         """Calls the catalog operation "wasm.read" on the page.
 
         Args:
+            addr: The "addr" parameter.
+            len: The "len" parameter.
+            memory: The "memory" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2839,6 +3483,9 @@ class SyncOperations:
         """Calls the catalog operation "wasm.write" on the page.
 
         Args:
+            addr: The "addr" parameter.
+            hex: The "hex" parameter.
+            memory: The "memory" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """

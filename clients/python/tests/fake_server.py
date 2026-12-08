@@ -5,47 +5,11 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
-METHODS = [
-    "server.hello",
-    "server.shutdown",
-    "browser.launch",
-    "browser.connect",
-    "browser.new_page",
-    "browser.tabs",
-    "browser.close_tab",
-    "actions.perform",
-    "operations.get",
-    "operations.wait",
-    "operations.cancel",
-    "operations.list",
-    "agent.observe",
-    "agent.step",
-    "text",
-    "content",
-    "info",
-    "frames",
-    "eval",
-    "exec",
-    "exists",
-    "wait",
-    "get_text",
-    "get_attribute",
-    "screenshot",
-    "emulate",
-    "cookies",
-    "fetch",
-    "release_all_inputs",
-    "recording.start",
-    "recording.get",
-    "recording.stop",
-    "recording.cancel",
-    "script.save",
-    "script.run",
-    "script.show",
-    "script.clear",
-]
+BUNDLE = Path(__file__).resolve().parents[2] / "node" / "src" / "generated" / "schema-bundle.json"
+METHODS = sorted(json.loads(BUNDLE.read_text(encoding="utf-8"))["methods"])
 
 CAPABILITIES = [
     "durableActions",
