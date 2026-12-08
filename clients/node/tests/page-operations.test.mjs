@@ -754,6 +754,10 @@ test('page waits send timeoutMs to the server and wait 10s longer locally', asyn
   for (const [method, value] of [['waitFor', '#target'], ['waitForVisible', '#target'], ['waitForText', 'ready']]) {
     await page[method](value, { timeoutMs: 25, signal: controller.signal });
   }
+  await page.waitUntil({ kind: 'text', target: '#total', value: '42' }, { timeoutMs: 25, signal: controller.signal });
+  assert.deepEqual(observed.at(-1).params.expect, { kind: 'text', target: { query: { kind: 'css', selector: '#total' } }, value: '42' });
+  assert.deepEqual(observed.find(call => call.params.expect?.kind === 'visible').params.expect.target, { query: { kind: 'css', selector: '#target' } });
+  await assert.rejects(page.waitUntil(undefined), /waitUntil needs an expectation/);
   await page.waitFor('#default');
   assert.equal(observed.at(-1).params.timeout, 30_000);
   assert.equal(observed.pop().options.timeoutMs, 40_000);

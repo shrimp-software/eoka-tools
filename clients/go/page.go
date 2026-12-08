@@ -278,9 +278,19 @@ func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Durati
 	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"}, timeout)
 }
 
-// WaitForVisible waits until a CSS selector matches a visible element.
-func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error {
-	return p.wait(ctx, map[string]any{"selector": selector, "state": "visible"}, timeout)
+// WaitForVisible waits until target matches a visible element.
+func (p *Page) WaitForVisible(ctx context.Context, target Locator, timeout time.Duration) error {
+	return p.WaitUntil(ctx, ExpectVisible(target), timeout)
+}
+
+// WaitUntil waits until expect holds on the page, up to timeout. Zero waits
+// until shortly before ctx's deadline, or 30s without one. A nil expect fails
+// with CodeInvalidParams before sending.
+func (p *Page) WaitUntil(ctx context.Context, expect *Expectation, timeout time.Duration) error {
+	if expect == nil {
+		return invalidArgument("WaitUntil needs an expectation")
+	}
+	return p.wait(ctx, map[string]any{"expect": expect}, timeout)
 }
 
 // WaitForText waits until the page shows text.

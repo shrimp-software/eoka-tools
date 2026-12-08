@@ -420,15 +420,20 @@ export class Page implements InvokeClient {
     return this.wait({ selector, state: 'attached' }, options);
   }
 
-  waitForVisible(selector: string, options?: PageWaitOptions): Promise<void> {
-    return this.wait({ selector, state: 'visible' }, options);
+  waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void> {
+    return this.waitUntil({ kind: 'visible', target: locator(target) }, options);
+  }
+
+  async waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void> {
+    if (expect == null) throw new ConfigurationError('waitUntil needs an expectation', { requestState: 'not_sent' });
+    await this.wait({ expect: expectation(expect) }, options);
   }
 
   waitForText(text: string, options?: PageWaitOptions): Promise<void> {
     return this.wait({ text }, options);
   }
 
-  private async wait(condition: { selector: string; state: 'attached' | 'visible' } | { text: string }, options: PageWaitOptions = {}): Promise<void> {
+  private async wait(condition: { selector: string; state: 'attached' } | { text: string } | { expect: Expectation }, options: PageWaitOptions = {}): Promise<void> {
     const { serverMs = defaultWaitMs, call } = serverWait(options, 'waitTimeoutMs');
     if (call.timeoutMs === undefined) call.timeoutMs = serverMs + serverGraceMs;
     await this.invoke('wait', { ...condition, pageId: this.id, timeout: serverMs }, call);

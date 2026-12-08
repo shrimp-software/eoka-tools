@@ -64,7 +64,7 @@ await page.click("#save", { expect: expectAll(expectURLContains("/saved"), expec
 An action resolves only after its result is verified. `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result, and their options type requires it, so leaving it out is a compile error in TypeScript.
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
-- **Waits:** `waitFor`, `waitForVisible`, `waitForText`
+- **Waits:** `waitFor` (CSS), `waitForVisible` (any locator), `waitForText`, and `waitUntil(expectation)` for any expectation, such as `waitUntil(expectText(text("Total"), "42"))`. Reads (`getText`, `getAttribute`, `exists`) and `waitFor` take a CSS selector, because the server reads by CSS.
 - **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select`, `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
@@ -118,7 +118,7 @@ When that time runs out the call rejects with `code: "action_timeout"` and a mes
 
 The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent.
 
-`timeoutMs` has one meaning everywhere: how long the server may take. For a call that waits on the page (`waitFor`, `waitForVisible`, `waitForText`, `operation.wait`, `clickShadow`, `solveTurnstile`, `runScript`, `observe`) it is the server-side wait, and the SDK waits 10 seconds longer for the answer; the old `waitTimeoutMs`, `resolveTimeoutMs`, `solveTimeoutMs`, `runTimeoutMs` and `observationTimeoutMs` are refused before sending. For a plain request it is the deadline for the answer. A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
+`timeoutMs` has one meaning everywhere: how long the server may take. For a call that waits on the page (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`, `operation.wait`, `clickShadow`, `solveTurnstile`, `runScript`, `observe`) it is the server-side wait, and the SDK waits 10 seconds longer for the answer; the old `waitTimeoutMs`, `resolveTimeoutMs`, `solveTimeoutMs`, `runTimeoutMs` and `observationTimeoutMs` are refused before sending. For a plain request it is the deadline for the answer. A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
 
 ### Parallel calls
 

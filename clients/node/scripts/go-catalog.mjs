@@ -30,7 +30,7 @@ const sentence = text => {
   return trimmed === "" ? "" : trimmed[0].toLowerCase() + trimmed.slice(1);
 };
 
-const handWritten = { ActionResult: "OperationRecord", ActionReceipt: "Receipt", ErrorDetail: "ErrorDetail" };
+const handWritten = { ActionResult: "eoka.OperationRecord", ActionReceipt: "eoka.Receipt", ErrorDetail: "eoka.ErrorDetail" };
 
 export function generateGoOperations({ bundle, catalog, goPascal, reserved, header }) {
   const types = new Map();
@@ -106,7 +106,7 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
       .filter(([name]) => !(context.input && name === "pageId"))
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, property]) => {
-        let type = name === "expect" ? "*Expectation" : goType(property, root, { ...context, title: `${title}_${name}` });
+        let type = name === "expect" ? "*eoka.Expectation" : goType(property, root, { ...context, title: `${title}_${name}` });
         const optional = !required.has(name);
         if (context.input && optional && !type.startsWith("*") && !type.startsWith("[]") && !type.startsWith("map[") && type !== "json.RawMessage" && type !== "string") type = `*${type}`;
         const tag = `\`json:"${name}${optional ? ",omitempty" : ""}"\``;
@@ -147,35 +147,47 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
   const methodBlock = methods.map(({ method, name, input, output }) => {
     const signature = input === undefined ? "ctx context.Context" : `ctx context.Context, input ${input}`;
     const params = input === undefined ? "nil" : "params";
-    const encode = input === undefined ? "" : `\tparams, err := structParams(input)\n\tif err != nil {\n\t\treturn result, err\n\t}\n`;
-    return `// ${name} calls the catalog operation ${JSON.stringify(method)} on this page.
-func (o Ops) ${name}(${signature}) (${output}, error) {
+    const encode = input === undefined ? "" : `\tparams, err := encode(input)\n\tif err != nil {\n\t\treturn result, err\n\t}\n`;
+    return `// ${name} calls the catalog operation ${JSON.stringify(method)} on the page.
+func (c Client) ${name}(${signature}) (${output}, error) {
 \tvar result ${output}
-${encode}\terr${input === undefined ? " :" : " "}= o.p.call(ctx, Op${name}, ${params}, &result)
+${encode}\terr${input === undefined ? " :" : " "}= c.page.Invoke(ctx, eoka.Op${name}, ${params}, &result)
 \treturn result, err
 }`;
   }).join("\n\n");
 
   return `${header}
 
-package eoka
+// Package ops exposes every eoka catalog operation (the operations of the eoka
+// CLI) as a typed method on one page. Prefer eoka.Page's own verified methods
+// where one exists: catalog actions return their record without verifying the
+// outcome.
+package ops
 
 import (
 \t"context"
 \t"encoding/json"
+
+\teoka "github.com/shrimp-software/eoka-tools/clients/go"
 )
 
-var _ json.RawMessage
-
-// Ops exposes every catalog operation of one page as a typed method. Get it
-// with Page.Ops. Prefer Page's own verified methods where one exists: catalog
-// actions return their record without verifying the outcome.
-type Ops struct {
-\tp *Page
+// Client calls catalog operations on one page.
+type Client struct {
+\tpage *eoka.Page
 }
 
-// Ops returns the page's catalog operations.
-func (p *Page) Ops() Ops { return Ops{p: p} }
+// New returns a Client for page.
+func New(page *eoka.Page) Client { return Client{page: page} }
+
+func encode(input any) (map[string]any, error) {
+\tdata, err := json.Marshal(input)
+\tif err != nil {
+\t\treturn nil, err
+\t}
+\tvar params map[string]any
+\terr = json.Unmarshal(data, &params)
+\treturn params, err
+}
 
 ${methodBlock}
 

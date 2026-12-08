@@ -1186,7 +1186,9 @@ export class Page implements InvokeClient {
     // (undocumented)
     waitForText(text: string, options?: PageWaitOptions): Promise<void>;
     // (undocumented)
-    waitForVisible(selector: string, options?: PageWaitOptions): Promise<void>;
+    waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void>;
+    // (undocumented)
+    waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void>;
 }
 
 // @public (undocumented)

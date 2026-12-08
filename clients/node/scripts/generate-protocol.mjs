@@ -133,10 +133,7 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
 `;
 
 const goDirectory = resolve(packageRoot, "../go");
-const reserved = new Set(readdirSync(goDirectory)
-  .filter(file => file.endsWith(".go") && !file.endsWith("_test.go") && !file.endsWith("_generated.go"))
-  .flatMap(file => [...readFileSync(resolve(goDirectory, file), "utf8").matchAll(/^(?:type|func|var|const)\s+([A-Z]\w*)|^\t([A-Z]\w*)\s+(?:[A-Z]\w*\s+)?=/gm)].map(match => match[1] ?? match[2])));
-const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved, header });
+const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved: new Set(["Client", "New"]), header });
 
 const artifacts = [
   ["src/generated/protocol.ts", generateProtocol(bundle)],
@@ -145,7 +142,7 @@ const artifacts = [
   ["src/generated/waits.ts", nodeWaits],
   ["../go/catalog_generated.go", goCatalog],
   ["../go/codes_generated.go", goCodes],
-  ["../go/ops_generated.go", goOperations],
+  ["../go/ops/ops_generated.go", goOperations],
 ];
 const docPath = resolve(repositoryRoot, "docs/protocol.md");
 const [docStart, docEnd] = ["<!-- generated:methods -->", "<!-- /generated:methods -->"];

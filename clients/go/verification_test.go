@@ -303,7 +303,7 @@ func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
 	ctx := context.Background()
 	for _, call := range []func() error{
 		func() error { return page.WaitFor(ctx, "#a", 0) },
-		func() error { return page.WaitForVisible(ctx, "#a", 0) },
+		func() error { return page.WaitForVisible(ctx, Text("a"), 0) },
 		func() error { return page.WaitForText(ctx, "a", 0) },
 	} {
 		if err := call(); err != nil || <-timeouts != 30000 {

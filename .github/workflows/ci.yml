@@ -180,7 +180,7 @@ jobs:
       - run: go build ./...
       - name: Public API snapshot is current
         run: |
-          go doc -all . > api.txt
+          { go doc -all . && go doc -all ./ops; } > api.txt
           git diff --exit-code -- api.txt || { echo "::error::clients/go/api.txt is stale; run mise run sdk-api"; exit 1; }
 
   node:

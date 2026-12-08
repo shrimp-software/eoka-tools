@@ -76,31 +76,3 @@ func TestEndedSessionsMatchErrClosedAndCancelledSendsAreCertain(t *testing.T) {
 		t.Fatalf("a click cancelled before sending must not be uncertain: %v", err)
 	}
 }
-
-func TestOpsCallCatalogOperationsWithTypedInputAndResult(t *testing.T) {
-	requests := make(chan map[string]any, 2)
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		var request map[string]any
-		_ = json.Unmarshal(params, &request)
-		request["method"] = method
-		requests <- request
-		if method == OpCookies {
-			return []map[string]any{{"name": "sid", "value": "1", "domain": "a.test", "path": "/", "httpOnly": true, "secure": true}}, nil
-		}
-		return "accepted", nil
-	})
-	cookies, err := page.Ops().Cookies(callContext(t))
-	if err != nil || len(cookies) != 1 || cookies[0].Name != "sid" || !cookies[0].HTTPOnly {
-		t.Fatalf("Cookies() = %+v, %v", cookies, err)
-	}
-	if got := <-requests; got["pageId"] != "P1" {
-		t.Fatalf("cookies request %v", got)
-	}
-	answer := "Ada"
-	if _, err := page.Ops().DialogAccept(callContext(t), DialogAcceptInput{PromptText: &answer}); err != nil {
-		t.Fatal(err)
-	}
-	if got := <-requests; got["method"] != OpDialogAccept || got["prompt_text"] != "Ada" || got["pageId"] != "P1" {
-		t.Fatalf("dialog.accept request %v", got)
-	}
-}

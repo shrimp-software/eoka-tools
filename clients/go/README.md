@@ -188,8 +188,12 @@ deadline, extended to any server-side wait it requests plus 10s. Expiry returns
 an error that matches `errors.Is(err, context.DeadlineExceeded)` and names the
 method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`;
 `d <= 0` disables it. `server.shutdown` and `browser.close` never get one.
-`WaitFor`, `WaitForVisible` and `WaitForText` use 30s when the timeout is zero
-and reject a negative timeout before dispatch.
+`WaitUntil(ctx, expectation, timeout)` waits for any expectation, such as
+`ExpectText(eoka.Text("Total"), "42")`; `WaitForVisible(ctx, locator, timeout)`
+is `WaitUntil` with `ExpectVisible`. `WaitFor`, `GetText`, `GetAttribute` and
+`Exists` take a CSS selector string, because the server reads by CSS. Waits use
+30s (or most of the `ctx` deadline) when the timeout is zero and reject a
+negative timeout before dispatch.
 
 ## Managed launch options
 
@@ -383,20 +387,22 @@ and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,
 including recording ID, terminal record, failure stage, retained partial path
 and cleanup uncertainty.
 
-`page.Ops()` has a typed method for every `eoka` CLI operation, generated from
-the protocol schema: cookies, storage, dialogs, console and page errors,
-network recording and interception, downloads, JavaScript policy and more.
+The `ops` subpackage (`github.com/shrimp-software/eoka-tools/clients/go/ops`)
+has a typed method for every `eoka` CLI operation, generated from the protocol
+schema: cookies, storage, dialogs, console and page errors, network recording
+and interception, downloads, JavaScript policy and more.
 
 ```go
-cookies, err := page.Ops().Cookies(ctx)
+client := ops.New(page)
+cookies, err := client.Cookies(ctx)
 answer := "Ada"
-_, err = page.Ops().DialogAccept(ctx, eoka.DialogAcceptInput{PromptText: &answer})
-log, err := page.Ops().Console(ctx, eoka.ConsoleInput{})
+_, err = client.DialogAccept(ctx, ops.DialogAcceptInput{PromptText: &answer})
+log, err := client.Console(ctx, ops.ConsoleInput{})
 ```
 
 Optional input fields are pointers or `omitempty`. Catalog actions such as
-`Ops().Reload` return their record without verifying the outcome; `Page.Reload`
-is the verified form.
+`client.Reload` return an `eoka.OperationRecord` without verifying the outcome;
+`Page.Reload` is the verified form.
 
 `Page.Invoke(ctx, method, params, &result)` calls any page-scoped server method
 by name and adds the page ID, without changing your map. The server serves every `eoka` CLI operation this

@@ -12,9 +12,15 @@ import (
 func TestExportedIdentifiersHaveDocComments(t *testing.T) {
 	fset := token.NewFileSet()
 	notTest := func(info fs.FileInfo) bool { return !strings.HasSuffix(info.Name(), "_test.go") }
-	pkgs, err := parser.ParseDir(fset, ".", notTest, parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
+	pkgs := map[string]*ast.Package{}
+	for _, dir := range []string{".", "ops"} {
+		parsed, err := parser.ParseDir(fset, dir, notTest, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, pkg := range parsed {
+			pkgs[dir+"/"+name] = pkg
+		}
 	}
 	missing := func(pos token.Pos, name string) {
 		t.Errorf("%s: exported %s has no doc comment", fset.Position(pos), name)

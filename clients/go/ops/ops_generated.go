@@ -1,894 +1,906 @@
 // Generated from the eoka operation catalog by scripts/generate-protocol.mjs. Do not edit.
 
-package eoka
+// Package ops exposes every eoka catalog operation (the operations of the eoka
+// CLI) as a typed method on one page. Prefer eoka.Page's own verified methods
+// where one exists: catalog actions return their record without verifying the
+// outcome.
+package ops
 
 import (
 	"context"
 	"encoding/json"
+
+	eoka "github.com/shrimp-software/eoka-tools/clients/go"
 )
 
-var _ json.RawMessage
-
-// Ops exposes every catalog operation of one page as a typed method. Get it
-// with Page.Ops. Prefer Page's own verified methods where one exists: catalog
-// actions return their record without verifying the outcome.
-type Ops struct {
-	p *Page
+// Client calls catalog operations on one page.
+type Client struct {
+	page *eoka.Page
 }
 
-// Ops returns the page's catalog operations.
-func (p *Page) Ops() Ops { return Ops{p: p} }
+// New returns a Client for page.
+func New(page *eoka.Page) Client { return Client{page: page} }
 
-// Back calls the catalog operation "back" on this page.
-func (o Ops) Back(ctx context.Context, input BackInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+func encode(input any) (map[string]any, error) {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(data, &params)
+	return params, err
+}
+
+// Back calls the catalog operation "back" on the page.
+func (c Client) Back(ctx context.Context, input BackInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpBack, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpBack, params, &result)
 	return result, err
 }
 
-// CaptchaDatadome calls the catalog operation "captcha.datadome" on this page.
-func (o Ops) CaptchaDatadome(ctx context.Context, input CaptchaDatadomeInput) (CaptchaDatadomeResult, error) {
+// CaptchaDatadome calls the catalog operation "captcha.datadome" on the page.
+func (c Client) CaptchaDatadome(ctx context.Context, input CaptchaDatadomeInput) (CaptchaDatadomeResult, error) {
 	var result CaptchaDatadomeResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpCaptchaDatadome, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpCaptchaDatadome, params, &result)
 	return result, err
 }
 
-// CaptchaDetect calls the catalog operation "captcha.detect" on this page.
-func (o Ops) CaptchaDetect(ctx context.Context) (CaptchaDetection, error) {
+// CaptchaDetect calls the catalog operation "captcha.detect" on the page.
+func (c Client) CaptchaDetect(ctx context.Context) (CaptchaDetection, error) {
 	var result CaptchaDetection
-	err := o.p.call(ctx, OpCaptchaDetect, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpCaptchaDetect, nil, &result)
 	return result, err
 }
 
-// CaptchaInject calls the catalog operation "captcha.inject" on this page.
-func (o Ops) CaptchaInject(ctx context.Context, input CaptchaInjectInput) (CaptchaInjectResult, error) {
+// CaptchaInject calls the catalog operation "captcha.inject" on the page.
+func (c Client) CaptchaInject(ctx context.Context, input CaptchaInjectInput) (CaptchaInjectResult, error) {
 	var result CaptchaInjectResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpCaptchaInject, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpCaptchaInject, params, &result)
 	return result, err
 }
 
-// CaptchaTurnstile calls the catalog operation "captcha.turnstile" on this page.
-func (o Ops) CaptchaTurnstile(ctx context.Context, input CaptchaTurnstileInput) (CaptchaTurnstileResult, error) {
+// CaptchaTurnstile calls the catalog operation "captcha.turnstile" on the page.
+func (c Client) CaptchaTurnstile(ctx context.Context, input CaptchaTurnstileInput) (CaptchaTurnstileResult, error) {
 	var result CaptchaTurnstileResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpCaptchaTurnstile, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpCaptchaTurnstile, params, &result)
 	return result, err
 }
 
-// ClearCookies calls the catalog operation "clear_cookies" on this page.
-func (o Ops) ClearCookies(ctx context.Context) (string, error) {
+// ClearCookies calls the catalog operation "clear_cookies" on the page.
+func (c Client) ClearCookies(ctx context.Context) (string, error) {
 	var result string
-	err := o.p.call(ctx, OpClearCookies, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpClearCookies, nil, &result)
 	return result, err
 }
 
-// Click calls the catalog operation "click" on this page.
-func (o Ops) Click(ctx context.Context, input ClickInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Click calls the catalog operation "click" on the page.
+func (c Client) Click(ctx context.Context, input ClickInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpClick, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpClick, params, &result)
 	return result, err
 }
 
-// ClickShadow calls the catalog operation "click_shadow" on this page.
-func (o Ops) ClickShadow(ctx context.Context, input ClickShadowInput) (ShadowClick, error) {
+// ClickShadow calls the catalog operation "click_shadow" on the page.
+func (c Client) ClickShadow(ctx context.Context, input ClickShadowInput) (ShadowClick, error) {
 	var result ShadowClick
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpClickShadow, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpClickShadow, params, &result)
 	return result, err
 }
 
-// CloneFrom calls the catalog operation "clone_from" on this page.
-func (o Ops) CloneFrom(ctx context.Context, input CloneFromInput) (string, error) {
+// CloneFrom calls the catalog operation "clone_from" on the page.
+func (c Client) CloneFrom(ctx context.Context, input CloneFromInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpCloneFrom, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpCloneFrom, params, &result)
 	return result, err
 }
 
-// Console calls the catalog operation "console" on this page.
-func (o Ops) Console(ctx context.Context, input ConsoleInput) ([]ConsoleEntry, error) {
+// Console calls the catalog operation "console" on the page.
+func (c Client) Console(ctx context.Context, input ConsoleInput) ([]ConsoleEntry, error) {
 	var result []ConsoleEntry
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpConsole, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpConsole, params, &result)
 	return result, err
 }
 
-// Content calls the catalog operation "content" on this page.
-func (o Ops) Content(ctx context.Context) (string, error) {
+// Content calls the catalog operation "content" on the page.
+func (c Client) Content(ctx context.Context) (string, error) {
 	var result string
-	err := o.p.call(ctx, OpContent, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpContent, nil, &result)
 	return result, err
 }
 
-// Cookies calls the catalog operation "cookies" on this page.
-func (o Ops) Cookies(ctx context.Context) ([]Cookie, error) {
+// Cookies calls the catalog operation "cookies" on the page.
+func (c Client) Cookies(ctx context.Context) ([]Cookie, error) {
 	var result []Cookie
-	err := o.p.call(ctx, OpCookies, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpCookies, nil, &result)
 	return result, err
 }
 
-// DeleteCookie calls the catalog operation "delete_cookie" on this page.
-func (o Ops) DeleteCookie(ctx context.Context, input DeleteCookieInput) (string, error) {
+// DeleteCookie calls the catalog operation "delete_cookie" on the page.
+func (c Client) DeleteCookie(ctx context.Context, input DeleteCookieInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDeleteCookie, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDeleteCookie, params, &result)
 	return result, err
 }
 
-// DialogAccept calls the catalog operation "dialog.accept" on this page.
-func (o Ops) DialogAccept(ctx context.Context, input DialogAcceptInput) (string, error) {
+// DialogAccept calls the catalog operation "dialog.accept" on the page.
+func (c Client) DialogAccept(ctx context.Context, input DialogAcceptInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDialogAccept, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDialogAccept, params, &result)
 	return result, err
 }
 
-// DialogDismiss calls the catalog operation "dialog.dismiss" on this page.
-func (o Ops) DialogDismiss(ctx context.Context) (string, error) {
+// DialogDismiss calls the catalog operation "dialog.dismiss" on the page.
+func (c Client) DialogDismiss(ctx context.Context) (string, error) {
 	var result string
-	err := o.p.call(ctx, OpDialogDismiss, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpDialogDismiss, nil, &result)
 	return result, err
 }
 
-// DoubleClick calls the catalog operation "double_click" on this page.
-func (o Ops) DoubleClick(ctx context.Context, input DoubleClickInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// DoubleClick calls the catalog operation "double_click" on the page.
+func (c Client) DoubleClick(ctx context.Context, input DoubleClickInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDoubleClick, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDoubleClick, params, &result)
 	return result, err
 }
 
-// DownloadCancel calls the catalog operation "download.cancel" on this page.
-func (o Ops) DownloadCancel(ctx context.Context, input DownloadCancelInput) (DownloadResult, error) {
+// DownloadCancel calls the catalog operation "download.cancel" on the page.
+func (c Client) DownloadCancel(ctx context.Context, input DownloadCancelInput) (DownloadResult, error) {
 	var result DownloadResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDownloadCancel, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDownloadCancel, params, &result)
 	return result, err
 }
 
-// DownloadGet calls the catalog operation "download.get" on this page.
-func (o Ops) DownloadGet(ctx context.Context, input DownloadGetInput) (DownloadResult, error) {
+// DownloadGet calls the catalog operation "download.get" on the page.
+func (c Client) DownloadGet(ctx context.Context, input DownloadGetInput) (DownloadResult, error) {
 	var result DownloadResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDownloadGet, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDownloadGet, params, &result)
 	return result, err
 }
 
-// DownloadList calls the catalog operation "download.list" on this page.
-func (o Ops) DownloadList(ctx context.Context) ([]DownloadRecord, error) {
+// DownloadList calls the catalog operation "download.list" on the page.
+func (c Client) DownloadList(ctx context.Context) ([]DownloadRecord, error) {
 	var result []DownloadRecord
-	err := o.p.call(ctx, OpDownloadList, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpDownloadList, nil, &result)
 	return result, err
 }
 
-// DownloadStart calls the catalog operation "download.start" on this page.
-func (o Ops) DownloadStart(ctx context.Context, input DownloadStartInput) (DownloadResult, error) {
+// DownloadStart calls the catalog operation "download.start" on the page.
+func (c Client) DownloadStart(ctx context.Context, input DownloadStartInput) (DownloadResult, error) {
 	var result DownloadResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDownloadStart, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDownloadStart, params, &result)
 	return result, err
 }
 
-// DownloadWait calls the catalog operation "download.wait" on this page.
-func (o Ops) DownloadWait(ctx context.Context, input DownloadWaitInput) (DownloadResult, error) {
+// DownloadWait calls the catalog operation "download.wait" on the page.
+func (c Client) DownloadWait(ctx context.Context, input DownloadWaitInput) (DownloadResult, error) {
 	var result DownloadResult
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpDownloadWait, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpDownloadWait, params, &result)
 	return result, err
 }
 
-// DumpStorage calls the catalog operation "dump_storage" on this page.
-func (o Ops) DumpStorage(ctx context.Context) (StorageDump, error) {
+// DumpStorage calls the catalog operation "dump_storage" on the page.
+func (c Client) DumpStorage(ctx context.Context) (StorageDump, error) {
 	var result StorageDump
-	err := o.p.call(ctx, OpDumpStorage, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpDumpStorage, nil, &result)
 	return result, err
 }
 
-// Emulate calls the catalog operation "emulate" on this page.
-func (o Ops) Emulate(ctx context.Context, input EmulateInput) (json.RawMessage, error) {
+// Emulate calls the catalog operation "emulate" on the page.
+func (c Client) Emulate(ctx context.Context, input EmulateInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpEmulate, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpEmulate, params, &result)
 	return result, err
 }
 
-// Errors calls the catalog operation "errors" on this page.
-func (o Ops) Errors(ctx context.Context, input ErrorsInput) ([]PageError, error) {
+// Errors calls the catalog operation "errors" on the page.
+func (c Client) Errors(ctx context.Context, input ErrorsInput) ([]PageError, error) {
 	var result []PageError
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpErrors, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpErrors, params, &result)
 	return result, err
 }
 
-// Eval calls the catalog operation "eval" on this page.
-func (o Ops) Eval(ctx context.Context, input EvalInput) (json.RawMessage, error) {
+// Eval calls the catalog operation "eval" on the page.
+func (c Client) Eval(ctx context.Context, input EvalInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpEval, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpEval, params, &result)
 	return result, err
 }
 
-// Exec calls the catalog operation "exec" on this page.
-func (o Ops) Exec(ctx context.Context, input ExecInput) (string, error) {
+// Exec calls the catalog operation "exec" on the page.
+func (c Client) Exec(ctx context.Context, input ExecInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpExec, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpExec, params, &result)
 	return result, err
 }
 
-// Exists calls the catalog operation "exists" on this page.
-func (o Ops) Exists(ctx context.Context, input ExistsInput) (Existence, error) {
+// Exists calls the catalog operation "exists" on the page.
+func (c Client) Exists(ctx context.Context, input ExistsInput) (Existence, error) {
 	var result Existence
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpExists, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpExists, params, &result)
 	return result, err
 }
 
-// FakeCamera calls the catalog operation "fake_camera" on this page.
-func (o Ops) FakeCamera(ctx context.Context, input FakeCameraInput) (string, error) {
+// FakeCamera calls the catalog operation "fake_camera" on the page.
+func (c Client) FakeCamera(ctx context.Context, input FakeCameraInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpFakeCamera, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpFakeCamera, params, &result)
 	return result, err
 }
 
-// Fetch calls the catalog operation "fetch" on this page.
-func (o Ops) Fetch(ctx context.Context, input FetchInput) (json.RawMessage, error) {
+// Fetch calls the catalog operation "fetch" on the page.
+func (c Client) Fetch(ctx context.Context, input FetchInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpFetch, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpFetch, params, &result)
 	return result, err
 }
 
-// Fill calls the catalog operation "fill" on this page.
-func (o Ops) Fill(ctx context.Context, input FillInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Fill calls the catalog operation "fill" on the page.
+func (c Client) Fill(ctx context.Context, input FillInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpFill, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpFill, params, &result)
 	return result, err
 }
 
-// Find calls the catalog operation "find" on this page.
-func (o Ops) Find(ctx context.Context, input FindInput) (string, error) {
+// Find calls the catalog operation "find" on the page.
+func (c Client) Find(ctx context.Context, input FindInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpFind, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpFind, params, &result)
 	return result, err
 }
 
-// Forward calls the catalog operation "forward" on this page.
-func (o Ops) Forward(ctx context.Context, input ForwardInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Forward calls the catalog operation "forward" on the page.
+func (c Client) Forward(ctx context.Context, input ForwardInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpForward, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpForward, params, &result)
 	return result, err
 }
 
-// FrameEval calls the catalog operation "frame_eval" on this page.
-func (o Ops) FrameEval(ctx context.Context, input FrameEvalInput) (string, error) {
+// FrameEval calls the catalog operation "frame_eval" on the page.
+func (c Client) FrameEval(ctx context.Context, input FrameEvalInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpFrameEval, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpFrameEval, params, &result)
 	return result, err
 }
 
-// Frames calls the catalog operation "frames" on this page.
-func (o Ops) Frames(ctx context.Context) ([]FrameSummary, error) {
+// Frames calls the catalog operation "frames" on the page.
+func (c Client) Frames(ctx context.Context) ([]FrameSummary, error) {
 	var result []FrameSummary
-	err := o.p.call(ctx, OpFrames, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpFrames, nil, &result)
 	return result, err
 }
 
-// GetAttribute calls the catalog operation "get_attribute" on this page.
-func (o Ops) GetAttribute(ctx context.Context, input GetAttributeInput) (AttributeValue, error) {
+// GetAttribute calls the catalog operation "get_attribute" on the page.
+func (c Client) GetAttribute(ctx context.Context, input GetAttributeInput) (AttributeValue, error) {
 	var result AttributeValue
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpGetAttribute, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpGetAttribute, params, &result)
 	return result, err
 }
 
-// GetText calls the catalog operation "get_text" on this page.
-func (o Ops) GetText(ctx context.Context, input GetTextInput) (string, error) {
+// GetText calls the catalog operation "get_text" on the page.
+func (c Client) GetText(ctx context.Context, input GetTextInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpGetText, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpGetText, params, &result)
 	return result, err
 }
 
-// Headers calls the catalog operation "headers" on this page.
-func (o Ops) Headers(ctx context.Context, input HeadersInput) (string, error) {
+// Headers calls the catalog operation "headers" on the page.
+func (c Client) Headers(ctx context.Context, input HeadersInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpHeaders, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpHeaders, params, &result)
 	return result, err
 }
 
-// Hover calls the catalog operation "hover" on this page.
-func (o Ops) Hover(ctx context.Context, input HoverInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Hover calls the catalog operation "hover" on the page.
+func (c Client) Hover(ctx context.Context, input HoverInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpHover, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpHover, params, &result)
 	return result, err
 }
 
-// Info calls the catalog operation "info" on this page.
-func (o Ops) Info(ctx context.Context) (PageInfo, error) {
+// Info calls the catalog operation "info" on the page.
+func (c Client) Info(ctx context.Context) (PageInfo, error) {
 	var result PageInfo
-	err := o.p.call(ctx, OpInfo, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpInfo, nil, &result)
 	return result, err
 }
 
-// InterceptAdd calls the catalog operation "intercept.add" on this page.
-func (o Ops) InterceptAdd(ctx context.Context, input InterceptAddInput) (string, error) {
+// InterceptAdd calls the catalog operation "intercept.add" on the page.
+func (c Client) InterceptAdd(ctx context.Context, input InterceptAddInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpInterceptAdd, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpInterceptAdd, params, &result)
 	return result, err
 }
 
-// InterceptList calls the catalog operation "intercept.list" on this page.
-func (o Ops) InterceptList(ctx context.Context) ([]InterceptRuleSummary, error) {
+// InterceptList calls the catalog operation "intercept.list" on the page.
+func (c Client) InterceptList(ctx context.Context) ([]InterceptRuleSummary, error) {
 	var result []InterceptRuleSummary
-	err := o.p.call(ctx, OpInterceptList, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpInterceptList, nil, &result)
 	return result, err
 }
 
-// InterceptLog calls the catalog operation "intercept.log" on this page.
-func (o Ops) InterceptLog(ctx context.Context, input InterceptLogInput) ([]InterceptLogRecord, error) {
+// InterceptLog calls the catalog operation "intercept.log" on the page.
+func (c Client) InterceptLog(ctx context.Context, input InterceptLogInput) ([]InterceptLogRecord, error) {
 	var result []InterceptLogRecord
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpInterceptLog, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpInterceptLog, params, &result)
 	return result, err
 }
 
-// InterceptRemove calls the catalog operation "intercept.remove" on this page.
-func (o Ops) InterceptRemove(ctx context.Context, input InterceptRemoveInput) (string, error) {
+// InterceptRemove calls the catalog operation "intercept.remove" on the page.
+func (c Client) InterceptRemove(ctx context.Context, input InterceptRemoveInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpInterceptRemove, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpInterceptRemove, params, &result)
 	return result, err
 }
 
-// JSAllow calls the catalog operation "js.allow" on this page.
-func (o Ops) JSAllow(ctx context.Context, input JSAllowInput) (ScriptPolicy, error) {
+// JSAllow calls the catalog operation "js.allow" on the page.
+func (c Client) JSAllow(ctx context.Context, input JSAllowInput) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpJSAllow, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpJSAllow, params, &result)
 	return result, err
 }
 
-// JSBlock calls the catalog operation "js.block" on this page.
-func (o Ops) JSBlock(ctx context.Context, input JSBlockInput) (ScriptPolicy, error) {
+// JSBlock calls the catalog operation "js.block" on the page.
+func (c Client) JSBlock(ctx context.Context, input JSBlockInput) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpJSBlock, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpJSBlock, params, &result)
 	return result, err
 }
 
-// JSList calls the catalog operation "js.list" on this page.
-func (o Ops) JSList(ctx context.Context) (ScriptPolicy, error) {
+// JSList calls the catalog operation "js.list" on the page.
+func (c Client) JSList(ctx context.Context) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	err := o.p.call(ctx, OpJSList, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpJSList, nil, &result)
 	return result, err
 }
 
-// JSMode calls the catalog operation "js.mode" on this page.
-func (o Ops) JSMode(ctx context.Context, input JSModeInput) (ScriptPolicy, error) {
+// JSMode calls the catalog operation "js.mode" on the page.
+func (c Client) JSMode(ctx context.Context, input JSModeInput) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpJSMode, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpJSMode, params, &result)
 	return result, err
 }
 
-// JSRemove calls the catalog operation "js.remove" on this page.
-func (o Ops) JSRemove(ctx context.Context, input JSRemoveInput) (ScriptPolicy, error) {
+// JSRemove calls the catalog operation "js.remove" on the page.
+func (c Client) JSRemove(ctx context.Context, input JSRemoveInput) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpJSRemove, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpJSRemove, params, &result)
 	return result, err
 }
 
-// Key calls the catalog operation "key" on this page.
-func (o Ops) Key(ctx context.Context, input KeyInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Key calls the catalog operation "key" on the page.
+func (c Client) Key(ctx context.Context, input KeyInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpKey, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpKey, params, &result)
 	return result, err
 }
 
-// KeyDown calls the catalog operation "key.down" on this page.
-func (o Ops) KeyDown(ctx context.Context, input KeyDownInput) (string, error) {
+// KeyDown calls the catalog operation "key.down" on the page.
+func (c Client) KeyDown(ctx context.Context, input KeyDownInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpKeyDown, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpKeyDown, params, &result)
 	return result, err
 }
 
-// KeyUp calls the catalog operation "key.up" on this page.
-func (o Ops) KeyUp(ctx context.Context, input KeyUpInput) (string, error) {
+// KeyUp calls the catalog operation "key.up" on the page.
+func (c Client) KeyUp(ctx context.Context, input KeyUpInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpKeyUp, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpKeyUp, params, &result)
 	return result, err
 }
 
-// LoadState calls the catalog operation "load_state" on this page.
-func (o Ops) LoadState(ctx context.Context, input LoadStateInput) (string, error) {
+// LoadState calls the catalog operation "load_state" on the page.
+func (c Client) LoadState(ctx context.Context, input LoadStateInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpLoadState, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpLoadState, params, &result)
 	return result, err
 }
 
-// MouseDown calls the catalog operation "mouse.down" on this page.
-func (o Ops) MouseDown(ctx context.Context, input MouseDownInput) (string, error) {
+// MouseDown calls the catalog operation "mouse.down" on the page.
+func (c Client) MouseDown(ctx context.Context, input MouseDownInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpMouseDown, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpMouseDown, params, &result)
 	return result, err
 }
 
-// MouseMove calls the catalog operation "mouse.move" on this page.
-func (o Ops) MouseMove(ctx context.Context, input MouseMoveInput) (string, error) {
+// MouseMove calls the catalog operation "mouse.move" on the page.
+func (c Client) MouseMove(ctx context.Context, input MouseMoveInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpMouseMove, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpMouseMove, params, &result)
 	return result, err
 }
 
-// MouseUp calls the catalog operation "mouse.up" on this page.
-func (o Ops) MouseUp(ctx context.Context, input MouseUpInput) (string, error) {
+// MouseUp calls the catalog operation "mouse.up" on the page.
+func (c Client) MouseUp(ctx context.Context, input MouseUpInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpMouseUp, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpMouseUp, params, &result)
 	return result, err
 }
 
-// NetworkClear calls the catalog operation "network.clear" on this page.
-func (o Ops) NetworkClear(ctx context.Context) (NetworkCleared, error) {
+// NetworkClear calls the catalog operation "network.clear" on the page.
+func (c Client) NetworkClear(ctx context.Context) (NetworkCleared, error) {
 	var result NetworkCleared
-	err := o.p.call(ctx, OpNetworkClear, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpNetworkClear, nil, &result)
 	return result, err
 }
 
-// NetworkExport calls the catalog operation "network.export" on this page.
-func (o Ops) NetworkExport(ctx context.Context, input NetworkExportInput) (NetworkExport, error) {
+// NetworkExport calls the catalog operation "network.export" on the page.
+func (c Client) NetworkExport(ctx context.Context, input NetworkExportInput) (NetworkExport, error) {
 	var result NetworkExport
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpNetworkExport, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpNetworkExport, params, &result)
 	return result, err
 }
 
-// NetworkLog calls the catalog operation "network.log" on this page.
-func (o Ops) NetworkLog(ctx context.Context, input NetworkLogInput) (NetworkLog, error) {
+// NetworkLog calls the catalog operation "network.log" on the page.
+func (c Client) NetworkLog(ctx context.Context, input NetworkLogInput) (NetworkLog, error) {
 	var result NetworkLog
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpNetworkLog, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpNetworkLog, params, &result)
 	return result, err
 }
 
-// NetworkRecordStart calls the catalog operation "network.record.start" on this page.
-func (o Ops) NetworkRecordStart(ctx context.Context, input NetworkRecordStartInput) (NetworkRecording, error) {
+// NetworkRecordStart calls the catalog operation "network.record.start" on the page.
+func (c Client) NetworkRecordStart(ctx context.Context, input NetworkRecordStartInput) (NetworkRecording, error) {
 	var result NetworkRecording
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpNetworkRecordStart, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpNetworkRecordStart, params, &result)
 	return result, err
 }
 
-// NetworkRecordStatus calls the catalog operation "network.record.status" on this page.
-func (o Ops) NetworkRecordStatus(ctx context.Context) (NetworkRecording, error) {
+// NetworkRecordStatus calls the catalog operation "network.record.status" on the page.
+func (c Client) NetworkRecordStatus(ctx context.Context) (NetworkRecording, error) {
 	var result NetworkRecording
-	err := o.p.call(ctx, OpNetworkRecordStatus, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpNetworkRecordStatus, nil, &result)
 	return result, err
 }
 
-// NetworkRecordStop calls the catalog operation "network.record.stop" on this page.
-func (o Ops) NetworkRecordStop(ctx context.Context) (NetworkRecording, error) {
+// NetworkRecordStop calls the catalog operation "network.record.stop" on the page.
+func (c Client) NetworkRecordStop(ctx context.Context) (NetworkRecording, error) {
 	var result NetworkRecording
-	err := o.p.call(ctx, OpNetworkRecordStop, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpNetworkRecordStop, nil, &result)
 	return result, err
 }
 
-// NetworkShow calls the catalog operation "network.show" on this page.
-func (o Ops) NetworkShow(ctx context.Context, input NetworkShowInput) (NetworkShow, error) {
+// NetworkShow calls the catalog operation "network.show" on the page.
+func (c Client) NetworkShow(ctx context.Context, input NetworkShowInput) (NetworkShow, error) {
 	var result NetworkShow
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpNetworkShow, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpNetworkShow, params, &result)
 	return result, err
 }
 
-// NetworkWait calls the catalog operation "network.wait" on this page.
-func (o Ops) NetworkWait(ctx context.Context, input NetworkWaitInput) (NetworkMatch, error) {
+// NetworkWait calls the catalog operation "network.wait" on the page.
+func (c Client) NetworkWait(ctx context.Context, input NetworkWaitInput) (NetworkMatch, error) {
 	var result NetworkMatch
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpNetworkWait, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpNetworkWait, params, &result)
 	return result, err
 }
 
-// Observe calls the catalog operation "observe" on this page.
-func (o Ops) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, error) {
+// Observe calls the catalog operation "observe" on the page.
+func (c Client) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpObserve, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpObserve, params, &result)
 	return result, err
 }
 
-// Open calls the catalog operation "open" on this page.
-func (o Ops) Open(ctx context.Context, input OpenInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Open calls the catalog operation "open" on the page.
+func (c Client) Open(ctx context.Context, input OpenInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpOpen, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpOpen, params, &result)
 	return result, err
 }
 
-// ReleaseAllInputs calls the catalog operation "release_all_inputs" on this page.
-func (o Ops) ReleaseAllInputs(ctx context.Context) (string, error) {
+// ReleaseAllInputs calls the catalog operation "release_all_inputs" on the page.
+func (c Client) ReleaseAllInputs(ctx context.Context) (string, error) {
 	var result string
-	err := o.p.call(ctx, OpReleaseAllInputs, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpReleaseAllInputs, nil, &result)
 	return result, err
 }
 
-// Reload calls the catalog operation "reload" on this page.
-func (o Ops) Reload(ctx context.Context) (OperationRecord, error) {
-	var result OperationRecord
-	err := o.p.call(ctx, OpReload, nil, &result)
+// Reload calls the catalog operation "reload" on the page.
+func (c Client) Reload(ctx context.Context) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	err := c.page.Invoke(ctx, eoka.OpReload, nil, &result)
 	return result, err
 }
 
-// SaveState calls the catalog operation "save_state" on this page.
-func (o Ops) SaveState(ctx context.Context, input SaveStateInput) (string, error) {
+// SaveState calls the catalog operation "save_state" on the page.
+func (c Client) SaveState(ctx context.Context, input SaveStateInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSaveState, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSaveState, params, &result)
 	return result, err
 }
 
-// Screenshot calls the catalog operation "screenshot" on this page.
-func (o Ops) Screenshot(ctx context.Context, input ScreenshotInput) (json.RawMessage, error) {
+// Screenshot calls the catalog operation "screenshot" on the page.
+func (c Client) Screenshot(ctx context.Context, input ScreenshotInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpScreenshot, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpScreenshot, params, &result)
 	return result, err
 }
 
-// ScriptClear calls the catalog operation "script.clear" on this page.
-func (o Ops) ScriptClear(ctx context.Context) (ScriptClearResult, error) {
+// ScriptClear calls the catalog operation "script.clear" on the page.
+func (c Client) ScriptClear(ctx context.Context) (ScriptClearResult, error) {
 	var result ScriptClearResult
-	err := o.p.call(ctx, OpScriptClear, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpScriptClear, nil, &result)
 	return result, err
 }
 
-// ScriptRun calls the catalog operation "script.run" on this page.
-func (o Ops) ScriptRun(ctx context.Context, input ScriptRunInput) (OpScriptRunResult, error) {
-	var result OpScriptRunResult
-	params, err := structParams(input)
+// ScriptRun calls the catalog operation "script.run" on the page.
+func (c Client) ScriptRun(ctx context.Context, input ScriptRunInput) (ScriptRunResult, error) {
+	var result ScriptRunResult
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpScriptRun, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpScriptRun, params, &result)
 	return result, err
 }
 
-// ScriptSave calls the catalog operation "script.save" on this page.
-func (o Ops) ScriptSave(ctx context.Context, input ScriptSaveInput) (OpScriptSaveResult, error) {
-	var result OpScriptSaveResult
-	params, err := structParams(input)
+// ScriptSave calls the catalog operation "script.save" on the page.
+func (c Client) ScriptSave(ctx context.Context, input ScriptSaveInput) (ScriptSaveResult, error) {
+	var result ScriptSaveResult
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpScriptSave, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpScriptSave, params, &result)
 	return result, err
 }
 
-// ScriptShow calls the catalog operation "script.show" on this page.
-func (o Ops) ScriptShow(ctx context.Context) (OpScriptTrace, error) {
-	var result OpScriptTrace
-	err := o.p.call(ctx, OpScriptShow, nil, &result)
+// ScriptShow calls the catalog operation "script.show" on the page.
+func (c Client) ScriptShow(ctx context.Context) (ScriptTrace, error) {
+	var result ScriptTrace
+	err := c.page.Invoke(ctx, eoka.OpScriptShow, nil, &result)
 	return result, err
 }
 
-// Scroll calls the catalog operation "scroll" on this page.
-func (o Ops) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage, error) {
+// Scroll calls the catalog operation "scroll" on the page.
+func (c Client) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpScroll, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpScroll, params, &result)
 	return result, err
 }
 
-// Select calls the catalog operation "select" on this page.
-func (o Ops) Select(ctx context.Context, input SelectInput) (OperationRecord, error) {
-	var result OperationRecord
-	params, err := structParams(input)
+// Select calls the catalog operation "select" on the page.
+func (c Client) Select(ctx context.Context, input SelectInput) (eoka.OperationRecord, error) {
+	var result eoka.OperationRecord
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSelect, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSelect, params, &result)
 	return result, err
 }
 
-// SetCookie calls the catalog operation "set_cookie" on this page.
-func (o Ops) SetCookie(ctx context.Context, input SetCookieInput) (string, error) {
+// SetCookie calls the catalog operation "set_cookie" on the page.
+func (c Client) SetCookie(ctx context.Context, input SetCookieInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSetCookie, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSetCookie, params, &result)
 	return result, err
 }
 
-// SetStorage calls the catalog operation "set_storage" on this page.
-func (o Ops) SetStorage(ctx context.Context, input SetStorageInput) (string, error) {
+// SetStorage calls the catalog operation "set_storage" on the page.
+func (c Client) SetStorage(ctx context.Context, input SetStorageInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSetStorage, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSetStorage, params, &result)
 	return result, err
 }
 
-// Snapshot calls the catalog operation "snapshot" on this page.
-func (o Ops) Snapshot(ctx context.Context, input SnapshotInput) (string, error) {
+// Snapshot calls the catalog operation "snapshot" on the page.
+func (c Client) Snapshot(ctx context.Context, input SnapshotInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSnapshot, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSnapshot, params, &result)
 	return result, err
 }
 
-// SpaInfo calls the catalog operation "spa.info" on this page.
-func (o Ops) SpaInfo(ctx context.Context) (SPAInfo, error) {
+// SpaInfo calls the catalog operation "spa.info" on the page.
+func (c Client) SpaInfo(ctx context.Context) (SPAInfo, error) {
 	var result SPAInfo
-	err := o.p.call(ctx, OpSpaInfo, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpSpaInfo, nil, &result)
 	return result, err
 }
 
-// SpaNavigate calls the catalog operation "spa.navigate" on this page.
-func (o Ops) SpaNavigate(ctx context.Context, input SPANavigateInput) (string, error) {
+// SpaNavigate calls the catalog operation "spa.navigate" on the page.
+func (c Client) SpaNavigate(ctx context.Context, input SPANavigateInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpSpaNavigate, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpSpaNavigate, params, &result)
 	return result, err
 }
 
-// Storage calls the catalog operation "storage" on this page.
-func (o Ops) Storage(ctx context.Context, input StorageInput) (json.RawMessage, error) {
+// Storage calls the catalog operation "storage" on the page.
+func (c Client) Storage(ctx context.Context, input StorageInput) (json.RawMessage, error) {
 	var result json.RawMessage
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpStorage, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpStorage, params, &result)
 	return result, err
 }
 
-// Text calls the catalog operation "text" on this page.
-func (o Ops) Text(ctx context.Context) (string, error) {
+// Text calls the catalog operation "text" on the page.
+func (c Client) Text(ctx context.Context) (string, error) {
 	var result string
-	err := o.p.call(ctx, OpText, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpText, nil, &result)
 	return result, err
 }
 
-// Wait calls the catalog operation "wait" on this page.
-func (o Ops) Wait(ctx context.Context, input WaitInput) (string, error) {
+// Wait calls the catalog operation "wait" on the page.
+func (c Client) Wait(ctx context.Context, input WaitInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpWait, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpWait, params, &result)
 	return result, err
 }
 
-// WasmFind calls the catalog operation "wasm.find" on this page.
-func (o Ops) WasmFind(ctx context.Context, input WasmFindInput) (string, error) {
+// WasmFind calls the catalog operation "wasm.find" on the page.
+func (c Client) WasmFind(ctx context.Context, input WasmFindInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpWasmFind, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpWasmFind, params, &result)
 	return result, err
 }
 
-// WasmInfo calls the catalog operation "wasm.info" on this page.
-func (o Ops) WasmInfo(ctx context.Context) ([]WasmMemory, error) {
+// WasmInfo calls the catalog operation "wasm.info" on the page.
+func (c Client) WasmInfo(ctx context.Context) ([]WasmMemory, error) {
 	var result []WasmMemory
-	err := o.p.call(ctx, OpWasmInfo, nil, &result)
+	err := c.page.Invoke(ctx, eoka.OpWasmInfo, nil, &result)
 	return result, err
 }
 
-// WasmRead calls the catalog operation "wasm.read" on this page.
-func (o Ops) WasmRead(ctx context.Context, input WasmReadInput) (string, error) {
+// WasmRead calls the catalog operation "wasm.read" on the page.
+func (c Client) WasmRead(ctx context.Context, input WasmReadInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpWasmRead, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpWasmRead, params, &result)
 	return result, err
 }
 
-// WasmWrite calls the catalog operation "wasm.write" on this page.
-func (o Ops) WasmWrite(ctx context.Context, input WasmWriteInput) (string, error) {
+// WasmWrite calls the catalog operation "wasm.write" on the page.
+func (c Client) WasmWrite(ctx context.Context, input WasmWriteInput) (string, error) {
 	var result string
-	params, err := structParams(input)
+	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = o.p.call(ctx, OpWasmWrite, params, &result)
+	err = c.page.Invoke(ctx, eoka.OpWasmWrite, params, &result)
 	return result, err
 }
 
@@ -897,7 +909,7 @@ type BackInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -967,8 +979,8 @@ type ClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect       *Expectation `json:"expect,omitempty"`
-	InterceptNav *string      `json:"intercept_nav,omitempty"`
+	Expect       *eoka.Expectation `json:"expect,omitempty"`
+	InterceptNav *string           `json:"intercept_nav,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1052,7 +1064,7 @@ type DoubleClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1070,23 +1082,23 @@ type DownloadCancelInput struct {
 
 // DownloadResult is part of an operation's result.
 type DownloadResult struct {
-	Completion        *string      `json:"completion,omitempty"`
-	CreatedAtMS       uint64       `json:"created_at_ms"`
-	Error             *ErrorDetail `json:"error,omitempty"`
-	ID                string       `json:"id"`
-	NativeComplete    bool         `json:"native_complete,omitempty"`
-	NativeGuid        *string      `json:"native_guid,omitempty"`
-	Output            string       `json:"output"`
-	PublishedPath     *string      `json:"published_path,omitempty"`
-	ReceivedBytes     uint64       `json:"received_bytes"`
-	Sha256            *string      `json:"sha256,omitempty"`
-	SourceURL         *string      `json:"source_url,omitempty"`
-	StagingPath       *string      `json:"staging_path,omitempty"`
-	State             string       `json:"state"`
-	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
-	TabID             string       `json:"tab_id"`
-	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64       `json:"updated_at_ms"`
+	Completion        *string           `json:"completion,omitempty"`
+	CreatedAtMS       uint64            `json:"created_at_ms"`
+	Error             *eoka.ErrorDetail `json:"error,omitempty"`
+	ID                string            `json:"id"`
+	NativeComplete    bool              `json:"native_complete,omitempty"`
+	NativeGuid        *string           `json:"native_guid,omitempty"`
+	Output            string            `json:"output"`
+	PublishedPath     *string           `json:"published_path,omitempty"`
+	ReceivedBytes     uint64            `json:"received_bytes"`
+	Sha256            *string           `json:"sha256,omitempty"`
+	SourceURL         *string           `json:"source_url,omitempty"`
+	StagingPath       *string           `json:"staging_path,omitempty"`
+	State             string            `json:"state"`
+	SuggestedFilename *string           `json:"suggested_filename,omitempty"`
+	TabID             string            `json:"tab_id"`
+	TotalBytes        *uint64           `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64            `json:"updated_at_ms"`
 }
 
 // DownloadGetInput is part of the download.get operation's input.
@@ -1096,22 +1108,22 @@ type DownloadGetInput struct {
 
 // DownloadRecord is part of an operation's result.
 type DownloadRecord struct {
-	CreatedAtMS       uint64       `json:"created_at_ms"`
-	Error             *ErrorDetail `json:"error,omitempty"`
-	ID                string       `json:"id"`
-	NativeComplete    bool         `json:"native_complete,omitempty"`
-	NativeGuid        *string      `json:"native_guid,omitempty"`
-	Output            string       `json:"output"`
-	PublishedPath     *string      `json:"published_path,omitempty"`
-	ReceivedBytes     uint64       `json:"received_bytes"`
-	Sha256            *string      `json:"sha256,omitempty"`
-	SourceURL         *string      `json:"source_url,omitempty"`
-	StagingPath       *string      `json:"staging_path,omitempty"`
-	State             string       `json:"state"`
-	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
-	TabID             string       `json:"tab_id"`
-	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64       `json:"updated_at_ms"`
+	CreatedAtMS       uint64            `json:"created_at_ms"`
+	Error             *eoka.ErrorDetail `json:"error,omitempty"`
+	ID                string            `json:"id"`
+	NativeComplete    bool              `json:"native_complete,omitempty"`
+	NativeGuid        *string           `json:"native_guid,omitempty"`
+	Output            string            `json:"output"`
+	PublishedPath     *string           `json:"published_path,omitempty"`
+	ReceivedBytes     uint64            `json:"received_bytes"`
+	Sha256            *string           `json:"sha256,omitempty"`
+	SourceURL         *string           `json:"source_url,omitempty"`
+	StagingPath       *string           `json:"staging_path,omitempty"`
+	State             string            `json:"state"`
+	SuggestedFilename *string           `json:"suggested_filename,omitempty"`
+	TabID             string            `json:"tab_id"`
+	TotalBytes        *uint64           `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64            `json:"updated_at_ms"`
 }
 
 // DownloadStartInput is part of the download.start operation's input.
@@ -1229,7 +1241,7 @@ type FillInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// InputMode is text event delivery, independent of pointer pacing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
@@ -1255,7 +1267,7 @@ type ForwardInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1309,7 +1321,7 @@ type HoverInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1397,7 +1409,7 @@ type KeyInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// Key is key to press, for example Enter, Tab, Escape, ArrowDown, or
 	// Backspace.
 	Key string `json:"key"`
@@ -1622,10 +1634,10 @@ type OpenInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect    *Expectation    `json:"expect,omitempty"`
-	Headers   json.RawMessage `json:"headers,omitempty"`
-	InjectJS  *string         `json:"inject_js,omitempty"`
-	LoadState *string         `json:"load_state,omitempty"`
+	Expect    *eoka.Expectation `json:"expect,omitempty"`
+	Headers   json.RawMessage   `json:"headers,omitempty"`
+	InjectJS  *string           `json:"inject_js,omitempty"`
+	LoadState *string           `json:"load_state,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1640,8 +1652,8 @@ type SaveStateInput struct {
 	Path string `json:"path"`
 }
 
-// OpScreenshotClip is part of the screenshot operation's input.
-type OpScreenshotClip struct {
+// ScreenshotClip is part of the screenshot operation's input.
+type ScreenshotClip struct {
 	Height float64 `json:"height"`
 	Width  float64 `json:"width"`
 	X      float64 `json:"x"`
@@ -1652,7 +1664,7 @@ type OpScreenshotClip struct {
 type ScreenshotInput struct {
 	Annotate *bool `json:"annotate,omitempty"`
 	// Clip is document-relative CSS pixel region; conflicts with full_page.
-	Clip *OpScreenshotClip `json:"clip,omitempty"`
+	Clip *ScreenshotClip `json:"clip,omitempty"`
 	// Format is image format; PNG when omitted.
 	Format *string `json:"format,omitempty"`
 	// FullPage is capture the whole scrollable page instead of the viewport.
@@ -1687,11 +1699,11 @@ type ScriptRunInput struct {
 	Yaml string `json:"yaml"`
 }
 
-// OpScriptFailedStep is part of an operation's result.
-type OpScriptFailedStep struct {
-	Action string       `json:"action"`
-	Detail *string      `json:"detail,omitempty"`
-	Error  *ErrorDetail `json:"error,omitempty"`
+// ScriptFailedStep is part of an operation's result.
+type ScriptFailedStep struct {
+	Action string            `json:"action"`
+	Detail *string           `json:"detail,omitempty"`
+	Error  *eoka.ErrorDetail `json:"error,omitempty"`
 	// Frame is the iframe the step acts in, as its saved address describes it.
 	Frame       *string `json:"frame,omitempty"`
 	Index       uint64  `json:"index"`
@@ -1703,8 +1715,8 @@ type OpScriptFailedStep struct {
 	URL    *string         `json:"url,omitempty"`
 }
 
-// OpAgentControl is part of an operation's result.
-type OpAgentControl struct {
+// AgentControl is part of an operation's result.
+type AgentControl struct {
 	Checked           *bool   `json:"checked,omitempty"`
 	Disabled          bool    `json:"disabled"`
 	Editable          bool    `json:"editable"`
@@ -1751,21 +1763,21 @@ type AgentTab struct {
 	URL      string `json:"url"`
 }
 
-// OpAgentObservation is part of an operation's result.
-type OpAgentObservation struct {
-	Controls      []OpAgentControl `json:"controls"`
-	NextCursor    *string          `json:"next_cursor,omitempty"`
-	ObservationID string           `json:"observation_id"`
-	Page          *PageContext     `json:"page,omitempty"`
-	TabID         string           `json:"tab_id"`
-	Tabs          []AgentTab       `json:"tabs"`
-	TotalControls uint64           `json:"total_controls"`
-	Truncated     bool             `json:"truncated"`
-	Warnings      []string         `json:"warnings"`
+// AgentObservation is part of an operation's result.
+type AgentObservation struct {
+	Controls      []AgentControl `json:"controls"`
+	NextCursor    *string        `json:"next_cursor,omitempty"`
+	ObservationID string         `json:"observation_id"`
+	Page          *PageContext   `json:"page,omitempty"`
+	TabID         string         `json:"tab_id"`
+	Tabs          []AgentTab     `json:"tabs"`
+	TotalControls uint64         `json:"total_controls"`
+	Truncated     bool           `json:"truncated"`
+	Warnings      []string       `json:"warnings"`
 }
 
-// OpScriptStepSummary is part of an operation's result.
-type OpScriptStepSummary struct {
+// ScriptStepSummary is part of an operation's result.
+type ScriptStepSummary struct {
 	Action string  `json:"action"`
 	Detail *string `json:"detail,omitempty"`
 	// Frame is the iframe the step acts in, as its saved address describes it.
@@ -1775,27 +1787,27 @@ type OpScriptStepSummary struct {
 	URL     *string `json:"url,omitempty"`
 }
 
-// OpScriptRunResult is part of an operation's result.
-type OpScriptRunResult struct {
+// ScriptRunResult is part of an operation's result.
+type ScriptRunResult struct {
 	// Completed is steps replayed and verified before the run stopped.
 	Completed uint64 `json:"completed"`
 	// FailedStep is the first step that was not verified. Do not repeat it
 	// blindly: read observation first.
-	FailedStep *OpScriptFailedStep `json:"failed_step,omitempty"`
-	Name       string              `json:"name"`
+	FailedStep *ScriptFailedStep `json:"failed_step,omitempty"`
+	Name       string            `json:"name"`
 	// Next is what to do next after a failure.
 	Next *string `json:"next,omitempty"`
 	// Observation is fresh page observation taken after the failure, with targets
 	// to continue by hand.
-	Observation      *OpAgentObservation `json:"observation,omitempty"`
-	ObservationError *string             `json:"observation_error,omitempty"`
+	Observation      *AgentObservation `json:"observation,omitempty"`
+	ObservationError *string           `json:"observation_error,omitempty"`
 	// Remaining is steps after the failed one, not run.
-	Remaining []OpScriptStepSummary `json:"remaining"`
+	Remaining []ScriptStepSummary `json:"remaining"`
 	// Status is verified_complete when every step was verified; otherwise the
 	// failed step's status.
-	Status string                `json:"status"`
-	Steps  []OpScriptStepSummary `json:"steps"`
-	Total  uint64                `json:"total"`
+	Status string              `json:"status"`
+	Steps  []ScriptStepSummary `json:"steps"`
+	Total  uint64              `json:"total"`
 }
 
 // ScriptSaveInput is part of the script.save operation's input.
@@ -1815,8 +1827,8 @@ type ScriptSaveInput struct {
 	Name *string `json:"name,omitempty"`
 }
 
-// OpScriptSaveResult is part of an operation's result.
-type OpScriptSaveResult struct {
+// ScriptSaveResult is part of an operation's result.
+type ScriptSaveResult struct {
 	Name string `json:"name"`
 	// Params is required params script_run needs values for.
 	Params []string `json:"params"`
@@ -1832,8 +1844,8 @@ type OpScriptSaveResult struct {
 	Yaml string `json:"yaml"`
 }
 
-// OpScriptTrace is part of an operation's result.
-type OpScriptTrace struct {
+// ScriptTrace is part of an operation's result.
+type ScriptTrace struct {
 	// Dropped is older steps dropped because the session keeps at most 500.
 	Dropped uint64 `json:"dropped"`
 	// Steps is recorded steps, oldest first. Filled and typed text is shown as a
@@ -1846,7 +1858,7 @@ type ScrollInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1862,7 +1874,7 @@ type SelectInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect *Expectation `json:"expect,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1916,9 +1928,9 @@ type StorageInput struct {
 
 // WaitInput is part of the wait operation's input.
 type WaitInput struct {
-	Expect *Expectation `json:"expect,omitempty"`
-	Load   *string      `json:"load,omitempty"`
-	MS     *uint64      `json:"ms,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
+	Load   *string           `json:"load,omitempty"`
+	MS     *uint64           `json:"ms,omitempty"`
 	// NetworkIdle is wait until no XHR or fetch request has run for this many
 	// milliseconds.
 	NetworkIdle *uint64 `json:"network_idle,omitempty"`
