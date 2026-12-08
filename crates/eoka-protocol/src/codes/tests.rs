@@ -43,7 +43,7 @@ fn eoka_codes_keep_eoka_retry_advice() {
             assert_eq!(code.retryable(), Some(eoka_code.is_transient()), "{code}");
         }
     }
-    assert_eq!(eoka_codes, 41);
+    assert_eq!(eoka_codes, 42);
 }
 
 #[test]

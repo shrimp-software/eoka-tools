@@ -56,7 +56,7 @@ fn validate_challenge_proof(required: bool, has_selector: bool) -> Result<(), &'
 }
 
 impl Options {
-    pub fn read() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn read() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         validate_environment()?;
         let url = env::args()
             .nth(1)

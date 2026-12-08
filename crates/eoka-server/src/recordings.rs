@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eoka::{NativeRecording, NativeRecordingOptions, Page, RecordingError};
+use eoka::{NativeRecording, NativeRecordingOptions, Page};
 use eoka_protocol::sidecar::{
     ArtifactContainer, ErrorCode, Method, RecordingFailure, RecordingFailureStage,
     RecordingIdParams, RecordingRecord, RecordingStartParams, RecordingState, ServerError,
@@ -504,19 +504,19 @@ pub async fn control(
 
 fn native_failure(
     stage: RecordingFailureStage,
-    error: RecordingError,
+    error: eoka::Error,
     partial: Option<String>,
 ) -> RecordingFailure {
-    let code = match &error {
-        RecordingError::Unsupported(_) => ErrorCode::RecordingUnsupported,
-        RecordingError::AlreadyActive => ErrorCode::RecordingAlreadyActive,
-        RecordingError::InvalidOptions(_) => ErrorCode::InvalidParams,
-        RecordingError::InvalidState(_) | RecordingError::Precondition(_) => {
+    let code = match error.code() {
+        eoka::ErrorCode::Unsupported => ErrorCode::RecordingUnsupported,
+        eoka::ErrorCode::Busy => ErrorCode::RecordingAlreadyActive,
+        eoka::ErrorCode::InvalidArgument => ErrorCode::InvalidParams,
+        eoka::ErrorCode::InvalidState | eoka::ErrorCode::PreconditionFailed => {
             ErrorCode::RecordingInvalidState
         }
         _ => ErrorCode::RecordingFailed,
     };
-    let cleanup_uncertain = matches!(error, RecordingError::CleanupUncertain(_)).then_some(true);
+    let cleanup_uncertain = (error.code() == eoka::ErrorCode::CleanupUncertain).then_some(true);
     RecordingFailure {
         stage,
         code,
@@ -778,23 +778,19 @@ fn publish_with(
 }
 
 trait RecordingSource {
-    fn stop(&self) -> impl Future<Output = Result<(), RecordingError>> + Send;
-    fn read_chunk(
-        &self,
-    ) -> impl Future<Output = Result<eoka::RecordingChunk, RecordingError>> + Send;
-    fn close(&self) -> impl Future<Output = Result<(), RecordingError>> + Send;
+    fn stop(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send;
+    fn read_chunk(&self) -> impl Future<Output = Result<eoka::RecordingChunk, eoka::Error>> + Send;
+    fn close(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send;
 }
 
 impl RecordingSource for NativeRecording {
-    fn stop(&self) -> impl Future<Output = Result<(), RecordingError>> + Send {
+    fn stop(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send {
         NativeRecording::stop(self)
     }
-    fn read_chunk(
-        &self,
-    ) -> impl Future<Output = Result<eoka::RecordingChunk, RecordingError>> + Send {
+    fn read_chunk(&self) -> impl Future<Output = Result<eoka::RecordingChunk, eoka::Error>> + Send {
         NativeRecording::read_chunk(self)
     }
-    fn close(&self) -> impl Future<Output = Result<(), RecordingError>> + Send {
+    fn close(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send {
         NativeRecording::close(self)
     }
 }

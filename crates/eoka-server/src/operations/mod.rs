@@ -11,9 +11,7 @@ use eoka::{
 use eoka_protocol::{OperationListArgs, OperationRecord, OperationState};
 use std::{
     collections::{HashMap, HashSet},
-    future::Future,
     path::PathBuf,
-    pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -58,10 +56,7 @@ pub(crate) struct Intent {
     pub id: String,
 }
 impl DispatchObserver for Intent {
-    fn before_dispatch(
-        &self,
-        preparation: bool,
-    ) -> Pin<Box<dyn Future<Output = eoka::Result<()>> + Send + '_>> {
+    fn before_dispatch(&self, preparation: bool) -> eoka::ObserverFuture<'_> {
         Box::pin(async move {
             self.store
                 .update(self.id.clone(), move |record| {
@@ -88,10 +83,7 @@ impl DispatchObserver for Intent {
                     }
                 })
                 .map_err(|error| {
-                    Error::transport_io(
-                        "Could not durably record dispatch intent",
-                        std::io::Error::other(error),
-                    )
+                    format!("Could not durably record dispatch intent: {error}").into()
                 })
         })
     }
@@ -102,10 +94,7 @@ struct TrackedIntent {
     dispatched: Arc<AtomicBool>,
 }
 impl DispatchObserver for TrackedIntent {
-    fn before_dispatch(
-        &self,
-        preparation: bool,
-    ) -> Pin<Box<dyn Future<Output = eoka::Result<()>> + Send + '_>> {
+    fn before_dispatch(&self, preparation: bool) -> eoka::ObserverFuture<'_> {
         Box::pin(async move {
             self.intent.before_dispatch(preparation).await?;
             if !preparation {
@@ -290,7 +279,7 @@ impl OperationManager {
             id: id.clone(),
             runtime_id: store.runtime.clone(),
             target_id: page.target_id().into(),
-            action: action.kind().into(),
+            action: action.kind().as_str().into(),
             state: OperationState::Running,
             outcome: ActionOutcome::NotDispatched,
             dispatch_intent: false,
@@ -328,7 +317,7 @@ impl OperationManager {
             manager.settle_unverified_step(&page).await;
             let sensitive = action_values(&action);
             let navigation = navigates(&action);
-            let kind = action.kind();
+            let kind = action.kind().as_str();
             let addressed = if crate::script::framed(&action, &options, origin.as_ref()) {
                 recorded_frames(&page).await
             } else {
@@ -398,7 +387,7 @@ impl OperationManager {
                             } else {
                                 ActionOutcome::NotDispatched
                             };
-                            record.receipt = Some(interrupted_receipt(record));
+                            record.receipt = interrupted_receipt(record);
                             record.error_code =
                                 interruption.as_ref().map(|detail| detail.code.clone());
                             record.error = interruption;
@@ -763,21 +752,34 @@ fn interruption(
     })
 }
 
-fn interrupted_receipt(record: &OperationRecord) -> ActionReceipt {
+/// The receipt of an operation this runtime did not finish, rebuilt from its
+/// durable record. eoka produces receipts itself, so this goes through the
+/// receipt's wire form.
+fn interrupted_receipt(record: &OperationRecord) -> Option<ActionReceipt> {
     let finished_at_ms = record.finished_at_ms.unwrap_or_else(timestamp);
-    let mut receipt = ActionReceipt::new(record.action.clone(), record.target_id.clone());
-    receipt.started_at_ms = record.started_at_ms;
-    receipt.finished_at_ms = finished_at_ms;
-    receipt.outcome = record.outcome;
-    receipt.dispatch = if record.dispatch_intent {
+    let dispatch = if record.dispatch_intent {
         DispatchState::MayHaveBeenSent
     } else {
         DispatchState::NotSent
     };
-    receipt.preparation_may_have_executed = record.preparation_intent || record.dispatch_intent;
-    receipt.elapsed_ms = finished_at_ms.saturating_sub(record.started_at_ms);
-    receipt.cleanup_pending = record.dispatch_intent;
-    receipt
+    serde_json::from_value(serde_json::json!({
+        "destination_target_id": null,
+        "started_at_ms": record.started_at_ms,
+        "finished_at_ms": finished_at_ms,
+        "download_guid": null,
+        "action": record.action,
+        "target_id": record.target_id,
+        "outcome": record.outcome,
+        "dispatch": dispatch,
+        "preparation_may_have_executed": record.preparation_intent || record.dispatch_intent,
+        "verification": null,
+        "elapsed_ms": finished_at_ms.saturating_sub(record.started_at_ms),
+        "already_satisfied": false,
+        "cleanup_pending": record.dispatch_intent,
+        "effect": null,
+    }))
+    .inspect_err(|error| tracing::error!(%error, "Could not rebuild an interrupted receipt"))
+    .ok()
 }
 
 const REDACTED: &str = "[redacted]";

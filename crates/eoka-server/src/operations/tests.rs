@@ -213,10 +213,13 @@ fn redaction_still_removes_an_echoed_value() {
 }
 
 fn deadline(context: &str) -> Error {
-    Error::action(
+    eoka::testing::action_error(
         eoka::ErrorCode::ActionTimeout,
         receipt(DispatchState::NotSent),
-        Error::timeout(format!("Action deadline exceeded during {context}")),
+        eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            format!("Action deadline exceeded during {context}"),
+        ),
     )
 }
 
@@ -258,7 +261,10 @@ fn the_failure_phase_is_read_before_the_value_is_removed() {
         );
         assert_eq!(stored.context.unwrap().phase.as_deref(), Some(phase));
     }
-    let echoed = Error::cdp_msg("JavaScript error: rejected hunter2 during verification");
+    let echoed = eoka::testing::error(
+        eoka::ErrorCode::CdpError,
+        "JavaScript error: rejected hunter2 during verification",
+    );
     let stored = diagnostic(&echoed, &sensitive("hunter2"), id);
     assert_eq!(stored.code, "action_failed");
     assert!(!stored.message.contains("hunter2"), "{}", stored.message);
@@ -284,17 +290,20 @@ fn redaction_leaves_a_value_embedded_in_a_longer_word_alone() {
 }
 
 fn receipt(dispatch: DispatchState) -> ActionReceipt {
-    let mut receipt = ActionReceipt::new("navigate", "target");
+    let mut receipt = eoka::testing::receipt(eoka::ActionKind::Navigate, "target");
     receipt.outcome = ActionOutcome::OutcomeUnknown;
     receipt.dispatch = dispatch;
     receipt
 }
 
 fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {
-    Some(Err(Error::action(
+    Some(Err(eoka::testing::action_error(
         eoka::ErrorCode::ActionTimeout,
         receipt(dispatch),
-        Error::timeout("Action deadline exceeded during preparation"),
+        eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            "Action deadline exceeded during preparation",
+        ),
     )))
 }
 
@@ -317,7 +326,10 @@ fn only_a_navigation_whose_command_never_returned_is_abandoned() {
         true
     ));
     assert!(!navigation_unanswered(
-        Some(&Err(Error::timeout("unrelated"))),
+        Some(&Err(eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            "unrelated"
+        ))),
         true
     ));
     assert!(navigation_unanswered(None, true));
@@ -461,16 +473,19 @@ async fn an_interrupted_operation_keeps_a_receipt_of_what_was_dispatched() {
     stored.preparation_intent = true;
     stored.dispatch_intent = true;
     stored.outcome = ActionOutcome::OutcomeUnknown;
-    let receipt = interrupted_receipt(&stored);
+    let receipt = interrupted_receipt(&stored).unwrap();
     assert_eq!(receipt.dispatch, DispatchState::MayHaveBeenSent);
     assert!(matches!(receipt.outcome, ActionOutcome::OutcomeUnknown));
     assert_eq!(receipt.target_id, stored.target_id);
-    assert_eq!(receipt.action, stored.action);
+    assert_eq!(receipt.action.as_str(), stored.action);
     assert_eq!(
-        (receipt.started_at_ms, receipt.finished_at_ms),
-        (1_000, 1_480)
+        (receipt.started_at, receipt.finished_at),
+        (
+            std::time::UNIX_EPOCH + Duration::from_millis(1_000),
+            std::time::UNIX_EPOCH + Duration::from_millis(1_480)
+        )
     );
-    assert_eq!(receipt.elapsed_ms, 480);
+    assert_eq!(receipt.elapsed, Duration::from_millis(480));
     assert!(receipt.preparation_may_have_executed);
     assert!(receipt.cleanup_pending);
     assert!(receipt.verification.is_none());
@@ -478,7 +493,7 @@ async fn an_interrupted_operation_keeps_a_receipt_of_what_was_dispatched() {
     stored.dispatch_intent = false;
     stored.preparation_intent = false;
     stored.outcome = ActionOutcome::NotDispatched;
-    let receipt = interrupted_receipt(&stored);
+    let receipt = interrupted_receipt(&stored).unwrap();
     assert_eq!(receipt.dispatch, DispatchState::NotSent);
     assert!(matches!(receipt.outcome, ActionOutcome::NotDispatched));
     assert!(!receipt.preparation_may_have_executed);
@@ -517,7 +532,7 @@ fn only_a_frame_waiting_action_that_timed_out_preparing_is_checked_for_frames() 
     }
     assert!(!awaited_frames(
         "click",
-        &Error::element_not_found("Action target")
+        &eoka::testing::error(eoka::ErrorCode::ElementNotFound, "Action target")
     ));
 }
 

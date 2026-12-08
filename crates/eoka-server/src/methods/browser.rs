@@ -184,7 +184,10 @@ async fn navigate_opened_page(page: &eoka::Page, url: &str) -> Result<(), Server
     match navigation {
         Ok(result) => {
             if let Some(error) = result["errorText"].as_str() {
-                return Err(eoka::Error::coded(eoka::ErrorCode::NavigationFailed, error).into());
+                return Err(ServerError::coded(
+                    eoka_protocol::DetailCode::NavigationFailed,
+                    error,
+                ));
             }
             tokio::time::sleep(OPENED_PAGE_SETTLE).await;
             Ok(())
@@ -303,7 +306,9 @@ mod tests {
 
     #[test]
     fn close_tab_reports_cleanup_error_after_close() {
-        let response = close_tab_response(Some(eoka::Error::cdp_msg("release failed").into()));
+        let response = close_tab_response(Some(
+            eoka::testing::error(eoka::ErrorCode::CdpError, "release failed").into(),
+        ));
 
         assert!(response["cleanupError"]
             .as_str()

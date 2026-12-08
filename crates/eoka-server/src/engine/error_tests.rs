@@ -10,7 +10,7 @@ fn through_engine(error: impl Into<ServerError>) -> (Response, ServerError) {
 
 #[test]
 fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
-    let (response, error) = through_engine(eoka::Error::coded(
+    let (response, error) = through_engine(eoka::testing::error(
         eoka::ErrorCode::PreconditionFailed,
         "Frame not in this page: f",
     ));
@@ -34,7 +34,7 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
 
 #[test]
 fn cdp_evidence_survives_an_engine_reply() {
-    let (response, error) = through_engine(eoka::Error::cdp("DOM.focus", -32000, "nope"));
+    let (response, error) = through_engine(eoka::testing::cdp_error("DOM.focus", -32000, "nope"));
     assert!(response.data.as_ref().unwrap().get("cdp").is_some());
     assert_eq!(error.code, ErrorCode::Cdp);
     let data = error.data.unwrap();
@@ -89,7 +89,7 @@ fn engine_preconditions_are_coded_rather_than_guessed() {
 
 #[test]
 fn an_unanswered_dialog_command_says_no_dialog_is_open() {
-    let error = blockers::unanswered(eoka::Error::cdp(
+    let error = blockers::unanswered(eoka::testing::cdp_error(
         "Page.handleJavaScriptDialog",
         -32602,
         "No dialog is showing",
@@ -104,6 +104,10 @@ fn an_unanswered_dialog_command_says_no_dialog_is_open() {
         .hint
         .unwrap()
         .contains("nothing to accept or dismiss"));
-    let other = blockers::unanswered(eoka::Error::cdp("Page.handleJavaScriptDialog", -32000, "x"));
+    let other = blockers::unanswered(eoka::testing::cdp_error(
+        "Page.handleJavaScriptDialog",
+        -32000,
+        "x",
+    ));
     assert_eq!(other.data.unwrap().detail.unwrap().code, "cdp_error");
 }
