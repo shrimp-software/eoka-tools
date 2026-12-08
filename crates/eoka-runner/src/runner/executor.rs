@@ -14,16 +14,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing::{debug, info};
 
-impl From<&ImapConfigAction> for ImapConfig {
-    fn from(a: &ImapConfigAction) -> Self {
-        Self {
-            host: a.host.clone(),
-            port: a.port,
-            tls: a.tls,
-            username: a.username.clone(),
-            password: a.password.clone(),
-            mailbox: a.mailbox.clone(),
-        }
+fn imap_config(a: &ImapConfigAction) -> ImapConfig {
+    ImapConfig {
+        host: a.host.clone(),
+        port: a.port,
+        tls: a.tls,
+        username: a.username.clone(),
+        password: a.password.clone(),
+        mailbox: a.mailbox.clone(),
     }
 }
 
@@ -260,7 +258,7 @@ pub async fn execute_with_context(
 }
 
 async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> {
-    let imap = ImapConfig::from(&action.imap);
+    let imap = imap_config(&action.imap);
 
     let criteria = build_email_criteria(&action.filter);
 

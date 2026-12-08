@@ -21,7 +21,7 @@ datadome = ["eoka-solvers/datadome"]
 
 [dependencies]
 eoka = "=0.26.0"
-eoka-protocol = { workspace = true }
+eoka-protocol = { workspace = true, features = ["runner-config"] }
 url = "2"
 percent-encoding = "2"
 dunce = "1"
