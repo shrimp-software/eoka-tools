@@ -43,6 +43,13 @@ Use `mise` for repo workflows. Prefer `mise run drift` after protocol,
 CLI, MCP, SDK, or Tack changes, and `mise run release-check` before release or
 PR handoff.
 
+## eoka releases
+
+Changes that need unreleased breaking eoka go on the `eoka-next` branch
+(merge, don't rebase), not `main`. At eoka's weekly release it becomes the
+port PR. See eoka's
+[RELEASING.md](https://github.com/shrimp-software/eoka/blob/main/RELEASING.md).
+
 ## Self-hosted runners
 
 Only workflows that cannot be triggered by `pull_request` or
