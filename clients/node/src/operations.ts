@@ -5,9 +5,12 @@ import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
 import type { MethodParams } from './generated/protocol.js';
 import { toOperationRecord, type OperationRecord } from './records.js';
 
+/** Options for `Operation.wait`. `timeoutMs` is how long the server waits; the SDK waits 10s longer. */
 export type WaitOptions = CallOptions;
 
+/** An action that did not verify. `record` is the operation's record when known and `requestState` says whether input may have reached the page. */
 export class OperationError extends EokaError {
+  /** The operation's record at the time of the failure. */
   readonly record: OperationRecord | undefined;
 
   constructor(code: string, message: string, operationId: string, record?: OperationRecord, details: ErrorDetails = {}) {
@@ -29,7 +32,9 @@ export function operationFailure(error: unknown, id: string, record?: OperationR
   );
 }
 
+/** A server-side action, addressed by ID, that outlives the call that started it. */
 export class Operation {
+  /** The operation ID. */
   readonly id: string;
   private readonly client: InvokeClient;
   private latest: OperationRecord | undefined;
@@ -40,14 +45,17 @@ export class Operation {
     this.latest = record;
   }
 
+  /** The latest record this handle has seen. */
   get record(): OperationRecord | undefined {
     return this.latest;
   }
 
+  /** Reads the operation's current record. */
   get(options?: CallOptions): Promise<OperationRecord> {
     return this.refresh('operations.get', { id: this.id }, { ...options, operationId: this.id });
   }
 
+  /** Waits for the operation to end (or `timeoutMs` to pass) and returns its record. */
   async wait(options: WaitOptions = {}): Promise<OperationRecord> {
     const { serverMs, call } = serverWait(options, 'waitTimeoutMs');
     const params: MethodParams['operations.wait'] = { id: this.id };
@@ -55,6 +63,7 @@ export class Operation {
     return this.refresh('operations.wait', params, { ...call, operationId: this.id });
   }
 
+  /** Asks the server to cancel the operation and returns its record, which may still be running. */
   cancel(options?: CallOptions): Promise<OperationRecord> {
     return this.refresh('operations.cancel', { id: this.id }, { ...options, operationId: this.id });
   }

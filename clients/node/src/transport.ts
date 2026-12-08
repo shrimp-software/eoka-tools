@@ -12,6 +12,7 @@ import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, Tra
 import { processTree } from './platform.js';
 import { object } from './object.js';
 
+/** How to start eoka-server for a `SidecarTransport`. */
 export interface SidecarStartOptions {
   serverPath: string;
   env?: NodeJS.ProcessEnv;
@@ -119,6 +120,7 @@ function abortName(reason: unknown): string {
   return reason instanceof Error && reason.name === 'TimeoutError' ? 'TimeoutError' : 'AbortError';
 }
 
+/** The NDJSON connection to one eoka-server process. Used by `Browser`; exported for tooling. */
 export class SidecarTransport implements InvokeClient {
   private readonly pending = new Map<number, Pending>();
   private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

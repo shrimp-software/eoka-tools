@@ -13,6 +13,7 @@ export function requireCaptureCapability(client: InvokeClient, method: string, c
   }
 }
 
+/** A recording that failed or could not be controlled. `record` is its last known record. */
 export class RecordingError extends EokaError {
   readonly recordingId: string;
   readonly record: RecordingRecord | undefined;
@@ -73,6 +74,7 @@ export function validateRecordingRecord(record: RecordingRecord, id: string, pag
   }
 }
 
+/** A native video recording, addressed by ID. */
 export class Recording {
   readonly id: string;
   private readonly client: InvokeClient;
@@ -85,6 +87,7 @@ export class Recording {
     this.latest = record;
   }
 
+  /** The latest record this handle has seen. */
   get record(): RecordingRecord | undefined { return this.latest; }
 
   private remember(record: RecordingRecord): void {
@@ -109,10 +112,12 @@ export class Recording {
     }
   }
 
+  /** Reads the recording's current record. */
   status(options?: CallOptions): Promise<RecordingRecord> {
     return this.call('recording.get', options);
   }
 
+  /** Stops recording, waits for the file and returns it. */
   async stop(options?: CallOptions): Promise<Artifact> {
     const record = await this.call('recording.stop', options);
     if (record.state !== 'completed' || record.artifact == null) {
@@ -121,6 +126,7 @@ export class Recording {
     return record.artifact;
   }
 
+  /** Cancels the recording; no file is published. */
   async cancel(options?: CallOptions): Promise<RecordingRecord> {
     const record = await this.call('recording.cancel', options);
     if (record.state === 'running' || record.state === 'finalizing') {

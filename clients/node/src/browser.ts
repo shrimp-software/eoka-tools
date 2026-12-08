@@ -16,11 +16,17 @@ import { resolveCloudflareOptions, type CloudflareOptions } from './cloudflare.j
 import { accessibleExecutable, pathOption } from './paths.js';
 import { resolveServerBinary } from './server-binary.js';
 
+/** Options shared by `Browser.launch` and `Browser.connect`. */
 export interface BrowserOptions {
+  /** Path to an eoka-server binary instead of the packaged one. */
   serverPath?: string;
+  /** Environment for the eoka-server process. */
   serverEnv?: NodeJS.ProcessEnv;
+  /** Aborts startup. */
   signal?: AbortSignal;
+  /** Deadline for the whole startup, Chrome installation included. */
   timeoutMs?: number;
+  /** How long `close` waits for a clean shutdown before stopping the process. */
   shutdownTimeoutMs?: number;
   /** Local deadline for each later call that passes no `timeoutMs`; `null` disables it. Defaults to 120000. */
   defaultTimeoutMs?: number | null;
@@ -28,22 +34,37 @@ export interface BrowserOptions {
   autoSolveCloudflare?: boolean | CloudflareOptions;
 }
 
+/** Options for `Browser.launch`: how to start eoka-server and Chrome. */
 export interface LaunchOptions extends BrowserOptions {
+  /** Chrome to run instead of the pinned build. */
   executablePath?: string;
+  /** Run without a window (default true). */
   headless?: boolean;
+  /** Keep Chrome's sandbox on (default true). */
   sandbox?: boolean;
+  /** Initial viewport size and scale. */
   viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  /** Directory for this session's runtime files. */
   runtimeDir?: string;
+  /** A durable Chrome profile to use and keep. */
   userDataDir?: string;
+  /** Where the pinned Chrome is installed and cached. */
   browserCacheDir?: string;
+  /** `"never"` refuses to download Chrome and needs a cached or explicit one. */
   download?: 'auto' | 'never';
+  /** Called as the Chrome download progresses. */
   onProgress?: (progress: InstallProgress) => void;
+  /** User agent to present instead of Chrome's own. */
   userAgent?: string;
+  /** IANA time zone to emulate, such as `Europe/Berlin`. */
   timezone?: string;
+  /** Proxy server, with optional credentials. */
   proxy?: NonNullable<MethodParams['browser.launch']['proxy']>;
 }
 
+/** Options for `Browser.connect`: the running Chrome to attach to. */
 export interface ConnectOptions extends BrowserOptions {
+  /** The running Chrome's DevTools WebSocket URL. */
   browserWSEndpoint: string;
 }
 
@@ -220,6 +241,7 @@ interface SessionStart<M extends SessionMethod> {
   runtimeOwner?: { transport?: SidecarTransport };
 }
 
+/** A Chrome driven through eoka-server. Start one with `Browser.launch` or attach with `Browser.connect`, and close it with `close` or `await using`. */
 export class Browser implements InvokeClient {
   readonly #transport: SidecarTransport;
   readonly #sessionInfo: MethodResults['browser.launch'];
@@ -241,6 +263,7 @@ export class Browser implements InvokeClient {
     void this.#runtimeCleanup.catch(() => {});
   }
 
+  /** Starts eoka-server and a Chrome it owns, installing the pinned Chrome when needed. */
   static async launch(options: LaunchOptions = {}): Promise<Browser> {
     const params = launchParams(options);
     if (options.download !== undefined && !['auto', 'never'].includes(options.download)) throw new ConfigurationError("download must be 'auto' or 'never'");
@@ -289,6 +312,7 @@ export class Browser implements InvokeClient {
     }
   }
 
+  /** Starts eoka-server attached to a Chrome that is already running. Closing leaves that Chrome running. */
   static async connect(options: ConnectOptions): Promise<Browser> {
     validateEndpoint(options.browserWSEndpoint);
     for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
@@ -352,34 +376,48 @@ export class Browser implements InvokeClient {
     }
   }
 
+  /** The server's handshake: protocol version, methods, capabilities and limits. */
   get hello(): MethodResults['server.hello'] { return this.#transport.hello; }
+  /** What the server reported when the browser session started. */
   get sessionInfo(): MethodResults['browser.launch'] { return this.#sessionInfo; }
+  /** `"owned"` when eoka started Chrome (closing stops it), `"borrowed"` when it attached. */
   get ownership(): MethodResults['browser.launch']['ownership'] { return this.#sessionInfo.ownership; }
+  /** Chrome's version string. */
   get browserVersion(): string { return this.#sessionInfo.browserVersion; }
 
+  /** Whether the server offers a protocol method. */
   supports(method: string): boolean { return this.#transport.supports(method); }
+  /** Whether the server advertises a capability, such as `nativeRecording`. */
   hasCapability(name: string): boolean { return this.#capabilities.has(name); }
 
+  /** Sends a raw protocol request. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     return this.#transport.invoke(method, params, options);
   }
 
+  /** A `Page` for an existing tab ID. `await using` on it closes that tab. */
   page(id: string): Page { return new Page(this, id); }
+  /** A handle on an operation by ID. */
   operation(id: string): Operation { return new Operation(this, id); }
+  /** A handle on a recording by ID. */
   recording(id: string): Recording { return new Recording(this, id); }
 
+  /** Every open tab with its URL and title. */
   async tabs(options?: CallOptions): Promise<MethodResults['browser.tabs']['tabs']> {
     return (await this.invoke('browser.tabs', {}, options)).tabs;
   }
 
+  /** A `Page` for every open tab. */
   async pages(options?: CallOptions): Promise<Page[]> {
     return (await this.tabs(options)).map(tab => this.page(tab.id));
   }
 
+  /** The operations the server remembers, newest first. */
   async operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
     return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
   }
 
+  /** Opens a new tab, at `url` when given, and resolves once it loads. */
   newPage(url?: string, options: PerformOptions = {}): Promise<Page> {
     const result = this.createPage(url, options);
     const owner = result.then(
@@ -456,6 +494,7 @@ export class Browser implements InvokeClient {
     }
   }
 
+  /** Closes the browser session and eoka-server; stops Chrome when eoka started it. */
   close(): Promise<void> {
     this.#closePromise ??= withCallSite(this.close, async () => {
       this.#transport.quiesce();
@@ -481,6 +520,7 @@ export class Browser implements InvokeClient {
     return this.#closePromise;
   }
 
+  /** Closes the browser, for `await using`. */
   [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }
 

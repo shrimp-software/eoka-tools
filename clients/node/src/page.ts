@@ -21,8 +21,11 @@ import { Recording, RecordingError, recordingFailure, requireCaptureCapability, 
 
 type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
 export type ActionOptions = Declared<WireActionOptions>;
+/** A function that runs in the page. Only its source is sent, so it cannot close over variables; pass them as arguments. */
 export type PageFunction<R = unknown> = (...args: any[]) => R;
+/** A value that survives JSON encoding: what crosses between Node and the page. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+/** What JSON makes of `T`: `toJSON` results, functions and `undefined` properties dropped, `Date` as `string`. */
 export type Jsonified<T> =
   T extends JsonValue ? T
     : T extends undefined | symbol | ((...args: never[]) => unknown) ? null
@@ -31,42 +34,71 @@ export type Jsonified<T> =
           : T extends object ? { [K in keyof T as T[K] extends undefined | symbol | ((...args: never[]) => unknown) ? never : K]: Jsonified<T[K]> }
             : JsonValue;
 
+/** Options for a verified action. `timeoutMs` is how long the server keeps trying (default 30s). */
 export interface PerformOptions {
+  /** Your own operation ID, so you hold it before anything is sent. */
   operationId?: string;
+  /** Stops waiting when aborted, and cancels the action on the server if it may have been sent. */
   signal?: AbortSignal;
+  /** The condition that proves the action worked. */
   expect?: Expectation;
+  /** How long the server keeps trying (default 30000); the SDK waits 10s longer for its answer. */
   timeoutMs?: number;
+  /** How long a target that matches nothing may stay missing before the action fails (default 5000). */
   missingTargetMs?: number;
+  /** Where `expect` may be satisfied: `"current"`, `"new_tab"` or `"current_or_new"`. */
   destination?: Destination;
+  /** `false` fails at once, without input, when the target is missing or not actionable. */
   waitForTarget?: boolean;
 }
 
+/** Action options with the required `expect`, for actions whose own result proves nothing (click, type, pressKey, submit, drag, doubleClick). */
 export type ExpectingOptions = PerformOptions & { expect: Expectation };
+/** Options for `fill`: action options plus the text input mode. */
 export type InputOptions = PerformOptions & { inputMode?: InputMode };
 
+/** Options for a page wait. `timeoutMs` is how long the server waits (default 30s); the SDK waits 10s longer for the answer. */
 export type PageWaitOptions = CallOptions;
 
+/** Filters and limits for `observe`. `timeoutMs` bounds the observation on the server. */
 export interface AgentObserveOptions extends CallOptions {
+  /** Continue from an earlier observation's cursor. */
   cursor?: string;
+  /** Only controls with this ARIA role. */
   role?: string;
+  /** Only controls whose accessible name contains this. */
   name?: string;
+  /** The most controls to return (default 40). */
   maxControls?: number;
 }
 
+/** Options for an agent `step`. `timeoutMs` is when the server must answer; `actionTimeoutMs` bounds the action itself. */
 export interface AgentStepOptions extends CallOptions {
+  /** The most controls in the observation after the step. */
   maxControls?: number;
+  /** Where `expect` may be satisfied. */
   destination?: Destination;
+  /** The condition that proves the step worked; required in verify mode for actions that need one. */
   expect?: Expectation;
+  /** `"verify"` (default) requires proof; `"explore"` reports unverified outcomes honestly. */
   mode?: AgentMode;
+  /** Deadline for the action itself, 1 to 300000 ms. */
   actionTimeoutMs?: number;
 }
 
+/** Where `clickShadow` clicked: the frame, the selector and viewport coordinates. */
 export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
+/** How a Turnstile challenge was passed: checkbox clicks and elapsed milliseconds. */
 export interface TurnstileResult { clicks: number; elapsedMs: number }
+/** Options for `solveTurnstile`. `timeoutMs` is how long the server tries, 1 to 120000 ms (default 30000). */
 export type SolveTurnstileOptions = CallOptions;
+/** A mouse button for `mouseDown` and `mouseUp`. */
 export type MouseButton = MethodParams['mouse.down']['button'];
+/** Call options with the mouse button (default left). */
 export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
+/** Options for `clickText`: the required `expect` plus `exact` text matching. */
 export type TextClickOptions = ExpectingOptions & { exact?: boolean };
+/** Anti-Captcha credentials and the reCAPTCHA site details for `solveCaptcha`. */
 export interface SolveCaptchaOptions extends CallOptions {
   apiKey: string;
   websiteUrl: string;
@@ -77,25 +109,39 @@ export interface SolveCaptchaOptions extends CallOptions {
   apiDomain?: string;
   callback?: string;
 }
+/** What `solveCaptcha` injected into the page. */
 export interface CaptchaInjection {
   kind: string; updatedCount: number; created: string[]; callbacks: string[]; errors: string[]; solverUserAgent?: string;
 }
+/** Request options for `fetch`, run inside the page with its cookies. */
 export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: string }
+/** Request options for `fetchBounded`, with the most body bytes to keep. */
 export interface BoundedFetchOptions extends FetchOptions { maxBytes?: number }
+/** A whole response read by `fetch`. */
 export interface FetchResult { url: string; status: number; ok: boolean; headers: Record<string, string>; body: string }
+/** A response read by `fetchBounded`; `truncated` says whether the body was cut. */
 export interface BoundedFetchResult {
   url: string; status: number; statusText: string; type: string; redirected: boolean;
   headers: Record<string, string>; body: string; truncated: boolean; bytesRead: number; bodyOmitted?: string | null;
 }
+/** Viewport size and device emulation for `setViewport`. */
 export interface ViewportOptions { width: number; height: number; deviceScaleFactor?: number }
+/** Screenshot format, quality, clip and full-page options. */
 export interface ScreenshotOptions { format?: ScreenshotFormat | null; quality?: number | null; clip?: ScreenshotClip | null; fullPage?: boolean | null }
+/** Screenshot options plus the file path to write. */
 export type ScreenshotFileOptions = ScreenshotOptions & { path: string } & CallOptions;
 export type ScreenshotFile = Artifact & { size: number };
+/** Options for `saveScript`: the script name, first step and whether typed values stay inline. */
 export interface ScriptSaveOptions extends CallOptions { name?: string; fromStep?: number; inlineValues?: boolean; allowUnstable?: boolean }
+/** Options for `runScript`: values for the script's params. `timeoutMs` bounds the run on the server. */
 export interface ScriptRunOptions extends CallOptions { params?: Record<string, string> }
+/** The saved eoka-runner YAML and the params it needs. */
 export type ScriptSaveResult = MethodResults['script.save'];
+/** How a script run ended: steps completed, the failed step if any, and the way on. */
 export type ScriptRunResult = MethodResults['script.run'];
+/** The verified steps recorded in this browser session. */
 export type ScriptTrace = MethodResults['script.show'];
+/** Options for `record`: output path, frame rate, size limits and an optional recording ID. */
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
 
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -182,7 +228,9 @@ function functionSource(fn: string | PageFunction, method: string): string {
   return source;
 }
 
+/** One browser tab. Actions are verified: each resolves with a `Receipt` only once its result is proven, by the action's own check or by `expect`. Get one from `Browser.newPage`, `Browser.pages` or `Browser.page`. */
 export class Page implements InvokeClient {
+  /** The tab's target ID. */
   readonly id: string;
   private readonly client: InvokeClient;
 
@@ -191,6 +239,7 @@ export class Page implements InvokeClient {
    * the operation catalog: `page.ops.console()`, `page.ops.cookies()`,
    * `page.ops.networkRecordStart()`. Inputs and results are typed.
    */
+  /** Every operation of the eoka catalog as a typed method, such as `page.ops.cookies()`. Catalog actions return their record without verifying the outcome. */
   readonly ops: CatalogOperations;
 
   constructor(client: InvokeClient, id: string) {
@@ -202,18 +251,22 @@ export class Page implements InvokeClient {
   supports(method: string): boolean { return this.client.supports?.(method) === true; }
   hasCapability(name: string): boolean { return this.client.hasCapability?.(name) === true; }
 
+  /** Sends a raw protocol request scoped to this page. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     return this.client.invoke(method, params, options);
   }
 
+  /** A handle on an operation by ID, to read, wait for or cancel it. */
   operation(id: string): Operation {
     return new Operation(this.client, id);
   }
 
+  /** The operations the server remembers, newest first. */
   async listOperations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
     return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
   }
 
+  /** Starts an action and resolves once the server admits it, without waiting for verification. Wait on the returned `Operation`. */
   async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
     const id = options.operationId ?? randomUUID();
     if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
@@ -281,155 +334,192 @@ export class Page implements InvokeClient {
     }
   }
 
+  /** Navigates to `url` and resolves once the new document loads. */
   goto(url: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'navigate', url }, options);
   }
 
+  /** Replaces the value of an input, textarea or editable element and checks the value took. */
   fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
+  /** Selects an option by value or label (several for a multiple select) and checks the selection. */
   select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }
 
+  /** Moves the pointer over the target and checks it is hovered. */
   hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'hover', target: locator(target) }, options);
   }
 
+  /** Clicks the target. `expect` is required: the condition that proves the click worked. */
   click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
+  /** Clicks the element whose text matches, preferring buttons and links. */
   clickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
+  /** Clicks along a human pointer path with human timing. */
   humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), human: true }, options);
   }
 
+  /** Clicks the element whose text matches, along a human pointer path. */
   humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
   }
 
+  /** Fills with human key rhythm (`inputMode: "human"`). Allow about 240 ms a character. */
   humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
   }
 
+  /** Types text into the target without clearing it first. `expect` is required. */
   type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
     return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
+  /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */
   pressKey(key: string, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'press_key', key }, options);
   }
 
+  /** Submits the form the target belongs to. `expect` is required. */
   submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'submit', target: locator(target) }, options);
   }
 
+  /** Drags the target by `dx`, `dy` pixels. `expect` is required. */
   drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
   }
 
+  /** Double-clicks the target. `expect` is required. */
   doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), double: true }, options);
   }
 
+  /** Sets the files of a file input and checks them. */
   upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'upload', target: locator(target), files: (typeof files === 'string' ? [files] : files).map(file => resolve(file)) }, options);
   }
 
+  /** Focuses the target and checks it has focus. */
   focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'focus', target: locator(target) }, options);
   }
 
+  /** Scrolls the target into view and checks it is in the viewport. */
   scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'scroll_into_view', target: locator(target) }, options);
   }
 
+  /** Goes back one history entry and waits for the document. */
   back(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'back' }, options);
   }
 
+  /** Goes forward one history entry and waits for the document. */
   forward(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'forward' }, options);
   }
 
+  /** Reloads the page and waits for the new document. */
   reload(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'reload' }, options);
   }
 
+  /** Presses a mouse button at viewport coordinates. Low-level and unverified; pair with `mouseUp`. */
   async mouseDown(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
     const { button = 'left', ...localOptions } = options;
     await this.invoke('mouse.down', { pageId: this.id, x, y, button }, localOptions);
   }
 
+  /** Moves the pointer to viewport coordinates. Low-level and unverified. */
   async mouseMove(x: number, y: number, options?: CallOptions): Promise<void> {
     await this.invoke('mouse.move', { pageId: this.id, x, y }, options);
   }
 
+  /** Releases a mouse button at viewport coordinates. Low-level and unverified. */
   async mouseUp(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
     const { button = 'left', ...localOptions } = options;
     await this.invoke('mouse.up', { pageId: this.id, x, y, button }, localOptions);
   }
 
+  /** Holds a key down. Low-level and unverified; pair with `keyUp`. */
   async keyDown(key: string, options?: CallOptions): Promise<void> {
     await this.invoke('key.down', { pageId: this.id, key }, options);
   }
 
+  /** Releases a held key. Low-level and unverified. */
   async keyUp(key: string, options?: CallOptions): Promise<void> {
     await this.invoke('key.up', { pageId: this.id, key }, options);
   }
 
+  /** Releases every key and button still held on this page. */
   async releaseAllInputs(options?: CallOptions): Promise<void> {
     await this.invoke('release_all_inputs', { pageId: this.id }, options);
   }
 
+  /** The visible text of the page. */
   async text(options?: CallOptions): Promise<string> {
     return this.invoke('text', { pageId: this.id }, options);
   }
 
+  /** The page's serialized HTML. */
   async content(options?: CallOptions): Promise<string> {
     return this.invoke('content', { pageId: this.id }, options);
   }
 
+  /** The document title. */
   async title(options?: CallOptions): Promise<string> {
     return (await this.invoke('info', { pageId: this.id }, options)).title;
   }
 
+  /** The current URL. */
   async url(options?: CallOptions): Promise<string> {
     return (await this.invoke('info', { pageId: this.id }, options)).url;
   }
 
+  /** The text of the first element matching a CSS selector. */
   async getText(selector: string, options?: CallOptions): Promise<string> {
     return this.invoke('get_text', { pageId: this.id, selector }, options);
   }
 
+  /** An attribute of the first element matching a CSS selector, or `null` when absent. */
   async getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null> {
     return (await this.invoke('get_attribute', { pageId: this.id, selector, name }, options)).value ?? null;
   }
 
+  /** Whether a CSS selector matches any element. */
   async exists(selector: string, options?: CallOptions): Promise<boolean> {
     return (await this.invoke('exists', { pageId: this.id, selector }, options)).exists;
   }
 
+  /** Waits until a CSS selector matches an element. */
   waitFor(selector: string, options?: PageWaitOptions): Promise<void> {
     return this.wait({ selector, state: 'attached' }, options);
   }
 
+  /** Waits until the target matches a visible element. */
   waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void> {
     return this.waitUntil({ kind: 'visible', target: locator(target) }, options);
   }
 
+  /** Waits until an expectation holds, such as `expectText(text("Total"), "42")`. */
   async waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void> {
     if (expect == null) throw new ConfigurationError('waitUntil needs an expectation', { requestState: 'not_sent' });
     await this.wait({ expect: expectation(expect) }, options);
   }
 
+  /** Waits until the page shows `text`. */
   waitForText(text: string, options?: PageWaitOptions): Promise<void> {
     return this.wait({ text }, options);
   }
@@ -440,30 +530,36 @@ export class Page implements InvokeClient {
     await this.invoke('wait', { ...condition, pageId: this.id, timeout: serverMs }, call);
   }
 
+  /** Calls a function in the page with JSON arguments and resolves with its JSON result. Arguments and result are at most 1 MiB. */
   evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
   evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
   async evaluate(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<unknown> {
     return this.invoke('eval', { pageId: this.id, code: functionSource(fn, 'page.evaluate'), function: true, arguments: args }, options);
   }
 
+  /** Evaluates a script (not a function) in the page and resolves with its JSON result. */
   async evaluateRaw(js: string, options?: CallOptions): Promise<JsonValue> {
     return await this.invoke('eval', { pageId: this.id, code: js, raw: true, json: true }, options) as JsonValue;
   }
 
   execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
   execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
+  /** Calls a function in the page for its side effects and discards the result. */
   async execute(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<void> {
     await this.invoke('exec', { pageId: this.id, code: functionSource(fn, 'page.execute'), function: true, arguments: args }, options);
   }
 
+  /** Evaluates a script in the page for its side effects. */
   async executeRaw(js: string, options?: CallOptions): Promise<void> {
     await this.invoke('exec', { pageId: this.id, code: js, raw: true }, options);
   }
 
+  /** Every frame of the page, cross-origin iframes included. */
   async frames(options?: CallOptions): Promise<MethodResults['frames']> {
     return this.invoke('frames', { pageId: this.id }, options);
   }
 
+  /** Clicks the first match of a selector searched through every shadow root, closed ones included, with human movement. */
   async clickShadow(
     selector: string,
     options: { frameId?: string } & CallOptions = {},
@@ -479,6 +575,7 @@ export class Page implements InvokeClient {
     return { frameId: click.frame_id, selector: click.selector, x: click.x, y: click.y };
   }
 
+  /** Passes a Cloudflare Turnstile challenge on this page, if there is one. Best effort; not a general CAPTCHA solver. */
   async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
     const solveMs = solveDeadline(options.timeoutMs ?? turnstileTimeout.default, 'timeoutMs');
     const { call } = serverWait(options, 'solveTimeoutMs');
@@ -486,6 +583,7 @@ export class Page implements InvokeClient {
     return { clicks: solved.clicks, elapsedMs: solved.elapsed_ms };
   }
 
+  /** Solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token. Needs a server built with `anti-captcha`. */
   async solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection> {
     const {
       apiKey, websiteUrl, websiteKey, captchaMode = 'anti_captcha_proxyless', captchaType = 'recaptcha_v2_enterprise',
@@ -503,14 +601,17 @@ export class Page implements InvokeClient {
     return result;
   }
 
+  /** Captures cookies and storage of this browser session so `restoreState` can bring them back. */
   async captureState(options?: CallOptions): Promise<BrowserState> {
     return (await this.invoke('page.capture_state', { pageId: this.id }, options)).state;
   }
 
+  /** Restores cookies and storage captured by `captureState`. */
   async restoreState(state: BrowserState, options?: CallOptions): Promise<void> {
     await this.invoke('page.restore_state', { pageId: this.id, state }, options);
   }
 
+  /** Runs `fetch` in the page, with its cookies and origin, and returns the whole response. Fails when the body cannot be returned whole. */
   async fetch(url: string, fetchOptions: FetchOptions = {}, options?: CallOptions): Promise<FetchResult> {
     const response = await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maximumFetchBytes), options) as BoundedFetchResult;
     if (response.truncated || response.bodyOmitted === 'binary') {
@@ -520,10 +621,12 @@ export class Page implements InvokeClient {
     return { url: finalUrl, status, ok: status >= 200 && status < 300, headers, body };
   }
 
+  /** Runs `fetch` in the page and returns at most `maxBytes` of the body, saying whether it was cut. */
   async fetchBounded(url: string, fetchOptions: BoundedFetchOptions = {}, options?: CallOptions): Promise<BoundedFetchResult> {
     return await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options) as BoundedFetchResult;
   }
 
+  /** A screenshot of the page as image bytes (PNG by default). */
   async screenshot(options: ScreenshotOptions & CallOptions = {}): Promise<Buffer> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotOptions');
     const { signal, timeoutMs, operationId, ...capture } = options;
@@ -531,12 +634,14 @@ export class Page implements InvokeClient {
     return Buffer.from(shot.dataBase64, 'base64');
   }
 
+  /** Writes a screenshot to `path` and returns the file. */
   async screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile> {
     requireCaptureCapability(this.client, 'screenshot', 'screenshotFile');
     const { signal, timeoutMs, operationId, path, ...capture } = options;
     return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, callOptions(options)) as ScreenshotFile;
   }
 
+  /** Starts a native video recording of this page. Stop it with `Recording.stop`. */
   async record(options: RecordOptions): Promise<Recording> {
     const id = options.recordingId ?? randomUUID();
     let path: string | undefined;
@@ -558,15 +663,18 @@ export class Page implements InvokeClient {
     }
   }
 
+  /** Sets the viewport size and device emulation. */
   async setViewport(viewport: ViewportOptions, options?: CallOptions): Promise<void> {
     const { width, height, deviceScaleFactor = 1 } = viewport;
     await this.invoke('emulate', { pageId: this.id, width, height, dpr: deviceScaleFactor, desktop: true }, options);
   }
 
+  /** Removes viewport emulation. */
   async resetViewport(options?: CallOptions): Promise<void> {
     await this.invoke('emulate', { pageId: this.id, reset: true }, options);
   }
 
+  /** An agent view of the page: its controls with stable refs, for `step`. */
   observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
     const { maxControls, cursor, role, name } = options;
     const { serverMs, call: localOptions } = serverWait(options, 'observationTimeoutMs');
@@ -579,6 +687,7 @@ export class Page implements InvokeClient {
     return this.invoke('agent.observe', params, localOptions);
   }
 
+  /** Runs one agent action and returns its result with a fresh observation. */
   async step(action: AgentAction, options: AgentStepOptions = {}): Promise<AgentStepResult> {
     const { operationId = randomUUID(), maxControls, actionTimeoutMs, expect, mode, destination } = options;
     try {
@@ -626,14 +735,17 @@ export class Page implements InvokeClient {
     return result;
   }
 
+  /** The verified steps recorded so far. */
   showScript(options?: CallOptions): Promise<ScriptTrace> {
     return this.invoke('script.show', { pageId: this.id }, options);
   }
 
+  /** Forgets the recorded steps and returns how many there were. */
   async clearScript(options?: CallOptions): Promise<number> {
     return (await this.invoke('script.clear', { pageId: this.id }, options)).cleared;
   }
 
+  /** Closes this tab. */
   async close(options?: CallOptions): Promise<void> {
     const closed = await this.invoke('browser.close_tab', { pageId: this.id }, options);
     if (closed.cleanupError != null) {
@@ -641,6 +753,7 @@ export class Page implements InvokeClient {
     }
   }
 
+  /** Closes this tab, for `await using`. */
   [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }
 

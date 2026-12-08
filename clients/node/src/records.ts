@@ -7,52 +7,93 @@ import type {
   OperationState,
 } from './generated/protocol.js';
 
+/** Where an operation failed: its phase, page and whether the action may have run. */
 export interface ErrorContext {
+  /** Whether the action may have run. */
   readonly actionStatus?: 'not_attempted' | 'may_have_executed';
+  /** The download involved. */
   readonly downloadId?: string;
+  /** The operation involved. */
   readonly operationId?: string;
+  /** The phase that failed. */
   readonly phase?: string;
+  /** The page as it stood. */
   readonly page?: unknown;
 }
 
+/** Why an operation failed: the reason code, the server's message and recovery advice. */
 export interface ErrorDetail {
+  /** The reason code. */
   readonly code: DetailCode;
+  /** The server's message. */
   readonly message: string;
+  /** Whether the same call may succeed if sent again. */
   readonly retryable?: boolean;
+  /** Recovery advice. */
   readonly hint?: string;
+  /** Where it failed. */
   readonly context?: ErrorContext;
 }
 
+/** Evidence about a verified action. It never holds submitted values or page text. */
 export interface Receipt {
+  /** The action kind, such as `"click"`. */
   readonly action: string;
+  /** Whether completion is proven, uncertain or never dispatched. */
   readonly outcome: ActionOutcome;
+  /** Whether the primary input was sent. */
   readonly dispatch: DispatchState;
+  /** The check that proved completion, when one did. */
   readonly verification?: string;
+  /** What a click without an expectation was seen to do. */
   readonly effect?: string;
+  /** The expectation held before any input. */
   readonly alreadySatisfied: boolean;
+  /** Scrolling or focusing may have run. */
   readonly preparationMayHaveExecuted: boolean;
+  /** Held keys or buttons were still being released when it returned. */
   readonly cleanupPending: boolean;
+  /** The tab the action ran in. */
   readonly targetId: string;
+  /** The tab that satisfied the expectation, when it was another. */
   readonly destinationTargetId?: string;
+  /** The download the action started. */
   readonly downloadGuid?: string;
+  /** Unix time the action was admitted, in milliseconds. */
   readonly startedAtMs: number;
+  /** Unix time the receipt was made, in milliseconds. */
   readonly finishedAtMs: number;
+  /** How long the action took. */
   readonly elapsedMs: number;
 }
 
+/** The server's durable record of one action, kept so a caller can recover it by ID. */
 export interface OperationRecord {
+  /** The operation ID. */
   readonly id: string;
+  /** The server runtime that ran it. */
   readonly runtimeId: string;
+  /** The tab it ran in. */
   readonly targetId: string;
+  /** The action kind. */
   readonly action: string;
+  /** `running`, `finished`, `interrupted` or `expired`. */
   readonly state: OperationState;
+  /** Whether completion is proven, uncertain or never dispatched. */
   readonly outcome: ActionOutcome;
+  /** Input may have been sent. */
   readonly dispatchIntent: boolean;
+  /** Preparation such as scrolling may have run. */
   readonly preparationIntent: boolean;
+  /** The receipt, once the action ended. */
   readonly receipt?: Receipt;
+  /** Why it failed, when it did. */
   readonly error?: ErrorDetail;
+  /** The failure's reason code. */
   readonly errorCode?: DetailCode;
+  /** Unix time it was admitted, in milliseconds. */
   readonly startedAtMs: number;
+  /** Unix time it ended, in milliseconds. */
   readonly finishedAtMs?: number;
 }
 

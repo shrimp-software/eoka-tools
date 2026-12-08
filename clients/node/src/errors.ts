@@ -3,8 +3,10 @@ import { detailCodes } from './generated/codes.js';
 import { pageBlocker, withNodeNextStep } from './page-blockers.js';
 import { toReceipt, type Receipt } from './records.js';
 
+/** Whether a request may have reached the server: `not_sent`, `may_have_been_sent` or `acknowledged`. */
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
 
+/** The SDK's own error classes. */
 export type ClientErrorCode =
   | 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration'
   | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed'
@@ -13,10 +15,13 @@ export type ClientErrorCode =
   | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup'
   | 'ScriptStepFailed' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write';
 
+/** The PascalCase kind of an error: a server error class or one of the SDK's. */
 export type ErrorClass = ErrorCode | ClientErrorCode;
 
+/** Anything `EokaError.code` or `class` can hold: an error class or a snake_case reason. */
 export type EokaErrorCode = ErrorClass | DetailCode;
 
+/** Evidence carried by an `EokaError`. */
 export interface ErrorDetails {
   requestId?: number | undefined;
   operationId?: string | undefined;
@@ -24,6 +29,7 @@ export interface ErrorDetails {
   receipt?: Receipt | undefined;
   blocker?: PageBlocker | undefined;
   data?: unknown;
+  /** The tail of eoka-server's stderr, for process failures. */
   stderr?: string | undefined;
   detailCode?: DetailCode | undefined;
   cause?: unknown;
@@ -43,14 +49,23 @@ function classOf(code: string): ErrorClass {
   return Object.hasOwn(detailCodes, code) ? detailCodes[code as DetailCode].class : 'Operation';
 }
 
+/** The base of every SDK error. `class` is the kind of failure, `code` the precise reason, and `requestState` whether the request may have had an effect. */
 export class EokaError extends Error {
+  /** The precise snake_case reason when known, such as `dialog_open`; otherwise the class. */
   readonly code: EokaErrorCode;
+  /** The PascalCase kind of failure, such as `DialogOpen` or `DeadlineExceeded`. */
   readonly class: ErrorClass;
+  /** The protocol request ID. */
   readonly requestId?: number | undefined;
+  /** The operation ID, for recovery with `page.operation(id)`. */
   readonly operationId?: string | undefined;
+  /** Whether the request may have reached the server. */
   readonly requestState?: RequestState | undefined;
+  /** The action's receipt, when it got one. */
   readonly receipt?: Receipt | undefined;
+  /** The dialog or pending navigation in the way, when that caused the failure. */
   readonly blocker?: PageBlocker | undefined;
+  /** The server's error data, as sent. */
   readonly data?: unknown;
   stderr?: string | undefined;
 
@@ -70,11 +85,13 @@ export class EokaError extends Error {
     this.stderr = details.stderr;
   }
 
+  /** The protocol's recovery advice for `code`, when it has one. */
   get hint(): string | undefined {
     return Object.hasOwn(detailCodes, this.code) ? detailCodes[this.code as DetailCode].hint : undefined;
   }
 }
 
+/** Whether `error` is an `EokaError` and, with `code`, whether it or anything in its `cause` chain or aggregated errors has that code or class. */
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError {
   return error instanceof EokaError && (code === undefined || matchesCode(error, code, new Set()));
 }
@@ -87,7 +104,9 @@ function matchesCode(error: unknown, code: EokaErrorCode, seen: Set<unknown>): b
   return error instanceof Error && matchesCode(error.cause, code, seen);
 }
 
+/** A failure whose cleanup also failed. `errors` lists the primary failure first; `cause` is that failure. */
 export class EokaAggregateError extends EokaError {
+  /** Every failure, primary first. */
   readonly errors: unknown[];
 
   constructor(errors: unknown[], message: string, details: ErrorDetails = {}) {
@@ -109,21 +128,26 @@ export function inheritedDetails(error: unknown): ErrorDetails {
   return details;
 }
 
+/** Invalid options or arguments, refused before anything was sent. */
 export class ConfigurationError extends EokaError {
   constructor(message: string, details: ErrorDetails = {}) {
     super('Configuration', message, details);
   }
 }
 
+/** The connection to eoka-server failed, timed out or was aborted. */
 export class TransportError extends EokaError {}
 
+/** eoka-server sent something that breaks the protocol. */
 export class ProtocolError extends EokaError {
   constructor(message: string, details: ErrorDetails = {}) {
     super('Protocol', message, details);
   }
 }
 
+/** eoka-server refused or failed a request. */
 export class ServerOperationError extends EokaError {
+  /** The error exactly as the server sent it. */
   readonly wireError: ServerError;
 
   constructor(wireError: ServerError, details: ErrorDetails = {}) {
@@ -137,7 +161,9 @@ export class ServerOperationError extends EokaError {
   }
 }
 
+/** A script run that stopped early. `result` names the failed step, the steps left and a fresh observation. */
 export class ScriptRunError extends EokaError {
+  /** The run's result. */
   readonly result: MethodScriptRunResult;
 
   constructor(result: MethodScriptRunResult) {
