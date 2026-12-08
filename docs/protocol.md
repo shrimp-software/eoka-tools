@@ -450,9 +450,10 @@ preserve the same durable operation and outcome evidence as the other adapters.
 
 `clients/node/scripts/generate-protocol.mjs` turns the schema bundle into the
 Node SDK's TypeScript types (`clients/node/src/generated`), the Go catalog
-constants and the method table above; CI fails when any of them is stale. For
-client behavior see the [Node](../clients/node/README.md) and
-[Go](../clients/go/README.md) READMEs.
+constants, the Python SDK's `ops.py`, error codes and wait defaults
+(`clients/python/src/eoka`) and the method table above; CI fails when any of
+them is stale. For client behavior see the [Node](../clients/node/README.md),
+[Go](../clients/go/README.md) and [Python](../clients/python/README.md) READMEs.
 
 ## Session socket
 

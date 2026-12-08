@@ -32,6 +32,8 @@ const pins = version => [
   { file: 'clients/node/release-manifest.json', pattern: /("(?:sdkVersion|packageVersion)": ")([^"]+)(")/g },
   { file: 'clients/node/release-manifest.json', pattern: /("server": \{\n {4}"version": ")([^"]+)(")/g },
   { file: 'clients/go/download.go', pattern: /^(const serverReleaseVersion = ")([^"]+)(")$/gm },
+  { file: 'clients/python/pyproject.toml', pattern: /^(version = ")([^"]+)(")$/gm },
+  { file: 'clients/python/src/eoka/_version.py', pattern: /^(__version__ = ")([^"]+)(")$/gm },
   { file: 'clients/go/README.md', pattern: /(`v|releases\/tag\/v)(\d+\.\d+\.\d+[^/)\]`\s]*)()/g },
   { file: 'crates/eoka-cli/skill/SKILL.md', pattern: /(\*\*)(\d+\.\d+)( \/ protocol)/g, minor: true },
 ];

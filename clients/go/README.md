@@ -439,36 +439,6 @@ that nothing happened. Use `CancelOperation` to cancel an operation by ID.
 `Browser.CloseTab` returns an error matching `CodeCleanupFailed` when held-input
 cleanup fails after the tab has already closed; treat the tab as closed in that case.
 
-## Live view and handoff
-
-When a flow needs a person (an MFA code, a login, a captcha), hand them the page:
-
-```go
-view, err := page.Handoff(ctx, "Enter the SMS code")
-if err != nil {
-	log.Fatal(err)
-}
-fmt.Println("Open", view.URL)
-for {
-	back, err := page.WaitForHandback(ctx, 5*time.Minute)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if back.Handoff.State != eoka.HandoffWithHuman {
-		fmt.Println(back.Handoff.Note)
-		break
-	}
-}
-```
-
-`view.URL` serves a live view on 127.0.0.1: the person sees the page and uses
-mouse and keyboard until they press Hand back, and their input reaches the page
-as trusted native events. A wait that runs out is not an error: the state is
-still `HandoffWithHuman`. `StartLiveView(ctx, LiveViewOptions{Control})` shows
-the page without a handoff and `StopLiveView` ends it, cancelling an open
-handoff. The URL carries a secret token after `#`; share it only with the
-person who should control the browser.
-
 ## Protocol and capabilities
 
 `Launch` and `Connect` send `server.hello` with protocol 4.0 before creating

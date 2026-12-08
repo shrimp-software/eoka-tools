@@ -6,6 +6,7 @@ pub mod browser_fetch;
 pub mod captcha;
 pub mod capture;
 pub mod cloudflare;
+pub mod controls;
 pub mod dispatch;
 pub mod downloads;
 pub mod engine;
