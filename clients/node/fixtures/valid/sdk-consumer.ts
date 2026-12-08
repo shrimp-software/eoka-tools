@@ -14,6 +14,11 @@ import {
   installBrowser,
   releaseManifest,
   selectPlatform,
+  css,
+  label,
+  placeholder,
+  role,
+  text,
 } from "@cbxss/eoka";
 import type {
   Action,
@@ -149,8 +154,15 @@ export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: 
 export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
   const receipts: ActionReceipt[] = [
     await page.clickText("Sign in", textClickOptions),
-    await page.humanClick("#submit", performOptions),
-    await page.humanClick(locator, performOptions),
+    await page.humanClick("#submit", { ...performOptions, actionOptions: { expect: expectation } }),
+    await page.humanClick(locator, { actionOptions: { expect: expectation } }),
+    await page.doubleClick(css("#row"), { actionOptions: { expect: { kind: "visible", target: role("dialog", { name: "Edit" }) } } }),
+    await page.upload(label("Avatar"), "./avatar.png"),
+    await page.focus(placeholder("Search")),
+    await page.scrollIntoView(text("Footer", { exact: true })),
+    await page.back(),
+    await page.forward(performOptions),
+    await page.reload(),
     await page.humanClickText("Next", { actionOptions: { expect: expectation } }),
     await page.humanFill("#name", "Ada"),
     await page.humanFill(locator, "Ada", performOptions),

@@ -109,8 +109,10 @@ the resulting server.
 A target is an `eoka.Locator`. A plain string is a CSS selector (`"#email"`,
 `"button[type=submit]"`); the constructors build the other kinds: `CSS`,
 `Text("Sign in")`, `Role("button", "Save")`, `Label("Email")`,
-`Placeholder("Search")` and `ID("q")`, or the one-line form they produce
-(`"role:button:Save"`). Expectation targets take the same `Locator`.
+`Placeholder("Search")` and `ID("q")`. A string is always CSS, even one that
+starts with `label:` or `text:`; `ParseLocator("role:button:Save")` reads the
+one-line form the CLI and `AgentControl.Target` use, and `Locator.String`
+writes it. Expectation targets take the same `Locator`.
 
 Every action method returns `(eoka.Receipt, error)` and takes functional options:
 

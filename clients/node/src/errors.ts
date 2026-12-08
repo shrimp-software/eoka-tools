@@ -25,8 +25,17 @@ export interface ErrorDetails {
   cause?: unknown;
 }
 
+function detailCodeOf(data: unknown): DetailCode | undefined {
+  if (data === null || typeof data !== 'object') return undefined;
+  const detail = (data as { detail?: unknown }).detail;
+  if (detail !== null && typeof detail === 'object' && typeof (detail as { code?: unknown }).code === 'string') return (detail as { code: DetailCode }).code;
+  const code = (data as { code?: unknown }).code;
+  return typeof code === 'string' && /^[a-z][a-z0-9_]*$/.test(code) ? code as DetailCode : undefined;
+}
+
 export class EokaError extends Error {
   readonly code: EokaErrorCode;
+  readonly detailCode: DetailCode | undefined;
   requestId?: number | undefined;
   operationId?: string | undefined;
   requestState?: RequestState | undefined;
@@ -39,6 +48,7 @@ export class EokaError extends Error {
     super(message, { cause: details.cause });
     this.name = new.target.name;
     this.code = code as EokaErrorCode;
+    this.detailCode = detailCodeOf(details.data) ?? (/^[a-z][a-z0-9_]*$/.test(code) ? code as DetailCode : undefined);
     this.requestId = details.requestId;
     this.operationId = details.operationId;
     this.requestState = details.requestState;
@@ -50,7 +60,11 @@ export class EokaError extends Error {
 }
 
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError {
-  return error instanceof EokaError && (code === undefined || error.code === code);
+  return error instanceof EokaError && (code === undefined || error.code === code || error.detailCode === code || hasCauseCode(error.cause, code));
+}
+
+function hasCauseCode(cause: unknown, code: EokaErrorCode): boolean {
+  return cause instanceof EokaError && (cause.code === code || cause.detailCode === code);
 }
 
 export function inheritedDetails(error: unknown): ErrorDetails {

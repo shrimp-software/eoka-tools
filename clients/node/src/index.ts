@@ -15,11 +15,13 @@ export type {
 export { detectPlatform, selectPlatform } from "./platform.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
+export { css, text, label, placeholder, role, locator, expectation } from "./locators.js";
+export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions } from "./locators.js";
 export type {
   ActionOptions,
   PageFunction,
   PerformOptions,
-  LocatorInput,
+  ExpectingOptions,
   PageWaitOptions,
   AgentStepOptions,
   AgentObserveOptions,

@@ -42,11 +42,22 @@ const heading = await page.getText("h1");
 const count = await page.evaluate(() => document.querySelectorAll("li").length);
 ```
 
-String targets are CSS selectors. An action resolves only after its result is verified. `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result.
+String targets are CSS selectors, in actions and in expectations alike. `css`, `text`, `role`, `label` and `placeholder` build the other kinds:
+
+```js
+import { label, role, text } from "@cbxss/eoka";
+
+await page.fill(label("Email"), "ada@example.com");
+await page.click(role("button", { name: "Sign in" }), {
+  actionOptions: { expect: { kind: "visible", target: text("Welcome") } },
+});
+```
+
+An action resolves only after its result is verified. `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result, and their options type requires it, so leaving it out is a compile error in TypeScript.
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
 - **Waits:** `waitFor`, `waitForVisible`, `waitForText`
-- **Actions:** `goto`, `fill`, `humanFill`, `select`, `hover`, `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
+- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select`, `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
 `clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.
@@ -70,7 +81,7 @@ const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
 await page.execute(() => window.scrollTo(0, document.body.scrollHeight));
 ```
 
-Every page-scoped operation in the `eoka` CLI's catalog is available under `page.ops`, generated from that catalog: console and error logs, cookies and storage, network recording and interception, downloads, JavaScript policy, dialogs and more. Inputs and results are typed; only `eval` returns `unknown`, the page's own JavaScript value. Tabs, recording and the browser lifecycle keep their own methods on `Browser` and `Page`. Catalog actions such as `page.ops.reload()` return their operation record, including when the outcome is unverified, so check `outcome` on it. These operations include ones that read and write local files; see the protocol reference before passing untrusted input.
+Every page-scoped operation in the `eoka` CLI's catalog is available under `page.ops`, generated from that catalog: console and error logs, cookies and storage, network recording and interception, downloads, JavaScript policy, dialogs and more. Inputs and results are typed; only `eval` returns `unknown`, the page's own JavaScript value. Tabs, recording and the browser lifecycle keep their own methods on `Browser` and `Page`. Catalog actions such as `page.ops.reload()` return their operation record, including when the outcome is unverified, so check `outcome` on it; `page.reload()` is the verified form. These operations include ones that read and write local files; see the protocol reference before passing untrusted input.
 
 ```js
 await page.ops.networkRecordStart();
@@ -109,7 +120,7 @@ The sidecar accepts a limited number of requests at once (`browser.hello.limits.
 
 An open JavaScript dialog (`alert`, `confirm`, `prompt` or a "leave this page?" prompt) and a navigation that is still waiting for its response both stop Chrome from answering anything else on that tab. Calls on such a tab reject promptly, say what is in the way and what to do next:
 
-| `error.code` | What happened | Next step |
+| Code | What happened | Next step |
 | --- | --- | --- |
 | `DialogOpen` | The call was made on a tab that has a dialog open. | `page.ops.dialogAccept()` or `page.ops.dialogDismiss()` |
 | `dialog_open` | An action's own input opened a dialog. The input was sent. | Clear the dialog, then check the page. |
@@ -122,15 +133,15 @@ The message keeps the server's own text, including the dialog's message or the p
 ```js
 try {
   await page.click("#delete", {
-    actionOptions: { expect: { kind: "hidden", target: "css:#row" } },
+    actionOptions: { expect: { kind: "hidden", target: "#row" } },
   });
 } catch (error) {
-  if (!(error instanceof EokaError) || error.code !== "dialog_open") throw error;
+  if (!isEokaError(error, "dialog_open")) throw error;
   await page.ops.dialogAccept(); // { prompt_text: "Ada" } answers a prompt()
 }
 ```
 
-On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
+`error.code` is the first column's PascalCase class for a call that was refused and the snake_case code for an action; `error.detailCode` is the snake_case reason in both cases (a refused call on a dialog tab has `code: "DialogOpen"`, `detailCode: "dialog_open"`), so `isEokaError(error, "dialog_open")` matches both. `error.requestState` says whether the input was sent. On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
 
 ```js
 try {
@@ -245,13 +256,13 @@ try {
 }
 ```
 
-`error.code` is typed as `EokaErrorCode`: the server's protocol codes (`DialogOpen`), the snake_case codes an action or operation reports (`action_timeout`, `dialog_open`), and the SDK's own (`DeadlineExceeded`, `Configuration`). `isEokaError(error, code?)` narrows an unknown error:
+`error.code` is typed as `EokaErrorCode`: the server's protocol codes (`DialogOpen`), the snake_case codes an action or operation reports (`action_timeout`, `dialog_open`), and the SDK's own (`DeadlineExceeded`, `Configuration`). `error.detailCode` holds the precise snake_case reason when there is one. `isEokaError(error, code?)` narrows an unknown error and matches `code` against either field:
 
 ```js
 import { isEokaError } from "@cbxss/eoka";
 
 try {
-  await page.click("#save", { actionOptions: { expect: { kind: "text", target: "css:#status", value: "Saved" } } });
+  await page.click("#save", { actionOptions: { expect: { kind: "text", target: "#status", value: "Saved" } } });
 } catch (error) {
   if (!isEokaError(error, "action_timeout")) throw error;
   console.log(error.requestState, error.receipt?.dispatch);

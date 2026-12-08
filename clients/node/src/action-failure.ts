@@ -16,7 +16,7 @@ function locatorLabel(target: unknown): string {
   if (!query) return 'the target';
   if (query.kind === 'css') return `"${String(query.selector)}"`;
   if (query.kind === 'role') return `role "${String(query.role)}"`;
-  if (query.kind === 'text' || query.kind === 'placeholder') return `${query.kind} "${String(query.text)}"`;
+  if (query.kind === 'text' || query.kind === 'placeholder' || query.kind === 'label') return `${query.kind} "${String(query.text)}"`;
   return `${String(query.kind)} ${String(query.id)}`;
 }
 

@@ -14,14 +14,14 @@ try {
 
   await page.fill("#email", "ada@example.com");
   const receipt = await page.click("#save", {
-    actionOptions: { expect: { kind: "text", target: "css:#status", value: "Saved ada@example.com" } },
+    actionOptions: { expect: { kind: "text", target: "#status", value: "Saved ada@example.com" } },
   });
   console.log(receipt.outcome, await page.getText("#status"));
 
   try {
     await page.click("#save", {
       timeoutMs: 2000,
-      actionOptions: { expect: { kind: "text", target: "css:#status", value: "Never shown" } },
+      actionOptions: { expect: { kind: "text", target: "#status", value: "Never shown" } },
     });
   } catch (error) {
     if (!(error instanceof EokaError)) throw error;

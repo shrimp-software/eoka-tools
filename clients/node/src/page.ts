@@ -14,9 +14,9 @@ import type {
   MethodParams, MethodResults, OperationRecord, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure, type WaitOptions } from './operations.js';
+import { expectation, locator, type LocatorInput } from './locators.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
-export type LocatorInput = string | LocatorSpec;
 
 type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
 export type ActionOptions = Declared<WireActionOptions>;
@@ -28,6 +28,8 @@ export interface PerformOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
 }
+
+export type ExpectingOptions = PerformOptions & { actionOptions: ActionOptions & { expect: Expectation } };
 
 export interface PageWaitOptions extends CallOptions {
   waitTimeoutMs?: number;
@@ -53,7 +55,7 @@ export interface TurnstileResult { clicks: number; elapsedMs: number }
 export interface SolveTurnstileOptions extends CallOptions { solveTimeoutMs?: number }
 export type MouseButton = MethodParams['mouse.down']['button'];
 export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
-export type TextClickOptions = PerformOptions & { exact?: boolean };
+export type TextClickOptions = ExpectingOptions & { exact?: boolean };
 export interface SolveCaptchaOptions extends CallOptions {
   apiKey: string;
   websiteUrl: string;
@@ -106,10 +108,6 @@ function withFillValue(action: AgentAction): AgentAction {
   if (fields.kind !== 'fill' || fields.value !== undefined || fields.text === undefined) return action;
   const { text, ...rest } = fields;
   return { ...rest, value: text } as unknown as AgentAction;
-}
-
-function locator(target: LocatorInput): LocatorSpec {
-  return typeof target === 'string' ? { query: { kind: 'css', selector: target } } : target;
 }
 
 function textLocator(text: string, exact: boolean | undefined): LocatorSpec {
@@ -205,7 +203,10 @@ export class Page implements InvokeClient {
     }
     try {
       const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
-      if (options.actionOptions !== undefined) params.options = options.actionOptions;
+      if (options.actionOptions !== undefined) {
+        const expect = options.actionOptions.expect;
+        params.options = expect == null ? options.actionOptions : { ...options.actionOptions, expect: expectation(expect) };
+      }
       const record = await this.invoke('actions.perform', params, callOptions({ ...options, operationId: id }));
       return new Operation(this.client, id, record);
     } catch (error) {
@@ -256,20 +257,20 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'hover', target: locator(target) }, options);
   }
 
-  click(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  click(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
-  clickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+  clickText(text: string, options: TextClickOptions): Promise<ActionReceipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
-  humanClick(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  humanClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'click', target: locator(target), human: true }, options);
   }
 
-  humanClickText(text: string, options: TextClickOptions = {}): Promise<ActionReceipt> {
+  humanClickText(text: string, options: TextClickOptions): Promise<ActionReceipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
   }
@@ -278,20 +279,48 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
   }
 
-  type(target: LocatorInput, text: string, options: PerformOptions & { inputMode?: InputMode } = {}): Promise<ActionReceipt> {
+  type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<ActionReceipt> {
     return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
-  pressKey(key: string, options?: PerformOptions): Promise<ActionReceipt> {
+  pressKey(key: string, options: ExpectingOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'press_key', key }, options);
   }
 
-  submit(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  submit(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'submit', target: locator(target) }, options);
   }
 
-  drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt> {
+  drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<ActionReceipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
+  }
+
+  doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'click', target: locator(target), double: true }, options);
+  }
+
+  upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'upload', target: locator(target), files: (typeof files === 'string' ? [files] : files).map(file => resolve(file)) }, options);
+  }
+
+  focus(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'focus', target: locator(target) }, options);
+  }
+
+  scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'scroll_into_view', target: locator(target) }, options);
+  }
+
+  back(options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'back' }, options);
+  }
+
+  forward(options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'forward' }, options);
+  }
+
+  reload(options?: PerformOptions): Promise<ActionReceipt> {
+    return this.verified({ kind: 'reload' }, options);
   }
 
   async mouseDown(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {

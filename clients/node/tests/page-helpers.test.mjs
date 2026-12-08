@@ -124,3 +124,50 @@ test('solveCaptcha omits a missing solver user agent', async () => {
   const solved = await page.solveCaptcha({ apiKey: 'key', websiteUrl: 'https://example.com/', websiteKey: 'site' });
   assert.equal('solverUserAgent' in solved, false);
 });
+
+test('history, upload, focus, scroll and double click are verified actions with receipts', async () => {
+  const { page, calls } = recordingPage();
+  const { css, label, role } = await import('../dist/locators.js');
+  await page.back();
+  await page.forward();
+  await page.reload();
+  await page.upload(label('Avatar'), '/tmp/a.png');
+  await page.focus('#q');
+  await page.scrollIntoView(role('contentinfo'));
+  const receipt = await page.doubleClick(css('#row'), { actionOptions: { expect: { kind: 'visible', target: '#editor' } } });
+  assert.equal(receipt.outcome, 'verified_complete');
+  assert.deepEqual(calls.map(call => call.params.action), [
+    { kind: 'back' },
+    { kind: 'forward' },
+    { kind: 'reload' },
+    { kind: 'upload', target: { query: { kind: 'label', text: 'Avatar' } }, files: ['/tmp/a.png'] },
+    { kind: 'focus', target: { query: { kind: 'css', selector: '#q' } } },
+    { kind: 'scroll_into_view', target: { query: { kind: 'role', role: 'contentinfo' } } },
+    { kind: 'click', target: { query: { kind: 'css', selector: '#row' } }, double: true },
+  ]);
+  assert.deepEqual(calls[6].params.options.expect, { kind: 'visible', target: { query: { kind: 'css', selector: '#editor' } } });
+});
+
+test('a string expectation target is a CSS selector, inside all() too', async () => {
+  const { page, calls } = recordingPage();
+  await page.click('#save', { actionOptions: { expect: { kind: 'all', conditions: [{ kind: 'text', target: 'label:first-child', value: 'Saved' }, { kind: 'url', value: '/done', contains: true }] } } });
+  assert.deepEqual(calls[0].params.options.expect, {
+    kind: 'all',
+    conditions: [
+      { kind: 'text', target: { query: { kind: 'css', selector: 'label:first-child' } }, value: 'Saved' },
+      { kind: 'url', value: '/done', contains: true },
+    ],
+  });
+});
+
+test('isEokaError matches a failure by its class or its detail code', async () => {
+  const { EokaError, ServerOperationError, isEokaError } = await import('../dist/errors.js');
+  const blocked = new ServerOperationError({ code: 'DialogOpen', message: 'an alert is open', data: { detail: { code: 'dialog_open', message: 'an alert is open' } } });
+  assert.equal(blocked.detailCode, 'dialog_open');
+  assert.ok(isEokaError(blocked, 'DialogOpen'));
+  assert.ok(isEokaError(blocked, 'dialog_open'));
+  assert.ok(!isEokaError(blocked, 'timeout'));
+  const { page } = recordingPage(params => ({ ...completed(params.operation_id), outcome: 'outcome_unknown', error_code: 'action_timeout', error: { code: 'action_timeout', message: 'late' }, receipt: null }));
+  await assert.rejects(page.focus('#q'), error => isEokaError(error, 'action_timeout') && error.detailCode === 'action_timeout');
+  assert.equal(new EokaError('Configuration', 'bad').detailCode, undefined);
+});

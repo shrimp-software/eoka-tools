@@ -388,6 +388,9 @@ export interface ConnectOptions extends BrowserOptions {
 }
 
 // @public (undocumented)
+export function css(selector: string): LocatorObject;
+
+// @public (undocumented)
 export type DetailCode = ("element_not_found" | "element_not_visible" | "timeout" | "retry_exhausted" | "cdp_error" | "invalid_page" | "invalid_params" | "unknown_method" | "internal" | "protocol_mismatch" | "message_too_large" | "server_busy" | "shutting_down" | "cancelled" | "action" | "operation" | "screenshot_too_large" | "file_output" | "recording_unsupported" | "recording_not_found" | "recording_conflict" | "recording_already_active" | "recording_invalid_state" | "recording_failed" | "dialog_open" | "navigation_pending" | "page_unresponsive" | "navigation_timeout" | "no_dialog" | "action_timeout" | "launch_failed" | "chrome_not_found" | "invalid_url" | "result_too_large" | "decode_failed" | "action_failed" | "input_state" | "unsupported_input" | "invalid_input_value" | "target_unavailable" | "target_stale" | "target_crashed" | "ambiguous_target" | "actionability_changed" | "history_unavailable" | "expectation_required" | "expectation_already_satisfied" | "invalid_expectation" | "invalid_timeout" | "invalid_argument" | "ambiguous_destination" | "navigation_failed" | "navigation_aborted" | "value_mismatch" | "download_busy" | "download_unsupported" | "unsupported" | "precondition_failed" | "busy" | "invalid_state" | "cleanup_uncertain" | "transport" | "serialization" | "io" | "patching" | "no_browser_open" | "no_active_tab" | "session_unavailable" | "invalid_input" | "unknown_command" | "feature_unavailable" | "unsupported_operation" | "transport_error" | "eoka_error" | "daemon_busy" | "daemon_unresponsive" | "reply_timeout" | "frame_transport_error" | "session_mode_conflict" | "session_configuration_conflict" | "caller_left" | "batch_error" | "agent_error" | "observation_transport_error" | "operation_pending" | "not_dispatched" | "outcome_unknown" | "operation_transport_error" | "operation_error" | "invalid_action" | "runtime_interrupted" | "cleanup_failed" | "network_recorder_failed" | "network_recorder_idle" | "network_entry_not_found" | "network_wait_timeout" | "intercept_rule_not_found" | "file_url_blocked" | "state_file_unreadable" | "wasm_memory_unavailable" | "fetch_failed" | "fetch_binary_body" | "fetch_body_truncated" | "file_start" | "file_stop" | "file_read" | "file_write" | "file_flush" | "file_close" | "file_publish" | "file_cancel" | "file_disconnect" | "download_admission_failed" | "download_canceled" | "download_cleanup_failed" | "download_destination_exists" | "download_event_loss" | "download_failed" | "download_interrupted" | "download_invalid_event" | "download_invalid_file" | "download_io_error" | "download_multiple_files" | "download_no_space" | "download_not_found" | "download_not_started" | "download_owned_elsewhere" | "download_setup_canceled" | "download_setup_failed" | "download_size_mismatch" | "download_store_failed" | "download_target_disabled" | "download_target_hidden" | "download_target_not_found" | "download_target_resolution_failed" | "download_target_stale" | "download_transport_error" | "download_trigger_failed" | "download_wait_busy" | "download_wait_timeout" | "datadome_blocked" | "datadome_ip_banned" | "datadome_failed" | "datadome_timeout" | "datadome_browser_error" | "datadome_puzzle_error" | "datadome_cleanup_failed" | "datadome_interception_unavailable" | "datadome_transport_error");
 
 // @public (undocumented)
@@ -405,6 +408,8 @@ export class EokaError extends Error {
     readonly code: EokaErrorCode;
     // (undocumented)
     data?: unknown;
+    // (undocumented)
+    readonly detailCode: DetailCode | undefined;
     // (undocumented)
     operationId?: string | undefined;
     // (undocumented)
@@ -468,6 +473,12 @@ export interface ErrorDetails {
 }
 
 // @public (undocumented)
+export interface ExactOptions {
+    // (undocumented)
+    exact?: boolean;
+}
+
+// @public (undocumented)
 export type Expectation = ({
     "kind": "document_ready";
 } | {
@@ -510,6 +521,16 @@ export type Expectation = ({
     "target": Expectation__LocatorSpec;
     "values": Array<string>;
 });
+
+// @public (undocumented)
+export function expectation(condition: Expectation): Expectation;
+
+// @public (undocumented)
+export type ExpectingOptions = PerformOptions & {
+    actionOptions: ActionOptions & {
+        expect: Expectation;
+    };
+};
 
 // @public (undocumented)
 export interface FetchOptions {
@@ -599,6 +620,9 @@ export interface InvokeClient {
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError;
 
 // @public (undocumented)
+export function label(value: string, options?: ExactOptions): LocatorObject;
+
+// @public (undocumented)
 export interface LaunchOptions extends BrowserOptions {
     // (undocumented)
     browserCacheDir?: string;
@@ -631,7 +655,13 @@ export interface LaunchOptions extends BrowserOptions {
 }
 
 // @public (undocumented)
-export type LocatorInput = string | LocatorSpec;
+export function locator(target: LocatorInput): LocatorObject;
+
+// @public (undocumented)
+export type LocatorInput = string | LocatorObject;
+
+// @public (undocumented)
+export type LocatorObject = Exclude<LocatorSpec, string>;
 
 // @public (undocumented)
 export type LocatorQuery = ({
@@ -953,24 +983,28 @@ export type OperationState = ("running" | "finished" | "interrupted" | "expired"
 export class Page implements InvokeClient {
     constructor(client: InvokeClient, id: string);
     // (undocumented)
+    back(options?: PerformOptions): Promise<ActionReceipt>;
+    // (undocumented)
     captureState(options?: CallOptions): Promise<BrowserState>;
     // (undocumented)
     clearScript(options?: CallOptions): Promise<number>;
     // (undocumented)
-    click(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    click(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
     clickShadow(selector: string, options?: {
         frameId?: string;
         resolveTimeoutMs?: number;
     } & CallOptions): Promise<ShadowClickResult>;
     // (undocumented)
-    clickText(text: string, options?: TextClickOptions): Promise<ActionReceipt>;
+    clickText(text: string, options: TextClickOptions): Promise<ActionReceipt>;
     // (undocumented)
     close(options?: CallOptions): Promise<void>;
     // (undocumented)
     content(options?: CallOptions): Promise<string>;
     // (undocumented)
-    drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt>;
+    doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
+    // (undocumented)
+    drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
     evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
     // (undocumented)
@@ -994,6 +1028,10 @@ export class Page implements InvokeClient {
         inputMode?: InputMode;
     }): Promise<ActionReceipt>;
     // (undocumented)
+    focus(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    // (undocumented)
+    forward(options?: PerformOptions): Promise<ActionReceipt>;
+    // (undocumented)
     frames(options?: CallOptions): Promise<MethodResults['frames']>;
     // (undocumented)
     getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null>;
@@ -1006,9 +1044,9 @@ export class Page implements InvokeClient {
     // (undocumented)
     hover(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
-    humanClick(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    humanClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
-    humanClickText(text: string, options?: TextClickOptions): Promise<ActionReceipt>;
+    humanClickText(text: string, options: TextClickOptions): Promise<ActionReceipt>;
     // (undocumented)
     humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
@@ -1036,11 +1074,13 @@ export class Page implements InvokeClient {
     // (undocumented)
     perform(action: Action, options?: PerformOptions): Promise<Operation>;
     // (undocumented)
-    pressKey(key: string, options?: PerformOptions): Promise<ActionReceipt>;
+    pressKey(key: string, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
     record(options: RecordOptions): Promise<Recording>;
     // (undocumented)
     releaseAllInputs(options?: CallOptions): Promise<void>;
+    // (undocumented)
+    reload(options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
     resetViewport(options?: CallOptions): Promise<void>;
     // (undocumented)
@@ -1051,6 +1091,8 @@ export class Page implements InvokeClient {
     screenshot(options?: ScreenshotOptions & CallOptions): Promise<Buffer_2>;
     // (undocumented)
     screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile>;
+    // (undocumented)
+    scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
     select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
@@ -1064,7 +1106,7 @@ export class Page implements InvokeClient {
     // (undocumented)
     step(action: AgentAction, options?: AgentStepOptions): Promise<AgentStepResult>;
     // (undocumented)
-    submit(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    submit(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
     supports(method: string): boolean;
     // (undocumented)
@@ -1072,9 +1114,11 @@ export class Page implements InvokeClient {
     // (undocumented)
     title(options?: CallOptions): Promise<string>;
     // (undocumented)
-    type(target: LocatorInput, text: string, options?: PerformOptions & {
+    type(target: LocatorInput, text: string, options: ExpectingOptions & {
         inputMode?: InputMode;
     }): Promise<ActionReceipt>;
+    // (undocumented)
+    upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
     url(options?: CallOptions): Promise<string>;
     // (undocumented)
@@ -1118,6 +1162,9 @@ export interface PerformOptions {
     // (undocumented)
     timeoutMs?: number;
 }
+
+// @public (undocumented)
+export function placeholder(value: string): LocatorObject;
 
 // Warning: (ae-forgotten-export) The symbol "platformIds" needs to be exported by the entry point index.d.ts
 //
@@ -1240,6 +1287,15 @@ export const releaseManifest: ReleaseManifest;
 
 // @public (undocumented)
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
+
+// @public (undocumented)
+export function role(name: string, options?: RoleOptions): LocatorObject;
+
+// @public (undocumented)
+export interface RoleOptions extends ExactOptions {
+    // (undocumented)
+    name?: string;
+}
 
 // @public (undocumented)
 export type ScreenshotClip = {
@@ -1449,7 +1505,10 @@ export interface SolveTurnstileOptions extends CallOptions {
 }
 
 // @public (undocumented)
-export type TextClickOptions = PerformOptions & {
+export function text(value: string, options?: ExactOptions): LocatorObject;
+
+// @public (undocumented)
+export type TextClickOptions = ExpectingOptions & {
     exact?: boolean;
 };
 
@@ -1743,7 +1802,7 @@ export interface WaitOptions extends CallOptions {
 // dist/generated/protocol.d.ts:5520:5 - (ae-forgotten-export) The symbol "MethodWasmInfoResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5521:5 - (ae-forgotten-export) The symbol "MethodWasmReadResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5522:5 - (ae-forgotten-export) The symbol "MethodWasmWriteResult" needs to be exported by the entry point index.d.ts
-// dist/page.d.ts:153:9 - (ae-forgotten-export) The symbol "InputMode" needs to be exported by the entry point index.d.ts
+// dist/page.d.ts:158:9 - (ae-forgotten-export) The symbol "InputMode" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
