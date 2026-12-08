@@ -315,17 +315,19 @@ type CaptchaInjection struct {
     CaptchaInjection reports how a captcha token was placed into the page.
 
 type CaptchaOptions struct {
-	APIKey            string          `json:"-"`
-	Mode              string          `json:"-"`
-	Type              string          `json:"-"`
-	WebsiteURL        string          `json:"-"`
-	WebsiteKey        string          `json:"-"`
-	EnterprisePayload json.RawMessage `json:"-"`
-	APIDomain         string          `json:"-"`
-	Callback          string          `json:"-"`
+	APIKey            string
+	Mode              string
+	Type              string
+	WebsiteURL        string
+	WebsiteKey        string
+	EnterprisePayload json.RawMessage
+	APIDomain         string
+	Callback          string
 }
-    CaptchaOptions configures SolveCaptcha with a third-party solver. APIKey is
-    sent only to the solver.
+    CaptchaOptions configures SolveCaptcha with a third-party solver.
+    APIKey is sent only to the solver. An empty Mode is "anti_captcha_proxyless"
+    and an empty Type is "recaptcha_v2_enterprise", the only values the server
+    supports.
 
 type Click struct {
 	Target Locator
@@ -1491,14 +1493,14 @@ func (p *Page) KeyUp(ctx context.Context, key string) error
     KeyUp releases key.
 
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error
-    MouseDown presses button at x, y. It is a raw input primitive with no
-    verification.
+    MouseDown presses button (MouseButtonLeft when empty) at x, y. It is a raw
+    input primitive with no verification.
 
 func (p *Page) MouseMove(ctx context.Context, x, y float64) error
     MouseMove moves the pointer to x, y.
 
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error
-    MouseUp releases button at x, y.
+    MouseUp releases button (MouseButtonLeft when empty) at x, y.
 
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
     Perform starts action and returns its record without waiting for completion

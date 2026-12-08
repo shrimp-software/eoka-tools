@@ -32,16 +32,17 @@ const (
 )
 
 // CaptchaOptions configures SolveCaptcha with a third-party solver. APIKey is sent
-// only to the solver.
+// only to the solver. An empty Mode is "anti_captcha_proxyless" and an empty
+// Type is "recaptcha_v2_enterprise", the only values the server supports.
 type CaptchaOptions struct {
-	APIKey            string          `json:"-"`
-	Mode              string          `json:"-"`
-	Type              string          `json:"-"`
-	WebsiteURL        string          `json:"-"`
-	WebsiteKey        string          `json:"-"`
-	EnterprisePayload json.RawMessage `json:"-"`
-	APIDomain         string          `json:"-"`
-	Callback          string          `json:"-"`
+	APIKey            string
+	Mode              string
+	Type              string
+	WebsiteURL        string
+	WebsiteKey        string
+	EnterprisePayload json.RawMessage
+	APIDomain         string
+	Callback          string
 }
 
 // CaptchaInjection reports how a captcha token was placed into the page.
@@ -401,6 +402,12 @@ func (p *Page) SolveTurnstile(ctx context.Context) (TurnstileResult, error) {
 
 // SolveCaptcha solves a captcha with a third-party service and injects the token.
 func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error) {
+	if options.Mode == "" {
+		options.Mode = "anti_captcha_proxyless"
+	}
+	if options.Type == "" {
+		options.Type = "recaptcha_v2_enterprise"
+	}
 	params := map[string]any{
 		"apiKey":      options.APIKey,
 		"captchaMode": options.Mode,
@@ -457,9 +464,10 @@ func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	return data, nil
 }
 
-// MouseDown presses button at x, y. It is a raw input primitive with no verification.
+// MouseDown presses button (MouseButtonLeft when empty) at x, y. It is a raw
+// input primitive with no verification.
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, opMouseDown, map[string]any{"x": x, "y": y, "button": button}, nil)
+	return p.call(ctx, opMouseDown, map[string]any{"x": x, "y": y, "button": orLeft(button)}, nil)
 }
 
 // MouseMove moves the pointer to x, y.
@@ -467,9 +475,16 @@ func (p *Page) MouseMove(ctx context.Context, x, y float64) error {
 	return p.call(ctx, opMouseMove, map[string]any{"x": x, "y": y}, nil)
 }
 
-// MouseUp releases button at x, y.
+// MouseUp releases button (MouseButtonLeft when empty) at x, y.
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, opMouseUp, map[string]any{"x": x, "y": y, "button": button}, nil)
+	return p.call(ctx, opMouseUp, map[string]any{"x": x, "y": y, "button": orLeft(button)}, nil)
+}
+
+func orLeft(button MouseButton) MouseButton {
+	if button == "" {
+		return MouseButtonLeft
+	}
+	return button
 }
 
 // KeyDown presses key without releasing it.

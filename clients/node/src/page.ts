@@ -7,7 +7,7 @@ import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { positiveTimeout, maximumTimer, serverGraceMs, serverWait } from './duration.js';
-import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
+import { ConfigurationError, EokaError, ProtocolError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
   Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
   MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
@@ -113,7 +113,7 @@ export interface CaptchaInjection {
   kind: string; updatedCount: number; created: string[]; callbacks: string[]; errors: string[]; solverUserAgent?: string;
 }
 /** Request options for `fetch`, run inside the page with its cookies. */
-export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: string }
+export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: 'follow' | 'manual' | 'error' }
 /** Request options for `fetchBounded`, with the most body bytes to keep. */
 export interface BoundedFetchOptions extends FetchOptions { maxBytes?: number }
 /** A whole response read by `fetch`. */
@@ -209,6 +209,11 @@ function actionDeadlineElapsed(id: string, record: OperationRecord | undefined):
   return new OperationError('DeadlineExceeded', 'The local action deadline elapsed; recover the operation by ID to learn its outcome.', id, record, { requestState: 'acknowledged' });
 }
 
+function fetchResponse(result: MethodResults['fetch']): BoundedFetchResult {
+  if (typeof result === 'string') throw new ProtocolError('fetch returned a bare body instead of a response object');
+  return result as BoundedFetchResult;
+}
+
 function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, maxBody: number): MethodParams['fetch'] {
   const { maxBytes: _maxBytes, ...request } = options;
   return { ...request, pageId, url, max_body: maxBody };
@@ -268,8 +273,9 @@ export class Page implements InvokeClient {
 
   /** Starts an action and resolves once the server admits it, without waiting for verification. Wait on the returned `Operation`. */
   async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
+    options ??= {};
     const id = options.operationId ?? randomUUID();
-    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
+    rejectUnknownActionOptions(options, id);
     return this.start(action, options, id, options.timeoutMs, options.missingTargetMs, undefined);
   }
 
@@ -615,7 +621,7 @@ export class Page implements InvokeClient {
 
   /** Runs `fetch` in the page, with its cookies and origin, and returns the whole response. Fails when the body cannot be returned whole. */
   async fetch(url: string, fetchOptions: FetchOptions = {}, options?: CallOptions): Promise<FetchResult> {
-    const response = await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maximumFetchBytes), options) as BoundedFetchResult;
+    const response = fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maximumFetchBytes), options));
     if (response.truncated || response.bodyOmitted === 'binary') {
       throw new EokaError('FetchBodyUnavailable', `The response body ${response.truncated ? `exceeds ${maximumFetchBytes} bytes` : 'is binary'}; use fetchBounded to inspect it.`, { requestState: 'acknowledged', data: response });
     }
@@ -625,7 +631,7 @@ export class Page implements InvokeClient {
 
   /** Runs `fetch` in the page and returns at most `maxBytes` of the body, saying whether it was cut. */
   async fetchBounded(url: string, fetchOptions: BoundedFetchOptions = {}, options?: CallOptions): Promise<BoundedFetchResult> {
-    return await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options) as BoundedFetchResult;
+    return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options));
   }
 
   /** A screenshot of the page as image bytes (PNG by default). */

@@ -524,12 +524,13 @@ func (b *Browser) cleanUpAbandonedCreation(created <-chan createdPage, cancel co
 		select {
 		case page := <-created:
 			var serverError *Error
+			var unsent *notSent
 			switch {
 			case page.err == nil:
 				if err := b.closeCreatedTab(page.id); err != nil {
 					b.recordCleanupFailure(fmt.Errorf("eoka: closing a tab created after its NewPage was abandoned: %w", err))
 				}
-			case !errors.As(page.err, &serverError):
+			case !errors.As(page.err, &serverError) && !errors.As(page.err, &unsent):
 				b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage may have left a tab open: %w", page.err))
 			}
 		case <-timer.C:

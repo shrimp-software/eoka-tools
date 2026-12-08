@@ -569,7 +569,7 @@ export interface FetchOptions {
     // (undocumented)
     method?: string;
     // (undocumented)
-    redirect?: string;
+    redirect?: 'follow' | 'manual' | 'error';
 }
 
 // @public

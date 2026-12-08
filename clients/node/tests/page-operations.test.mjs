@@ -822,3 +822,9 @@ test('observe, step, frames and tabs return camelCase records', async () => {
   assert.equal(step.observation.tabId, 'tab');
   assert.deepEqual(await page.frames(), [{ id: 'F1', url: 'https://a.test/' }]);
 });
+
+test('perform accepts null options', async () => {
+  const page = new Page({ invoke: async () => record({ state: 'running', outcome: 'outcome_unknown' }) }, 'tab');
+  const operation = await page.perform({ kind: 'reload' }, null);
+  assert.ok(operation.id);
+});

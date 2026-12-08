@@ -148,7 +148,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (one value or label), `SelectValues`, `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 `Navigate{URL, Referrer, Headers}`, `History{Delta}` and so on) and runs it with
@@ -182,8 +182,8 @@ An action without `Timeout` gets a 30s server budget
 when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
 With a `ctx` deadline, the server budget is the time remaining less a grace of
 up to 10s (half the remaining time for short deadlines), so the server reports
-a verified timeout before the context ends. An explicit `Timeout` is sent
-unchanged. A still-running operation at the deadline returns an uncertain
+a verified timeout before the context ends. An explicit `Timeout` is sent as
+given, or shortened to that budget when `ctx` ends sooner. A still-running operation at the deadline returns an uncertain
 `OperationError` (`OperationRunning`, or the context's deadline error).
 
 Every other call made with a context that has no deadline gets a 120s default
