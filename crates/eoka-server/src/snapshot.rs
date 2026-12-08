@@ -166,7 +166,6 @@ struct Walker<'a> {
     children_of: HashMap<&'a str, Vec<&'a str>>,
     frame: Option<&'a FrameRef>,
     include_all: bool,
-    text: bool,
     ref_counter: usize,
     refs: Vec<SnapshotRef>,
     output: String,
@@ -252,9 +251,6 @@ impl Walker<'_> {
             _ => None,
         };
 
-        if !self.text {
-            return;
-        }
         for _ in 0..depth {
             self.output.push_str("  ");
         }
@@ -271,22 +267,14 @@ impl Walker<'_> {
 }
 
 pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> {
-    collect(page, include_all, true).await
-}
-
-pub async fn refs(page: &Page) -> Result<SnapshotResult> {
-    collect(page, false, false).await
-}
-
-async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotResult> {
     let mut result = SnapshotResult {
-        tree_text: String::with_capacity(if text { 4096 } else { 0 }),
+        tree_text: String::with_capacity(4096),
         refs: Vec::new(),
         frame_errors: Vec::new(),
     };
     let mut ref_counter = 0;
     let top = frame_tree(page.session(), None).await?;
-    walk_frame(&top, None, include_all, text, &mut ref_counter, &mut result);
+    walk_frame(&top, None, include_all, &mut ref_counter, &mut result);
     let frames = match page.frame_sessions().await {
         Ok(frames) => frames,
         Err(error) => {
@@ -330,14 +318,11 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
         };
         match tree {
             Ok(tree) if !tree.nodes.is_empty() => {
-                if text {
-                    let _ = writeln!(result.tree_text, "frame \"{}\"", reference.url);
-                }
+                let _ = writeln!(result.tree_text, "frame \"{}\"", reference.url);
                 walk_frame(
                     &tree,
                     Some(&reference),
                     include_all,
-                    text,
                     &mut ref_counter,
                     &mut result,
                 );
@@ -348,7 +333,7 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
                 .push(format!("Frame {} unreadable: {error}", reference.url)),
         }
     }
-    if text && result.tree_text.is_empty() {
+    if result.tree_text.is_empty() {
         result.tree_text = "No accessibility tree available.".into();
     }
     Ok(result)
@@ -368,7 +353,6 @@ fn walk_frame(
     tree: &AXTreeResult,
     frame: Option<&FrameRef>,
     include_all: bool,
-    text: bool,
     ref_counter: &mut usize,
     result: &mut SnapshotResult,
 ) {
@@ -378,7 +362,6 @@ fn walk_frame(
         children_of,
         frame,
         include_all,
-        text,
         ref_counter: *ref_counter,
         refs: Vec::new(),
         output: String::new(),
