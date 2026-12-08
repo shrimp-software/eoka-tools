@@ -29,7 +29,8 @@ the selected tab. HTML pages do not count as successful file downloads. Defaults
 background transfer. `--expect-bytes` checks an independently known size.
 
 The output's parent must exist. Relative CLI paths resolve against the caller's
-working directory; SDK/MCP/Tack inputs require absolute filenames. A private
+working directory; SDK/MCP/Tack inputs require absolute filenames, and the MCP server accepts only
+files under its allowed folders (`EOKA_MCP_FILE_ROOTS`, default `~/Downloads/eoka`). A private
 staging directory is created beside the destination. Completion checks the actual
 regular file and byte counts, syncs it, then publishes through an atomic hard link
 that cannot replace an existing file. Filesystems must support hard links.

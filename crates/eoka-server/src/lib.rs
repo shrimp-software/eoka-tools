@@ -10,6 +10,7 @@ pub mod dispatch;
 pub mod downloads;
 pub mod engine;
 pub mod features;
+pub mod file_policy;
 mod file_publication;
 mod methods;
 pub mod observe;

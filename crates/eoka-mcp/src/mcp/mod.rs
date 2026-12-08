@@ -94,6 +94,14 @@ impl EokaServer {
             Err(error) => return Ok(reply::unparsed(error)),
         };
         eoka_server::url_policy::ensure_args_allowed(&arguments).map_err(invalid)?;
+        if let Err(error) =
+            eoka_server::file_policy::ensure_request_allowed(operation.cmd, &arguments)
+        {
+            return Ok(reply::tool_error(
+                serde_json::to_string(&eoka_protocol::Response::err_detail(error.detail()))
+                    .unwrap_or(error.message),
+            ));
+        }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
         }
@@ -240,6 +248,13 @@ impl ServerHandler for EokaServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool = request.name.to_string();
+        if !self.listing.shows(&tool) {
+            return Ok(reply::tool_error(format!(
+                "{tool} is not enabled on this server. The person running it can add it to {}.",
+                eoka_protocol::env::MCP_TOOLS
+            ))
+            .into());
+        }
         if routes::route(&tool).is_some_and(|route| route.operation.lock_free) {
             let context = ToolCallContext::new(self, request, context);
             return self.tool_router.call(context).await;
@@ -301,7 +316,7 @@ impl ServerHandler for EokaServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("eoka-tools", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
+            .with_instructions([
                 "Browser automation in real Chrome.\n\n\
                  LOOP: navigate, then agent_observe to list controls with refs, then act with agent_step or click/fill/select/type_key.\n\
                  TARGETS: a ref from agent_observe, or a locator string: text:Submit, label:Email, placeholder:Email, role:button:Save, css:form button, id:btn. A bare action target is matched as text; targets inside expect need a prefix.\n\
@@ -309,9 +324,53 @@ impl ServerHandler for EokaServer {
                  RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
                  REPLAY: script_save turns the steps that succeeded into a script; script_run replays it with new params.\n\
-                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools."
-            )
+                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools.\n\
+                 FILES: ",
+                &files_note(),
+            ]
+            .concat())
     }
+}
+
+fn file_roots() -> Option<Vec<std::path::PathBuf>> {
+    match std::env::var_os(eoka_protocol::env::MCP_FILE_ROOTS) {
+        Some(value) if value == "*" => None,
+        Some(value) if !value.is_empty() => Some(std::env::split_paths(&value).collect()),
+        _ => Some(vec![default_file_root()]),
+    }
+}
+
+fn default_file_root() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map_or_else(
+            || std::env::temp_dir().join("eoka-mcp-files"),
+            |home| {
+                std::path::PathBuf::from(home)
+                    .join("Downloads")
+                    .join("eoka")
+            },
+        )
+}
+
+fn listed(roots: &[std::path::PathBuf]) -> String {
+    roots
+        .iter()
+        .map(|root| root.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn files_note() -> String {
+    eoka_server::file_policy::roots().map_or_else(
+        || "local file paths are not limited.".to_owned(),
+        |roots| {
+            format!(
+                "tools read and write local files (downloads, state, scripts, uploads) only under {}; use absolute paths there.",
+                listed(roots)
+            )
+        },
+    )
 }
 
 async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
@@ -366,6 +425,16 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
 #[expect(clippy::expect_used, reason = "signal handlers install on Unix")]
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
+
+    if let Some(roots) = file_roots() {
+        let roots = eoka_server::file_policy::confine(&roots).map_err(|error| {
+            anyhow::anyhow!(
+                "cannot prepare the folders in {}: {error}",
+                eoka_protocol::env::MCP_FILE_ROOTS
+            )
+        })?;
+        eprintln!("[eoka-mcp] local files limited to: {}", listed(roots));
+    }
 
     let server = EokaServer::new();
     let engine = Arc::clone(&server.engine);

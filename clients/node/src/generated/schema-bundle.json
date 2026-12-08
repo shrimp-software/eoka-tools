@@ -487,6 +487,12 @@
     },
     {
       "class": "Operation",
+      "code": "browser_lost",
+      "hint": "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
       "code": "no_active_tab",
       "hint": "Open a URL or switch to an existing tab before page commands.",
       "retryable": true
@@ -28245,6 +28251,7 @@
         "io",
         "patching",
         "no_browser_open",
+        "browser_lost",
         "no_active_tab",
         "session_unavailable",
         "invalid_input",

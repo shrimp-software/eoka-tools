@@ -4,9 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Only versions published at least a day ago.
+    # Only versions published at least a week ago: most hijacked releases
+    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
-      default-days: 1
+      default-days: 7
     commit-message:
       prefix: "deps"
     groups:
@@ -22,9 +23,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Only versions published at least a day ago.
+    # Only versions published at least a week ago: most hijacked releases
+    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
-      default-days: 1
+      default-days: 7
     commit-message:
       prefix: "ci"
     groups:
@@ -36,9 +38,10 @@ updates:
     directory: /clients/node
     schedule:
       interval: weekly
-    # Only versions published at least a day ago.
+    # Only versions published at least a week ago: most hijacked releases
+    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
-      default-days: 1
+      default-days: 7
     commit-message:
       prefix: "deps"
     groups:
@@ -57,9 +60,10 @@ updates:
     directory: /clients/go
     schedule:
       interval: weekly
-    # Only versions published at least a day ago.
+    # Only versions published at least a week ago: most hijacked releases
+    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
-      default-days: 1
+      default-days: 7
     commit-message:
       prefix: "deps"
     groups:
