@@ -26,7 +26,7 @@ var actionsRequiringExpectation = map[string]bool{
 type ActionOptions struct {
 	// Destination is where the expectation may be satisfied; empty means DestinationCurrent.
 	Destination Destination
-	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
+	// Timeout bounds the action; zero means 30s. A ctx that ends sooner shortens it.
 	Timeout time.Duration
 	// MissingTarget is how long a target that matches nothing may stay missing
 	// before the action fails; zero keeps the server default of 5s.
@@ -270,10 +270,10 @@ func newActionBudget(ctx context.Context, options *ActionOptions) actionBudget {
 	if bounded {
 		remaining := time.Until(deadline)
 		grace := min(serverGrace, remaining/2)
-		options.Timeout = max(time.Millisecond, remaining-grace)
-		if requested != 0 {
-			options.Timeout = min(requested, options.Timeout)
+		if requested == 0 {
+			requested = defaultActionTimeout
 		}
+		options.Timeout = min(requested, max(time.Millisecond, remaining-grace))
 		return actionBudget{ctx: ctx, cancel: func() {}, settle: grace / 2}
 	}
 	if requested == 0 {

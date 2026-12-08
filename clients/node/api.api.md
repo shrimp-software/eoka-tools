@@ -1123,6 +1123,7 @@ export class Page implements InvokeClient {
     clickText(text: string, options: TextClickOptions): Promise<Receipt>;
     close(options?: CallOptions): Promise<void>;
     content(options?: CallOptions): Promise<string>;
+    do(action: Action, options?: PerformOptions): Promise<Receipt>;
     doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt>;
     evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;

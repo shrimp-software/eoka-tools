@@ -218,7 +218,8 @@ type Action interface {
 	isAction()
 }
 
-// Navigate loads URL in the page, optionally with a referrer and extra request headers.
+// Navigate loads URL in the page, optionally with a referrer or with extra
+// request headers (not both: put the referrer in Headers as "Referer").
 type Navigate struct {
 	URL      string
 	Referrer string
@@ -419,7 +420,12 @@ func actionFields(action Action) map[string]any {
 }
 
 // MarshalJSON encodes the Navigate with its "kind" for the wire.
-func (a Navigate) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+func (a Navigate) MarshalJSON() ([]byte, error) {
+	if len(a.Headers) != 0 && a.Referrer != "" {
+		return nil, invalidArgument("Navigate takes Headers or Referrer, not both; put the referrer in Headers as \"Referer\"")
+	}
+	return json.Marshal(actionFields(a))
+}
 
 // MarshalJSON encodes the History with its "kind" for the wire.
 func (a History) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }

@@ -855,3 +855,14 @@ test('fetchBounded, restoreState, setViewport, clickShadow and evaluateRaw send 
   const bare = new Page({ invoke: async () => 'body' }, 'tab');
   await assert.rejects(bare.fetch('https://a.test/'), ProtocolError);
 });
+
+test('do runs any action verified and refuses null-safe options', async () => {
+  const calls = [];
+  const done = record({ state: 'finished', outcome: 'verified_complete', receipt: { action: 'navigate', outcome: 'verified_complete', dispatch: 'acknowledged', target_id: 'tab', already_satisfied: false, cleanup_pending: false, elapsed_ms: 1, started_at_ms: 1, finished_at_ms: 2, preparation_may_have_executed: true } });
+  const page = new Page({ invoke: async (method, params) => { calls.push({ method, params }); return done; } }, 'tab');
+  const receipt = await page.do({ kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' }, { operationId: id });
+  assert.equal(receipt.outcome, 'verified_complete');
+  assert.deepEqual(calls[0].params.action, { kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' });
+  await page.do({ kind: 'reload' }, null);
+  await assert.rejects(page.do({ kind: 'click', target: 'css:#a' }), error => error.code === 'expectation_required');
+});

@@ -293,7 +293,17 @@ export class Page implements InvokeClient {
     }
   }
 
+  /**
+   * Runs any action and resolves with its receipt once the outcome is verified,
+   * like the shorthand methods; `perform` is the unverified form. Click, type,
+   * press_key, submit and drag need `expect`.
+   */
+  do(action: Action, options: PerformOptions = {}): Promise<Receipt> {
+    return this.verified(action, options ?? {});
+  }
+
   private async verified(action: Action, options: PerformOptions = {}, extra: readonly string[] = []): Promise<Receipt> {
+    options ??= {};
     const id = options.operationId ?? randomUUID();
     if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id, extra);
     const budget = actionBudget(options);

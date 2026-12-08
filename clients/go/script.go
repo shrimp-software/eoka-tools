@@ -34,8 +34,7 @@ type ScriptSaveResult struct {
 
 // ScriptRunOptions supplies parameter values and a deadline to RunScript.
 type ScriptRunOptions struct {
-	Params  map[string]string
-	Timeout time.Duration
+	Params map[string]string
 }
 
 // ScriptStepSummary describes one script step, without its input values.
@@ -153,18 +152,12 @@ func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (Scrip
 	return result, err
 }
 
-// RunScript runs a YAML script on this page. A failed step returns *ScriptRunError
-// along with the partial result.
+// RunScript runs a YAML script on this page. The run ends just before the ctx
+// deadline, or after 5m when ctx has none. A failed step returns
+// *ScriptRunError along with the partial result.
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error) {
 	var result ScriptRunResult
-	timeout := options.Timeout
-	if timeout == 0 {
-		timeout = defaultScriptRunTimeout
-	}
-	if timeout < time.Millisecond {
-		return result, &Error{Class: ClassInvalidParams, Message: "the script run timeout must be at least 1ms"}
-	}
-	params := map[string]any{"yaml": yaml, "timeout_ms": timeout.Milliseconds()}
+	params := map[string]any{"yaml": yaml, "timeout_ms": serverWait(ctx, defaultScriptRunTimeout, maxOperationWait).Milliseconds()}
 	if len(options.Params) > 0 {
 		params["params"] = options.Params
 	}

@@ -109,7 +109,7 @@ await page.runScript(saved.yaml, { params: { email: "ada@example.com", password:
 
 ### Receipts and operations
 
-Every verified action resolves with a `Receipt`: `{ action, outcome, dispatch, verification?, effect?, alreadySatisfied, preparationMayHaveExecuted, cleanupPending, targetId, destinationTargetId?, downloadGuid?, startedAtMs, finishedAtMs, elapsedMs }`. `page.perform(action)` returns an `Operation` whose `record` (and the result of `get()`, `wait()` and `cancel()`) is an `OperationRecord`: `{ id, runtimeId, targetId, action, state, outcome, dispatchIntent, preparationIntent, receipt?, error?, errorCode?, startedAtMs, finishedAtMs? }`. Both are camelCase SDK types; the snake_case wire types stay in `@cbxss/eoka/protocol`.
+Every verified action resolves with a `Receipt`: `{ action, outcome, dispatch, verification?, effect?, alreadySatisfied, preparationMayHaveExecuted, cleanupPending, targetId, destinationTargetId?, downloadGuid?, startedAtMs, finishedAtMs, elapsedMs }`. `page.do(action, options)` runs any action, such as `{ kind: "navigate", url, referrer }`, and resolves with its verified `Receipt` like the shorthands; `page.perform(action)` returns an `Operation` whose `record` (and the result of `get()`, `wait()` and `cancel()`) is an `OperationRecord`: `{ id, runtimeId, targetId, action, state, outcome, dispatchIntent, preparationIntent, receipt?, error?, errorCode?, startedAtMs, finishedAtMs? }`. Both are camelCase SDK types; the snake_case wire types stay in `@cbxss/eoka/protocol`.
 
 ### Timeouts
 

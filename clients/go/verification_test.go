@@ -391,19 +391,23 @@ func TestCallsWithoutADeadlineUseTheDefault(t *testing.T) {
 
 func TestDefaultDeadlineCoversRequestedServerWaits(t *testing.T) {
 	cases := []struct {
+		method string
 		params any
 		want   time.Duration
 	}{
-		{map[string]any{"pageId": "P1"}, 0},
-		{map[string]any{"timeout": int64(200000)}, 200 * time.Second},
-		{map[string]any{"options": ActionOptions{Timeout: 300 * time.Second}}, 300 * time.Second},
-		{map[string]any{"action_timeout_ms": float64(1000), "timeout_ms": uint64(2000)}, 3 * time.Second},
-		{map[string]any{"autoSolveCloudflare": map[string]any{"timeoutMs": int64(5000)}}, 5 * time.Second},
-		{map[string]any{"timeout_ms": uint64(1 << 62)}, maxOperationWait},
+		{"text", map[string]any{"pageId": "P1"}, 0},
+		{"wait", map[string]any{"timeout": int64(200000)}, 200 * time.Second},
+		{"actions.perform", map[string]any{"options": ActionOptions{Timeout: 300 * time.Second}}, 300 * time.Second},
+		{"actions.perform", map[string]any{"options": ActionOptions{}}, 30 * time.Second},
+		{"agent.step", map[string]any{"action_timeout_ms": float64(1000), "timeout_ms": uint64(2000)}, 3 * time.Second},
+		{"browser.launch", map[string]any{"autoSolveCloudflare": map[string]any{"timeoutMs": int64(5000)}}, 5 * time.Second},
+		{"operations.wait", map[string]any{"timeout_ms": uint64(1 << 62)}, maxOperationWait},
+		{"script.run", map[string]any{"yaml": "x"}, 300 * time.Second},
+		{"agent.observe", map[string]any{}, 3 * time.Second},
 	}
 	for _, c := range cases {
-		if got := requestedServerWait(c.params); got != c.want {
-			t.Fatalf("requestedServerWait(%v) = %s, want %s", c.params, got, c.want)
+		if got := requestedServerWait(c.method, c.params); got != c.want {
+			t.Fatalf("requestedServerWait(%s, %v) = %s, want %s", c.method, c.params, got, c.want)
 		}
 	}
 }

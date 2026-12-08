@@ -124,6 +124,16 @@ const waitFields = (root, schema, path = []) => {
 const serverWaits = Object.fromEntries(Object.keys(bundle.methods).sort()
   .map(method => [method, Object.fromEntries(waitFields(bundle.methods[method].params, bundle.methods[method].params))])
   .filter(([, fields]) => Object.keys(fields).length > 0));
+const goWaitWidth = Math.max(...Object.keys(serverWaits).map(method => JSON.stringify(method).length)) + 2;
+const goWaitLines = Object.entries(serverWaits).map(([method, fields]) => `\t${`${JSON.stringify(method)}:`.padEnd(goWaitWidth)}{${Object.entries(fields).map(([path, fallback]) => `${JSON.stringify(path)}: ${fallback}`).join(", ")}},`);
+const goWaits = `${header.replace("operation catalog", "schema bundle")}
+
+package eoka
+
+var serverWaits = map[string]map[string]int64{
+${goWaitLines.join("\n")}
+}
+`;
 const nodeWaits = `${header.replace("operation catalog", "schema bundle")}
 import type { MethodName } from "./protocol.js";
 
@@ -149,6 +159,7 @@ const artifacts = [
   ["src/generated/codes.ts", nodeCodes],
   ["../go/catalog_generated.go", goCatalog],
   ["../go/codes_generated.go", goCodes],
+  ["../go/waits_generated.go", goWaits],
   ["../go/ops/ops_generated.go", goOperations],
 ];
 const docPath = resolve(repositoryRoot, "docs/protocol.md");

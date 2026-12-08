@@ -42,11 +42,13 @@ func TestRunScriptSendsParamsAndTheRunDeadline(t *testing.T) {
 		}
 		return map[string]any{"status": "verified_complete", "name": "Join", "total": 1, "completed": 1, "steps": []any{map[string]any{"index": 1, "action": "goto"}}, "remaining": []any{}}, nil
 	})
-	result, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Params: map[string]string{"email": "a@example.test"}, Timeout: time.Minute})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	result, err := page.RunScript(ctx, "name: Join\n", ScriptRunOptions{Params: map[string]string{"email": "a@example.test"}})
 	if err != nil || result.Completed != 1 {
 		t.Fatalf("%#v %v", result, err)
 	}
-	if sent["timeout_ms"] != float64(60000) || sent["yaml"] != "name: Join\n" || !reflect.DeepEqual(sent["params"], map[string]any{"email": "a@example.test"}) {
+	if ms, _ := sent["timeout_ms"].(float64); ms < 58000 || ms > 59000 || sent["yaml"] != "name: Join\n" || !reflect.DeepEqual(sent["params"], map[string]any{"email": "a@example.test"}) {
 		t.Fatalf("params %#v", sent)
 	}
 }
@@ -93,16 +95,6 @@ func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "step 2 (click) after 1 of 3 steps") || !strings.Contains(err.Error(), "agent.step") {
 		t.Fatalf("message %q", err.Error())
-	}
-}
-
-func TestRunScriptRefusesASubMillisecondDeadline(t *testing.T) {
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		t.Fatalf("unexpected call %s", method)
-		return nil, nil
-	})
-	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Timeout: time.Microsecond}); !errors.Is(err, ClassInvalidParams) {
-		t.Fatalf("got %v", err)
 	}
 }
 
