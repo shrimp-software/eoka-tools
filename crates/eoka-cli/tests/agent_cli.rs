@@ -185,3 +185,37 @@ fn headed_session_is_reused_and_failed_actions_are_not_successful() {
         .unwrap()
         .contains("exception-marker"));
 }
+
+#[test]
+#[ignore = "requires Chrome; CLI agent regression"]
+fn agent_view_and_step_print_compact_text_unless_json_is_asked() {
+    let session = Session::new("compact").env(eoka_protocol::env::IDLE_TIMEOUT, 60000);
+    session.run_text(&["--headless", "open", "about:blank"]);
+    session.run_text(&[
+        "exec",
+        r#"()=>{document.body.innerHTML='<label>Gift<input type=checkbox></label><p id=out></p><button onclick="out.textContent=`Saved`">Save</button>'}"#,
+    ]);
+    let view = session.run_text(&["--agent", "view"]);
+    assert!(
+        view.contains("@e1 checkbox \"Gift\"\n@e2 button \"Save\"\n"),
+        "{view}"
+    );
+    let request = json!({"action":{"kind":"click","target":"@e2"},"mode":"explore"}).to_string();
+    let output = session
+        .command(&["--agent", "step", &request])
+        .output()
+        .unwrap();
+    let step = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(4), "{step}");
+    assert!(step.starts_with("click: outcome_unknown"), "{step}");
+    assert!(step.contains("\ntext: Saved\n"), "{step}");
+    assert!(!step.contains("@e1"), "{step}");
+    let tree = session.run_text(&["--agent", "snapshot"]);
+    assert!(tree.contains("@e2 button \"Save\""), "{tree}");
+    let json: serde_json::Value =
+        serde_json::from_str(&session.run_text(&["--agent", "--json", "view"])).unwrap();
+    assert_eq!(
+        json["data"]["controls"][0],
+        json!({"target":"@e1","role":"checkbox","name":"Gift","checked":false})
+    );
+}

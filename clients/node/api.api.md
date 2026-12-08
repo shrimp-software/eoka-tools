@@ -22,6 +22,20 @@ export type AgentAction = MethodParams['agent.step']['action'] extends infer A ?
 } : never : never;
 
 // @public
+export interface AgentChanges {
+    readonly added: readonly AgentControl[];
+    readonly changed: readonly AgentControl[];
+    readonly headings: readonly string[];
+    readonly messages: readonly string[];
+    readonly removed: readonly string[];
+    readonly tabs?: readonly AgentTab[];
+    readonly text?: string;
+    readonly title?: string;
+    readonly totalControls?: number;
+    readonly url?: string;
+}
+
+// @public
 export interface AgentControl {
     readonly checked?: boolean;
     readonly disabled: boolean;
@@ -90,6 +104,7 @@ export interface AgentStepOptions extends CallOptions {
 
 // @public
 export interface AgentStepResult {
+    readonly changes?: AgentChanges;
     readonly observation?: AgentObservation;
     readonly observationError?: string;
     readonly operation?: OperationRecord;
@@ -1137,12 +1152,12 @@ export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //
-// dist/generated/protocol.d.ts:418:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:869:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:872:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:884:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:886:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:891:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:431:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:882:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:885:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:897:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:899:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:904:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

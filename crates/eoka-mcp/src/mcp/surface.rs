@@ -306,8 +306,26 @@ fn stable(reply: &str, origin: &str, scratch: &str) -> Value {
             }
             parsed
         }
-        _ => Value::String(reply),
+        _ => Value::String(without_elapsed(&reply)),
     }
+}
+
+fn without_elapsed(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(" (") {
+        let (head, tail) = rest.split_at(start + 2);
+        out.push_str(head);
+        let after = tail.trim_start_matches(|character: char| character.is_ascii_digit());
+        if after.len() < tail.len() && after.starts_with(" ms)") {
+            out.push('0');
+            rest = after;
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[expect(clippy::string_slice, reason = "indices come from find")]

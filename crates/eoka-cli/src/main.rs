@@ -244,13 +244,23 @@ async fn main() {
         .unwrap_or_else(|error| Response::err(error.to_string()))
         .with_meta(meta(request_cmd));
 
-    output::print_response(&response, json_mode);
+    match agent_text(request_cmd, &response).filter(|_| !cli.json) {
+        Some(text) => print!("{text}"),
+        None => output::print_response(&response, json_mode),
+    }
 
     if response.exit_code() != 0 {
         std::process::exit(response.exit_code());
     }
     if matches!(command, Command::Close) {
         let _ = eoka_sdk::kill_daemon(session);
+    }
+}
+
+fn agent_text(cmd: &str, response: &Response) -> Option<String> {
+    match (cmd, &response.data) {
+        ("snapshot", Some(Value::String(tree))) if response.ok => Some(format!("{tree}\n")),
+        _ => eoka_protocol::agent_text(cmd, response),
     }
 }
 

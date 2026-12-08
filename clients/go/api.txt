@@ -161,6 +161,31 @@ type AgentAction interface {
     plus Click, Type, PressKey, Submit and Drag, which agent.step verifies by
     observing.
 
+type AgentChanges struct {
+	// URL is the new address, when it changed.
+	URL *string `json:"url,omitempty"`
+	// Title is the new document title, when it changed.
+	Title *string `json:"title,omitempty"`
+	// Headings are headings that appeared.
+	Headings []string `json:"headings,omitempty"`
+	// Messages are alerts and status messages that appeared.
+	Messages []string `json:"messages,omitempty"`
+	// Text is page text that appeared or changed, without the unchanged text around it.
+	Text *string `json:"text,omitempty"`
+	// Added are controls that appeared.
+	Added []AgentControl `json:"added,omitempty"`
+	// Changed are controls whose state or name changed, as they are now.
+	Changed []AgentControl `json:"changed,omitempty"`
+	// Removed are the targets of controls that are gone.
+	Removed []string `json:"removed,omitempty"`
+	// TotalControls is the new control count, when it changed.
+	TotalControls *int `json:"total_controls,omitempty"`
+	// Tabs lists the open tabs, when they changed.
+	Tabs []AgentTab `json:"tabs,omitempty"`
+}
+    AgentChanges is what a step changed on the same document, compared with the
+    tab's previous observation.
+
 type AgentControl struct {
 	// Focused reports whether the control has focus.
 	Focused bool `json:"focused"`
@@ -302,6 +327,9 @@ type AgentStepResult struct {
 	OperationError *ErrorDetail `json:"operation_error"`
 	// Observation is the page after the action.
 	Observation *AgentObservation `json:"observation"`
+	// Changes is what the step changed on the same document since the tab's
+	// previous observation; nil after a navigation, so read Observation.
+	Changes *AgentChanges `json:"changes,omitempty"`
 	// ObservationError explains why the page could not be observed.
 	ObservationError *string `json:"observation_error"`
 }

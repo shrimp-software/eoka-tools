@@ -2538,13 +2538,7 @@
             "required": [
               "target",
               "role",
-              "name",
-              "disabled",
-              "focused",
-              "editable",
-              "readonly",
-              "required",
-              "invalid"
+              "name"
             ],
             "type": "object"
           },
@@ -2717,9 +2711,7 @@
           "tab_id",
           "tabs",
           "controls",
-          "truncated",
-          "total_controls",
-          "warnings"
+          "total_controls"
         ],
         "title": "AgentObservation",
         "type": "object"
@@ -3630,6 +3622,79 @@
             ],
             "type": "string"
           },
+          "AgentChanges": {
+            "description": "What changed on the same document since the previous full observation of this tab. Absent when the document changed or no comparable observation exists; then read observation.",
+            "properties": {
+              "added": {
+                "items": {
+                  "$ref": "#/$defs/AgentControl"
+                },
+                "type": "array"
+              },
+              "changed": {
+                "items": {
+                  "$ref": "#/$defs/AgentControl"
+                },
+                "type": "array"
+              },
+              "headings": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "removed": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tabs": {
+                "items": {
+                  "$ref": "#/$defs/AgentTab"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "text": {
+                "description": "Page text that appeared or changed, without the unchanged text around it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total_controls": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "AgentControl": {
             "properties": {
               "checked": {
@@ -3687,13 +3752,7 @@
             "required": [
               "target",
               "role",
-              "name",
-              "disabled",
-              "focused",
-              "editable",
-              "readonly",
-              "required",
-              "invalid"
+              "name"
             ],
             "type": "object"
           },
@@ -3754,9 +3813,7 @@
               "tab_id",
               "tabs",
               "controls",
-              "truncated",
-              "total_controls",
-              "warnings"
+              "total_controls"
             ],
             "type": "object"
           },
@@ -4074,6 +4131,16 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AgentChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "observation": {
             "anyOf": [
               {
@@ -22246,13 +22313,7 @@
             "required": [
               "target",
               "role",
-              "name",
-              "disabled",
-              "focused",
-              "editable",
-              "readonly",
-              "required",
-              "invalid"
+              "name"
             ],
             "type": "object"
           },
@@ -22313,9 +22374,7 @@
               "tab_id",
               "tabs",
               "controls",
-              "truncated",
-              "total_controls",
-              "warnings"
+              "total_controls"
             ],
             "type": "object"
           },
@@ -27593,13 +27652,7 @@
           "required": [
             "target",
             "role",
-            "name",
-            "disabled",
-            "focused",
-            "editable",
-            "readonly",
-            "required",
-            "invalid"
+            "name"
           ],
           "type": "object"
         },
@@ -27772,9 +27825,7 @@
         "tab_id",
         "tabs",
         "controls",
-        "truncated",
-        "total_controls",
-        "warnings"
+        "total_controls"
       ],
       "title": "AgentObservation",
       "type": "object"
@@ -27905,6 +27956,79 @@
           ],
           "type": "string"
         },
+        "AgentChanges": {
+          "description": "What changed on the same document since the previous full observation of this tab. Absent when the document changed or no comparable observation exists; then read observation.",
+          "properties": {
+            "added": {
+              "items": {
+                "$ref": "#/$defs/AgentControl"
+              },
+              "type": "array"
+            },
+            "changed": {
+              "items": {
+                "$ref": "#/$defs/AgentControl"
+              },
+              "type": "array"
+            },
+            "headings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "messages": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "removed": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "tabs": {
+              "items": {
+                "$ref": "#/$defs/AgentTab"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "text": {
+              "description": "Page text that appeared or changed, without the unchanged text around it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "total_controls": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
         "AgentControl": {
           "properties": {
             "checked": {
@@ -27962,13 +28086,7 @@
           "required": [
             "target",
             "role",
-            "name",
-            "disabled",
-            "focused",
-            "editable",
-            "readonly",
-            "required",
-            "invalid"
+            "name"
           ],
           "type": "object"
         },
@@ -28029,9 +28147,7 @@
             "tab_id",
             "tabs",
             "controls",
-            "truncated",
-            "total_controls",
-            "warnings"
+            "total_controls"
           ],
           "type": "object"
         },
@@ -28349,6 +28465,16 @@
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "changes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentChanges"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "observation": {
           "anyOf": [
             {

@@ -25,6 +25,15 @@ pub(super) fn envelope(answer: Answer) -> Result<CallToolResult, ErrorData> {
     sent(Response::answered(answer))
 }
 
+pub(super) fn agent(cmd: &str, answer: Answer) -> Result<CallToolResult, ErrorData> {
+    let response = Response::answered(answer);
+    match eoka_protocol::agent_text(cmd, &response) {
+        Some(text) if response.ok => text_ok(text),
+        Some(text) => Ok(tool_error(text)),
+        None => sent(response),
+    }
+}
+
 fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
     let text = serde_json::to_string(&response).map_err(internal)?;

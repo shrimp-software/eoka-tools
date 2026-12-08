@@ -76,7 +76,10 @@ pub struct OpenArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct SnapshotArgs {
-    #[cfg_attr(feature = "clap", arg(short, long, help = "Only interactive nodes"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(short, long, help = "Only controls, as view prints them")
+    )]
     #[serde(default)]
     pub interactive: bool,
     #[cfg_attr(
