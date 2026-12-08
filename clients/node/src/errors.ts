@@ -1,7 +1,7 @@
-import type { DetailCode, ErrorCode, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
+import type { DetailCode, ErrorCode, PageBlocker, ServerError } from './generated/protocol.js';
 import { detailCodes } from './generated/codes.js';
 import { pageBlocker, withNodeNextStep } from './page-blockers.js';
-import { toReceipt, type Receipt } from './records.js';
+import { toReceipt, type Receipt, type ScriptRunResult } from './records.js';
 
 /** Whether a request may have reached the server: `not_sent`, `may_have_been_sent` or `acknowledged`. */
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
@@ -164,16 +164,16 @@ export class ServerOperationError extends EokaError {
 /** A script run that stopped early. `result` names the failed step, the steps left and a fresh observation. */
 export class ScriptRunError extends EokaError {
   /** The run's result. */
-  readonly result: MethodScriptRunResult;
+  readonly result: ScriptRunResult;
 
-  constructor(result: MethodScriptRunResult) {
-    const failed = result.failed_step;
+  constructor(result: ScriptRunResult) {
+    const failed = result.failedStep;
     const reason = failed?.error?.message ?? `the run ended ${result.status}`;
     const step = failed == null ? '' : ` at step ${failed.index} (${failed.action})`;
     const next = result.next == null ? '' : ` ${result.next}`;
     super('ScriptStepFailed', `Script ${JSON.stringify(result.name)} stopped${step} after ${result.completed} of ${result.total} steps: ${reason}.${next}`, {
       requestState: 'acknowledged',
-      operationId: failed?.operation_id ?? undefined,
+      operationId: failed?.operationId,
       detailCode: failed?.error?.code as DetailCode | undefined,
       data: result,
     });

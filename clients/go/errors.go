@@ -2,7 +2,9 @@ package eoka
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrorClass is the protocol's coarse error class, such as ClassDialogOpen or
@@ -93,6 +95,51 @@ func (e *Error) Is(target error) bool {
 		return e.Detail != nil && e.Detail.Code == target
 	}
 	return false
+}
+
+// PageBlocker says what kept a page from answering: an open JavaScript dialog
+// (Kind "dialog") or a navigation that has not committed (Kind "navigation").
+type PageBlocker struct {
+	Kind       string
+	DialogType string
+	Message    string
+	URL        string
+	Elapsed    time.Duration
+}
+
+// Blocker returns the dialog or navigation that blocked the page, for errors
+// with class DialogOpen or NavigationPending, or nil.
+func (e *Error) Blocker() *PageBlocker {
+	var fields struct {
+		Blocker *struct {
+			Kind       string  `json:"kind"`
+			DialogType string  `json:"dialogType"`
+			Message    string  `json:"message"`
+			URL        *string `json:"url"`
+			ElapsedMs  int64   `json:"elapsedMs"`
+		} `json:"blocker"`
+	}
+	if len(e.Data) == 0 || json.Unmarshal(e.Data, &fields) != nil || fields.Blocker == nil || fields.Blocker.Kind == "" {
+		return nil
+	}
+	blocker := fields.Blocker
+	result := &PageBlocker{Kind: blocker.Kind, DialogType: blocker.DialogType, Message: blocker.Message, Elapsed: time.Duration(blocker.ElapsedMs) * time.Millisecond}
+	if blocker.URL != nil {
+		result.URL = *blocker.URL
+	}
+	return result
+}
+
+// NotSent reports whether err proves the request never left the SDK, so the
+// server did nothing and the call is safe to repeat. False means it may have
+// been sent; for actions, OperationError.Uncertain says more.
+func NotSent(err error) bool {
+	var unsent *notSent
+	if errors.As(err, &unsent) {
+		return true
+	}
+	var config *Error
+	return errors.As(err, &config) && config.Code() == CodeInvalidParams && len(config.Data) == 0
 }
 
 func serverError(class ErrorClass, message string, data json.RawMessage) *Error {

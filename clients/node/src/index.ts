@@ -12,7 +12,7 @@ export {
   expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
 } from "./expectations.js";
 export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions } from "./locators.js";
-export type { CatalogOperations, CatalogMethod, CatalogInput } from "./generated/catalog.js";
+export type { CatalogOperations, CatalogMethod, CatalogInput, Declared } from "./generated/catalog.js";
 export type {
   PageFunction,
   JsonValue,
@@ -43,12 +43,11 @@ export type {
   ScriptSaveOptions,
   ScriptRunOptions,
   ScriptSaveResult,
-  ScriptRunResult,
-  ScriptTrace,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
 export type {
   Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
+  ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
 } from "./records.js";
 export type { WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";

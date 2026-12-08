@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { InstallationError } from './install-errors.js';
 
-export const platformIds = ['linux-x64-gnu', 'linux-arm64-gnu', 'darwin-x64', 'darwin-arm64', 'win32-x64'] as const;
+export const platformIds: readonly PlatformId[] = ['linux-x64-gnu', 'linux-arm64-gnu', 'darwin-x64', 'darwin-arm64', 'win32-x64'];
 /** A platform the SDK ships Chrome and eoka-server for, such as `linux-x64-gnu`. */
-export type PlatformId = typeof platformIds[number];
+/** A platform with a prebuilt eoka-server package. */
+export type PlatformId = 'linux-x64-gnu' | 'linux-arm64-gnu' | 'darwin-x64' | 'darwin-arm64' | 'win32-x64';
 
 /** The platform for an OS, architecture and glibc version. */
 export function selectPlatform(os: string, arch: string, glibcRuntimeVersion?: string): PlatformId {

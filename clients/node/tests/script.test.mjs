@@ -53,8 +53,10 @@ test('runScript throws ScriptRunError carrying the failed step and the way on', 
     assert.ok(isEokaError(error, 'expectation_failed'));
     assert.equal(error.operationId, 'op-2');
     assert.equal(error.requestState, 'acknowledged');
-    assert.equal(error.result, failed);
-    assert.equal(error.data, failed);
+    assert.equal(error.result.failedStep.operationId, 'op-2');
+    assert.equal(error.result.failedStep.error.code, 'expectation_failed');
+    assert.deepEqual(error.result.remaining, [{ index: 3, action: 'fill', locator: 'role:textbox "Email"' }]);
+    assert.equal(error.data, error.result);
     assert.match(error.message, /step 2 \(click\) after 1 of 3 steps/);
     assert.match(error.message, /agent\.step/);
     return true;

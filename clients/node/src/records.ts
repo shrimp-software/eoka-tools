@@ -1,4 +1,6 @@
 import type {
+  MethodScriptRunResult as WireRunResult,
+  MethodScriptShowResult as WireTrace,
   AgentObservation as WireObservation,
   AgentStepResult as WireStepResult,
   ActionOutcome,
@@ -158,6 +160,9 @@ export function toOperationRecord(wire: WireRecord): OperationRecord {
   return record;
 }
 
+/** Where an agent step or script run ended. */
+export type StepStatus = 'running' | 'verified_complete' | 'not_dispatched' | 'outcome_unknown';
+
 /** One interactive control in an observation. `target` is a one-line locator for `step`. */
 export interface AgentControl {
   /** The one-line locator that targets this control. */
@@ -253,7 +258,7 @@ export interface AgentStepResult {
   /** The operation ID. */
   readonly operationId: string;
   /** The operation's state. */
-  readonly status: WireStepResult['status'];
+  readonly status: StepStatus;
   /** The operation's record. */
   readonly operation?: OperationRecord;
   /** Why the action failed. */
@@ -326,4 +331,142 @@ export function toStepResult(wire: WireStepResult): AgentStepResult {
   if (wire.observation != null) set(result, 'observation', toObservation(wire.observation as WireObservation));
   set(result, 'observationError', wire.observation_error);
   return result;
+}
+
+/** One step of a saved script, as a run reports it. */
+export interface ScriptStepSummary {
+  /** Its position, from 0. */
+  readonly index: number;
+  /** The action kind. */
+  readonly action: string;
+  /** The one-line locator it targets. */
+  readonly locator?: string;
+  /** The frame it runs in. */
+  readonly frame?: string;
+  /** The URL it navigates to. */
+  readonly url?: string;
+  /** A short description. */
+  readonly detail?: string;
+}
+
+/** The step a script run stopped at. */
+export interface ScriptFailedStep extends ScriptStepSummary {
+  /** Its operation's state. */
+  readonly status: StepStatus;
+  /** Its operation ID. */
+  readonly operationId?: string;
+  /** Why it failed. */
+  readonly error?: ErrorDetail;
+  /** What the step returned, when anything. */
+  readonly result?: unknown;
+}
+
+/** How a script run ended: steps completed, the failed step if any, and the way on. */
+export interface ScriptRunResult {
+  /** The script name. */
+  readonly name: string;
+  /** `verified_complete` when every step verified. */
+  readonly status: StepStatus;
+  /** Steps that verified. */
+  readonly completed: number;
+  /** Steps in the script. */
+  readonly total: number;
+  /** Every step. */
+  readonly steps: readonly ScriptStepSummary[];
+  /** Steps not run. */
+  readonly remaining: readonly ScriptStepSummary[];
+  /** The step it stopped at. */
+  readonly failedStep?: ScriptFailedStep;
+  /** Advice on how to continue. */
+  readonly next?: string;
+  /** The page after the run. */
+  readonly observation?: AgentObservation;
+  /** Why the observation failed. */
+  readonly observationError?: string;
+}
+
+/** One verified step recorded in this browser session. */
+export interface ScriptTraceStep {
+  /** Its position, from 0. */
+  readonly index: number;
+  /** `goto` or `perform`. */
+  readonly step: 'goto' | 'perform';
+  /** The CLI command it came from. */
+  readonly command: string;
+  /** The URL a `goto` loads. */
+  readonly url?: string;
+  /** The action a `perform` ran, in wire form. */
+  readonly action?: unknown;
+  /** Its action options, in wire form. */
+  readonly options?: unknown;
+  /** The iframe it acted in. */
+  readonly frame?: { readonly url?: string; readonly name?: string; readonly index?: number };
+  /** The page URL when it ran. */
+  readonly pageUrl?: string;
+  /** Why replay may not be stable. */
+  readonly unstable?: string;
+  /** Whether it ran without an expectation. */
+  readonly unverified?: boolean;
+}
+
+/** The verified steps recorded in this browser session. */
+export interface ScriptTrace {
+  /** The steps, oldest first. */
+  readonly steps: readonly ScriptTraceStep[];
+  /** Steps dropped because the trace was full. */
+  readonly dropped: number;
+}
+
+type WireStep = WireRunResult['steps'][number];
+
+function toStepSummary(wire: WireStep): ScriptStepSummary {
+  const step = { index: wire.index, action: wire.action };
+  set(step, 'locator', wire.locator);
+  set(step, 'frame', wire.frame);
+  set(step, 'url', wire.url);
+  set(step, 'detail', wire.detail);
+  return step;
+}
+
+export function toRunResult(wire: WireRunResult): ScriptRunResult {
+  const result = {
+    name: wire.name, status: wire.status, completed: wire.completed, total: wire.total,
+    steps: wire.steps.map(toStepSummary), remaining: wire.remaining.map(toStepSummary),
+  };
+  if (wire.failed_step != null) {
+    const failed = { ...toStepSummary(wire.failed_step), status: wire.failed_step.status };
+    set(failed, 'operationId', wire.failed_step.operation_id);
+    if (wire.failed_step.error != null) set(failed, 'error', toErrorDetail(wire.failed_step.error));
+    set(failed, 'result', wire.failed_step.result);
+    set(result, 'failedStep', failed);
+  }
+  set(result, 'next', wire.next);
+  if (wire.observation != null) set(result, 'observation', toObservation(wire.observation as WireObservation));
+  set(result, 'observationError', wire.observation_error);
+  return result;
+}
+
+export function toTrace(wire: WireTrace): ScriptTrace {
+  return {
+    dropped: wire.dropped,
+    steps: wire.steps.map((raw) => {
+      const step = { index: raw.index, step: raw.step, command: raw.command };
+      if (raw.step === 'goto') set(step, 'url', raw.url);
+      else {
+        set(step, 'action', raw.action);
+        set(step, 'options', raw.options);
+        if (raw.frame != null) {
+          const frame = {};
+          set(frame, 'url', raw.frame.url);
+          set(frame, 'name', raw.frame.name);
+          set(frame, 'index', raw.frame.index);
+          set(step, 'frame', frame);
+        }
+      }
+      set(step, 'pageUrl', raw.page_url);
+      set(step, 'unstable', raw.unstable);
+      set(step, 'unverified', raw.unverified);
+      return step;
+    }),
+  };
 }

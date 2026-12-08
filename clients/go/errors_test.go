@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestCodesMatchWithErrorsIs(t *testing.T) {
@@ -111,5 +112,31 @@ func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
 		if err != nil || string(got) != string(want) {
 			t.Errorf("ParseLocator(%q) = %s (%v), want %s", locator.String(), got, err, want)
 		}
+	}
+}
+
+func TestErrorBlockerDecodesTheDialog(t *testing.T) {
+	blocked := serverError(ClassDialogOpen, "open", json.RawMessage(`{"detail":{"code":"dialog_open","message":"open"},"blocker":{"kind":"dialog","dialogType":"prompt","message":"name?","url":"https://a.test/","elapsedMs":1500}}`))
+	got := blocked.Blocker()
+	if got == nil || *got != (PageBlocker{Kind: "dialog", DialogType: "prompt", Message: "name?", URL: "https://a.test/", Elapsed: 1500 * time.Millisecond}) {
+		t.Fatalf("Blocker() = %+v", got)
+	}
+	if serverError(ClassInternal, "x", nil).Blocker() != nil {
+		t.Fatal("an error without a blocker must return nil")
+	}
+}
+
+func TestNotSentSeparatesUnsentFromMaybeSent(t *testing.T) {
+	if !NotSent(fmt.Errorf("call: %w", &notSent{err: errors.New("closed")})) {
+		t.Fatal("a notSent error must report NotSent")
+	}
+	if !NotSent(invalidArgument("bad")) {
+		t.Fatal("a local argument error must report NotSent")
+	}
+	if NotSent(serverError(ClassInvalidParams, "bad", json.RawMessage(`{"detail":{"code":"invalid_params","message":"bad"}}`))) {
+		t.Fatal("a server rejection must not report NotSent")
+	}
+	if NotSent(context.DeadlineExceeded) {
+		t.Fatal("a deadline must not report NotSent")
 	}
 }
