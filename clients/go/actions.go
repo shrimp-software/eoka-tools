@@ -241,6 +241,7 @@ type Action interface {
 // AgentAction is an action AgentStepRequest can carry: every Action, plus
 // Click, Type, PressKey, Submit and Drag, which agent.step verifies by observing.
 type AgentAction interface {
+	// Kind returns the wire action kind, such as "click" or "navigate".
 	Kind() string
 	isAgentAction()
 }
@@ -537,6 +538,9 @@ func actionFields(action AgentAction) map[string]any {
 
 // MarshalJSON encodes the Navigate with its "kind" for the wire.
 func (a Navigate) MarshalJSON() ([]byte, error) {
+	if a.URL == "" {
+		return nil, invalidArgument("Navigate needs a URL")
+	}
 	if len(a.Headers) != 0 && a.Referrer != "" {
 		return nil, invalidArgument("Navigate takes Headers or Referrer, not both; put the referrer in Headers as \"Referer\"")
 	}
@@ -559,7 +563,12 @@ func (a Fill) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a
 func (a Type) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
 
 // MarshalJSON encodes the Select with its "kind" for the wire.
-func (a Select) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+func (a Select) MarshalJSON() ([]byte, error) {
+	if len(a.Values) == 0 {
+		return nil, invalidArgument("Select needs at least one value")
+	}
+	return json.Marshal(actionFields(a))
+}
 
 // MarshalJSON encodes the SelectOption with its "kind" for the wire.
 func (a SelectOption) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }

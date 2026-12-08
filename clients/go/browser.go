@@ -638,7 +638,8 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 // Close ends the session and stops eoka-server, and Chrome too when eoka
 // launched it. Shutdown runs in the background with its own 45s grace period,
 // after which the process is stopped; ctx only bounds how long Close waits for
-// it. If ctx ends first, Close returns ctx.Err() while shutdown continues, and a
+// it. If ctx ends first, Close returns a CodeCancelled or CodeDeadlineExceeded
+// *Error that matches ctx.Err() with errors.Is while shutdown continues, and a
 // later Close (for example with context.Background()) waits for it to finish
 // and returns its result. It is safe to call more than once.
 func (b *Browser) Close(ctx context.Context) error {

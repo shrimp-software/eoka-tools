@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import {
   Browser, Page, installBrowser, css, text, label, placeholder, role, nth, inFrame, parseLocator, formatLocator,
   expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
@@ -122,6 +122,7 @@ test('every method with options refuses unknown keys before sending', async () =
     installBrowser: () => installBrowser({ cacheDir: '/tmp/x' }),
     launchViewport: () => Browser.launch({ viewport: { width: 1, height: 1, dpr: 2 } }),
     launchProxy: () => Browser.launch({ proxy: { server: 'http://127.0.0.1:1', user: 'x' } }),
+    launchCloudflare: () => Browser.launch({ serverPath: '/nonexistent/eoka-server', autoSolveCloudflare: { interval: 500 } }),
   };
   for (const [name, call] of Object.entries(calls)) {
     await assert.rejects(call(), (error) => error.requestState === 'not_sent' && /Unknown .*option ".*"\. Valid options: |did you mean/.test(error.message), name);
@@ -136,8 +137,8 @@ test('every method with options refuses unknown keys before sending', async () =
 test('timeoutMs 0 is refused before sending on every call, not reported as an expired deadline', async () => {
   let sent = 0;
   const page = new Page({ supports: () => true, hasCapability: () => true, invoke: async () => { sent++; return {}; } }, 'P1');
-  for (const call of [() => page.title({ timeoutMs: 0 }), () => page.mouseMove(1, 1, { timeoutMs: 0 }), () => page.invoke('info', { pageId: 'P1' }, { timeoutMs: -1 })]) {
-    await assert.rejects(call(), (error) => error.name === 'ConfigurationError' && error.requestState === 'not_sent' && /timeoutMs must/.test(error.message));
+  for (const call of [() => page.title({ timeoutMs: 0 }), () => page.mouseMove(1, 1, { timeoutMs: 0 }), () => page.invoke('info', { pageId: 'P1' }, { timeoutMs: -1 }), () => page.perform({ kind: 'navigate', url: 'https://a.test/' }, { timeoutMs: 0 }), () => page.perform({ kind: 'navigate', url: 'https://a.test/' }, { timeoutMs: -1 }), () => page.do({ kind: 'navigate', url: 'https://a.test/' }, { timeoutMs: 0 })]) {
+    await assert.rejects(call(), (error) => error.class === 'Configuration' && error.requestState === 'not_sent' && /timeoutMs must/.test(error.message));
   }
   assert.equal(sent, 0);
 });
@@ -153,6 +154,33 @@ test('every hand-written export in the API report is documented', async () => {
     const name = /^(?:export )?(?:type|const|interface) (\w+?)(?:_\d+)?\b/.exec(declaration)?.[1];
     if (name === undefined || !new RegExp(`export (?:type|const|interface) ${name}\\b`).test(generated)) missing.push(declaration);
   });
+  assert.deepEqual(missing, []);
+});
+
+test('every member of a hand-written public type has TSDoc', async () => {
+  const { default: ts } = await import('typescript');
+  const report = await readFile(new URL('../api.api.md', import.meta.url), 'utf8');
+  const publicNames = new Set([...report.matchAll(/^export (?:declare )?(?:class|interface|type|function|const) (\w+)/gm)].map(match => match[1]));
+  const sourceDir = new URL('../src/', import.meta.url);
+  const missing = [];
+  for (const file of (await readdir(sourceDir)).filter(name => name.endsWith('.ts'))) {
+    const source = ts.createSourceFile(file, await readFile(new URL(file, sourceDir), 'utf8'), ts.ScriptTarget.Latest, true);
+    const hidden = node => ts.getModifiers(node)?.some(modifier => modifier.kind === ts.SyntaxKind.PrivateKeyword || modifier.kind === ts.SyntaxKind.ProtectedKeyword) || (node.name !== undefined && ts.isPrivateIdentifier(node.name));
+    for (const statement of source.statements) {
+      if (!(ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isClassDeclaration(statement)) || !publicNames.has(statement.name?.text)) continue;
+      const overloaded = new Set((statement.members ?? []).filter(member => ts.isMethodDeclaration(member) && member.body === undefined).map(member => member.name.getText()));
+      const visit = node => {
+        if (ts.isTypeReferenceNode(node) || ts.isConditionalTypeNode(node) || ts.isMappedTypeNode(node) || ts.isTypeQueryNode(node)) return;
+        if (ts.isFunctionLike(node) && !ts.isMethodSignature(node) && !ts.isMethodDeclaration(node) && !ts.isGetAccessor(node)) return;
+        const member = ts.isPropertySignature(node) || ts.isMethodSignature(node) || ((ts.isPropertyDeclaration(node) || ts.isMethodDeclaration(node) || ts.isGetAccessor(node)) && !hidden(node));
+        const implementation = ts.isMethodDeclaration(node) && node.body !== undefined && overloaded.has(node.name.getText());
+        if (member && !implementation && ts.getJSDocCommentsAndTags(node).length === 0) missing.push(`${file}: ${statement.name.text}.${node.name.getText()}`);
+        if (ts.isMethodDeclaration(node) || ts.isGetAccessor(node)) return;
+        ts.forEachChild(node, visit);
+      };
+      ts.forEachChild(statement, visit);
+    }
+  }
   assert.deepEqual(missing, []);
 });
 

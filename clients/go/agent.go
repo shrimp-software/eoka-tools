@@ -3,6 +3,7 @@ package eoka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -60,6 +61,9 @@ type AgentStepRequest struct {
 // -1 or 1. Targets travel in their one-line form, so Exact, Nth and InFrame do
 // not apply; anything else fails with CodeInvalidParams before sending.
 func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
+	if r.MaxControls < 0 {
+		return nil, invalidArgument("AgentStepRequest.MaxControls must not be negative; leave it zero for the server default")
+	}
 	if r.ActionTimeout < 0 {
 		return nil, invalidArgument("AgentStepRequest.ActionTimeout must not be negative; leave it zero for the server default")
 	}
@@ -278,6 +282,9 @@ type AgentStepResult struct {
 // deadline comes sooner (never under 50ms).
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error) {
 	var result AgentObservation
+	if options.MaxControls < 0 {
+		return result, &notSent{invalidArgument("AgentObserveOptions.MaxControls must not be negative; leave it zero for the server default")}
+	}
 	params, err := structParams(options)
 	if err != nil {
 		return result, err
@@ -321,7 +328,11 @@ func agentWait(ctx context.Context, params map[string]any, budget time.Duration)
 func structParams(value any) (map[string]any, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		return nil, err
+		var failure *Error
+		if errors.As(err, &failure) {
+			return nil, &notSent{failure}
+		}
+		return nil, &notSent{sdkError(ClassInvalidParams, CodeInvalidParams, err, "encoding the request")}
 	}
 	var params map[string]any
 	err = json.Unmarshal(data, &params)

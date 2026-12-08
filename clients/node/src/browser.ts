@@ -44,7 +44,14 @@ export interface LaunchOptions extends BrowserOptions {
   /** Keep Chrome's sandbox on (default true). */
   sandbox?: boolean;
   /** Initial viewport size and scale. */
-  viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  viewport?: {
+    /** Width in CSS pixels. */
+    width: number;
+    /** Height in CSS pixels. */
+    height: number;
+    /** Device pixel ratio (default 1). */
+    deviceScaleFactor?: number;
+  };
   /** Directory for this session's runtime files. */
   runtimeDir?: string;
   /** A durable Chrome profile to use and keep. */
@@ -274,6 +281,7 @@ export class Browser implements InvokeClient {
   /** Starts eoka-server and a Chrome it owns, installing the pinned Chrome when needed. */
   static async launch(options: LaunchOptions = {}): Promise<Browser> {
     checkOptionKeys(options, launchOptionKeys, 'launch');
+    resolveCloudflareOptions(options.autoSolveCloudflare);
     const params = launchParams(options);
     if (options.download !== undefined && !['auto', 'never'].includes(options.download)) throw new ConfigurationError("download must be 'auto' or 'never'");
     if (options.onProgress !== undefined && typeof options.onProgress !== 'function') throw new ConfigurationError('onProgress must be a function');
@@ -325,6 +333,7 @@ export class Browser implements InvokeClient {
   static async connect(options: ConnectOptions): Promise<Browser> {
     checkOptionKeys(options, [...launchOptionKeys, 'browserWSEndpoint'], 'connect');
     validateEndpoint(options.browserWSEndpoint);
+    resolveCloudflareOptions(options.autoSolveCloudflare);
     for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
       if (Object.hasOwn(options, name)) throw new ConfigurationError(`connect does not accept the launch option ${name}`);
     }
@@ -346,6 +355,7 @@ export class Browser implements InvokeClient {
   private static async start<M extends SessionMethod>(request: SessionStart<M>): Promise<Browser> {
     const { options, deadline, serverPath, env, method, redactionValues, runtimeDir, expectedServerVersion, expectedBrowserVersion, runtimeOwner } = request;
     let { params } = request;
+    const cloudflare = resolveCloudflareOptions(options.autoSolveCloudflare);
     checkAbort(options.signal);
     const transport = await SidecarTransport.start({
       serverPath,
@@ -360,7 +370,6 @@ export class Browser implements InvokeClient {
       if (expectedServerVersion !== undefined && transport.hello.serverVersion !== expectedServerVersion) {
         throw new ProtocolError(`Packaged server version mismatch: expected ${expectedServerVersion}, received ${transport.hello.serverVersion}`, { requestState: 'acknowledged' });
       }
-      const cloudflare = resolveCloudflareOptions(options.autoSolveCloudflare);
       if (cloudflare !== undefined) {
         if (!transport.hasCapability('cloudflareAutoSolve')) throw new ConfigurationError('autoSolveCloudflare requires a server with the cloudflareAutoSolve capability');
         params = { ...params, autoSolveCloudflare: cloudflare };
