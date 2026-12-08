@@ -124,12 +124,14 @@ impl DataDomeSolver {
     pub async fn solve(&self, page: &Page) -> Result<SolveOutcome, SolveError> {
         self.solve_with_drag(page, |drag| async move {
             if drag.horizontal_only {
-                page.human()
+                eoka::stealth::Human::new(page)
                     .with_speed(eoka::HumanSpeed::Slow)
                     .drag_horizontal_by(drag.x, drag.y, drag.dx)
                     .await
             } else {
-                page.human().drag_by(drag.x, drag.y, drag.dx).await
+                eoka::stealth::Human::new(page)
+                    .drag_by(drag.x, drag.y, drag.dx)
+                    .await
             }
         })
         .await

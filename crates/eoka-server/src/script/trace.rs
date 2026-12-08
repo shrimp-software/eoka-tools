@@ -243,7 +243,7 @@ impl Recorder {
         }
         options["expect"] = serde_json::to_value(Expectation::Url {
             value: reached.to_owned(),
-            contains: true,
+            matching: eoka::TextMatch::Contains,
         })
         .unwrap_or_default();
         self.awaiting = None;

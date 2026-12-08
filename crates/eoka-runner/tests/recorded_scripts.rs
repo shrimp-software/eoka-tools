@@ -63,7 +63,7 @@ fn recorded() -> Recorder {
         &Action::Type {
             target: Some(LocatorSpec::new(LocatorQuery::Label {
                 text: "Email".into(),
-                exact: false,
+                matching: eoka::TextMatch::Contains,
             })),
             text: "ada@example.com".into(),
             input_mode: InputMode::Sequential,
@@ -160,7 +160,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
     });
     let mut target = LocatorSpec::new(LocatorQuery::Label {
         text: "Card number".into(),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     });
     target.frame_id = Some("F".into());
     let mut recorder = Recorder::default();

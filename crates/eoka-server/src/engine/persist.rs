@@ -129,7 +129,7 @@ pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()
         .map(SavedCookie::to_session_cookie)
         .collect();
     if !set_cookies.is_empty() {
-        page.set_cookies_bulk(set_cookies).await?;
+        page.set_cookies(set_cookies).await?;
     }
     Ok(())
 }
@@ -209,7 +209,7 @@ mod tests {
         .await
         .unwrap();
         let page = browser.new_blank_page().await.unwrap();
-        page.set_cookies_bulk(vec![
+        page.set_cookies(vec![
             cookie("session", "current", "app.test"),
             cookie("added_later", "1", "app.test"),
             cookie("other_account", "1", "auth.app.test"),
@@ -269,7 +269,7 @@ mod tests {
             .await
             .unwrap();
         isolated
-            .set_cookies_bulk(vec![cookie("session", "isolated", "app.test")])
+            .set_cookies(vec![cookie("session", "isolated", "app.test")])
             .await
             .unwrap();
         restore_cookies(&isolated, &state).await.unwrap();

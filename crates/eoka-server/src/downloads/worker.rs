@@ -7,6 +7,7 @@ use eoka::{DownloadEvent, DownloadWatch, NativeDownloadState, Page};
 use eoka_protocol::{ActionStatus, DownloadState, ErrorDetail};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, OwnedSemaphorePermit};
@@ -83,9 +84,12 @@ impl Trigger {
                 id: journal.id.clone(),
             }));
         }
-        crate::capture::painting(page, page.act(action, options))
-            .await
-            .map(|_| ())
+        crate::capture::painting(
+            page,
+            page.act(action).options(options).strict().into_future(),
+        )
+        .await
+        .map(|_| ())
     }
 }
 

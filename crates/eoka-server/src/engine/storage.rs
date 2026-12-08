@@ -214,7 +214,7 @@ impl super::scope::PageScope {
             built.expires = None;
             built
         };
-        tab.page.set_cookies_bulk(vec![cookie]).await?;
+        tab.page.set_cookies([cookie]).await?;
         Ok(Reply::text(format!("Set cookie: {name}={value}")))
     }
 

@@ -71,7 +71,7 @@ async fn nested_local_slider_and_block_notice() {
                     assert!((drag.dx - 222.0).abs() < 1.0);
                     let page = &page;
                     async move {
-                        page.human()
+                        eoka::stealth::Human::new(page)
                             .with_speed(eoka::HumanSpeed::Slow)
                             .drag_horizontal_by(drag.x, drag.y, drag.dx)
                             .await

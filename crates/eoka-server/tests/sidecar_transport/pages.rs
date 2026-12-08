@@ -192,7 +192,7 @@ fn closing_one_tab_leaves_an_operation_on_another_tab_running() {
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),
-        contains: false,
+        matching: eoka::TextMatch::Exact,
     };
     let record = server.request(
         10,

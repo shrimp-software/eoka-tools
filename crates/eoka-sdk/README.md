@@ -39,7 +39,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let click = AgentStepArgs::new(AgentAction::Click { target: "text:Learn more".into() })
-        .expecting(Expectation::Url { value: "iana.org".into(), contains: true });
+        .expecting(Expectation::url_contains("iana.org"));
     let step: AgentStepResult =
         serde_json::from_value(client.agent_step(click).await?.data.unwrap_or_default())?;
     anyhow::ensure!(

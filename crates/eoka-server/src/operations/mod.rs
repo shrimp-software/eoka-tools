@@ -338,8 +338,8 @@ impl OperationManager {
                     None
                 },
                 result = async {
-                    if execution.exploratory { page.explore(action, options).await }
-                    else { page.act(action, options).await }
+                    let call = page.act(action).options(options);
+                    if execution.exploratory { call.await } else { call.strict().await }
                 } => Some(result),
             };
             let unpainted = match &result {

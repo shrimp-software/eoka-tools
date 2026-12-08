@@ -1,11 +1,12 @@
-use eoka::{BoundedFetchRequest, Page};
+use eoka::{FetchRequest, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, ErrorDetail, FetchArgs, Reply};
 
 pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
     let failed =
         |code: &str, message: &str| ServerError::from_detail(ErrorDetail::new(code, message));
-    let mut request = BoundedFetchRequest::get(args.url);
+    let mut request = FetchRequest::get(args.url);
+    request.max_bytes = 8192;
     request.body = args.body;
     if let Some(method) = args.method {
         request.method = method;
@@ -24,7 +25,7 @@ pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
             )
         })?;
     }
-    let result = page.fetch_bounded(&request).await.map_err(|error| {
+    let result = page.fetch(&request).await.map_err(|error| {
         ServerError::from_detail(
             ErrorDetail::new("fetch_failed", error.to_string()).retryable(false),
         )
