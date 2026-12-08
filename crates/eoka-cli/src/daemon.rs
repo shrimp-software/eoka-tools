@@ -1,5 +1,6 @@
 mod frontdoor;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod idle_file_tests;
 
 use std::time::{Duration, Instant};

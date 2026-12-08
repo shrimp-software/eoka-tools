@@ -449,7 +449,8 @@ pub(crate) async fn run(args: &UpdateArgs) -> eoka_protocol::Response {
         .map_or_else(eoka_protocol::Response::err, eoka_protocol::Response::ok)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
