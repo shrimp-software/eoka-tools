@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { generateProtocol, stableJson } from "./schema-to-typescript.mjs";
 import { generateGoOperations } from "./go-catalog.mjs";
+import { generatePythonCodes, generatePythonOperations, generatePythonWaits } from "./py-catalog.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -39,6 +40,7 @@ const goPascal = method => goWords(method.split(/[._]/));
 const goWire = code => goWords(code.match(/[A-Z][a-z0-9]*/g) ?? [code]);
 const camel = method => pascal(method).replace(/^./, first => first.toLowerCase());
 const needsInput = method => (bundle.methods[method].params.required ?? []).some(name => name !== "pageId");
+const pyHeader = "# Generated from the eoka operation catalog by clients/node/scripts/generate-protocol.mjs. Do not edit.";
 const header = "// Generated from the eoka operation catalog by scripts/generate-protocol.mjs. Do not edit.";
 
 const nodeCatalog = `${header}
@@ -161,6 +163,9 @@ const artifacts = [
   ["../go/codes_generated.go", goCodes],
   ["../go/waits_generated.go", goWaits],
   ["../go/ops/ops_generated.go", goOperations],
+  ["../python/src/eoka/_codes.py", generatePythonCodes({ bundle, header: pyHeader.replace("operation catalog", "schema bundle") })],
+  ["../python/src/eoka/_waits.py", generatePythonWaits({ serverWaits, header: pyHeader.replace("operation catalog", "schema bundle") })],
+  ["../python/src/eoka/ops.py", generatePythonOperations({ bundle, catalog, header: pyHeader })],
 ];
 const docPath = resolve(repositoryRoot, "docs/protocol.md");
 const [docStart, docEnd] = ["<!-- generated:methods -->", "<!-- /generated:methods -->"];
