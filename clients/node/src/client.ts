@@ -1,11 +1,16 @@
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 
+/** Options every call takes: an abort `signal`, a `timeoutMs` and an `operationId`. */
 export interface CallOptions {
+  /** Stops waiting when aborted. Aborting a verified action also cancels it on the server. */
   signal?: AbortSignal;
+  /** How long the server may take; for a plain request, the deadline for its answer. */
   timeoutMs?: number;
+  /** Your own operation ID, so you hold it before anything is sent. */
   operationId?: string;
 }
 
+/** Anything that can send protocol requests: a `Browser`, or a test double. */
 export interface InvokeClient {
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
   supports?(method: string): boolean;

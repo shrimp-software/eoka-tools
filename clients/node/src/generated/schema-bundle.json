@@ -88,6 +88,908 @@
     "captcha.detect",
     "captcha.inject"
   ],
+  "detailCodes": [
+    {
+      "class": "ElementNotFound",
+      "code": "element_not_found",
+      "hint": "No element matched. Check the selector against a fresh observation of the page, or wait for the element before retrying.",
+      "retryable": true
+    },
+    {
+      "class": "ElementNotVisible",
+      "code": "element_not_visible",
+      "hint": "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
+      "retryable": true
+    },
+    {
+      "class": "Timeout",
+      "code": "timeout",
+      "hint": "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
+      "retryable": true
+    },
+    {
+      "class": "RetryExhausted",
+      "code": "retry_exhausted",
+      "hint": "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
+      "retryable": false
+    },
+    {
+      "class": "Cdp",
+      "code": "cdp_error",
+      "hint": "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+      "retryable": true
+    },
+    {
+      "class": "InvalidPage",
+      "code": "invalid_page",
+      "hint": "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_params",
+      "hint": "Fix the parameter the message names; the same request fails again unchanged.",
+      "retryable": false
+    },
+    {
+      "class": "UnknownMethod",
+      "code": "unknown_method",
+      "hint": "Use a method the server lists in its hello reply or tool manifest.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "internal",
+      "hint": "The server failed unexpectedly. Read the message, retry once, and report it if it repeats.",
+      "retryable": null
+    },
+    {
+      "class": "ProtocolMismatch",
+      "code": "protocol_mismatch",
+      "hint": "Client and server speak different protocol versions. Upgrade one side so they match.",
+      "retryable": false
+    },
+    {
+      "class": "MessageTooLarge",
+      "code": "message_too_large",
+      "hint": "Ask for less data: narrow the selector, lower the size limit, or write the output to a file.",
+      "retryable": false
+    },
+    {
+      "class": "ServerBusy",
+      "code": "server_busy",
+      "hint": "Too many requests are in flight. Wait for one to finish, then send this one again.",
+      "retryable": true
+    },
+    {
+      "class": "ShuttingDown",
+      "code": "shutting_down",
+      "hint": "The server is shutting down. Start a new session before sending more requests.",
+      "retryable": false
+    },
+    {
+      "class": "Cancelled",
+      "code": "cancelled",
+      "hint": "The request was cancelled. Observe the page or inspect the operation before sending it again.",
+      "retryable": false
+    },
+    {
+      "class": "Action",
+      "code": "action",
+      "hint": "Inspect the action receipt to see whether input was dispatched before repeating the action.",
+      "retryable": null
+    },
+    {
+      "class": "Operation",
+      "code": "operation",
+      "hint": "Inspect the operation and the page before repeating the request.",
+      "retryable": false
+    },
+    {
+      "class": "ScreenshotTooLarge",
+      "code": "screenshot_too_large",
+      "hint": "Write the screenshot to a file with output instead of returning it inline.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_output",
+      "hint": "Choose an output path in a writable directory where no file exists yet.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingUnsupported",
+      "code": "recording_unsupported",
+      "hint": "This browser or page cannot record natively. Continue without a recording.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingNotFound",
+      "code": "recording_not_found",
+      "hint": "Use the recording ID that starting the recording returned.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingConflict",
+      "code": "recording_conflict",
+      "hint": "Another recorder owns this page. Stop or cancel it before starting a new recording.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingAlreadyActive",
+      "code": "recording_already_active",
+      "hint": "A recording is already running on this page. Stop or cancel it first.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingInvalidState",
+      "code": "recording_invalid_state",
+      "hint": "The recording's state does not allow this. Get the recording to see its state.",
+      "retryable": false
+    },
+    {
+      "class": "RecordingFailed",
+      "code": "recording_failed",
+      "hint": "Read the failure stage and partial path in the recording, then start a new recording if you still need one.",
+      "retryable": false
+    },
+    {
+      "class": "DialogOpen",
+      "code": "dialog_open",
+      "hint": "Accept or dismiss the dialog, then observe the page.",
+      "retryable": false
+    },
+    {
+      "class": "NavigationPending",
+      "code": "navigation_pending",
+      "hint": "Wait for the navigation to commit, or abandon it by reloading or opening another URL.",
+      "retryable": false
+    },
+    {
+      "class": "PageUnresponsive",
+      "code": "page_unresponsive",
+      "hint": "Retry once the page settles. If it stays frozen, continue in a new tab.",
+      "retryable": false
+    },
+    {
+      "class": "Timeout",
+      "code": "navigation_timeout",
+      "hint": "The load was stopped and the tab kept its page. Observe the page, then open the URL again or wait longer.",
+      "retryable": false
+    },
+    {
+      "class": "Cdp",
+      "code": "no_dialog",
+      "hint": "No JavaScript dialog is open on this page, so there is nothing to accept or dismiss. Continue with the next command.",
+      "retryable": false
+    },
+    {
+      "class": "Timeout",
+      "code": "action_timeout",
+      "hint": "The action missed its deadline. Check the receipt for dispatch and observe the page before retrying with a longer timeout.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "launch_failed",
+      "hint": "Chrome did not start. Check the executable, sandbox and free disk space, then launch again.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "chrome_not_found",
+      "hint": "Install Chrome or Chromium, or pass its executable path explicitly.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "invalid_url",
+      "hint": "Pass an absolute URL with a scheme, such as https://example.com/.",
+      "retryable": false
+    },
+    {
+      "class": "MessageTooLarge",
+      "code": "result_too_large",
+      "hint": "Return less data from the script, or raise its size limit.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "decode_failed",
+      "hint": "Chrome returned data that could not be decoded. Retry the command.",
+      "retryable": true
+    },
+    {
+      "class": "Action",
+      "code": "action_failed",
+      "hint": "Inspect the action receipt to see whether input landed before repeating the action.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "input_state",
+      "hint": "Release all held inputs, observe the page, then retry.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "unsupported_input",
+      "hint": "The target does not accept this input. Choose a different element or action.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_input_value",
+      "hint": "The control cannot hold this value. Pass a value in the control's own format.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "target_unavailable",
+      "hint": "No element matched within 5 s, or it is not rendered. Observe the page and retry with a target that matches; for an element that appears later, raise the action timeout.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "target_stale",
+      "hint": "The element was replaced. Find it again before acting on it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "target_crashed",
+      "hint": "The page's renderer crashed. Reload the page or open a URL to continue.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "ambiguous_target",
+      "hint": "More than one element matched. Use a more specific selector or locator.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "actionability_changed",
+      "hint": "The target moved, changed or became covered. Observe the page and retry.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "history_unavailable",
+      "hint": "There is no history entry in that direction. Open a URL instead.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "expectation_required",
+      "hint": "Nothing was sent to the page. Add an expectation that is false now and true after the action, or use explore mode for deliberate unverified input.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "expectation_already_satisfied",
+      "hint": "Nothing was sent: the expectation already held, so it proves nothing. Use a condition that is false now, or omit it if the result is unknown.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_expectation",
+      "hint": "Fix the expectation's kind and fields.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_timeout",
+      "hint": "Pass a timeout between 1 millisecond and 24 hours.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_argument",
+      "hint": "Fix the argument the message names; the same request fails again unchanged.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "ambiguous_destination",
+      "hint": "More than one tab satisfied the expectation. List the tabs and pick the one you meant.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "navigation_failed",
+      "hint": "Chrome could not load the URL. Check the address and the network, then retry.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "navigation_aborted",
+      "hint": "The navigation was replaced or became a download. Observe the page and retry if the load is still needed.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "value_mismatch",
+      "hint": "The control settled on a different value. Read it back, then fill it again or type instead.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_busy",
+      "hint": "Another download owns this browser's downloads. Wait for it to finish, then start this one.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "download_unsupported",
+      "hint": "This browser connection cannot observe downloads. Use a browser this session launched.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "unsupported",
+      "hint": "The browser or connection does not support this operation. Use a launched browser or a different command.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "precondition_failed",
+      "hint": "The page or frame is not in a state that allows this. List the frames or observe the page, then retry with a current target.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "busy",
+      "hint": "Another owner holds this resource. Wait for it to finish, then retry.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "invalid_state",
+      "hint": "The handle's state does not allow this. Get a fresh handle or record first.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "cleanup_uncertain",
+      "hint": "Cleanup was not acknowledged. Release all held inputs and observe the page before more input.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "transport",
+      "hint": "The connection to Chrome failed. Retry, and relaunch the browser if it repeats.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "serialization",
+      "hint": "A value could not be converted to or from JSON. Check the arguments and the page's result.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "io",
+      "hint": "A file or process operation failed. Check the path and its permissions, then retry.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "patching",
+      "hint": "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "no_browser_open",
+      "hint": "Run eoka open before browser observation or interaction commands.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "browser_lost",
+      "hint": "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "no_active_tab",
+      "hint": "Open a URL or switch to an existing tab before page commands.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "session_unavailable",
+      "hint": "Start the session by opening a URL, then run this command.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_input",
+      "hint": "Fix the input the message names; the same request fails again unchanged.",
+      "retryable": false
+    },
+    {
+      "class": "UnknownMethod",
+      "code": "unknown_command",
+      "hint": "Use a command from the tool manifest.",
+      "retryable": false
+    },
+    {
+      "class": "UnknownMethod",
+      "code": "feature_unavailable",
+      "hint": "This build does not include the feature. Install a build that includes it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "unsupported_operation",
+      "hint": "This session cannot run the operation. Use a session that supports it.",
+      "retryable": false
+    },
+    {
+      "class": "Internal",
+      "code": "transport_error",
+      "hint": "The connection to the session failed. Retry, and restart the session if it repeats.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "eoka_error",
+      "hint": "Read the message and observe the page before retrying.",
+      "retryable": null
+    },
+    {
+      "class": "ServerBusy",
+      "code": "daemon_busy",
+      "hint": "Run it again once the running command returns.",
+      "retryable": true
+    },
+    {
+      "class": "Internal",
+      "code": "daemon_unresponsive",
+      "hint": "The session did not answer. Retry, and restart the session if it repeats.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "reply_timeout",
+      "hint": "The session did not reply in time. Check the session's status before repeating the command.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "frame_transport_error",
+      "hint": "The session's reply could not be read. Check the session's status before repeating the command.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "session_mode_conflict",
+      "hint": "The session already runs in another mode. Use a different session name or close this one first.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "session_configuration_conflict",
+      "hint": "The session already runs with other launch options. Use a different session name or close this one first.",
+      "retryable": false
+    },
+    {
+      "class": "Cancelled",
+      "code": "caller_left",
+      "hint": "The caller disconnected. Inspect the operation before repeating it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "batch_error",
+      "hint": "Inspect each step's result and rerun only the steps that did not run.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "agent_error",
+      "hint": "Observe the page and choose the next step from the fresh observation.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "observation_transport_error",
+      "hint": "The observation reply was lost. Observe the page again before acting.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "operation_pending",
+      "hint": "Wait on the operation ID and inspect it; do not repeat the action.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "not_dispatched",
+      "hint": "Nothing was dispatched. Fix the cause in the message, then run the action again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "outcome_unknown",
+      "hint": "Inspect the operation ID and the page before further input; do not repeat the action.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "operation_transport_error",
+      "hint": "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "operation_error",
+      "hint": "Inspect the operation record before repeating the action.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "invalid_action",
+      "hint": "Fix the action description; nothing was dispatched.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "runtime_interrupted",
+      "hint": "The runtime restarted while the operation ran. Inspect the page before repeating it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "cleanup_failed",
+      "hint": "Cleanup did not finish. Release all held inputs and observe the page before more input.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "network_recorder_failed",
+      "hint": "The network recorder could not apply the request. Check its status, then start recording again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "network_recorder_idle",
+      "hint": "No network recorder has been started. Start network recording first.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "network_entry_not_found",
+      "hint": "No recorded network entry has this ID. List the network log to find current IDs.",
+      "retryable": false
+    },
+    {
+      "class": "Timeout",
+      "code": "network_wait_timeout",
+      "hint": "No matching request was recorded before the deadline. Check the pattern against the network log, then wait again.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "intercept_rule_not_found",
+      "hint": "No intercept rule has this ID. List the intercept rules to find current IDs.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "file_url_blocked",
+      "hint": "Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
+      "code": "state_file_unreadable",
+      "hint": "Pass the path of a state file that a save-state command wrote.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "wasm_memory_unavailable",
+      "hint": "No WebAssembly memory was found, or the range is outside it. Inspect the page's modules with wasm info, or pass the memory expression explicitly.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "fetch_failed",
+      "hint": "The request failed in the page. Check the URL and the page's network access, then retry.",
+      "retryable": true
+    },
+    {
+      "class": "InvalidParams",
+      "code": "fetch_binary_body",
+      "hint": "The response body is binary. Request it as base64 or save it to a file.",
+      "retryable": false
+    },
+    {
+      "class": "MessageTooLarge",
+      "code": "fetch_body_truncated",
+      "hint": "The body exceeded its limit. Raise the limit or save the body to a file.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_start",
+      "hint": "The output file could not be created. Choose a path in a writable directory where no file exists yet.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_stop",
+      "hint": "Writing stopped before the file was complete. Check the partial path and free disk space.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_read",
+      "hint": "The source data could not be read. Retry the capture.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_write",
+      "hint": "The output could not be written. Check free disk space and permissions, then retry with a new path.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_flush",
+      "hint": "The output could not be flushed to disk. Check free disk space, then retry with a new path.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_close",
+      "hint": "The output file could not be closed. Check free disk space, then retry with a new path.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_publish",
+      "hint": "The finished file could not be moved into place. Choose an output path where no file exists yet.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_cancel",
+      "hint": "The output was cancelled. Remove the partial file if one remains.",
+      "retryable": false
+    },
+    {
+      "class": "FileOutput",
+      "code": "file_disconnect",
+      "hint": "The browser disconnected while writing. Remove the partial file and capture again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_admission_failed",
+      "hint": "The download was not admitted. Inspect the page before choosing a target again.",
+      "retryable": false
+    },
+    {
+      "class": "Cancelled",
+      "code": "download_canceled",
+      "hint": "The download was canceled. Start a new download if you still need the file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_cleanup_failed",
+      "hint": "Staged files could not be cleaned up. Inspect the job and remove leftover files.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_destination_exists",
+      "hint": "A file already exists at the output path. Choose a new path or remove the file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_event_loss",
+      "hint": "Download events were lost, so completion cannot be proven. Inspect the job and its files.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_failed",
+      "hint": "Chrome reported the download failed. Inspect the page and the job before starting it again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_interrupted",
+      "hint": "The download was interrupted. Inspect the job and its retained files before starting again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_invalid_event",
+      "hint": "Chrome sent an unexpected download event. Inspect the job before starting again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_invalid_file",
+      "hint": "The downloaded file failed verification. Inspect the job and the file before using it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_io_error",
+      "hint": "A file operation failed. Check the output directory, permissions and free disk space.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_multiple_files",
+      "hint": "The trigger started several downloads. Choose a trigger that downloads one file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_no_space",
+      "hint": "There is not enough free disk space. Free space or choose another output directory.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_not_found",
+      "hint": "No download job has this ID in this session. List the downloads to find it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_not_started",
+      "hint": "No download started before the deadline. Inspect the page before choosing a trigger again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_owned_elsewhere",
+      "hint": "Another session owns this download. Inspect it from that session.",
+      "retryable": false
+    },
+    {
+      "class": "Cancelled",
+      "code": "download_setup_canceled",
+      "hint": "Download setup was canceled. Start the download again if you still need it.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_setup_failed",
+      "hint": "Download setup failed. Check the output directory, then start again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_size_mismatch",
+      "hint": "The file size differs from what Chrome reported. Inspect the job before using the file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_store_failed",
+      "hint": "The download journal could not be written. Check the session's state directory.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_target_disabled",
+      "hint": "The download target is disabled. Observe the page and choose an enabled target.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_target_hidden",
+      "hint": "The download target is hidden. Observe the page and choose a visible target.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_target_not_found",
+      "hint": "No element matched the download target. Observe the page and choose a target that exists.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_target_resolution_failed",
+      "hint": "The download target could not be inspected. Observe the page before choosing it again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_target_stale",
+      "hint": "The download target was replaced. Observe the page and choose it again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_transport_error",
+      "hint": "The reply was lost. Inspect the download job before starting another.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_trigger_failed",
+      "hint": "The trigger failed before a download started. Inspect the page before choosing a target again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "download_wait_busy",
+      "hint": "Another wait is already watching this job. Get the job instead of waiting again.",
+      "retryable": true
+    },
+    {
+      "class": "Timeout",
+      "code": "download_wait_timeout",
+      "hint": "The download is still running. Wait on the job again or get its state.",
+      "retryable": true
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_blocked",
+      "hint": "DataDome still blocks the page. Change the session's network identity before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_ip_banned",
+      "hint": "DataDome banned this IP address. Use a different proxy before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_failed",
+      "hint": "The DataDome challenge was not solved. Inspect the page before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Timeout",
+      "code": "datadome_timeout",
+      "hint": "The DataDome challenge was not solved before the deadline. Inspect the page before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_browser_error",
+      "hint": "The browser failed while solving DataDome. Observe the page before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_puzzle_error",
+      "hint": "The DataDome puzzle could not be read. Observe the page before trying again.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_cleanup_failed",
+      "hint": "Interception cleanup did not finish. Restart the session before more DataDome work.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_interception_unavailable",
+      "hint": "Request interception is in use or unavailable. Remove other interception before solving DataDome.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "datadome_transport_error",
+      "hint": "The reply was lost. Observe the page before trying again.",
+      "retryable": false
+    }
+  ],
   "methods": {
     "actions.perform": {
       "params": {

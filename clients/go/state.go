@@ -1,10 +1,12 @@
 package eoka
 
+// CookiePartitionKey is a partitioned (CHIPS) cookie's partition.
 type CookiePartitionKey struct {
 	TopLevelSite         string `json:"top_level_site"`
 	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
 }
 
+// SessionCookie is a cookie in a captured BrowserState.
 type SessionCookie struct {
 	Name         string              `json:"name"`
 	Value        string              `json:"value"`
@@ -17,6 +19,7 @@ type SessionCookie struct {
 	PartitionKey *CookiePartitionKey `json:"partition_key,omitempty"`
 }
 
+// BrowserState is a page's cookies, storage, user agent and URL, from CaptureState.
 type BrowserState struct {
 	Cookies        []SessionCookie   `json:"cookies"`
 	LocalStorage   map[string]string `json:"localStorage"`

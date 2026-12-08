@@ -47,9 +47,9 @@ func serveLifecycleFixture(mode string) int {
 		case "server.hello":
 			params, _ := json.Marshal(request.Params)
 			if string(params) != `{"protocol":{"major":4,"minor":0}}` {
-				response.Error = &rpcError{Code: ErrCodeInvalidParams, Message: "unexpected hello params"}
+				response.Error = &rpcError{Code: ClassInvalidParams, Message: "unexpected hello params"}
 			} else if mode == "legacy" {
-				response.Error = &rpcError{Code: ErrCodeUnknownMethod, Message: "server.hello"}
+				response.Error = &rpcError{Code: ClassUnknownMethod, Message: "server.hello"}
 			} else {
 				info := fakeServerInfo()
 				if mode == "incompatible" {
@@ -96,11 +96,11 @@ func serveLifecycleFixture(mode string) int {
 					"viewportWidth":     640,
 				})
 				if string(params) != string(want) {
-					response.Error = &rpcError{Code: ErrCodeInvalidParams, Message: "unexpected launch params: " + string(params)}
+					response.Error = &rpcError{Code: ClassInvalidParams, Message: "unexpected launch params: " + string(params)}
 				}
 			}
 			if mode == "failed-launch" {
-				response.Error = &rpcError{Code: ErrCodeInvalidParams, Message: "launch failed", Data: json.RawMessage(`{"detail":{"code":"launch_failed"}}`)}
+				response.Error = &rpcError{Code: ClassInvalidParams, Message: "launch failed", Data: json.RawMessage(`{"detail":{"code":"launch_failed"}}`)}
 			}
 			if mode == "cancelled-launch" {
 				_, _ = fmt.Fprintln(os.Stderr, "launch-started")
@@ -110,7 +110,7 @@ func serveLifecycleFixture(mode string) int {
 			borrowed = true
 			params, _ := json.Marshal(request.Params)
 			if string(params) != `{"wsEndpoint":"ws://127.0.0.1:9222/devtools/browser/fixture"}` {
-				response.Error = &rpcError{Code: ErrCodeInvalidParams, Message: "unexpected connect params"}
+				response.Error = &rpcError{Code: ClassInvalidParams, Message: "unexpected connect params"}
 			}
 			result = BrowserSessionInfo{Ownership: BrowserOwnershipBorrowed, BrowserVersion: "Chrome/124.0.0.0"}
 			if mode == "owned-connect" {
@@ -125,7 +125,7 @@ func serveLifecycleFixture(mode string) int {
 		case "emulate":
 			params, _ := json.Marshal(request.Params)
 			if string(params) != `{"desktop":true,"dpr":2,"height":360,"pageId":"P1","width":640}` && string(params) != `{"pageId":"P1","reset":true}` {
-				response.Error = &rpcError{Code: ErrCodeInvalidParams, Message: "unexpected viewport params: " + string(params)}
+				response.Error = &rpcError{Code: ClassInvalidParams, Message: "unexpected viewport params: " + string(params)}
 			}
 		case "browser.new_page":
 			result = map[string]any{"pageId": "P1"}
@@ -139,7 +139,7 @@ func serveLifecycleFixture(mode string) int {
 				continue
 			}
 			if mode == "legacy" {
-				response.Error = &rpcError{Code: ErrCodeUnknownMethod, Message: "server.shutdown"}
+				response.Error = &rpcError{Code: ClassUnknownMethod, Message: "server.shutdown"}
 			} else {
 				if mode == "slow-cleanup" || mode == "cancelled-launch" || mode == "cancelled-connect" {
 					time.Sleep(120 * time.Millisecond)
@@ -151,7 +151,7 @@ func serveLifecycleFixture(mode string) int {
 				}
 			}
 		default:
-			response.Error = &rpcError{Code: ErrCodeUnknownMethod, Message: request.Method}
+			response.Error = &rpcError{Code: ClassUnknownMethod, Message: request.Method}
 		}
 		if response.Error == nil {
 			response.Result, _ = json.Marshal(result)
@@ -240,7 +240,7 @@ func TestLaunchRejectsLegacyOrIncompatibleBeforeBrowserCreation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			binary, log := lifecycleFixture(t, mode)
 			b, err := Launch(callContext(t), WithServerPath(binary))
-			if b != nil || !HasCode(err, ErrCodeProtocolMismatch) {
+			if b != nil || !errors.Is(err, ClassProtocolMismatch) {
 				t.Fatalf("incompatible launch = %v, %v", b, err)
 			}
 			events := fixtureEvents(t, log)
@@ -255,7 +255,7 @@ func TestFailedLaunchPreservesErrorAndCleansSidecar(t *testing.T) {
 	binary, log := lifecycleFixture(t, "failed-launch")
 	b, err := Launch(callContext(t), WithServerPath(binary))
 	var typed *Error
-	if b != nil || !errors.As(err, &typed) || typed.Code != ErrCodeInvalidParams || string(typed.Data) != `{"detail":{"code":"launch_failed"}}` {
+	if b != nil || !errors.As(err, &typed) || typed.Class != ClassInvalidParams || string(typed.Data) != `{"detail":{"code":"launch_failed"}}` {
 		t.Fatalf("failed launch = %v, %v", b, err)
 	}
 	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.launch server.shutdown owned-cleanup" {
@@ -344,7 +344,7 @@ func TestCloseInterruptsInFlightOperationWait(t *testing.T) {
 			shutdowns++
 			return map[string]any{}, nil
 		default:
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 	})
 	b := &Browser{t: tr}
@@ -353,7 +353,7 @@ func TestCloseInterruptsInFlightOperationWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { _, err := b.WaitOperation(ctx, "op1", 30000); done <- err }()
+	go func() { _, err := b.WaitOperation(ctx, "op1", 30*time.Second); done <- err }()
 	<-waitStarted
 	if err := b.Close(ctx); err != nil {
 		t.Fatal(err)
@@ -450,7 +450,7 @@ func TestLaunchRejectsInvalidSessionMetadataAndCleansSidecar(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			binary, log := lifecycleFixture(t, mode)
 			b, err := Launch(callContext(t), WithServerPath(binary))
-			if b != nil || !HasCode(err, ErrCodeProtocolMismatch) {
+			if b != nil || !errors.Is(err, ClassProtocolMismatch) {
 				t.Fatalf("invalid session result = %v, %v", b, err)
 			}
 			if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.launch server.shutdown owned-cleanup" {
@@ -506,7 +506,7 @@ func TestConnectSharesHandshakeAndShutdownAndUsesExistingTabs(t *testing.T) {
 func TestConnectRejectsUnadvertisedMethodBeforeAttachment(t *testing.T) {
 	binary, log := lifecycleFixture(t, "no-connect")
 	b, err := Connect(callContext(t), "ws://127.0.0.1:9222/devtools/browser/fixture", WithServerPath(binary))
-	if b != nil || !HasCode(err, ErrCodeProtocolMismatch) {
+	if b != nil || !errors.Is(err, ClassProtocolMismatch) {
 		t.Fatalf("unadvertised connect = %v, %v", b, err)
 	}
 	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello server.shutdown owned-cleanup" {
@@ -517,7 +517,7 @@ func TestConnectRejectsUnadvertisedMethodBeforeAttachment(t *testing.T) {
 func TestConnectRejectsOwnedMetadataAndDisconnects(t *testing.T) {
 	binary, log := lifecycleFixture(t, "owned-connect")
 	b, err := Connect(callContext(t), "ws://127.0.0.1:9222/devtools/browser/fixture", WithServerPath(binary))
-	if b != nil || !HasCode(err, ErrCodeProtocolMismatch) {
+	if b != nil || !errors.Is(err, ClassProtocolMismatch) {
 		t.Fatalf("owned connect metadata = %v, %v", b, err)
 	}
 	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.connect server.shutdown borrowed-disconnect" {

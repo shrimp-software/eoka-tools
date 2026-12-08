@@ -20,7 +20,7 @@ func TestAgentStepRetainsGeneratedIdentityOnRPCFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		admitted = request.OperationID
-		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: "unavailable"}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: "unavailable"}
 	})
 	result, err := page.AgentStep(context.Background(), AgentStepRequest{Action: PressKey{Key: "Tab"}})
 	if len(admitted) != 36 || result.OperationID != admitted || err == nil || !strings.Contains(err.Error(), admitted) {

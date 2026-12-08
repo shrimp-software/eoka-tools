@@ -28,7 +28,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
     const filled = await page.step({ kind: 'fill', target: field, value: 'aé😀' });
     assert.equal(filled.status, 'verified_complete');
     assert.equal(await page.evaluate('()=>window.events'), 3);
-    await page.pressKey('Tab', { actionOptions: { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } } });
+    await page.pressKey('Tab', { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } });
     assert.equal(await page.evaluate('()=>window.blurred'), true);
     for (let count = 0; count < 2; count++) {
       assert.equal(await page.evaluate('value=>{const local=value;return Object.hasOwn(local,"__proto__")}', [JSON.parse('{"__proto__":42}')]), true);
@@ -38,7 +38,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
       await assert.rejects(page.evaluate(fn), /JSON|number/);
     }
     assert.equal((await page.evaluate("()=> 'é'.repeat(524287)")).length, 524287);
-    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.code === 'MessageTooLarge');
+    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.class === 'MessageTooLarge');
     await page.execute('()=>{const v={};v.self=v;return v}');
     const rejected = await page.step({ kind: 'click', target: link });
     assert.equal(rejected.status, 'not_dispatched');

@@ -27,8 +27,8 @@ function recordingPage(result = params => completed(params.operation_id)) {
 for (const [name, args] of [['clickText', ['Sign in']], ['humanClick', ['#button']], ['humanClickText', ['Sign in']]]) {
   test(`${name} refuses a missing expectation before any request`, async () => {
     const { page, calls } = recordingPage();
-    for (const actionOptions of [undefined, {}, { expect: null }]) {
-      await assert.rejects(page[name](...args, { operationId: id, actionOptions }), (error) => {
+    for (const options of [{}, { expect: undefined }, { expect: null }]) {
+      await assert.rejects(page[name](...args, { operationId: id, ...options }), (error) => {
         assert.ok(error instanceof OperationError);
         assert.equal(error.code, 'expectation_required');
         assert.equal(error.operationId, id);
@@ -43,13 +43,13 @@ for (const [name, args] of [['clickText', ['Sign in']], ['humanClick', ['#button
 test('text and human conveniences send the same actions as the Go SDK and keep operation ids', async () => {
   const { page, calls } = recordingPage();
   const role = { query: { kind: 'role', role: 'button' }, index: 1 };
-  await page.clickText('Sign in', { actionOptions: { expect }, operationId: id });
-  await page.clickText('Sign in', { exact: true, actionOptions: { expect } });
-  await page.humanClick('#button', { actionOptions: { expect } });
-  await page.humanClick(role, { actionOptions: { expect } });
-  await page.humanClickText('Next', { exact: false, actionOptions: { expect } });
+  await page.clickText('Sign in', { expect, operationId: id });
+  await page.clickText('Sign in', { exact: true, expect });
+  await page.humanClick('#button', { expect });
+  await page.humanClick(role, { expect });
+  await page.humanClickText('Next', { exact: false, expect });
   await page.humanFill('#name', 'Ada');
-  await page.humanFill(role, 'Lovelace', { actionOptions: { timeout_ms: 90_000 } });
+  await page.humanFill(role, 'Lovelace', { timeoutMs: 90_000 });
   assert.ok(calls.every(call => call.method === 'actions.perform' && call.params.pageId === 'tab'));
   assert.equal(calls[0].params.operation_id, id);
   assert.equal(calls[0].options.operationId, id);
@@ -123,4 +123,72 @@ test('solveCaptcha omits a missing solver user agent', async () => {
   const { page } = recordingPage(() => ({ injection: { kind: 'recaptcha', updated_count: 0, created: [], callbacks: [], errors: ['none'], solverUserAgent: null } }));
   const solved = await page.solveCaptcha({ apiKey: 'key', websiteUrl: 'https://example.com/', websiteKey: 'site' });
   assert.equal('solverUserAgent' in solved, false);
+});
+
+test('history, upload, focus, scroll and double click are verified actions with receipts', async () => {
+  const { page, calls } = recordingPage();
+  const { css, label, role } = await import('../dist/locators.js');
+  await page.back();
+  await page.forward();
+  await page.reload();
+  await page.upload(label('Avatar'), '/tmp/a.png');
+  await page.focus('#q');
+  await page.scrollIntoView(role('contentinfo'));
+  const receipt = await page.doubleClick(css('#row'), { expect: { kind: 'visible', target: '#editor' } });
+  assert.equal(receipt.outcome, 'verified_complete');
+  assert.deepEqual(calls.map(call => call.params.action), [
+    { kind: 'back' },
+    { kind: 'forward' },
+    { kind: 'reload' },
+    { kind: 'upload', target: { query: { kind: 'label', text: 'Avatar' } }, files: ['/tmp/a.png'] },
+    { kind: 'focus', target: { query: { kind: 'css', selector: '#q' } } },
+    { kind: 'scroll_into_view', target: { query: { kind: 'role', role: 'contentinfo' } } },
+    { kind: 'click', target: { query: { kind: 'css', selector: '#row' } }, double: true },
+  ]);
+  assert.deepEqual(calls[6].params.options.expect, { kind: 'visible', target: { query: { kind: 'css', selector: '#editor' } } });
+});
+
+test('a string expectation target is a CSS selector, inside all() too', async () => {
+  const { page, calls } = recordingPage();
+  await page.click('#save', { expect: { kind: 'all', conditions: [{ kind: 'text', target: 'label:first-child', value: 'Saved' }, { kind: 'url', value: '/done', contains: true }] } });
+  assert.deepEqual(calls[0].params.options.expect, {
+    kind: 'all',
+    conditions: [
+      { kind: 'text', target: { query: { kind: 'css', selector: 'label:first-child' } }, value: 'Saved' },
+      { kind: 'url', value: '/done', contains: true },
+    ],
+  });
+});
+
+test('isEokaError matches a failure by its class or its detail code', async () => {
+  const { EokaError, ServerOperationError, isEokaError } = await import('../dist/errors.js');
+  const blocked = new ServerOperationError({ code: 'DialogOpen', message: 'an alert is open', data: { detail: { code: 'dialog_open', message: 'an alert is open' } } });
+  assert.equal(blocked.code, 'dialog_open');
+  assert.equal(blocked.class, 'DialogOpen');
+  assert.match(blocked.hint, /./);
+  assert.ok(isEokaError(blocked, 'DialogOpen'));
+  assert.ok(isEokaError(blocked, 'dialog_open'));
+  assert.ok(!isEokaError(blocked, 'timeout'));
+  const { page } = recordingPage(params => ({ ...completed(params.operation_id), outcome: 'outcome_unknown', error_code: 'action_timeout', error: { code: 'action_timeout', message: 'late' }, receipt: null }));
+  await assert.rejects(page.focus('#q'), error => isEokaError(error, 'action_timeout') && error.code === 'action_timeout');
+  const configuration = new EokaError('Configuration', 'bad');
+  assert.equal(configuration.code, 'Configuration');
+  assert.equal(configuration.class, 'Configuration');
+  assert.equal(configuration.hint, undefined);
+});
+
+test('action options are flat and expectation builders produce the wire shape', async () => {
+  const { page, calls } = recordingPage();
+  const { expectAll, expectText, expectURLContains, expectChecked } = await import('../dist/expectations.js');
+  const { label } = await import('../dist/locators.js');
+  await page.click('#save', { expect: expectAll(expectURLContains('/done'), expectText('#status', 'Saved'), expectChecked(label('Agree'))), timeoutMs: 4_000, missingTargetMs: 1_000, destination: 'current_or_new', waitForTarget: false });
+  assert.deepEqual(calls[0].params.options, {
+    expect: { kind: 'all', conditions: [
+      { kind: 'url', value: '/done', contains: true },
+      { kind: 'text', target: { query: { kind: 'css', selector: '#status' } }, value: 'Saved' },
+      { kind: 'checked', target: { query: { kind: 'label', text: 'Agree' } }, checked: true },
+    ] },
+    timeout_ms: 4_000, missing_target_ms: 1_000, destination: 'current_or_new', wait_for_target: false,
+  });
+  assert.equal(calls[0].options.timeoutMs, 14_000);
 });

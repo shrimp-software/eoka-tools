@@ -3,27 +3,64 @@ package eoka
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
+// AgentMode chooses how AgentStep treats its action.
+type AgentMode string
+
+const (
+	// AgentExplore runs the action without an expectation and reports what it saw.
+	AgentExplore AgentMode = "explore"
+	// AgentVerify requires the step's expectation, like Page.Do. It is the default.
+	AgentVerify AgentMode = "verify"
+)
+
+// AgentObserveOptions filters and pages an AgentObserve snapshot.
 type AgentObserveOptions struct {
+	// Cursor continues from a previous observation's NextCursor.
 	Cursor      string `json:"cursor,omitempty"`
 	Role        string `json:"role,omitempty"`
 	Name        string `json:"name,omitempty"`
 	MaxControls int    `json:"max_controls,omitempty"`
-	TimeoutMS   uint64 `json:"timeout_ms,omitempty"`
+	// Timeout bounds the observation; zero keeps the server default.
+	Timeout time.Duration `json:"-"`
 }
 
+// MarshalJSON encodes the options in the wire form, durations in milliseconds.
+func (o AgentObserveOptions) MarshalJSON() ([]byte, error) {
+	type fields AgentObserveOptions
+	return json.Marshal(struct {
+		fields
+		TimeoutMS uint64 `json:"timeout_ms,omitempty"`
+	}{fields(o), durationMS(o.Timeout)})
+}
+
+// AgentStepRequest runs one action and then observes the page, for agent loops.
 type AgentStepRequest struct {
-	Destination     string       `json:"destination,omitempty"`
-	OperationID     string       `json:"operation_id,omitempty"`
-	Action          Action       `json:"action"`
-	Mode            string       `json:"mode,omitempty"`
-	Expect          *Expectation `json:"expect,omitempty"`
-	TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
-	ActionTimeoutMS uint64       `json:"action_timeout_ms,omitempty"`
-	MaxControls     int          `json:"max_controls,omitempty"`
+	Destination Destination   `json:"destination,omitempty"`
+	OperationID string        `json:"operation_id,omitempty"`
+	Action      Action        `json:"action"`
+	Mode        AgentMode     `json:"mode,omitempty"`
+	Expect      *Expectation  `json:"expect,omitempty"`
+	Timeout     time.Duration `json:"-"`
+	// ActionTimeout bounds the action within the step.
+	ActionTimeout time.Duration `json:"-"`
+	MaxControls   int           `json:"max_controls,omitempty"`
 }
 
+// MarshalJSON encodes the request in the wire form, durations in milliseconds.
+func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
+	type fields AgentStepRequest
+	return json.Marshal(struct {
+		fields
+		TimeoutMS       uint64 `json:"timeout_ms,omitempty"`
+		ActionTimeoutMS uint64 `json:"action_timeout_ms,omitempty"`
+	}{fields(r), durationMS(r.Timeout), durationMS(r.ActionTimeout)})
+}
+
+// AgentControl is one interactive control in an observation. Target is a
+// one-line locator for ParseLocator.
 type AgentControl struct {
 	Focused           bool    `json:"focused"`
 	Editable          bool    `json:"editable"`
@@ -40,6 +77,7 @@ type AgentControl struct {
 	Frame             *string `json:"frame,omitempty"`
 }
 
+// AgentObservation is a compact, paged snapshot of a page's controls and tabs.
 type AgentObservation struct {
 	NextCursor    *string           `json:"next_cursor"`
 	TotalControls int               `json:"total_controls"`
@@ -52,6 +90,7 @@ type AgentObservation struct {
 	Warnings      []string          `json:"warnings"`
 }
 
+// AgentStepResult is the action's record or error and the observation after it.
 type AgentStepResult struct {
 	Status           string            `json:"status"`
 	OperationID      string            `json:"operation_id"`
@@ -61,6 +100,7 @@ type AgentStepResult struct {
 	ObservationError *string           `json:"observation_error"`
 }
 
+// AgentObserve returns the page's interactive controls, for agents choosing the next action.
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error) {
 	var result AgentObservation
 	params, err := structParams(options)
@@ -71,14 +111,11 @@ func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (A
 	return result, err
 }
 
+// AgentStep performs request.Action and observes the page afterwards in one call.
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error) {
 	var result AgentStepResult
 	if request.OperationID == "" {
-		id, err := NewOperationID()
-		if err != nil {
-			return result, err
-		}
-		request.OperationID = id
+		request.OperationID = NewOperationID()
 	}
 	result.OperationID = request.OperationID
 	if err := p.admitOperation(ctx, request.OperationID); err != nil {

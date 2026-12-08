@@ -62,7 +62,7 @@ description = "Regenerate the Node and Go public API snapshots"
 run = [
   "npm --prefix clients/node run build",
   "npm --prefix clients/node run api",
-  "go -C clients/go doc -all . > clients/go/api.txt",
+  "{ go -C clients/go doc -all . && go -C clients/go doc -all ./ops; } > clients/go/api.txt",
 ]
 
 [tasks.node-build]

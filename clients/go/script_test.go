@@ -101,7 +101,7 @@ func TestRunScriptRefusesASubMillisecondDeadline(t *testing.T) {
 		t.Fatalf("unexpected call %s", method)
 		return nil, nil
 	})
-	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Timeout: time.Microsecond}); !HasCode(err, ErrCodeInvalidParams) {
+	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Timeout: time.Microsecond}); !errors.Is(err, ClassInvalidParams) {
 		t.Fatalf("got %v", err)
 	}
 }

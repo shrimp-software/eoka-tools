@@ -13,7 +13,7 @@ func TestScreenshotWithSendsOptionsAndDecodes(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		want := `{"clip":{"x":1,"y":2,"width":30,"height":40},"format":"jpeg","inline":true,"pageId":"P1","quality":80}`
 		if method != OpScreenshot || string(params) != want {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 		}
 		return map[string]any{"dataBase64": base64.StdEncoding.EncodeToString([]byte("jpeg"))}, nil
 	})
@@ -22,7 +22,7 @@ func TestScreenshotWithSendsOptionsAndDecodes(t *testing.T) {
 		t.Fatalf("ScreenshotWith = %q, %v", data, err)
 	}
 	_, err = page.ScreenshotWith(context.Background(), ScreenshotOptions{FullPage: true, Clip: &ScreenshotClip{Width: 1, Height: 1}})
-	if !errors.Is(err, ErrCodeInvalidParams) {
+	if !errors.Is(err, ClassInvalidParams) {
 		t.Fatalf("clip with FullPage = %v, want InvalidParams", err)
 	}
 }
@@ -33,7 +33,7 @@ func TestScreenshotToFileSendsAnAbsolutePath(t *testing.T) {
 		var request map[string]any
 		_ = json.Unmarshal(params, &request)
 		if request["output"] != filepath.Join(dir, "shot.png") || request["full_page"] != true {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 		}
 		return map[string]any{"path": request["output"], "bytes": 42, "mimeType": "image/png"}, nil
 	})
@@ -52,18 +52,18 @@ func TestRecordingStartsStopsAndReportsFailures(t *testing.T) {
 		case "recording.start":
 			recordingID, _ = request["recordingId"].(string)
 			if request["fps"] != float64(15) || request["pageId"] != "P1" {
-				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+				return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 			}
 			return map[string]any{"recordingId": recordingID, "pageId": "P1", "path": request["path"], "state": "running"}, nil
 		case "recording.stop":
 			if request["recordingId"] != recordingID {
-				return nil, &rpcError{Code: ErrCodeRecordingNotFound, Message: "unknown"}
+				return nil, &rpcError{Code: ClassRecordingNotFound, Message: "unknown"}
 			}
 			return map[string]any{"recordingId": recordingID, "pageId": "P1", "path": "/tmp/a.mp4", "state": "completed", "artifact": map[string]any{"path": "/tmp/a.mp4", "bytes": 9, "mimeType": "video/mp4", "container": "mp4"}}, nil
 		case "recording.get":
 			return map[string]any{"recordingId": recordingID, "pageId": "P1", "path": "/tmp/a.mp4", "state": "failed", "failure": map[string]any{"stage": "write", "code": "RecordingFailed", "message": "disk full"}}, nil
 		}
-		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 	})
 	page := b.Page("P1")
 	recording, err := page.Record(context.Background(), "a.mp4", RecordOptions{FPS: 15})
@@ -78,7 +78,7 @@ func TestRecordingStartsStopsAndReportsFailures(t *testing.T) {
 		t.Fatalf("Stop = %+v, %v", artifact, err)
 	}
 	status, err := recording.Status(context.Background())
-	if err != nil || status.State != RecordingFailed || status.Failure.Code != ErrCodeRecordingFailed {
+	if err != nil || status.State != RecordingFailed || status.Failure.Code != ClassRecordingFailed {
 		t.Fatalf("Status = %+v, %v", status, err)
 	}
 }
@@ -92,19 +92,19 @@ func TestSelectValuesSubmitAndDragSendTheirActions(t *testing.T) {
 		}
 		_ = json.Unmarshal(params, &request)
 		if method != "actions.perform" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		kinds = append(kinds, request.Action["kind"].(string))
 		return verifiedRecord(request.OperationID, "P1"), nil
 	})
 	ctx := context.Background()
-	if _, err := page.SelectValues(ctx, "#size", []string{"s", "m"}); err != nil {
+	if _, err := page.SelectValues(ctx, CSS("#size"), []string{"s", "m"}); err != nil {
 		t.Fatalf("SelectValues: %v", err)
 	}
-	if _, err := page.Submit(ctx, "form", expectText); err != nil {
+	if _, err := page.Submit(ctx, CSS("form"), expectSaved); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	if _, err := page.Drag(ctx, "#handle", 10, 0, expectText); err != nil {
+	if _, err := page.Drag(ctx, CSS("#handle"), 10, 0, expectSaved); err != nil {
 		t.Fatalf("Drag: %v", err)
 	}
 	if len(kinds) != 3 || kinds[0] != "select" || kinds[1] != "submit" || kinds[2] != "drag" {
@@ -117,7 +117,7 @@ func TestFetchBoundedReportsTruncation(t *testing.T) {
 		var request map[string]any
 		_ = json.Unmarshal(params, &request)
 		if request["max_body"] != float64(4) {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 		}
 		return map[string]any{"url": "https://x.test", "status": 200, "headers": map[string]string{}, "body": "abcd", "truncated": true, "bytesRead": 4}, nil
 	})

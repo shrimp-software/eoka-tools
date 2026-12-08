@@ -7,6 +7,7 @@ import (
 	"fmt"
 )
 
+// ProtocolVersion is the sidecar protocol version.
 type ProtocolVersion struct {
 	Major uint32 `json:"major"`
 	Minor uint32 `json:"minor"`
@@ -14,11 +15,13 @@ type ProtocolVersion struct {
 
 var clientProtocol = ProtocolVersion{Major: 4, Minor: 0}
 
+// TransportLimits are the server's message size and concurrency limits.
 type TransportLimits struct {
 	MaxMessageBytes int `json:"maxMessageBytes"`
 	MaxInFlight     int `json:"maxInFlight"`
 }
 
+// ServerInfo is what eoka-server reported when the session started.
 type ServerInfo struct {
 	Protocol      ProtocolVersion `json:"protocol"`
 	ServerVersion string          `json:"serverVersion"`
@@ -28,6 +31,7 @@ type ServerInfo struct {
 	Limits        TransportLimits `json:"limits"`
 }
 
+// ServerInfo returns a copy of the server's hello reply.
 func (b *Browser) ServerInfo() ServerInfo {
 	info := b.info
 	info.Methods = append([]string(nil), info.Methods...)
@@ -38,10 +42,10 @@ func (b *Browser) ServerInfo() ServerInfo {
 func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
 	var raw json.RawMessage
 	if err := b.t.call(ctx, "server.hello", map[string]any{"protocol": clientProtocol}, &raw); err != nil {
-		if HasCode(err, ErrCodeUnknownMethod) || HasCode(err, ErrCodeProtocolMismatch) {
+		if errors.Is(err, ClassUnknownMethod) || errors.Is(err, ClassProtocolMismatch) {
 			var serverError *Error
 			errors.As(err, &serverError)
-			return &Error{Code: ErrCodeProtocolMismatch, Data: serverError.Data, Message: fmt.Sprintf("server does not support sidecar protocol %d.%d (%v); provide a compatible eoka-server with WithServerPath or EOKA_SERVER_BIN; the pinned %s download is not upgraded automatically", clientProtocol.Major, clientProtocol.Minor, err, serverReleaseVersion)}
+			return &Error{Class: ClassProtocolMismatch, Data: serverError.Data, Message: fmt.Sprintf("server does not support sidecar protocol %d.%d (%v); provide a compatible eoka-server with WithServerPath or EOKA_SERVER_BIN; the pinned %s download is not upgraded automatically", clientProtocol.Major, clientProtocol.Minor, err, serverReleaseVersion)}
 		}
 		return fmt.Errorf("eoka: server.hello failed before browser session creation: %w", err)
 	}
@@ -53,16 +57,16 @@ func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
 	}
 	var info ServerInfo
 	if err := json.Unmarshal(raw, &info); err != nil {
-		return &Error{Code: ErrCodeProtocolMismatch, Message: "invalid server.hello result: " + err.Error()}
+		return &Error{Class: ClassProtocolMismatch, Message: "invalid server.hello result: " + err.Error()}
 	}
 	if err := json.Unmarshal(raw, &shape); err != nil || shape.Protocol == nil || shape.Protocol.Major == nil || shape.Protocol.Minor == nil {
-		return &Error{Code: ErrCodeProtocolMismatch, Message: "server.hello omitted its protocol version"}
+		return &Error{Class: ClassProtocolMismatch, Message: "server.hello omitted its protocol version"}
 	}
 	if info.Protocol.Major != clientProtocol.Major {
-		return &Error{Code: ErrCodeProtocolMismatch, Message: fmt.Sprintf("server protocol %d.%d is incompatible with client protocol %d.%d", info.Protocol.Major, info.Protocol.Minor, clientProtocol.Major, clientProtocol.Minor)}
+		return &Error{Class: ClassProtocolMismatch, Message: fmt.Sprintf("server protocol %d.%d is incompatible with client protocol %d.%d", info.Protocol.Major, info.Protocol.Minor, clientProtocol.Major, clientProtocol.Minor)}
 	}
 	if info.ServerVersion == "" || info.CoreVersion == "" || info.Limits.MaxMessageBytes <= 0 || info.Limits.MaxInFlight <= 0 || info.Methods == nil || info.Capabilities == nil {
-		return &Error{Code: ErrCodeProtocolMismatch, Message: "server.hello omitted versions, methods, capabilities or positive transport limits"}
+		return &Error{Class: ClassProtocolMismatch, Message: "server.hello omitted versions, methods, capabilities or positive transport limits"}
 	}
 	methods := make(map[string]bool, len(info.Methods))
 	for _, method := range info.Methods {
@@ -77,11 +81,11 @@ func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
 	}
 	for _, method := range append([]string{"server.hello", "server.shutdown"}, requiredMethods...) {
 		if !methods[method] {
-			return &Error{Code: ErrCodeProtocolMismatch, Message: "server does not advertise required method " + method}
+			return &Error{Class: ClassProtocolMismatch, Message: "server does not advertise required method " + method}
 		}
 	}
 	if !capabilities["gracefulShutdown"] {
-		return &Error{Code: ErrCodeProtocolMismatch, Message: "server does not advertise required capability gracefulShutdown"}
+		return &Error{Class: ClassProtocolMismatch, Message: "server does not advertise required capability gracefulShutdown"}
 	}
 	b.t.mu.Lock()
 	b.t.methods = methods

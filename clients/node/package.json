@@ -1,6 +1,6 @@
 {
   "name": "@cbxss/eoka",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "description": "Node.js SDK with pinned Chrome installation and verified eoka sidecar resolution",
@@ -15,6 +15,10 @@
     "./protocol": {
       "types": "./dist/generated/protocol.d.ts",
       "import": "./dist/generated/protocol.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
     },
     "./release-manifest.json": "./dist/release-manifest.json"
   },

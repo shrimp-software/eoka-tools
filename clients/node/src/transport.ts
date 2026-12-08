@@ -8,10 +8,11 @@ import { protocolVersion, type ActionReceipt, type MethodName, type MethodParams
 import { traced } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
-import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails } from './errors.js';
+import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails, type RequestState } from './errors.js';
 import { processTree } from './platform.js';
 import { object } from './object.js';
 
+/** How to start eoka-server for a `SidecarTransport`. */
 export interface SidecarStartOptions {
   serverPath: string;
   env?: NodeJS.ProcessEnv;
@@ -115,6 +116,11 @@ function operationEvidence(record: OperationRecord, expectedId?: string): void {
   }
 }
 
+function abortName(reason: unknown): string {
+  return reason instanceof Error && reason.name === 'TimeoutError' ? 'TimeoutError' : 'AbortError';
+}
+
+/** The NDJSON connection to one eoka-server process. Used by `Browser`; exported for tooling. */
 export class SidecarTransport implements InvokeClient {
   private readonly pending = new Map<number, Pending>();
   private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -287,7 +293,11 @@ export class SidecarTransport implements InvokeClient {
       const deadline = timeoutMs === undefined ? undefined : performance.now() + timeoutMs;
       const details: ErrorDetails = { operationId, requestState: 'not_sent' };
       if (this.closing || this.failure || (this.quiescing && !cleanup)) throw new TransportError('Closed', 'Sidecar transport is closed', { ...details, cause: this.failure });
-      if (options.signal?.aborted) throw new TransportError('Aborted', 'Request aborted before dispatch', { ...details, cause: options.signal.reason });
+      if (options.signal?.aborted) {
+        const aborted = new TransportError('Aborted', 'Request aborted before dispatch', { ...details, cause: options.signal.reason });
+        aborted.name = abortName(options.signal.reason);
+        throw aborted;
+      }
       if (timeoutMs === 0) throw new TransportError('DeadlineExceeded', 'Request deadline expired before dispatch', details);
       if (!Object.hasOwn(contracts, method) || (this.greeting && !this.supported.has(method))) throw new TransportError('UnsupportedMethod', `Sidecar does not support ${method}`, details);
       if (this.nextId > Number.MAX_SAFE_INTEGER) throw new TransportError('RequestIdExhausted', 'Safe request IDs have been exhausted', details);
@@ -332,8 +342,9 @@ export class SidecarTransport implements InvokeClient {
     } catch (error) {
       if (entry) this.remove(entry);
       if (error instanceof EokaError) {
-        error.operationId ??= operationId;
-        error.requestState ??= 'not_sent';
+        const filled = error as { operationId?: string | undefined; requestState?: RequestState | undefined };
+        filled.operationId ??= operationId;
+        filled.requestState ??= 'not_sent';
         error.stderr ??= this.stderr;
       }
       completion?.reject(error);
@@ -373,6 +384,7 @@ export class SidecarTransport implements InvokeClient {
     entry.reject = undefined;
     entry.resolve = undefined;
     const error = new TransportError(code, entry.sent ? `${reason} after possible dispatch; the action was not rolled back` : `${reason} before dispatch`, { ...this.details(entry), cause });
+    if (code === 'Aborted') error.name = abortName(cause);
     reject(error);
     if (!entry.sent) {
       entry.completion?.reject(error);
@@ -491,7 +503,7 @@ export class SidecarTransport implements InvokeClient {
     for (const entry of this.pending.values()) {
       if (entry.id === this.shutdownId && !this.failure) continue;
       const details = { ...this.details(entry, stderr ??= this.stderr), cause: error };
-      const local = error instanceof ProtocolError ? new ProtocolError(error.message, details) : new TransportError(error.code, error.message, details);
+      const local = error instanceof ProtocolError ? new ProtocolError(error.message, details) : new TransportError(error.class, error.message, details);
       entry.reject?.(local);
       if (this.failure || !entry.sent) {
         entry.completion?.reject(local);

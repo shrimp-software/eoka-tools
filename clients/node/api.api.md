@@ -91,24 +91,6 @@ export type ActionOptions = Declared_2<ActionOptions_2>;
 export type ActionOutcome = ("not_dispatched" | "outcome_unknown" | "verified_complete");
 
 // @public (undocumented)
-export type ActionReceipt = {
-    "action": string;
-    "already_satisfied": boolean;
-    "cleanup_pending": boolean;
-    "destination_target_id"?: (string | null);
-    "dispatch": ActionReceipt__DispatchState;
-    "download_guid"?: (string | null);
-    "effect"?: (string | null);
-    "elapsed_ms": number;
-    "finished_at_ms": number;
-    "outcome": ActionReceipt__ActionOutcome;
-    "preparation_may_have_executed": boolean;
-    "started_at_ms": number;
-    "target_id": string;
-    "verification"?: (string | null);
-};
-
-// @public (undocumented)
 export type AgentAction = ({
     "kind": "click";
     "target": string;
@@ -163,31 +145,20 @@ export type AgentObservation = {
     "warnings": Array<string>;
 };
 
-// @public (undocumented)
+// @public
 export interface AgentObserveOptions extends CallOptions {
-    // (undocumented)
     cursor?: string;
-    // (undocumented)
     maxControls?: number;
-    // (undocumented)
     name?: string;
-    // (undocumented)
-    observationTimeoutMs?: number;
-    // (undocumented)
     role?: string;
 }
 
-// @public (undocumented)
-export interface AgentStepOptions extends AgentObserveOptions {
-    // (undocumented)
+// @public
+export interface AgentStepOptions extends CallOptions {
     actionTimeoutMs?: number;
-    // Warning: (ae-forgotten-export) The symbol "Destination" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
     destination?: Destination;
-    // (undocumented)
     expect?: Expectation;
-    // (undocumented)
+    maxControls?: number;
     mode?: AgentMode;
 }
 
@@ -212,13 +183,13 @@ export type Artifact = {
 // @public (undocumented)
 export type ArtifactContainer = "mp4";
 
-// @public (undocumented)
+// @public
 export interface BoundedFetchOptions extends FetchOptions {
     // (undocumented)
     maxBytes?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface BoundedFetchResult {
     // (undocumented)
     body: string;
@@ -242,47 +213,29 @@ export interface BoundedFetchResult {
     url: string;
 }
 
-// @public (undocumented)
+// @public
 export class Browser implements InvokeClient {
-    // (undocumented)
     [Symbol.asyncDispose](): Promise<void>;
-    // (undocumented)
     get browserVersion(): string;
-    // (undocumented)
     close(): Promise<void>;
-    // (undocumented)
     static connect(options: ConnectOptions): Promise<Browser>;
-    // (undocumented)
     hasCapability(name: string): boolean;
-    // (undocumented)
     get hello(): MethodResults['server.hello'];
-    // (undocumented)
     invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
-    // (undocumented)
     static launch(options?: LaunchOptions): Promise<Browser>;
-    // (undocumented)
     newPage(url?: string, options?: PerformOptions): Promise<Page>;
-    // (undocumented)
     operation(id: string): Operation;
-    // (undocumented)
-    operations(params?: MethodParams['operations.list'], options?: CallOptions): Promise<MethodResults['operations.list']>;
-    // (undocumented)
+    operations(params?: MethodParams['operations.list'], options?: CallOptions): Promise<OperationRecord[]>;
     get ownership(): MethodResults['browser.launch']['ownership'];
-    // (undocumented)
     page(id: string): Page;
-    // (undocumented)
     pages(options?: CallOptions): Promise<Page[]>;
-    // (undocumented)
     recording(id: string): Recording;
-    // (undocumented)
     get sessionInfo(): MethodResults['browser.launch'];
-    // (undocumented)
     supports(method: string): boolean;
-    // (undocumented)
     tabs(options?: CallOptions): Promise<MethodResults['browser.tabs']['tabs']>;
 }
 
-// @public (undocumented)
+// @public
 export interface BrowserInstallation {
     // (undocumented)
     buildId: string;
@@ -296,19 +249,14 @@ export interface BrowserInstallation {
     source: 'cache' | 'download';
 }
 
-// @public (undocumented)
+// @public
 export interface BrowserOptions {
     autoSolveCloudflare?: boolean | CloudflareOptions;
     defaultTimeoutMs?: number | null;
-    // (undocumented)
     serverEnv?: NodeJS.ProcessEnv;
-    // (undocumented)
     serverPath?: string;
-    // (undocumented)
     shutdownTimeoutMs?: number;
-    // (undocumented)
     signal?: AbortSignal;
-    // (undocumented)
     timeoutMs?: number;
 }
 
@@ -321,17 +269,14 @@ export type BrowserState = {
     "userAgent": string;
 };
 
-// @public (undocumented)
+// @public
 export interface CallOptions {
-    // (undocumented)
     operationId?: string;
-    // (undocumented)
     signal?: AbortSignal;
-    // (undocumented)
     timeoutMs?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface CaptchaInjection {
     // (undocumented)
     callbacks: string[];
@@ -347,28 +292,23 @@ export interface CaptchaInjection {
     updatedCount: number;
 }
 
-// @public (undocumented)
-export interface ChromePlatformRelease {
-    // (undocumented)
-    readonly executablePath: string;
-    // (undocumented)
-    readonly platform: 'linux' | 'linux_arm' | 'mac' | 'mac_arm' | 'win64';
-    // (undocumented)
-    readonly sha256: string;
-    // (undocumented)
-    readonly url: string;
-}
+// Warning: (ae-forgotten-export) The symbol "Declared" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
+// Warning: (ae-forgotten-export) The symbol "catalogMethods" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
-export interface ChromeRelease {
-    // (undocumented)
-    readonly buildId: string;
-    // (undocumented)
-    readonly platforms: Readonly<Record<PlatformId, ChromePlatformRelease>>;
-}
+export type CatalogMethod = (typeof catalogMethods)[number];
 
+// Warning: (ae-forgotten-export) The symbol "catalogOperations" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
-export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write' | 'script_step_failed' | 'verified_complete';
+export type CatalogOperations = ReturnType<typeof catalogOperations>;
+
+// @public
+export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'ScriptStepFailed' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write';
 
 // @public
 export interface CloudflareOptions {
@@ -376,52 +316,67 @@ export interface CloudflareOptions {
     timeoutMs?: number;
 }
 
-// @public (undocumented)
+// @public
 export class ConfigurationError extends EokaError {
     constructor(message: string, details?: ErrorDetails);
 }
 
-// @public (undocumented)
+// @public
 export interface ConnectOptions extends BrowserOptions {
-    // (undocumented)
     browserWSEndpoint: string;
 }
+
+// @public
+export function css(selector: string): LocatorObject;
+
+// @public (undocumented)
+export type Destination = ("current" | "new_tab" | "current_or_new");
 
 // @public (undocumented)
 export type DetailCode = ("element_not_found" | "element_not_visible" | "timeout" | "retry_exhausted" | "cdp_error" | "invalid_page" | "invalid_params" | "unknown_method" | "internal" | "protocol_mismatch" | "message_too_large" | "server_busy" | "shutting_down" | "cancelled" | "action" | "operation" | "screenshot_too_large" | "file_output" | "recording_unsupported" | "recording_not_found" | "recording_conflict" | "recording_already_active" | "recording_invalid_state" | "recording_failed" | "dialog_open" | "navigation_pending" | "page_unresponsive" | "navigation_timeout" | "no_dialog" | "action_timeout" | "launch_failed" | "chrome_not_found" | "invalid_url" | "result_too_large" | "decode_failed" | "action_failed" | "input_state" | "unsupported_input" | "invalid_input_value" | "target_unavailable" | "target_stale" | "target_crashed" | "ambiguous_target" | "actionability_changed" | "history_unavailable" | "expectation_required" | "expectation_already_satisfied" | "invalid_expectation" | "invalid_timeout" | "invalid_argument" | "ambiguous_destination" | "navigation_failed" | "navigation_aborted" | "value_mismatch" | "download_busy" | "download_unsupported" | "unsupported" | "precondition_failed" | "busy" | "invalid_state" | "cleanup_uncertain" | "transport" | "serialization" | "io" | "patching" | "no_browser_open" | "browser_lost" | "no_active_tab" | "session_unavailable" | "invalid_input" | "unknown_command" | "feature_unavailable" | "unsupported_operation" | "transport_error" | "eoka_error" | "daemon_busy" | "daemon_unresponsive" | "reply_timeout" | "frame_transport_error" | "session_mode_conflict" | "session_configuration_conflict" | "caller_left" | "batch_error" | "agent_error" | "observation_transport_error" | "operation_pending" | "not_dispatched" | "outcome_unknown" | "operation_transport_error" | "operation_error" | "invalid_action" | "runtime_interrupted" | "cleanup_failed" | "network_recorder_failed" | "network_recorder_idle" | "network_entry_not_found" | "network_wait_timeout" | "intercept_rule_not_found" | "file_url_blocked" | "state_file_unreadable" | "wasm_memory_unavailable" | "fetch_failed" | "fetch_binary_body" | "fetch_body_truncated" | "file_start" | "file_stop" | "file_read" | "file_write" | "file_flush" | "file_close" | "file_publish" | "file_cancel" | "file_disconnect" | "download_admission_failed" | "download_canceled" | "download_cleanup_failed" | "download_destination_exists" | "download_event_loss" | "download_failed" | "download_interrupted" | "download_invalid_event" | "download_invalid_file" | "download_io_error" | "download_multiple_files" | "download_no_space" | "download_not_found" | "download_not_started" | "download_owned_elsewhere" | "download_setup_canceled" | "download_setup_failed" | "download_size_mismatch" | "download_store_failed" | "download_target_disabled" | "download_target_hidden" | "download_target_not_found" | "download_target_resolution_failed" | "download_target_stale" | "download_transport_error" | "download_trigger_failed" | "download_wait_busy" | "download_wait_timeout" | "datadome_blocked" | "datadome_ip_banned" | "datadome_failed" | "datadome_timeout" | "datadome_browser_error" | "datadome_puzzle_error" | "datadome_cleanup_failed" | "datadome_interception_unavailable" | "datadome_transport_error");
 
 // @public (undocumented)
-export function detectPlatform(): PlatformId;
-
-// @public (undocumented)
 export type DispatchState = ("not_sent" | "may_have_been_sent" | "acknowledged");
 
-// @public (undocumented)
+// @public
+export class EokaAggregateError extends EokaError {
+    constructor(errors: unknown[], message: string, details?: ErrorDetails);
+    readonly errors: unknown[];
+}
+
+// @public
 export class EokaError extends Error {
     constructor(code: string, message: string, details?: ErrorDetails);
-    // (undocumented)
-    blocker?: PageBlocker | undefined;
-    // (undocumented)
+    readonly blocker?: PageBlocker | undefined;
+    readonly class: ErrorClass;
     readonly code: EokaErrorCode;
-    // (undocumented)
-    data?: unknown;
-    // (undocumented)
-    operationId?: string | undefined;
-    // (undocumented)
-    receipt?: ActionReceipt | undefined;
-    // (undocumented)
-    requestId?: number | undefined;
-    // (undocumented)
-    requestState?: RequestState | undefined;
+    readonly data?: unknown;
+    get hint(): string | undefined;
+    readonly operationId?: string | undefined;
+    readonly receipt?: Receipt | undefined;
+    readonly requestId?: number | undefined;
+    readonly requestState?: RequestState | undefined;
     // (undocumented)
     stderr?: string | undefined;
 }
 
-// @public (undocumented)
-export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
+// @public
+export type EokaErrorCode = ErrorClass | DetailCode;
+
+// @public
+export type ErrorClass = ErrorCode | ClientErrorCode;
 
 // @public (undocumented)
 export type ErrorCode = ("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive");
+
+// @public
+export interface ErrorContext {
+    readonly actionStatus?: 'not_attempted' | 'may_have_executed';
+    readonly downloadId?: string;
+    readonly operationId?: string;
+    readonly page?: unknown;
+    readonly phase?: string;
+}
 
 // @public (undocumented)
 export type ErrorData = {
@@ -438,16 +393,16 @@ export type ErrorData = {
     "source"?: (ErrorData__ServerError | null);
 };
 
-// @public (undocumented)
-export type ErrorDetail = {
-    "code": string;
-    "context"?: (ErrorDetail__ErrorContext | null);
-    "hint"?: (string | null);
-    "message": string;
-    "retryable"?: (boolean | null);
-};
+// @public
+export interface ErrorDetail {
+    readonly code: DetailCode;
+    readonly context?: ErrorContext;
+    readonly hint?: string;
+    readonly message: string;
+    readonly retryable?: boolean;
+}
 
-// @public (undocumented)
+// @public
 export interface ErrorDetails {
     // (undocumented)
     blocker?: PageBlocker | undefined;
@@ -456,16 +411,26 @@ export interface ErrorDetails {
     // (undocumented)
     data?: unknown;
     // (undocumented)
+    detailCode?: DetailCode | undefined;
+    // (undocumented)
     operationId?: string | undefined;
     // (undocumented)
-    receipt?: ActionReceipt | undefined;
+    receipt?: Receipt | undefined;
     // (undocumented)
     requestId?: number | undefined;
     // (undocumented)
     requestState?: RequestState | undefined;
-    // (undocumented)
     stderr?: string | undefined;
 }
+
+// @public
+export interface ExactOptions {
+    // (undocumented)
+    exact?: boolean;
+}
+
+// @public
+export function expectAll(...conditions: Expectation[]): Expectation;
 
 // @public (undocumented)
 export type Expectation = ({
@@ -511,7 +476,54 @@ export type Expectation = ({
     "values": Array<string>;
 });
 
-// @public (undocumented)
+// @public
+export function expectation(condition: Expectation): Expectation;
+
+// @public
+export function expectChecked(target: LocatorInput, checked?: boolean): Expectation;
+
+// @public
+export function expectDocumentReady(): Expectation;
+
+// @public
+export function expectDownloadStarted(): Expectation;
+
+// @public
+export function expectEnabled(target: LocatorInput, enabled?: boolean): Expectation;
+
+// @public
+export function expectFocused(target: LocatorInput): Expectation;
+
+// @public
+export function expectHidden(target: LocatorInput): Expectation;
+
+// @public
+export type ExpectingOptions = PerformOptions & {
+    expect: Expectation;
+};
+
+// @public
+export function expectSelected(target: LocatorInput, ...values: string[]): Expectation;
+
+// @public
+export function expectText(target: LocatorInput, value: string): Expectation;
+
+// @public
+export function expectTextContains(target: LocatorInput, value: string): Expectation;
+
+// @public
+export function expectURL(value: string): Expectation;
+
+// @public
+export function expectURLContains(value: string): Expectation;
+
+// @public
+export function expectValue(target: LocatorInput, value: string): Expectation;
+
+// @public
+export function expectVisible(target: LocatorInput): Expectation;
+
+// @public
 export interface FetchOptions {
     // (undocumented)
     body?: string | null;
@@ -523,7 +535,7 @@ export interface FetchOptions {
     redirect?: string;
 }
 
-// @public (undocumented)
+// @public
 export interface FetchResult {
     // (undocumented)
     body: string;
@@ -553,13 +565,21 @@ export type HelloResult = {
 };
 
 // @public (undocumented)
+export type InputMode = ("sequential" | "bulk" | "human");
+
+// @public
+export type InputOptions = PerformOptions & {
+    inputMode?: InputMode;
+};
+
+// @public
 export class InstallationError extends EokaError {
 }
 
-// @public (undocumented)
+// @public
 export function installBrowser(options?: InstallBrowserOptions): Promise<BrowserInstallation>;
 
-// @public (undocumented)
+// @public
 export interface InstallBrowserOptions {
     // (undocumented)
     browserCacheDir?: string;
@@ -575,7 +595,7 @@ export interface InstallBrowserOptions {
     timeoutMs?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface InstallProgress {
     // (undocumented)
     buildId: string;
@@ -585,7 +605,7 @@ export interface InstallProgress {
     totalBytes: number;
 }
 
-// @public (undocumented)
+// @public
 export interface InvokeClient {
     // (undocumented)
     hasCapability?(name: string): boolean;
@@ -595,34 +615,37 @@ export interface InvokeClient {
     supports?(method: string): boolean;
 }
 
-// @public (undocumented)
+// @public
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError;
 
-// @public (undocumented)
+// @public
+export type Jsonified<T> = T extends JsonValue ? T : T extends undefined | symbol | ((...args: never[]) => unknown) ? null : T extends {
+    toJSON(): infer R;
+} ? Jsonified<R> : T extends readonly (infer U)[] ? Jsonified<U>[] : T extends object ? {
+    [K in keyof T as T[K] extends undefined | symbol | ((...args: never[]) => unknown) ? never : K]: Jsonified<T[K]>;
+} : JsonValue;
+
+// @public
+export type JsonValue = null | boolean | number | string | JsonValue[] | {
+    [key: string]: JsonValue;
+};
+
+// @public
+export function label(value: string, options?: ExactOptions): LocatorObject;
+
+// @public
 export interface LaunchOptions extends BrowserOptions {
-    // (undocumented)
     browserCacheDir?: string;
-    // (undocumented)
     download?: 'auto' | 'never';
-    // (undocumented)
     executablePath?: string;
-    // (undocumented)
     headless?: boolean;
-    // (undocumented)
     onProgress?: (progress: InstallProgress) => void;
-    // (undocumented)
     proxy?: NonNullable<MethodParams['browser.launch']['proxy']>;
-    // (undocumented)
     runtimeDir?: string;
-    // (undocumented)
     sandbox?: boolean;
-    // (undocumented)
     timezone?: string;
-    // (undocumented)
     userAgent?: string;
-    // (undocumented)
     userDataDir?: string;
-    // (undocumented)
     viewport?: {
         width: number;
         height: number;
@@ -630,8 +653,14 @@ export interface LaunchOptions extends BrowserOptions {
     };
 }
 
-// @public (undocumented)
-export type LocatorInput = string | LocatorSpec;
+// @public
+export function locator(target: LocatorInput): LocatorObject;
+
+// @public
+export type LocatorInput = string | LocatorObject;
+
+// @public
+export type LocatorObject = Exclude<LocatorSpec, string>;
 
 // @public (undocumented)
 export type LocatorQuery = ({
@@ -898,191 +927,135 @@ export type MethodResults = {
     "wasm.write": MethodWasmWriteResult;
 };
 
-// @public (undocumented)
+// @public
 export type MouseButton = MethodParams['mouse.down']['button'];
 
-// @public (undocumented)
+// @public
 export interface MouseButtonOptions extends CallOptions {
     // (undocumented)
     button?: MouseButton;
 }
 
-// @public (undocumented)
+// @public
 export class Operation {
     constructor(client: InvokeClient, id: string, record?: OperationRecord);
-    // (undocumented)
     cancel(options?: CallOptions): Promise<OperationRecord>;
-    // (undocumented)
     get(options?: CallOptions): Promise<OperationRecord>;
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     get record(): OperationRecord | undefined;
-    // (undocumented)
     wait(options?: WaitOptions): Promise<OperationRecord>;
 }
 
-// @public (undocumented)
+// @public
 export class OperationError extends EokaError {
     constructor(code: string, message: string, operationId: string, record?: OperationRecord, details?: ErrorDetails);
-    // (undocumented)
     readonly record: OperationRecord | undefined;
 }
 
-// @public (undocumented)
-export type OperationRecord = {
-    "action": string;
-    "dispatch_intent": boolean;
-    "error"?: (OperationRecord__ErrorDetail | null);
-    "error_code"?: (string | null);
-    "finished_at_ms"?: (number | null);
-    "id": string;
-    "outcome": OperationRecord__ActionOutcome;
-    "preparation_intent": boolean;
-    "receipt"?: (OperationRecord__ActionReceipt | null);
-    "runtime_id": string;
-    "started_at_ms": number;
-    "state": OperationRecord__OperationState;
-    "target_id": string;
-};
+// @public
+export interface OperationRecord {
+    readonly action: string;
+    readonly dispatchIntent: boolean;
+    readonly error?: ErrorDetail;
+    readonly errorCode?: DetailCode;
+    readonly finishedAtMs?: number;
+    readonly id: string;
+    readonly outcome: ActionOutcome;
+    readonly preparationIntent: boolean;
+    readonly receipt?: Receipt;
+    readonly runtimeId: string;
+    readonly startedAtMs: number;
+    readonly state: OperationState;
+    readonly targetId: string;
+}
 
 // @public (undocumented)
 export type OperationState = ("running" | "finished" | "interrupted" | "expired");
 
-// @public (undocumented)
+// @public
 export class Page implements InvokeClient {
+    [Symbol.asyncDispose](): Promise<void>;
     constructor(client: InvokeClient, id: string);
-    // (undocumented)
+    back(options?: PerformOptions): Promise<Receipt>;
     captureState(options?: CallOptions): Promise<BrowserState>;
-    // (undocumented)
     clearScript(options?: CallOptions): Promise<number>;
-    // (undocumented)
-    click(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
+    click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     clickShadow(selector: string, options?: {
         frameId?: string;
-        resolveTimeoutMs?: number;
     } & CallOptions): Promise<ShadowClickResult>;
-    // (undocumented)
-    clickText(text: string, options?: TextClickOptions): Promise<ActionReceipt>;
-    // (undocumented)
+    clickText(text: string, options: TextClickOptions): Promise<Receipt>;
     close(options?: CallOptions): Promise<void>;
-    // (undocumented)
     content(options?: CallOptions): Promise<string>;
+    doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
+    drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt>;
+    evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
     // (undocumented)
-    drag(target: LocatorInput, dx: number, dy: number, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
-    evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
-    // (undocumented)
-    evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<unknown>;
-    // (undocumented)
-    evaluateRaw(js: string, options?: CallOptions): Promise<unknown>;
+    evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
+    evaluateRaw(js: string, options?: CallOptions): Promise<JsonValue>;
     // (undocumented)
     execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
     // (undocumented)
     execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
-    // (undocumented)
     executeRaw(js: string, options?: CallOptions): Promise<void>;
-    // (undocumented)
     exists(selector: string, options?: CallOptions): Promise<boolean>;
-    // (undocumented)
     fetch(url: string, fetchOptions?: FetchOptions, options?: CallOptions): Promise<FetchResult>;
-    // (undocumented)
     fetchBounded(url: string, fetchOptions?: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult>;
-    // (undocumented)
-    fill(target: LocatorInput, value: string, options?: PerformOptions & {
-        inputMode?: InputMode;
-    }): Promise<ActionReceipt>;
-    // (undocumented)
+    fill(target: LocatorInput, value: string, options?: InputOptions): Promise<Receipt>;
+    focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
+    forward(options?: PerformOptions): Promise<Receipt>;
     frames(options?: CallOptions): Promise<MethodResults['frames']>;
-    // (undocumented)
     getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null>;
-    // (undocumented)
     getText(selector: string, options?: CallOptions): Promise<string>;
-    // (undocumented)
-    goto(url: string, options?: PerformOptions): Promise<ActionReceipt>;
+    goto(url: string, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     hasCapability(name: string): boolean;
-    // (undocumented)
-    hover(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
-    humanClick(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
-    humanClickText(text: string, options?: TextClickOptions): Promise<ActionReceipt>;
-    // (undocumented)
-    humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
+    hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
+    humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
+    humanClickText(text: string, options: TextClickOptions): Promise<Receipt>;
+    humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt>;
     readonly id: string;
-    // (undocumented)
     invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
-    // (undocumented)
     keyDown(key: string, options?: CallOptions): Promise<void>;
-    // (undocumented)
     keyUp(key: string, options?: CallOptions): Promise<void>;
-    // (undocumented)
     listOperations(params?: MethodParams['operations.list'], options?: CallOptions): Promise<OperationRecord[]>;
-    // (undocumented)
     mouseDown(x: number, y: number, options?: MouseButtonOptions): Promise<void>;
-    // (undocumented)
     mouseMove(x: number, y: number, options?: CallOptions): Promise<void>;
-    // (undocumented)
     mouseUp(x: number, y: number, options?: MouseButtonOptions): Promise<void>;
-    // (undocumented)
     observe(options?: AgentObserveOptions): Promise<AgentObservation>;
-    // (undocumented)
     operation(id: string): Operation;
-    // Warning: (ae-forgotten-export) The symbol "CatalogOperations" needs to be exported by the entry point index.d.ts
     readonly ops: CatalogOperations;
-    // (undocumented)
     perform(action: Action, options?: PerformOptions): Promise<Operation>;
-    // (undocumented)
-    pressKey(key: string, options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
+    pressKey(key: string, options: ExpectingOptions): Promise<Receipt>;
     record(options: RecordOptions): Promise<Recording>;
-    // (undocumented)
     releaseAllInputs(options?: CallOptions): Promise<void>;
-    // (undocumented)
+    reload(options?: PerformOptions): Promise<Receipt>;
     resetViewport(options?: CallOptions): Promise<void>;
-    // (undocumented)
     restoreState(state: BrowserState, options?: CallOptions): Promise<void>;
     runScript(yaml: string, options?: ScriptRunOptions): Promise<ScriptRunResult>;
     saveScript(options?: ScriptSaveOptions): Promise<ScriptSaveResult>;
-    // (undocumented)
     screenshot(options?: ScreenshotOptions & CallOptions): Promise<Buffer_2>;
-    // (undocumented)
     screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile>;
-    // (undocumented)
-    select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<ActionReceipt>;
-    // (undocumented)
+    scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
+    select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt>;
     setViewport(viewport: ViewportOptions, options?: CallOptions): Promise<void>;
-    // (undocumented)
     showScript(options?: CallOptions): Promise<ScriptTrace>;
-    // (undocumented)
     solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection>;
-    // (undocumented)
     solveTurnstile(options?: SolveTurnstileOptions): Promise<TurnstileResult>;
-    // (undocumented)
     step(action: AgentAction, options?: AgentStepOptions): Promise<AgentStepResult>;
-    // (undocumented)
-    submit(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
     supports(method: string): boolean;
-    // (undocumented)
     text(options?: CallOptions): Promise<string>;
-    // (undocumented)
     title(options?: CallOptions): Promise<string>;
-    // (undocumented)
-    type(target: LocatorInput, text: string, options?: PerformOptions & {
+    type(target: LocatorInput, text: string, options: ExpectingOptions & {
         inputMode?: InputMode;
-    }): Promise<ActionReceipt>;
-    // (undocumented)
+    }): Promise<Receipt>;
+    upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt>;
     url(options?: CallOptions): Promise<string>;
-    // (undocumented)
     waitFor(selector: string, options?: PageWaitOptions): Promise<void>;
-    // (undocumented)
     waitForText(text: string, options?: PageWaitOptions): Promise<void>;
-    // (undocumented)
-    waitForVisible(selector: string, options?: PageWaitOptions): Promise<void>;
+    waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void>;
+    waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void>;
 }
 
 // @public (undocumented)
@@ -1098,33 +1071,32 @@ export type PageBlocker = ({
     "url"?: (string | null);
 });
 
-// @public (undocumented)
+// @public
 export type PageFunction<R = unknown> = (...args: any[]) => R;
 
-// @public (undocumented)
-export interface PageWaitOptions extends CallOptions {
-    // (undocumented)
-    waitTimeoutMs?: number;
+// @public
+export type PageWaitOptions = CallOptions;
+
+// @public
+export interface PerformOptions {
+    destination?: Destination;
+    expect?: Expectation;
+    missingTargetMs?: number;
+    operationId?: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    waitForTarget?: boolean;
 }
 
-// @public (undocumented)
-export interface PerformOptions {
-    // (undocumented)
-    actionOptions?: ActionOptions;
-    // (undocumented)
-    operationId?: string;
-    // (undocumented)
-    signal?: AbortSignal;
-    // (undocumented)
-    timeoutMs?: number;
-}
+// @public
+export function placeholder(value: string): LocatorObject;
 
 // Warning: (ae-forgotten-export) The symbol "platformIds" needs to be exported by the entry point index.d.ts
 //
-// @public (undocumented)
+// @public
 export type PlatformId = typeof platformIds[number];
 
-// @public (undocumented)
+// @public
 export class ProtocolError extends EokaError {
     constructor(message: string, details?: ErrorDetails);
 }
@@ -1156,22 +1128,36 @@ export const protocolVersion: {
     readonly minor: 0;
 };
 
-// @public (undocumented)
+// @public
+export interface Receipt {
+    readonly action: string;
+    readonly alreadySatisfied: boolean;
+    readonly cleanupPending: boolean;
+    readonly destinationTargetId?: string;
+    readonly dispatch: DispatchState;
+    readonly downloadGuid?: string;
+    readonly effect?: string;
+    readonly elapsedMs: number;
+    readonly finishedAtMs: number;
+    readonly outcome: ActionOutcome;
+    readonly preparationMayHaveExecuted: boolean;
+    readonly startedAtMs: number;
+    readonly targetId: string;
+    readonly verification?: string;
+}
+
+// @public
 export class Recording {
     constructor(client: InvokeClient, id: string, record?: RecordingRecord);
-    // (undocumented)
     cancel(options?: CallOptions): Promise<RecordingRecord>;
     // (undocumented)
     readonly id: string;
-    // (undocumented)
     get record(): RecordingRecord | undefined;
-    // (undocumented)
     status(options?: CallOptions): Promise<RecordingRecord>;
-    // (undocumented)
     stop(options?: CallOptions): Promise<Artifact>;
 }
 
-// @public (undocumented)
+// @public
 export class RecordingError extends EokaError {
     constructor(code: string, message: string, recordingId: string, record?: RecordingRecord, details?: ErrorDetails, path?: string);
     // (undocumented)
@@ -1216,30 +1202,22 @@ export type RecordingRecord = {
 type RecordingState_2 = ("running" | "finalizing" | "completed" | "cancelled" | "failed");
 export { RecordingState_2 as RecordingState }
 
-// @public (undocumented)
+// @public
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & {
     recordingId?: string;
 };
 
-// @public (undocumented)
-export interface ReleaseManifest {
-    // (undocumented)
-    readonly chrome: ChromeRelease;
-    // (undocumented)
-    readonly installerVersion: string;
-    // (undocumented)
-    readonly schemaVersion: 1;
-    // (undocumented)
-    readonly sdkVersion: string;
-    // (undocumented)
-    readonly server: ServerRelease;
-}
-
-// @public (undocumented)
-export const releaseManifest: ReleaseManifest;
-
-// @public (undocumented)
+// @public
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
+
+// @public
+export function role(name: string, options?: RoleOptions): LocatorObject;
+
+// @public
+export interface RoleOptions extends ExactOptions {
+    // (undocumented)
+    name?: string;
+}
 
 // @public (undocumented)
 export type ScreenshotClip = {
@@ -1254,7 +1232,7 @@ export type ScreenshotFile = Artifact & {
     size: number;
 };
 
-// @public (undocumented)
+// @public
 export type ScreenshotFileOptions = ScreenshotOptions & {
     path: string;
 } & CallOptions;
@@ -1262,7 +1240,7 @@ export type ScreenshotFileOptions = ScreenshotOptions & {
 // @public (undocumented)
 export type ScreenshotFormat = ("png" | "jpeg" | "webp");
 
-// @public (undocumented)
+// @public
 export interface ScreenshotOptions {
     // (undocumented)
     clip?: ScreenshotClip | null;
@@ -1274,25 +1252,22 @@ export interface ScreenshotOptions {
     quality?: number | null;
 }
 
-// @public (undocumented)
+// @public
 export class ScriptRunError extends EokaError {
     constructor(result: MethodScriptRunResult);
-    // (undocumented)
     readonly result: MethodScriptRunResult;
 }
 
-// @public (undocumented)
+// @public
 export interface ScriptRunOptions extends CallOptions {
     // (undocumented)
     params?: Record<string, string>;
-    // (undocumented)
-    runTimeoutMs?: number;
 }
 
-// @public (undocumented)
+// @public
 export type ScriptRunResult = MethodResults['script.run'];
 
-// @public (undocumented)
+// @public
 export interface ScriptSaveOptions extends CallOptions {
     // (undocumented)
     allowUnstable?: boolean;
@@ -1304,14 +1279,11 @@ export interface ScriptSaveOptions extends CallOptions {
     name?: string;
 }
 
-// @public (undocumented)
+// @public
 export type ScriptSaveResult = MethodResults['script.save'];
 
-// @public (undocumented)
+// @public
 export type ScriptTrace = MethodResults['script.show'];
-
-// @public (undocumented)
-export function selectPlatform(os: string, arch: string, glibcRuntimeVersion?: string): PlatformId;
 
 // @public (undocumented)
 export type ServerError = {
@@ -1320,46 +1292,13 @@ export type ServerError = {
     "message": string;
 };
 
-// @public (undocumented)
+// @public
 export class ServerOperationError extends EokaError {
     constructor(wireError: ServerError, details?: ErrorDetails);
-    // (undocumented)
     readonly wireError: ServerError;
 }
 
-// @public (undocumented)
-export interface ServerPlatformRelease {
-    // (undocumented)
-    readonly asset: string;
-    // (undocumented)
-    readonly development: boolean;
-    // (undocumented)
-    readonly executablePath: string;
-    // (undocumented)
-    readonly minimumGlibc: string | null;
-    // (undocumented)
-    readonly packageName: string;
-    // (undocumented)
-    readonly packageVersion: string;
-    // (undocumented)
-    readonly sha256: string | null;
-    // (undocumented)
-    readonly size: number | null;
-    // (undocumented)
-    readonly target: string;
-}
-
-// @public (undocumented)
-export interface ServerRelease {
-    // (undocumented)
-    readonly platforms: Readonly<Record<PlatformId, ServerPlatformRelease>>;
-    // (undocumented)
-    readonly protocolVersion: string;
-    // (undocumented)
-    readonly version: string;
-}
-
-// @public (undocumented)
+// @public
 export interface ShadowClickResult {
     // (undocumented)
     frameId: string;
@@ -1371,58 +1310,7 @@ export interface ShadowClickResult {
     y: number;
 }
 
-// @public (undocumented)
-export interface SidecarStartOptions {
-    // (undocumented)
-    defaultTimeoutMs?: number | null;
-    // (undocumented)
-    env?: NodeJS.ProcessEnv;
-    // (undocumented)
-    onTransport?: (transport: SidecarTransport) => void;
-    // (undocumented)
-    redactionValues?: readonly string[];
-    // (undocumented)
-    serverPath: string;
-    // (undocumented)
-    shutdownTimeoutMs?: number;
-    // (undocumented)
-    signal?: AbortSignal;
-    // (undocumented)
-    timeoutMs?: number;
-}
-
-// @public (undocumented)
-export class SidecarTransport implements InvokeClient {
-    // (undocumented)
-    close(): Promise<void>;
-    // (undocumented)
-    hasCapability(name: string): boolean;
-    // (undocumented)
-    get hello(): MethodResults['server.hello'];
-    // (undocumented)
-    invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
-    // (undocumented)
-    invokeCleanup(method: 'browser.close_tab', params: MethodParams['browser.close_tab'], options?: {
-        timeoutMs?: number;
-    }): Promise<MethodResults['browser.close_tab']>;
-    // (undocumented)
-    invokeTracked<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): {
-        result: Promise<MethodResults[M]>;
-        completion: Promise<MethodResults[M]>;
-    };
-    // (undocumented)
-    get ownedProcessesTerminated(): boolean;
-    // (undocumented)
-    quiesce(): void;
-    // (undocumented)
-    static start(options: SidecarStartOptions): Promise<SidecarTransport>;
-    // (undocumented)
-    supports(method: string): boolean;
-    // (undocumented)
-    whenClosed(): Promise<void>;
-}
-
-// @public (undocumented)
+// @public
 export interface SolveCaptchaOptions extends CallOptions {
     // (undocumented)
     apiDomain?: string;
@@ -1442,18 +1330,18 @@ export interface SolveCaptchaOptions extends CallOptions {
     websiteUrl: string;
 }
 
-// @public (undocumented)
-export interface SolveTurnstileOptions extends CallOptions {
-    // (undocumented)
-    solveTimeoutMs?: number;
-}
+// @public
+export type SolveTurnstileOptions = CallOptions;
 
-// @public (undocumented)
-export type TextClickOptions = PerformOptions & {
+// @public
+export function text(value: string, options?: ExactOptions): LocatorObject;
+
+// @public
+export type TextClickOptions = ExpectingOptions & {
     exact?: boolean;
 };
 
-// @public (undocumented)
+// @public
 export class TransportError extends EokaError {
 }
 
@@ -1463,7 +1351,7 @@ export type TransportLimits = {
     "maxMessageBytes": number;
 };
 
-// @public (undocumented)
+// @public
 export interface TurnstileResult {
     // (undocumented)
     clicks: number;
@@ -1471,7 +1359,7 @@ export interface TurnstileResult {
     elapsedMs: number;
 }
 
-// @public (undocumented)
+// @public
 export interface ViewportOptions {
     // (undocumented)
     deviceScaleFactor?: number;
@@ -1481,18 +1369,13 @@ export interface ViewportOptions {
     width: number;
 }
 
-// @public (undocumented)
-export interface WaitOptions extends CallOptions {
-    // (undocumented)
-    waitTimeoutMs?: number;
-}
+// @public
+export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //
 // dist/generated/protocol.d.ts:6:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:30:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:195:5 - (ae-forgotten-export) The symbol "ActionReceipt__DispatchState" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:200:5 - (ae-forgotten-export) The symbol "ActionReceipt__ActionOutcome" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:212:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:248:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentControl" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:251:5 - (ae-forgotten-export) The symbol "AgentObservation__PageContext" needs to be exported by the entry point index.d.ts
@@ -1509,15 +1392,10 @@ export interface WaitOptions extends CallOptions {
 // dist/generated/protocol.d.ts:457:5 - (ae-forgotten-export) The symbol "ErrorData__ActionReceipt" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:458:5 - (ae-forgotten-export) The symbol "ErrorData__RecordingRecord" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:461:5 - (ae-forgotten-export) The symbol "ErrorData__ServerError" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:565:5 - (ae-forgotten-export) The symbol "ErrorDetail__ErrorContext" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:605:5 - (ae-forgotten-export) The symbol "Expectation__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:672:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:681:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:683:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:756:5 - (ae-forgotten-export) The symbol "OperationRecord__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:760:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionOutcome" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:762:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionReceipt" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:765:5 - (ae-forgotten-export) The symbol "OperationRecord__OperationState" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:839:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:842:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:851:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
@@ -1743,7 +1621,6 @@ export interface WaitOptions extends CallOptions {
 // dist/generated/protocol.d.ts:5520:5 - (ae-forgotten-export) The symbol "MethodWasmInfoResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5521:5 - (ae-forgotten-export) The symbol "MethodWasmReadResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5522:5 - (ae-forgotten-export) The symbol "MethodWasmWriteResult" needs to be exported by the entry point index.d.ts
-// dist/page.d.ts:153:9 - (ae-forgotten-export) The symbol "InputMode" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

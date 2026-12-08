@@ -136,6 +136,7 @@ test('abort before dispatch releases its slot and preserves caller identity', as
   controller.abort(reason);
   await assert.rejects(evaluate(transport, 'null', { signal: controller.signal, operationId }), error => {
     assert.equal(error.code, 'Aborted');
+    assert.equal(error.name, 'AbortError');
     assert.equal(error.operationId, operationId);
     assert.equal(error.requestState, 'not_sent');
     assert.equal(error.requestId, undefined);
@@ -272,7 +273,8 @@ test('blocked-page replies reject at once with the blocker, the server text and 
   ]) {
     const error = await settled(evaluate(transport, JSON.stringify(wire)));
     assert.ok(error instanceof ServerOperationError, `${wire.code} did not reject as a server error`);
-    assert.equal(error.code, wire.code);
+    assert.equal(error.class, wire.code);
+    assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.message, step === undefined ? wire.message : `${wire.message.replace(/\.?$/, '.')} ${step}`);
     assert.equal(error.wireError.message, wire.message);
@@ -456,8 +458,8 @@ test('tracked native completion survives dispatched local abort without replay',
   const transport = await start(t, 'late', { EOKA_TRANSPORT_TEST_IN_FLIGHT: '1' });
   const controller = new AbortController();
   const tracked = transport.invokeTracked('eval', { pageId: 'page', code: 'null', function: true }, { signal: controller.signal, operationId });
-  controller.abort();
-  await assert.rejects(tracked.result, error => error.code === 'Aborted' && error.requestState === 'may_have_been_sent');
+  controller.abort(new DOMException('slow', 'TimeoutError'));
+  await assert.rejects(tracked.result, error => error.code === 'Aborted' && error.name === 'TimeoutError' && error.requestState === 'may_have_been_sent');
   assert.equal(transport.pending.size, 1);
   assert.deepEqual(await tracked.completion, { result: null });
   assert.equal(transport.pending.size, 0);

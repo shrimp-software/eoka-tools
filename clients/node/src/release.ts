@@ -99,6 +99,7 @@ function freeze<T>(value: T): T {
   return value;
 }
 
+/** The Chrome and eoka-server builds pinned by this SDK release. */
 export const releaseManifest: ReleaseManifest = (() => {
   try {
     return validateReleaseManifest(JSON.parse(readFileSync(new URL('./release-manifest.json', import.meta.url), 'utf8')));

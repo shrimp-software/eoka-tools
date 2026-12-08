@@ -18,8 +18,12 @@ import (
 
 const closeTimeout = 45 * time.Second
 
+// ErrServerBinaryNotFound is returned when no eoka-server binary is configured,
+// on PATH, or downloadable (WithNoAutoDownload).
 var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
 
+// Browser is a running eoka-server session driving one Chrome. Create it with
+// Launch or Connect and release it with Close. It is safe for concurrent use.
 type Browser struct {
 	cmd         *exec.Cmd
 	t           *transport
@@ -35,6 +39,7 @@ type Browser struct {
 	cleanupErrs []error
 }
 
+// TabInfo describes one open tab.
 type TabInfo struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -66,32 +71,38 @@ type options struct {
 	defaultTimeout       time.Duration
 }
 
+// BrowserOwnership says whether Close also ends Chrome.
 type BrowserOwnership string
 
 const (
-	BrowserOwnershipOwned    BrowserOwnership = "owned"
+	// BrowserOwnershipOwned means eoka launched Chrome and Close stops it.
+	BrowserOwnershipOwned BrowserOwnership = "owned"
+	// BrowserOwnershipBorrowed means Chrome was connected to and outlives Close.
 	BrowserOwnershipBorrowed BrowserOwnership = "borrowed"
 )
 
+// BrowserSessionInfo describes the Chrome behind a Browser.
 type BrowserSessionInfo struct {
 	Ownership      BrowserOwnership `json:"ownership"`
 	BrowserVersion string           `json:"browserVersion"`
 }
 
+// SessionInfo reports who owns Chrome and its version.
 func (b *Browser) SessionInfo() BrowserSessionInfo {
 	return b.session
 }
 
+// LaunchOption configures Launch. Every ConnectOption is also a LaunchOption.
 type LaunchOption interface {
 	applyLaunch(*options)
 }
 
+// ConnectOption configures Connect or Launch. Options that only make sense for a
+// Chrome eoka starts are LaunchOption only, so passing them to Connect does not compile.
 type ConnectOption interface {
 	LaunchOption
 	applyConnect(*options)
 }
-
-type Option = LaunchOption
 
 type launchOption func(*options)
 
@@ -102,24 +113,28 @@ type sessionOption func(*options)
 func (f sessionOption) applyLaunch(o *options)  { f(o) }
 func (f sessionOption) applyConnect(o *options) { f(o) }
 
+// WithHeadless runs Chrome without a window. It is the default.
 func WithHeadless(headless bool) LaunchOption {
 	return launchOption(func(o *options) {
 		o.headless = headless
 	})
 }
 
+// WithUserAgent overrides the user agent.
 func WithUserAgent(userAgent string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.userAgent = userAgent
 	})
 }
 
+// WithTimezone sets the IANA timezone, such as "Europe/Paris".
 func WithTimezone(timezone string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.timezone = timezone
 	})
 }
 
+// WithViewport sets the window's content size in CSS pixels.
 func WithViewport(width, height int) LaunchOption {
 	return launchOption(func(o *options) {
 		o.viewportWidth = width
@@ -128,18 +143,21 @@ func WithViewport(width, height int) LaunchOption {
 	})
 }
 
+// WithProxy routes traffic through a proxy URL, with optional credentials.
 func WithProxy(proxyURL string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.proxy = proxyURL
 	})
 }
 
+// WithUserDataDir uses a durable Chrome profile directory, keeping cookies and identity.
 func WithUserDataDir(path string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.userDataDir = path
 	})
 }
 
+// WithExecutablePath uses this Chrome binary instead of discovering one.
 func WithExecutablePath(path string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.executablePath = path
@@ -147,6 +165,7 @@ func WithExecutablePath(path string) LaunchOption {
 	})
 }
 
+// WithRuntimeDir sets where eoka keeps temporary profiles and runtime files.
 func WithRuntimeDir(path string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.runtimeDir = path
@@ -154,12 +173,15 @@ func WithRuntimeDir(path string) LaunchOption {
 	})
 }
 
+// WithSandbox turns Chrome's sandbox on (default) or off. Turn it off only where
+// the container cannot provide it.
 func WithSandbox(enabled bool) LaunchOption {
 	return launchOption(func(o *options) {
 		o.sandbox = enabled
 	})
 }
 
+// WithDeviceScaleFactor sets the device pixel ratio.
 func WithDeviceScaleFactor(scale float64) LaunchOption {
 	return launchOption(func(o *options) {
 		o.deviceScaleFactor = scale
@@ -167,10 +189,13 @@ func WithDeviceScaleFactor(scale float64) LaunchOption {
 	})
 }
 
+// WithVisible shows the Chrome window; it is WithHeadless(false).
 func WithVisible() LaunchOption {
 	return WithHeadless(false)
 }
 
+// WithAutoSolveCloudflare watches every page for a Cloudflare Turnstile challenge
+// and solves it, polling every interval for up to timeout. Zero values keep the defaults.
 func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption {
 	return sessionOption(func(o *options) {
 		o.autoSolveCloudflare = true
@@ -207,18 +232,23 @@ func validateTurnstileTimeout(timeout time.Duration) error {
 	return nil
 }
 
+// WithDefaultTimeout bounds calls whose context has no deadline. The default is 120s.
 func WithDefaultTimeout(timeout time.Duration) ConnectOption {
 	return sessionOption(func(o *options) { o.defaultTimeout = timeout })
 }
 
+// WithServerPath uses this eoka-server binary instead of EOKA_SERVER_BIN, PATH or a download.
 func WithServerPath(path string) ConnectOption {
 	return sessionOption(func(o *options) { o.serverPath = path })
 }
 
+// WithStderr receives eoka-server's log output. It is discarded by default.
 func WithStderr(w io.Writer) ConnectOption {
 	return sessionOption(func(o *options) { o.stderr = w })
 }
 
+// WithNoAutoDownload never downloads eoka-server; without a configured or PATH
+// binary, Launch fails with ErrServerBinaryNotFound.
 func WithNoAutoDownload() ConnectOption {
 	return sessionOption(func(o *options) { o.noAutoDownload = true })
 }
@@ -239,10 +269,15 @@ func resolveServerPath(ctx context.Context, explicit string, allowDownload bool)
 	return ensureServerBinary(ctx)
 }
 
+// Launch starts eoka-server and a new Chrome. The server binary comes from
+// WithServerPath, EOKA_SERVER_BIN, PATH, or a verified download of the pinned
+// release, in that order. Close the Browser when done.
 func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error) {
 	o := options{headless: true, sandbox: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
-		opt.applyLaunch(&o)
+		if opt != nil {
+			opt.applyLaunch(&o)
+		}
 	}
 	launchParams, err := o.launchParams()
 	if err != nil {
@@ -251,10 +286,14 @@ func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error) {
 	return startBrowser(ctx, o, "browser.launch", launchParams)
 }
 
+// Connect starts eoka-server attached to a running Chrome at a
+// ws://host:port/devtools/browser/<id> endpoint. Close leaves that Chrome running.
 func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error) {
 	o := options{headless: true, stderr: io.Discard, defaultTimeout: defaultCallTimeout}
 	for _, opt := range opts {
-		opt.applyConnect(&o)
+		if opt != nil {
+			opt.applyConnect(&o)
+		}
 	}
 	endpoint, err := url.Parse(wsEndpoint)
 	if err != nil || endpoint.Scheme != "ws" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || !strings.HasPrefix(endpoint.Path, "/devtools/browser/") || strings.TrimPrefix(endpoint.Path, "/devtools/browser/") == "" || strings.Contains(strings.TrimPrefix(endpoint.Path, "/devtools/browser/"), "/") {
@@ -315,7 +354,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 	if (b.session.Ownership != BrowserOwnershipOwned && b.session.Ownership != BrowserOwnershipBorrowed) || strings.TrimSpace(b.session.BrowserVersion) == "" || (method == "browser.connect" && b.session.Ownership != BrowserOwnershipBorrowed) {
 		_ = b.Close(context.Background())
-		return nil, &Error{Code: ErrCodeProtocolMismatch, Message: "invalid browser session ownership or browserVersion"}
+		return nil, &Error{Class: ClassProtocolMismatch, Message: "invalid browser session ownership or browserVersion"}
 	}
 
 	return b, nil
@@ -422,6 +461,7 @@ func parseProxy(value string) (proxyConfig, error) {
 	}, nil
 }
 
+// NewPage opens a tab and navigates it to url, verified like Page.Goto.
 func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error) {
 	pageID, err := b.createPage(ctx)
 	if err != nil {
@@ -457,7 +497,7 @@ func (b *Browser) createPage(ctx context.Context) (string, error) {
 		}
 		err := b.t.call(callCtx, "browser.new_page", map[string]any{}, &res)
 		if err == nil && res.PageID == "" {
-			err = &Error{Code: ErrCodeProtocol, Message: "browser.new_page returned no pageId"}
+			err = &Error{Class: ClassProtocol, Message: "browser.new_page returned no pageId"}
 		}
 		created <- createdPage{id: res.PageID, err: err}
 	}()
@@ -510,6 +550,7 @@ func (b *Browser) closeCreatedTab(pageID string) error {
 	return b.CloseTab(ctx, pageID)
 }
 
+// Tabs lists the open tabs.
 func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error) {
 	var res struct {
 		Tabs []TabInfo `json:"tabs"`
@@ -518,10 +559,12 @@ func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error) {
 	return res.Tabs, err
 }
 
+// Page returns a handle for an existing tab ID, such as one from Tabs.
 func (b *Browser) Page(pageID string) *Page {
 	return &Page{id: pageID, b: b}
 }
 
+// CloseTab closes a tab.
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 	var result struct {
 		CleanupError string `json:"cleanupError"`
@@ -535,6 +578,8 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 	return nil
 }
 
+// Close ends the session and stops eoka-server, and Chrome too when eoka launched it.
+// It is safe to call more than once.
 func (b *Browser) Close(ctx context.Context) error {
 	b.closeOnce.Do(func() {
 		if b.closeDone == nil {

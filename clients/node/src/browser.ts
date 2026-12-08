@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { maximumTimer } from './duration.js';
-import { ConfigurationError, EokaError, ProtocolError, TransportError } from './errors.js';
+import { toOperationRecord, type OperationRecord } from './records.js';
+import { ConfigurationError, EokaAggregateError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 import { Operation } from './operations.js';
 import { Page, type PerformOptions } from './page.js';
@@ -15,11 +16,17 @@ import { resolveCloudflareOptions, type CloudflareOptions } from './cloudflare.j
 import { accessibleExecutable, pathOption } from './paths.js';
 import { resolveServerBinary } from './server-binary.js';
 
+/** Options shared by `Browser.launch` and `Browser.connect`. */
 export interface BrowserOptions {
+  /** Path to an eoka-server binary instead of the packaged one. */
   serverPath?: string;
+  /** Environment for the eoka-server process. */
   serverEnv?: NodeJS.ProcessEnv;
+  /** Aborts startup. */
   signal?: AbortSignal;
+  /** Deadline for the whole startup, Chrome installation included. */
   timeoutMs?: number;
+  /** How long `close` waits for a clean shutdown before stopping the process. */
   shutdownTimeoutMs?: number;
   /** Local deadline for each later call that passes no `timeoutMs`; `null` disables it. Defaults to 120000. */
   defaultTimeoutMs?: number | null;
@@ -27,22 +34,37 @@ export interface BrowserOptions {
   autoSolveCloudflare?: boolean | CloudflareOptions;
 }
 
+/** Options for `Browser.launch`: how to start eoka-server and Chrome. */
 export interface LaunchOptions extends BrowserOptions {
+  /** Chrome to run instead of the pinned build. */
   executablePath?: string;
+  /** Run without a window (default true). */
   headless?: boolean;
+  /** Keep Chrome's sandbox on (default true). */
   sandbox?: boolean;
+  /** Initial viewport size and scale. */
   viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  /** Directory for this session's runtime files. */
   runtimeDir?: string;
+  /** A durable Chrome profile to use and keep. */
   userDataDir?: string;
+  /** Where the pinned Chrome is installed and cached. */
   browserCacheDir?: string;
+  /** `"never"` refuses to download Chrome and needs a cached or explicit one. */
   download?: 'auto' | 'never';
+  /** Called as the Chrome download progresses. */
   onProgress?: (progress: InstallProgress) => void;
+  /** User agent to present instead of Chrome's own. */
   userAgent?: string;
+  /** IANA time zone to emulate, such as `Europe/Berlin`. */
   timezone?: string;
+  /** Proxy server, with optional credentials. */
   proxy?: NonNullable<MethodParams['browser.launch']['proxy']>;
 }
 
+/** Options for `Browser.connect`: the running Chrome to attach to. */
 export interface ConnectOptions extends BrowserOptions {
+  /** The running Chrome's DevTools WebSocket URL. */
   browserWSEndpoint: string;
 }
 
@@ -130,7 +152,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
     await rm(directory, { recursive: true, force: true });
   } catch (cause) {
     const cleanup = new TransportError('RuntimeCleanup', `Could not remove owned browser runtime ${directory}`, { cause });
-    if (primary !== undefined) throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed', { cause: primary });
+    if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed');
     throw cleanup;
   }
 }
@@ -138,7 +160,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
 async function removeClosedRuntime(directory: string, transport?: SidecarTransport, primary?: unknown): Promise<void> {
   if (transport !== undefined && !transport.ownedProcessesTerminated) {
     const cleanup = new TransportError('RuntimeCleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { data: { runtimeDir: directory } });
-    if (primary !== undefined) throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain', { cause: primary });
+    if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain');
     throw cleanup;
   }
   await removeRuntime(directory, primary);
@@ -219,6 +241,7 @@ interface SessionStart<M extends SessionMethod> {
   runtimeOwner?: { transport?: SidecarTransport };
 }
 
+/** A Chrome driven through eoka-server. Start one with `Browser.launch` or attach with `Browser.connect`, and close it with `close` or `await using`. */
 export class Browser implements InvokeClient {
   readonly #transport: SidecarTransport;
   readonly #sessionInfo: MethodResults['browser.launch'];
@@ -240,6 +263,7 @@ export class Browser implements InvokeClient {
     void this.#runtimeCleanup.catch(() => {});
   }
 
+  /** Starts eoka-server and a Chrome it owns, installing the pinned Chrome when needed. */
   static async launch(options: LaunchOptions = {}): Promise<Browser> {
     const params = launchParams(options);
     if (options.download !== undefined && !['auto', 'never'].includes(options.download)) throw new ConfigurationError("download must be 'auto' or 'never'");
@@ -288,6 +312,7 @@ export class Browser implements InvokeClient {
     }
   }
 
+  /** Starts eoka-server attached to a Chrome that is already running. Closing leaves that Chrome running. */
   static async connect(options: ConnectOptions): Promise<Browser> {
     validateEndpoint(options.browserWSEndpoint);
     for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
@@ -345,40 +370,54 @@ export class Browser implements InvokeClient {
       try {
         await transport.close();
       } catch (cleanup) {
-        throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and sidecar cleanup failed; browser cleanup may be uncertain', { cause: primary });
+        throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and sidecar cleanup failed; browser cleanup may be uncertain');
       }
       throw primary;
     }
   }
 
+  /** The server's handshake: protocol version, methods, capabilities and limits. */
   get hello(): MethodResults['server.hello'] { return this.#transport.hello; }
+  /** What the server reported when the browser session started. */
   get sessionInfo(): MethodResults['browser.launch'] { return this.#sessionInfo; }
+  /** `"owned"` when eoka started Chrome (closing stops it), `"borrowed"` when it attached. */
   get ownership(): MethodResults['browser.launch']['ownership'] { return this.#sessionInfo.ownership; }
+  /** Chrome's version string. */
   get browserVersion(): string { return this.#sessionInfo.browserVersion; }
 
+  /** Whether the server offers a protocol method. */
   supports(method: string): boolean { return this.#transport.supports(method); }
+  /** Whether the server advertises a capability, such as `nativeRecording`. */
   hasCapability(name: string): boolean { return this.#capabilities.has(name); }
 
+  /** Sends a raw protocol request. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     return this.#transport.invoke(method, params, options);
   }
 
+  /** A `Page` for an existing tab ID. `await using` on it closes that tab. */
   page(id: string): Page { return new Page(this, id); }
+  /** A handle on an operation by ID. */
   operation(id: string): Operation { return new Operation(this, id); }
+  /** A handle on a recording by ID. */
   recording(id: string): Recording { return new Recording(this, id); }
 
+  /** Every open tab with its URL and title. */
   async tabs(options?: CallOptions): Promise<MethodResults['browser.tabs']['tabs']> {
     return (await this.invoke('browser.tabs', {}, options)).tabs;
   }
 
+  /** A `Page` for every open tab. */
   async pages(options?: CallOptions): Promise<Page[]> {
     return (await this.tabs(options)).map(tab => this.page(tab.id));
   }
 
-  operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<MethodResults['operations.list']> {
-    return this.invoke('operations.list', params, options);
+  /** The operations the server remembers, newest first. */
+  async operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
+    return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
   }
 
+  /** Opens a new tab, at `url` when given, and resolves once it loads. */
   newPage(url?: string, options: PerformOptions = {}): Promise<Page> {
     const result = this.createPage(url, options);
     const owner = result.then(
@@ -404,7 +443,7 @@ export class Browser implements InvokeClient {
         await cleanup;
       } catch (failure) {
         this.#creationCleanupFailures.push(failure);
-        throw new AggregateError([primary, failure], 'New page creation failed and late-created-tab cleanup failed', { cause: primary });
+        throw new EokaAggregateError([primary, failure], 'New page creation failed and late-created-tab cleanup failed');
       }
       throw primary;
     }
@@ -418,7 +457,7 @@ export class Browser implements InvokeClient {
         const cleanup = await this.#transport.invokeCleanup('browser.close_tab', { pageId: page.id }, { timeoutMs: this.#shutdownTimeoutMs });
         if (cleanup.cleanupError) throw new TransportError('CleanupFailed', 'Created tab was closed but input cleanup failed', { data: cleanup });
       } catch (cleanup) {
-        throw new AggregateError([primary, cleanup], 'New page failed and created-tab cleanup failed', { cause: primary });
+        throw new EokaAggregateError([primary, cleanup], 'New page failed and created-tab cleanup failed');
       }
       throw primary;
     }
@@ -446,7 +485,7 @@ export class Browser implements InvokeClient {
         try {
           await this.#transport.close();
         } catch (cleanup) {
-          throw new AggregateError([uncertainty, cleanup], 'Abandoned page creation and sidecar cleanup remain uncertain', { cause: uncertainty });
+          throw new EokaAggregateError([uncertainty, cleanup], 'Abandoned page creation and sidecar cleanup remain uncertain');
         }
       }
       throw uncertainty;
@@ -455,6 +494,7 @@ export class Browser implements InvokeClient {
     }
   }
 
+  /** Closes the browser session and eoka-server; stops Chrome when eoka started it. */
   close(): Promise<void> {
     this.#closePromise ??= withCallSite(this.close, async () => {
       this.#transport.quiesce();
@@ -475,11 +515,12 @@ export class Browser implements InvokeClient {
       if (transportFailure !== undefined) failures.unshift(transportFailure);
       if (runtimeFailure !== undefined) failures.push(runtimeFailure);
       if (failures.length === 1 && this.#creationCleanupFailures.length === 0 && runtimeFailure === undefined) throw transportFailure;
-      if (failures.length) throw new AggregateError(failures, 'Browser disposal includes resource cleanup failures', { cause: failures[0] });
+      if (failures.length) throw new EokaAggregateError(failures, 'Browser disposal includes resource cleanup failures');
     });
     return this.#closePromise;
   }
 
+  /** Closes the browser, for `await using`. */
   [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }
 

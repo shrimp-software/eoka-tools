@@ -1,13 +1,16 @@
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
+import { serverWait } from './duration.js';
 import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
-import type { MethodParams, OperationRecord } from './generated/protocol.js';
+import type { MethodParams } from './generated/protocol.js';
+import { toOperationRecord, type OperationRecord } from './records.js';
 
-export interface WaitOptions extends CallOptions {
-  waitTimeoutMs?: number;
-}
+/** Options for `Operation.wait`. `timeoutMs` is how long the server waits; the SDK waits 10s longer. */
+export type WaitOptions = CallOptions;
 
+/** An action that did not verify. `record` is the operation's record when known and `requestState` says whether input may have reached the page. */
 export class OperationError extends EokaError {
+  /** The operation's record at the time of the failure. */
   readonly record: OperationRecord | undefined;
 
   constructor(code: string, message: string, operationId: string, record?: OperationRecord, details: ErrorDetails = {}) {
@@ -21,7 +24,7 @@ export class OperationError extends EokaError {
 export function operationFailure(error: unknown, id: string, record?: OperationRecord): OperationError {
   if (error instanceof OperationError && error.operationId === id) return error;
   return new OperationError(
-    error instanceof EokaError ? error.code : 'Operation',
+    error instanceof EokaError ? error.class : 'Operation',
     error instanceof Error ? error.message : String(error),
     id,
     record,
@@ -29,7 +32,9 @@ export function operationFailure(error: unknown, id: string, record?: OperationR
   );
 }
 
+/** A server-side action, addressed by ID, that outlives the call that started it. */
 export class Operation {
+  /** The operation ID. */
   readonly id: string;
   private readonly client: InvokeClient;
   private latest: OperationRecord | undefined;
@@ -40,28 +45,32 @@ export class Operation {
     this.latest = record;
   }
 
+  /** The latest record this handle has seen. */
   get record(): OperationRecord | undefined {
     return this.latest;
   }
 
+  /** Reads the operation's current record. */
   get(options?: CallOptions): Promise<OperationRecord> {
     return this.refresh('operations.get', { id: this.id }, { ...options, operationId: this.id });
   }
 
-  wait(options: WaitOptions = {}): Promise<OperationRecord> {
-    const { waitTimeoutMs, ...localOptions } = options;
+  /** Waits for the operation to end (or `timeoutMs` to pass) and returns its record. */
+  async wait(options: WaitOptions = {}): Promise<OperationRecord> {
+    const { serverMs, call } = serverWait(options, 'waitTimeoutMs');
     const params: MethodParams['operations.wait'] = { id: this.id };
-    if (waitTimeoutMs !== undefined) params.timeout_ms = waitTimeoutMs;
-    return this.refresh('operations.wait', params, { ...localOptions, operationId: this.id });
+    if (serverMs !== undefined) params.timeout_ms = serverMs;
+    return this.refresh('operations.wait', params, { ...call, operationId: this.id });
   }
 
+  /** Asks the server to cancel the operation and returns its record, which may still be running. */
   cancel(options?: CallOptions): Promise<OperationRecord> {
     return this.refresh('operations.cancel', { id: this.id }, { ...options, operationId: this.id });
   }
 
   private async refresh<M extends 'operations.get' | 'operations.wait' | 'operations.cancel'>(method: M, params: MethodParams[M], options: CallOptions): Promise<OperationRecord> {
     try {
-      const record = await this.client.invoke(method, params, options);
+      const record = toOperationRecord(await this.client.invoke(method, params, options));
       this.latest = record;
       return record;
     } catch (error) {

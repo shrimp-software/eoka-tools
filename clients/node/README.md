@@ -34,7 +34,7 @@ A browser that is never closed keeps Chrome and your Node.js process running. On
 await page.goto("https://example.com/login");
 await page.fill("#email", "ada@example.com");
 await page.click("button[type=submit]", {
-  actionOptions: { expect: { kind: "url", value: "/home", contains: true } },
+  expect: { kind: "url", value: "/home", contains: true },
 });
 
 await page.waitForText("Welcome");
@@ -42,11 +42,30 @@ const heading = await page.getText("h1");
 const count = await page.evaluate(() => document.querySelectorAll("li").length);
 ```
 
-String targets are CSS selectors. An action resolves only after its result is verified. `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result.
+String targets are CSS selectors, in actions and in expectations alike. `css`, `text`, `role`, `label` and `placeholder` build the other kinds:
+
+```js
+import { label, role, text } from "@cbxss/eoka";
+
+await page.fill(label("Email"), "ada@example.com");
+await page.click(role("button", { name: "Sign in" }), {
+  expect: { kind: "visible", target: text("Welcome") },
+});
+```
+
+Build expectations with `expectText`, `expectTextContains`, `expectURL`, `expectURLContains`, `expectValue`, `expectVisible`, `expectHidden`, `expectFocused`, `expectEnabled`, `expectChecked`, `expectSelected`, `expectDocumentReady`, `expectDownloadStarted` and `expectAll`, or write the object yourself (`{ kind: "visible", target: "#done" }`):
+
+```js
+import { expectAll, expectText, expectURLContains } from "@cbxss/eoka";
+
+await page.click("#save", { expect: expectAll(expectURLContains("/saved"), expectText("#status", "Saved")) });
+```
+
+An action resolves only after its result is verified. `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result, and their options type requires it, so leaving it out is a compile error in TypeScript.
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
-- **Waits:** `waitFor`, `waitForVisible`, `waitForText`
-- **Actions:** `goto`, `fill`, `humanFill`, `select`, `hover`, `click`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
+- **Waits:** `waitFor` (CSS), `waitForVisible` (any locator), `waitForText`, and `waitUntil(expectation)` for any expectation, such as `waitUntil(expectText(text("Total"), "42"))`. Reads (`getText`, `getAttribute`, `exists`) and `waitFor` take a CSS selector, because the server reads by CSS.
+- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select`, `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
 `clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.
@@ -63,14 +82,14 @@ try {
 }
 ```
 
-`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible (no `undefined`, `NaN`, `Date` or DOM nodes) and at most 1 MiB. `execute(fn, args)` is for side effects: it runs the function and discards the result.
+`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible and at most 1 MiB. The result is typed as what JSON makes of the function's return type (`Jsonified<T>`: a `Date` becomes a `string`, functions and `undefined` properties drop out), and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
 ```js
 const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
 await page.execute(() => window.scrollTo(0, document.body.scrollHeight));
 ```
 
-Every page-scoped operation in the `eoka` CLI's catalog is available under `page.ops`, generated from that catalog: console and error logs, cookies and storage, network recording and interception, downloads, JavaScript policy, dialogs and more. Inputs and results are typed; only `eval` returns `unknown`, the page's own JavaScript value. Tabs, recording and the browser lifecycle keep their own methods on `Browser` and `Page`. Catalog actions such as `page.ops.reload()` return their operation record, including when the outcome is unverified, so check `outcome` on it. These operations include ones that read and write local files; see the protocol reference before passing untrusted input.
+Every page-scoped operation in the `eoka` CLI's catalog is available under `page.ops`, generated from that catalog: console and error logs, cookies and storage, network recording and interception, downloads, JavaScript policy, dialogs and more. Inputs and results are typed; only `eval` returns `unknown`, the page's own JavaScript value. Tabs, recording and the browser lifecycle keep their own methods on `Browser` and `Page`. Catalog actions such as `page.ops.reload()` return their operation record, including when the outcome is unverified, so check `outcome` on it; `page.reload()` is the verified form. These operations include ones that read and write local files; see the protocol reference before passing untrusted input.
 
 ```js
 await page.ops.networkRecordStart();
@@ -87,6 +106,10 @@ const saved = await page.saveScript({ name: "Log in" });
 await page.runScript(saved.yaml, { params: { email: "ada@example.com", password: process.env.PASSWORD ?? "" } });
 ```
 
+### Receipts and operations
+
+Every verified action resolves with a `Receipt`: `{ action, outcome, dispatch, verification?, effect?, alreadySatisfied, preparationMayHaveExecuted, cleanupPending, targetId, destinationTargetId?, downloadGuid?, startedAtMs, finishedAtMs, elapsedMs }`. `page.perform(action)` returns an `Operation` whose `record` (and the result of `get()`, `wait()` and `cancel()`) is an `OperationRecord`: `{ id, runtimeId, targetId, action, state, outcome, dispatchIntent, preparationIntent, receipt?, error?, errorCode?, startedAtMs, finishedAtMs? }`. Both are camelCase SDK types; the snake_case wire types stay in `@cbxss/eoka/protocol`.
+
 ### Timeouts
 
 For an action, `timeoutMs` is how long the server keeps trying. The default is 30 seconds.
@@ -97,19 +120,21 @@ await page.fill("#email", "ada@example.com", { timeoutMs: 5000 });
 
 When that time runs out the call rejects with `code: "action_timeout"` and a message that gives the reason, such as `fill "#email" timed out after 5000 ms: target not found. The page received no input.` If the input was sent but `expect` was not met, the message says so. The action is not undone, so check the page before you act again.
 
-The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. `actionOptions.timeout_ms` is the same server deadline under its protocol name. Set it together with `timeoutMs` only when you want a different local deadline; both are then used exactly as given. Unknown keys in `actionOptions` are rejected before anything is sent.
+The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent.
 
-For every other call, `timeoutMs` is a local deadline for that call, and server-side waits have their own option (`waitTimeoutMs`, `resolveTimeoutMs`). A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
+`timeoutMs` has one meaning everywhere: how long the server may take. For a call that waits on the page (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`, `operation.wait`, `clickShadow`, `solveTurnstile`, `runScript`, `observe`) it is the server-side wait, and the SDK waits 10 seconds longer for the answer; the old `waitTimeoutMs`, `resolveTimeoutMs`, `solveTimeoutMs`, `runTimeoutMs` and `observationTimeoutMs` are refused before sending. For a plain request it is the deadline for the answer. A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
 
 ### Parallel calls
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
+An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting a verified action (`click`, `fill`, `goto` and the rest) also asks the server to cancel it when it may have been sent; read the final record with `page.operation(error.operationId).get()`. Aborting any other call stops waiting, not the work. `Page` and `Browser` support `await using`.
+
 ## Dialogs and stalled pages
 
 An open JavaScript dialog (`alert`, `confirm`, `prompt` or a "leave this page?" prompt) and a navigation that is still waiting for its response both stop Chrome from answering anything else on that tab. Calls on such a tab reject promptly, say what is in the way and what to do next:
 
-| `error.code` | What happened | Next step |
+| Code | What happened | Next step |
 | --- | --- | --- |
 | `DialogOpen` | The call was made on a tab that has a dialog open. | `page.ops.dialogAccept()` or `page.ops.dialogDismiss()` |
 | `dialog_open` | An action's own input opened a dialog. The input was sent. | Clear the dialog, then check the page. |
@@ -122,15 +147,15 @@ The message keeps the server's own text, including the dialog's message or the p
 ```js
 try {
   await page.click("#delete", {
-    actionOptions: { expect: { kind: "hidden", target: "css:#row" } },
+    expect: { kind: "hidden", target: "#row" },
   });
 } catch (error) {
-  if (!(error instanceof EokaError) || error.code !== "dialog_open") throw error;
+  if (!isEokaError(error, "dialog_open")) throw error;
   await page.ops.dialogAccept(); // { prompt_text: "Ada" } answers a prompt()
 }
 ```
 
-On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
+`error.class` is the PascalCase kind of failure from the first column (`DialogOpen`) and `error.code` is the precise snake_case reason (`dialog_open`), the same for a refused call and for an action, so `isEokaError(error, "dialog_open")` and `isEokaError(error, "DialogOpen")` both match. `error.requestState` says whether the input was sent. On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
 
 ```js
 try {
@@ -149,7 +174,7 @@ try {
 
 ## Shadow DOM and Turnstile
 
-`page.frames()` lists every frame, including cross-origin OOPIFs. `page.clickShadow(selector, { frameId?, resolveTimeoutMs? })` searches the frame's light DOM and every shadow root (closed roots included), maps the matched node's center to viewport coordinates, and clicks with human-like movement. `resolveTimeoutMs` bounds the server-side resolution; `CallOptions.timeoutMs` remains the RPC deadline and defaults to the resolution deadline plus 10 seconds when omitted:
+`page.frames()` lists every frame, including cross-origin OOPIFs. `page.clickShadow(selector, { frameId?, timeoutMs? })` searches the frame's light DOM and every shadow root (closed roots included), maps the matched node's center to viewport coordinates, and clicks with human-like movement. `timeoutMs` bounds the server-side resolution:
 
 ```js
 const challenge = (await page.frames()).find(frame =>
@@ -159,12 +184,12 @@ if (challenge) {
 }
 ```
 
-`page.solveTurnstile({ solveTimeoutMs, timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
+`page.solveTurnstile({ timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
 
-`solveTimeoutMs` is how long the server tries, from 1 to 120000 ms (default 30000); a value outside that range is refused before anything is sent. `timeoutMs` is the local deadline and defaults to the solve deadline plus 10 seconds. For compatibility, a `timeoutMs` given without `solveTimeoutMs` is still used as the solve deadline, as in earlier releases, with the local deadline 10 seconds past it.
+`timeoutMs` is how long the server tries, from 1 to 120000 ms (default 30000); a value outside that range is refused before anything is sent.
 
 ```js
-const { clicks } = await page.solveTurnstile({ solveTimeoutMs: 60000 });
+const { clicks } = await page.solveTurnstile({ timeoutMs: 60000 });
 ```
 
 `page.solveCaptcha({ apiKey, websiteUrl, websiteKey, enterprisePayload?, apiDomain?, callback? })` solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token into the page, resolving with `{ kind, updatedCount, created, callbacks, errors, solverUserAgent? }`. It needs a server built with the `anti-captcha` feature (`browser.supports("page.solve_captcha")`); otherwise it rejects with `UnsupportedMethod`. The solve can take minutes, so pass a `timeoutMs` above the 120-second default.
@@ -230,6 +255,10 @@ To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`.
 | `EOKA_SERVER_BIN` | Use your own `eoka-server` binary |
 | `HTTPS_PROXY`, `NO_PROXY` | Proxy for the Chrome download |
 
+## Internals
+
+`@cbxss/eoka/internal` exports the pieces the SDK is built from, for release tooling and tests: `SidecarTransport`, `detectPlatform`, `selectPlatform` and `releaseManifest`. They follow the SDK's version but may change in any minor release.
+
 ## Errors
 
 Every SDK error extends `EokaError` and has a stable `code`:
@@ -245,18 +274,20 @@ try {
 }
 ```
 
-`error.code` is typed as `EokaErrorCode`: the server's protocol codes (`DialogOpen`), the snake_case codes an action or operation reports (`action_timeout`, `dialog_open`), and the SDK's own (`DeadlineExceeded`, `Configuration`). `isEokaError(error, code?)` narrows an unknown error:
+Every `EokaError` has a `class` and a `code`, as in the Go SDK. `error.class` (`ErrorClass`) is the PascalCase kind: a server class such as `DialogOpen` or `Action`, or one of the SDK's own such as `DeadlineExceeded` or `Configuration`. `error.code` (`EokaErrorCode`) is the precise snake_case reason when there is one (`action_timeout`, `dialog_open`) and the class otherwise, and `error.hint` gives the protocol's recovery advice for that reason. `isEokaError(error, code?)` narrows an unknown error and matches `code` against either field, through `cause` chains and aggregated errors:
 
 ```js
 import { isEokaError } from "@cbxss/eoka";
 
 try {
-  await page.click("#save", { actionOptions: { expect: { kind: "text", target: "css:#status", value: "Saved" } } });
+  await page.click("#save", { expect: { kind: "text", target: "#status", value: "Saved" } });
 } catch (error) {
   if (!isEokaError(error, "action_timeout")) throw error;
   console.log(error.requestState, error.receipt?.dispatch);
 }
 ```
+
+When cleanup also fails, the SDK throws an `EokaAggregateError` (`class: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A script run that stops early throws `ScriptRunError` with `class: "ScriptStepFailed"` and the failed step's reason as `code`.
 
 `error.stack` includes the line of your code that made the call. A failed action also carries `record`, `receipt` and, as `cause`, the server's own message. `error.requestState` says whether the request was `not_sent`, `may_have_been_sent` or `acknowledged`, and `error.blocker` is set when a dialog or a pending navigation is in the way (see [Dialogs and stalled pages](#dialogs-and-stalled-pages)).
 

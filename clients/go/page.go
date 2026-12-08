@@ -8,21 +8,31 @@ import (
 	"time"
 )
 
+// Page is one browser tab. Its methods are safe for concurrent use; actions on
+// the same tab run one at a time.
 type Page struct {
 	id string
 	b  *Browser
 }
 
+// MouseButton names a mouse button for MouseDown and MouseUp.
 type MouseButton string
 
 const (
-	MouseButtonLeft    MouseButton = "left"
-	MouseButtonMiddle  MouseButton = "middle"
-	MouseButtonRight   MouseButton = "right"
-	MouseButtonBack    MouseButton = "back"
+	// MouseButtonLeft is the primary button.
+	MouseButtonLeft MouseButton = "left"
+	// MouseButtonMiddle is the wheel button.
+	MouseButtonMiddle MouseButton = "middle"
+	// MouseButtonRight is the secondary button.
+	MouseButtonRight MouseButton = "right"
+	// MouseButtonBack is the browser-back side button.
+	MouseButtonBack MouseButton = "back"
+	// MouseButtonForward is the browser-forward side button.
 	MouseButtonForward MouseButton = "forward"
 )
 
+// CaptchaOptions configures SolveCaptcha with a third-party solver. APIKey is sent
+// only to the solver.
 type CaptchaOptions struct {
 	APIKey            string          `json:"-"`
 	Mode              string          `json:"-"`
@@ -34,6 +44,7 @@ type CaptchaOptions struct {
 	Callback          string          `json:"-"`
 }
 
+// CaptchaInjection reports how a captcha token was placed into the page.
 type CaptchaInjection struct {
 	Kind            string   `json:"kind"`
 	UpdatedCount    int      `json:"updated_count"`
@@ -43,6 +54,8 @@ type CaptchaInjection struct {
 	SolverUserAgent string   `json:"solverUserAgent"`
 }
 
+// FetchOptions configures Fetch and FetchBounded, which run fetch in the page
+// with its cookies and origin.
 type FetchOptions struct {
 	Method   string
 	Headers  map[string]string
@@ -50,6 +63,7 @@ type FetchOptions struct {
 	Redirect string
 }
 
+// FetchResponse is a complete text response from Fetch.
 type FetchResponse struct {
 	URL     string            `json:"url"`
 	Status  int               `json:"status"`
@@ -62,20 +76,30 @@ const maxFetchBytes = 16 * 1024 * 1024
 
 const defaultWaitTimeout = 30 * time.Second
 
+// ID returns the tab's ID.
 func (p *Page) ID() string { return p.id }
 
+// Invoke calls any catalog method (the Op* constants) on this page with raw
+// parameters, decoding the result into result when it is not nil. Prefer the typed
+// methods where one exists.
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error {
 	return p.call(ctx, method, params, result)
 }
 
-func (p *Page) call(ctx context.Context, method string, params map[string]any, result any) error {
-	if params == nil {
-		params = map[string]any{}
-	}
-	params["pageId"] = p.id
-	return p.b.t.call(ctx, method, params, result)
+func expecting(expect *Expectation, options []ActionOption) []ActionOption {
+	return append([]ActionOption{Expect(expect)}, options...)
 }
 
+func (p *Page) call(ctx context.Context, method string, params map[string]any, result any) error {
+	scoped := make(map[string]any, len(params)+1)
+	for key, value := range params {
+		scoped[key] = value
+	}
+	scoped["pageId"] = p.id
+	return p.b.t.call(ctx, method, scoped, result)
+}
+
+// SetViewport emulates a viewport size and device scale factor.
 func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64) error {
 	if err := validateViewport(width, height); err != nil {
 		return err
@@ -88,100 +112,119 @@ func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64
 	}, nil)
 }
 
+// ResetViewport clears viewport emulation.
 func (p *Page) ResetViewport(ctx context.Context) error {
 	return p.call(ctx, OpEmulate, map[string]any{"reset": true}, nil)
 }
 
+// Goto navigates to url and verifies that the navigation committed.
 func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Navigate{URL: url}, options...)
 }
 
-func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Click{Target: target, Human: config.human}, config)
+// Click clicks target and waits until expect, the condition that proves the
+// click worked, holds. A nil expect fails with CodeExpectationRequired before
+// sending anything.
+func (p *Page) Click(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Click{Target: target}, expecting(expect, options)...)
 }
 
-func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Click{Target: target, Human: config.human, Double: true}, config)
+// DoubleClick double-clicks target. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) DoubleClick(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Click{Target: target, Double: true}, expecting(expect, options)...)
 }
 
+// Hover moves the pointer over target and verifies it is hovered.
 func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Hover{Target: target, Human: config.human}, config)
+	return p.Do(ctx, Hover{Target: target}, options...)
 }
 
+// Fill replaces target's value and verifies the field holds it.
 func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Fill{Target: target, Value: value, Mode: config.inputMode()}, config)
+	return p.Do(ctx, Fill{Target: target, Value: value}, options...)
 }
 
-func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Type{Target: target, Text: text, Mode: config.inputMode()}, config)
+// Type types text into the focused editable target. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Type{Target: target, Text: text}, expecting(expect, options)...)
 }
 
+// Select chooses one option of a select element by value.
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, SelectOption{Target: target, Value: value}, options...)
 }
 
+// SelectValues chooses options of a multiple select by value.
 func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Select{Target: target, Values: values}, options...)
 }
 
+// Upload sets the files of a file input.
 func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Upload{Target: target, Files: files}, options...)
 }
 
-func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, PressKey{Key: key}, options...)
+// PressKey presses key in the focused element. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, PressKey{Key: key}, expecting(expect, options)...)
 }
 
-func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Submit{Target: target}, options...)
+// Submit submits target's form. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Submit{Target: target}, expecting(expect, options)...)
 }
 
-func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, options...)
+// Drag drags target by dx, dy pixels. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, expecting(expect, options)...)
 }
 
+// Focus focuses target and verifies it has focus.
 func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Focus{Target: target}, options...)
 }
 
+// ScrollIntoView scrolls target into the viewport.
 func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, ScrollIntoView{Target: target}, options...)
 }
 
+// Back goes back one history entry and verifies the navigation.
 func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, History{Delta: -1}, options...)
 }
 
+// Forward goes forward one history entry and verifies the navigation.
 func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, History{Delta: 1}, options...)
 }
 
+// Reload reloads the page and verifies the navigation.
 func (p *Page) Reload(ctx context.Context, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, History{Delta: 0}, options...)
 }
 
+// Text returns the page's visible text.
 func (p *Page) Text(ctx context.Context) (string, error) {
 	var text string
 	err := p.call(ctx, OpText, nil, &text)
 	return text, err
 }
 
+// Content returns the page's HTML.
 func (p *Page) Content(ctx context.Context) (string, error) {
 	var html string
 	err := p.call(ctx, OpContent, nil, &html)
 	return html, err
 }
 
+// Title returns the document title.
 func (p *Page) Title(ctx context.Context) (string, error) {
 	info, err := p.info(ctx)
 	return info.Title, err
 }
 
+// URL returns the page's current URL.
 func (p *Page) URL(ctx context.Context) (string, error) {
 	info, err := p.info(ctx)
 	return info.URL, err
@@ -198,12 +241,15 @@ func (p *Page) info(ctx context.Context) (pageInfo, error) {
 	return info, err
 }
 
+// GetText returns the text of the first element matching a CSS selector.
 func (p *Page) GetText(ctx context.Context, selector string) (string, error) {
 	var text string
 	err := p.call(ctx, OpGetText, map[string]any{"selector": selector}, &text)
 	return text, err
 }
 
+// GetAttribute returns an attribute of the first element matching a CSS selector;
+// ok is false when the attribute is absent.
 func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value string, ok bool, err error) {
 	var res struct {
 		Value *string `json:"value"`
@@ -217,6 +263,7 @@ func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value s
 	return *res.Value, true, nil
 }
 
+// Exists reports whether a CSS selector matches an element.
 func (p *Page) Exists(ctx context.Context, selector string) (bool, error) {
 	var res struct {
 		Exists bool `json:"exists"`
@@ -225,14 +272,28 @@ func (p *Page) Exists(ctx context.Context, selector string) (bool, error) {
 	return res.Exists, err
 }
 
+// WaitFor waits until a CSS selector matches an element, up to timeout. Zero
+// waits until shortly before ctx's deadline, or 30s without one.
 func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error {
 	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"}, timeout)
 }
 
-func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error {
-	return p.wait(ctx, map[string]any{"selector": selector, "state": "visible"}, timeout)
+// WaitForVisible waits until target matches a visible element.
+func (p *Page) WaitForVisible(ctx context.Context, target Locator, timeout time.Duration) error {
+	return p.WaitUntil(ctx, ExpectVisible(target), timeout)
 }
 
+// WaitUntil waits until expect holds on the page, up to timeout. Zero waits
+// until shortly before ctx's deadline, or 30s without one. A nil expect fails
+// with CodeInvalidParams before sending.
+func (p *Page) WaitUntil(ctx context.Context, expect *Expectation, timeout time.Duration) error {
+	if expect == nil {
+		return invalidArgument("WaitUntil needs an expectation")
+	}
+	return p.wait(ctx, map[string]any{"expect": expect}, timeout)
+}
+
+// WaitForText waits until the page shows text.
 func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Duration) error {
 	return p.wait(ctx, map[string]any{"text": text}, timeout)
 }
@@ -243,17 +304,24 @@ func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.
 	}
 	if timeout == 0 {
 		timeout = defaultWaitTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining := time.Until(deadline)
+			timeout = max(time.Millisecond, remaining-min(time.Second, remaining/10))
+		}
 	}
 	condition["timeout"] = max(1, timeout.Milliseconds())
 	return p.call(ctx, OpWait, condition, nil)
 }
 
+// Evaluate calls a JavaScript function source, such as "(a, b) => a + b", with
+// JSON-encoded arguments, awaits it, and returns its JSON result.
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := p.call(ctx, OpEval, functionCall(function, arguments), &result)
 	return result, err
 }
 
+// EvaluateAs is Evaluate with the result decoded into T.
 func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error) {
 	var out T
 	raw, err := page.Evaluate(ctx, function, arguments...)
@@ -269,6 +337,7 @@ func EvaluateAs[T any](ctx context.Context, page *Page, function string, argumen
 	return out, nil
 }
 
+// Execute is Evaluate without a result.
 func (p *Page) Execute(ctx context.Context, function string, arguments ...any) error {
 	return p.call(ctx, OpExec, functionCall(function, arguments), nil)
 }
@@ -277,6 +346,8 @@ func functionCall(function string, arguments []any) map[string]any {
 	return map[string]any{"code": function, "function": true, "arguments": append([]any{}, arguments...)}
 }
 
+// Fetch runs fetch(url) inside the page and returns the whole text response,
+// up to 16 MiB. Use FetchBounded for large or untrusted responses.
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error) {
 	params := fetchParams(url, options)
 	params["max_body"] = maxFetchBytes
@@ -292,10 +363,10 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
-		return FetchResponse{}, &Error{Code: CodeFetchBodyTruncated, Message: fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes)}
+		return FetchResponse{}, codedError(CodeFetchBodyTruncated, fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes))
 	}
 	if response.BodyOmitted != nil && *response.BodyOmitted == "binary" {
-		return FetchResponse{}, &Error{Code: CodeFetchBinaryBody, Message: "the fetch response body is binary and was omitted"}
+		return FetchResponse{}, codedError(CodeFetchBinaryBody, "the fetch response body is binary and was omitted")
 	}
 	return FetchResponse{
 		URL:     response.URL,
@@ -306,11 +377,16 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 	}, nil
 }
 
+// TurnstileResult reports how a Turnstile challenge was solved.
 type TurnstileResult struct {
-	Clicks    int   `json:"clicks"`
-	ElapsedMs int64 `json:"elapsedMs"`
+	// Clicks is how many times the checkbox was clicked.
+	Clicks int
+	// Elapsed is how long solving took.
+	Elapsed time.Duration
 }
 
+// SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
+// waiting up to timeout (1ms-120s; zero keeps the default).
 func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error) {
 	params := map[string]any{}
 	if timeout != 0 {
@@ -324,9 +400,10 @@ func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (Turns
 		ElapsedMs int64 `json:"elapsed_ms"`
 	}
 	err := p.call(ctx, OpCaptchaTurnstile, params, &solved)
-	return TurnstileResult{Clicks: solved.Clicks, ElapsedMs: solved.ElapsedMs}, err
+	return TurnstileResult{Clicks: solved.Clicks, Elapsed: time.Duration(solved.ElapsedMs) * time.Millisecond}, err
 }
 
+// SolveCaptcha solves a captcha with a third-party service and injects the token.
 func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error) {
 	params := map[string]any{
 		"apiKey":      options.APIKey,
@@ -355,6 +432,7 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
 	return result.Injection, err
 }
 
+// CaptureState captures cookies, storage, user agent and URL, for RestoreState.
 func (p *Page) CaptureState(ctx context.Context) (BrowserState, error) {
 	var res struct {
 		State BrowserState `json:"state"`
@@ -363,10 +441,12 @@ func (p *Page) CaptureState(ctx context.Context) (BrowserState, error) {
 	return res.State, err
 }
 
+// RestoreState restores a state from CaptureState.
 func (p *Page) RestoreState(ctx context.Context, state BrowserState) error {
 	return p.call(ctx, "page.restore_state", map[string]any{"state": state}, nil)
 }
 
+// Screenshot captures the viewport as PNG.
 func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	var res struct {
 		DataBase64 string `json:"dataBase64"`
@@ -381,44 +461,56 @@ func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	return data, nil
 }
 
+// MouseDown presses button at x, y. It is a raw input primitive with no verification.
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error {
 	return p.call(ctx, OpMouseDown, map[string]any{"x": x, "y": y, "button": button}, nil)
 }
 
+// MouseMove moves the pointer to x, y.
 func (p *Page) MouseMove(ctx context.Context, x, y float64) error {
 	return p.call(ctx, OpMouseMove, map[string]any{"x": x, "y": y}, nil)
 }
 
+// MouseUp releases button at x, y.
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error {
 	return p.call(ctx, OpMouseUp, map[string]any{"x": x, "y": y, "button": button}, nil)
 }
 
+// KeyDown presses key without releasing it.
 func (p *Page) KeyDown(ctx context.Context, key string) error {
 	return p.call(ctx, OpKeyDown, map[string]any{"key": key}, nil)
 }
 
+// KeyUp releases key.
 func (p *Page) KeyUp(ctx context.Context, key string) error {
 	return p.call(ctx, OpKeyUp, map[string]any{"key": key}, nil)
 }
 
+// ReleaseAllInputs releases every key and button this page holds down.
 func (p *Page) ReleaseAllInputs(ctx context.Context) error {
 	return p.call(ctx, OpReleaseAllInputs, nil, nil)
 }
 
+// Close closes the tab.
 func (p *Page) Close(ctx context.Context) error {
 	return p.b.CloseTab(ctx, p.id)
 }
 
+// EvaluateRaw evaluates a JavaScript expression given as source text
+// and returns its JSON result. Prefer Evaluate, which passes arguments as JSON.
 func (p *Page) EvaluateRaw(ctx context.Context, js string) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := p.call(ctx, OpEval, map[string]any{"code": js, "raw": true, "json": true}, &result)
 	return result, err
 }
 
+// ExecuteRaw is EvaluateRaw without a result.
 func (p *Page) ExecuteRaw(ctx context.Context, js string) error {
 	return p.call(ctx, OpExec, map[string]any{"code": js, "raw": true}, nil)
 }
 
+// BoundedFetchResponse is a Fetch response whose body was capped; Truncated says
+// whether bytes were dropped.
 type BoundedFetchResponse struct {
 	URL         string            `json:"url"`
 	Status      int               `json:"status"`
@@ -432,6 +524,7 @@ type BoundedFetchResponse struct {
 	BodyOmitted *string           `json:"bodyOmitted"`
 }
 
+// FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB).
 func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error) {
 	var response BoundedFetchResponse
 	if maxBytes < 0 || maxBytes > maxFetchBytes {

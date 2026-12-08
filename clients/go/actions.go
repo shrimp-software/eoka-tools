@@ -6,132 +6,310 @@ import (
 	"time"
 )
 
-type Locator string
-
-func CSS(selector string) Locator { return Locator("css:" + selector) }
-
-func Text(text string) Locator { return Locator("text:" + text) }
-
-func Label(text string) Locator { return Locator("label:" + text) }
-
-func Placeholder(text string) Locator { return Locator("placeholder:" + text) }
-
-func ID(id string) Locator { return Locator("id:" + id) }
-
-func Role(role string, name ...string) Locator {
-	if len(name) == 0 || name[0] == "" {
-		return Locator("role:" + role)
-	}
-	return Locator("role:" + role + ":" + strings.Join(name, " "))
+// Locator names the element an action or expectation targets. Build one with
+// CSS, Text, Role, Label, Placeholder, ID or ParseLocator; refine Role with
+// Named and Text, Label or Role with Exact. The zero Locator is invalid.
+type Locator struct {
+	css      string
+	line     string
+	query    locatorQuery
+	misuse   string
+	hasValue bool
 }
 
-var locatorPrefixes = []string{"css:", "text:", "role:", "label:", "placeholder:", "id:"}
+type locatorQuery struct {
+	Kind     string `json:"kind"`
+	Selector string `json:"selector,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Role     string `json:"role,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Exact    bool   `json:"exact,omitempty"`
+}
 
-func (l Locator) MarshalJSON() ([]byte, error) {
-	for _, prefix := range locatorPrefixes {
-		if strings.HasPrefix(string(l), prefix) {
-			return json.Marshal(string(l))
+// CSS targets the first element matching a CSS selector.
+func CSS(selector string) Locator { return Locator{css: selector, hasValue: true} }
+
+// Text targets the element whose visible text contains text, ignoring case and
+// preferring interactive elements. Use Exact for a whole-text match.
+func Text(text string) Locator { return queried(locatorQuery{Kind: "text", Text: text}) }
+
+// Label targets the form control whose label contains text, ignoring case.
+func Label(text string) Locator { return queried(locatorQuery{Kind: "label", Text: text}) }
+
+// Placeholder targets the input whose placeholder matches.
+func Placeholder(text string) Locator { return queried(locatorQuery{Kind: "placeholder", Text: text}) }
+
+// ID targets the element with this id attribute.
+func ID(id string) Locator { return Locator{line: "id:" + id, hasValue: true} }
+
+// Role targets an element by ARIA role, such as "button" or "dialog". Add an
+// accessible name with Named.
+func Role(role string) Locator { return queried(locatorQuery{Kind: "role", Role: role}) }
+
+// Named narrows a Role locator to elements with this accessible name. On any
+// other locator it makes the action fail with CodeInvalidParams before sending.
+func (l Locator) Named(name string) Locator {
+	if l.query.Kind != "role" {
+		l.misuse = "Named applies only to Role locators, not " + l.String()
+		return l
+	}
+	l.query.Name = name
+	return l
+}
+
+// Exact makes a Text, Label or Role locator match the whole text or name
+// instead of a substring. On any other locator it makes the action fail with
+// CodeInvalidParams before sending.
+func (l Locator) Exact() Locator {
+	switch l.query.Kind {
+	case "text", "label", "role":
+		l.query.Exact = true
+	default:
+		l.misuse = "Exact applies only to Text, Label and Role locators, not " + l.String()
+	}
+	return l
+}
+
+// ParseLocator reads the one-line form used by the CLI, scripts and
+// AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
+// "id:" followed by the value, where "role:button:Save" names the role and
+// accessible name. A line without a known prefix is a CSS selector. A text,
+// label or role line ending in " (exact)" is an exact match, so ParseLocator
+// reads back what Locator.String writes.
+func ParseLocator(line string) Locator {
+	if trimmed, exact := strings.CutSuffix(line, exactSuffix); exact {
+		if parsed := ParseLocator(trimmed); parsed.query.Kind == "text" || parsed.query.Kind == "label" || parsed.query.Kind == "role" {
+			return parsed.Exact()
 		}
 	}
-	return json.Marshal(map[string]any{"query": map[string]any{"kind": "css", "selector": string(l)}})
+	kind, value, found := strings.Cut(line, ":")
+	if !found {
+		return CSS(line)
+	}
+	switch kind {
+	case "css":
+		return CSS(value)
+	case "text":
+		return Text(value)
+	case "label":
+		return Label(value)
+	case "placeholder":
+		return Placeholder(value)
+	case "id":
+		return ID(value)
+	case "role":
+		role, name, named := strings.Cut(value, ":")
+		if named {
+			return Role(role).Named(name)
+		}
+		return Role(role)
+	}
+	return CSS(line)
 }
 
+const exactSuffix = " (exact)"
+
+func queried(query locatorQuery) Locator { return Locator{query: query, hasValue: true} }
+
+// IsZero reports whether l was never built.
+func (l Locator) IsZero() bool { return !l.hasValue }
+
+// String returns the one-line form, such as "css:#save", "text:Sign in" or
+// "role:button:Save", with " (exact)" appended for an exact match.
+// ParseLocator reads it back.
+func (l Locator) String() string {
+	var line string
+	switch {
+	case !l.hasValue:
+		return "(zero Locator)"
+	case l.query.Kind == "role" && l.query.Name != "":
+		line = "role:" + l.query.Role + ":" + l.query.Name
+	case l.query.Kind == "role":
+		line = "role:" + l.query.Role
+	case l.query.Kind != "":
+		line = l.query.Kind + ":" + l.query.Text
+	case l.line != "":
+		line = l.line
+	default:
+		line = "css:" + l.css
+	}
+	if l.query.Exact {
+		line += exactSuffix
+	}
+	return line
+}
+
+// MarshalJSON encodes the protocol's locator form. A zero or misused Locator
+// fails with CodeInvalidParams.
+func (l Locator) MarshalJSON() ([]byte, error) {
+	switch {
+	case !l.hasValue:
+		return nil, invalidArgument("a target Locator is empty; build one with eoka.CSS, eoka.Text, eoka.Role or eoka.Label")
+	case l.misuse != "":
+		return nil, invalidArgument("%s", l.misuse)
+	case l.query.Kind != "":
+		return json.Marshal(map[string]any{"query": l.query})
+	case l.line != "":
+		return json.Marshal(l.line)
+	}
+	return json.Marshal(map[string]any{"query": locatorQuery{Kind: "css", Selector: l.css}})
+}
+
+// Destination says which tab may satisfy an action's expectation.
+type Destination string
+
+const (
+	// DestinationCurrent checks only the tab the action ran in. It is the default.
+	DestinationCurrent Destination = "current"
+	// DestinationNewTab checks a new tab the action opened.
+	DestinationNewTab Destination = "new_tab"
+	// DestinationCurrentOrNew checks this tab or one new tab the action opened.
+	DestinationCurrentOrNew Destination = "current_or_new"
+)
+
+// InputMode chooses how Fill and Type enter text.
 type InputMode string
 
 const (
+	// InputSequential types character by character, checking the field between characters. It is the default.
 	InputSequential InputMode = "sequential"
-	InputBulk       InputMode = "bulk"
-	InputHuman      InputMode = "human"
+	// InputBulk inserts the whole value at once.
+	InputBulk InputMode = "bulk"
+	// InputHuman sends trusted key events at irregular, human intervals.
+	InputHuman InputMode = "human"
 )
 
+// Action is one browser action for Page.Do or Page.Perform. The structs in this
+// package are the only implementations.
 type Action interface {
 	Kind() string
 	isAction()
 }
 
+// Navigate loads URL in the page, optionally with a referrer and extra request headers.
 type Navigate struct {
 	URL      string
 	Referrer string
 	Headers  map[string]string
 }
 
+// History moves through session history: -1 is back, 1 is forward, 0 reloads.
 type History struct{ Delta int }
 
+// Click clicks Target. Human moves the pointer along a human path first; Double double-clicks.
 type Click struct {
 	Target Locator
 	Human  bool
 	Double bool
 }
 
+// Hover moves the pointer over Target.
 type Hover struct {
 	Target Locator
 	Human  bool
 }
 
+// Fill replaces the value of an input, textarea or editable element.
 type Fill struct {
 	Target Locator
 	Value  string
 	Mode   InputMode
 }
 
+// Type types Text into the focused editable Target without clearing it first.
 type Type struct {
 	Target Locator
 	Text   string
 	Mode   InputMode
 }
 
+// Select chooses options of a select element by value.
 type Select struct {
 	Target Locator
 	Values []string
 }
 
+// SelectOption chooses one option of a select element by value.
 type SelectOption struct {
 	Target Locator
 	Value  string
 }
 
+// Upload sets the files of a file input. Paths are read by eoka-server.
 type Upload struct {
 	Target Locator
 	Files  []string
 }
 
+// PressKey presses one key, such as "Enter" or "Control+A".
 type PressKey struct{ Key string }
 
+// Submit submits the form that contains Target.
 type Submit struct{ Target Locator }
 
+// Focus focuses Target.
 type Focus struct{ Target Locator }
 
+// ScrollIntoView scrolls Target into the viewport.
 type ScrollIntoView struct{ Target Locator }
 
+// Drag presses on Target and moves the pointer by DX, DY pixels before releasing.
 type Drag struct {
 	Target Locator
 	DX, DY float64
 }
 
+// Kind returns "navigate", or "navigate_with_headers" when Headers is set.
 func (a Navigate) Kind() string {
 	if len(a.Headers) != 0 {
 		return "navigate_with_headers"
 	}
 	return "navigate"
 }
+
+// Kind returns "history".
 func (History) Kind() string { return "history" }
-func (Click) Kind() string   { return "click" }
-func (Hover) Kind() string   { return "hover" }
-func (Fill) Kind() string    { return "fill" }
+
+// Kind returns "click".
+func (Click) Kind() string { return "click" }
+
+// Kind returns "hover".
+func (Hover) Kind() string { return "hover" }
+
+// Kind returns "fill".
+func (Fill) Kind() string { return "fill" }
+
+// Kind returns "type", or "insert_text" when Target is zero.
 func (a Type) Kind() string {
-	if a.Target == "" {
+	if a.Target.IsZero() {
 		return "insert_text"
 	}
 	return "type"
 }
-func (Select) Kind() string         { return "select" }
-func (SelectOption) Kind() string   { return "select_option" }
-func (Upload) Kind() string         { return "upload" }
-func (PressKey) Kind() string       { return "press_key" }
-func (Submit) Kind() string         { return "submit" }
-func (Focus) Kind() string          { return "focus" }
+
+// Kind returns "select".
+func (Select) Kind() string { return "select" }
+
+// Kind returns "select_option".
+func (SelectOption) Kind() string { return "select_option" }
+
+// Kind returns "upload".
+func (Upload) Kind() string { return "upload" }
+
+// Kind returns "press_key".
+func (PressKey) Kind() string { return "press_key" }
+
+// Kind returns "submit".
+func (Submit) Kind() string { return "submit" }
+
+// Kind returns "focus".
+func (Focus) Kind() string { return "focus" }
+
+// Kind returns "scroll_into_view".
 func (ScrollIntoView) Kind() string { return "scroll_into_view" }
-func (Drag) Kind() string           { return "drag" }
+
+// Kind returns "drag".
+func (Drag) Kind() string { return "drag" }
 
 func (Navigate) isAction()       {}
 func (History) isAction()        {}
@@ -179,7 +357,7 @@ func actionFields(action Action) map[string]any {
 		fields["input_mode"] = orSequential(a.Mode)
 	case Type:
 		fields["text"] = a.Text
-		if a.Target != "" {
+		if !a.Target.IsZero() {
 			fields["target"] = a.Target
 			fields["input_mode"] = orSequential(a.Mode)
 		}
@@ -208,20 +386,47 @@ func actionFields(action Action) map[string]any {
 	return fields
 }
 
-func (a Navigate) MarshalJSON() ([]byte, error)       { return json.Marshal(actionFields(a)) }
-func (a History) MarshalJSON() ([]byte, error)        { return json.Marshal(actionFields(a)) }
-func (a Click) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
-func (a Hover) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
-func (a Fill) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
-func (a Type) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
-func (a Select) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a SelectOption) MarshalJSON() ([]byte, error)   { return json.Marshal(actionFields(a)) }
-func (a Upload) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a PressKey) MarshalJSON() ([]byte, error)       { return json.Marshal(actionFields(a)) }
-func (a Submit) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a Focus) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
+// MarshalJSON encodes the Navigate with its "kind" for the wire.
+func (a Navigate) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the History with its "kind" for the wire.
+func (a History) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Click with its "kind" for the wire.
+func (a Click) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Hover with its "kind" for the wire.
+func (a Hover) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Fill with its "kind" for the wire.
+func (a Fill) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Type with its "kind" for the wire.
+func (a Type) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Select with its "kind" for the wire.
+func (a Select) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the SelectOption with its "kind" for the wire.
+func (a SelectOption) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Upload with its "kind" for the wire.
+func (a Upload) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the PressKey with its "kind" for the wire.
+func (a PressKey) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Submit with its "kind" for the wire.
+func (a Submit) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Focus with its "kind" for the wire.
+func (a Focus) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the ScrollIntoView with its "kind" for the wire.
 func (a ScrollIntoView) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
-func (a Drag) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Drag with its "kind" for the wire.
+func (a Drag) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
 
 func orSequential(mode InputMode) InputMode {
 	if mode == "" {
@@ -237,6 +442,8 @@ func nonNil(values []string) []string {
 	return values
 }
 
+// ActionOption configures one action call. Use the option functions in this
+// package, or an ActionOptions value for several at once.
 type ActionOption interface {
 	applyAction(*actionConfig)
 }
@@ -256,8 +463,11 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	if o.Destination != "" {
 		c.options.Destination = o.Destination
 	}
-	if o.TimeoutMS != 0 {
-		c.options.TimeoutMS = o.TimeoutMS
+	if o.Timeout > 0 {
+		c.options.Timeout = o.Timeout
+	}
+	if o.MissingTarget > 0 {
+		c.options.MissingTarget = o.MissingTarget
 	}
 	if o.Expect != nil {
 		c.options.Expect = o.Expect
@@ -267,22 +477,44 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	}
 }
 
+// Expect sets the condition that proves the action worked. Click, Type, PressKey,
+// Submit and Drag require one; other actions verify their own result.
 func Expect(expectation *Expectation) ActionOption {
 	return actionOption(func(c *actionConfig) { c.options.Expect = expectation })
 }
 
+// Timeout bounds the whole action, from locating the target to verification.
+// Zero or a negative duration keeps the default of 30s or the context deadline.
 func Timeout(timeout time.Duration) ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.TimeoutMS = uint64(max(time.Millisecond, timeout).Milliseconds()) })
+	return actionOption(func(c *actionConfig) {
+		if timeout > 0 {
+			c.options.Timeout = timeout
+		}
+	})
 }
 
+// MissingTarget sets how long a target that matches nothing may stay missing
+// before the action fails (default 5s, restarted by navigation). Values <= 0
+// keep the default.
+func MissingTarget(wait time.Duration) ActionOption {
+	return actionOption(func(c *actionConfig) {
+		if wait > 0 {
+			c.options.MissingTarget = wait
+		}
+	})
+}
+
+// InNewTab expects the action to open a new tab and verifies the expectation there.
 func InNewTab() ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.Destination = "new_tab" })
+	return actionOption(func(c *actionConfig) { c.options.Destination = DestinationNewTab })
 }
 
+// InCurrentOrNewTab verifies the expectation in this tab or a tab the action opened.
 func InCurrentOrNewTab() ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.Destination = "current_or_new" })
+	return actionOption(func(c *actionConfig) { c.options.Destination = DestinationCurrentOrNew })
 }
 
+// NoWaitForTarget fails at once when the target is missing instead of waiting for it.
 func NoWaitForTarget() ActionOption {
 	return actionOption(func(c *actionConfig) {
 		wait := false
@@ -290,16 +522,43 @@ func NoWaitForTarget() ActionOption {
 	})
 }
 
+// Human makes clicks and hovers follow a human pointer path and makes Fill and
+// Type use InputHuman, unless WithInputMode says otherwise.
 func Human() ActionOption {
 	return actionOption(func(c *actionConfig) { c.human = true })
 }
 
+// WithInputMode sets how Fill and Type enter text.
 func WithInputMode(mode InputMode) ActionOption {
 	return actionOption(func(c *actionConfig) { c.mode = mode })
 }
 
+// WithOperationID sets the operation ID, so a caller can recover the action's
+// record with Browser.Operation after a lost reply. IDs come from NewOperationID.
 func WithOperationID(id string) ActionOption {
 	return actionOption(func(c *actionConfig) { c.operationID = id })
+}
+
+func (c actionConfig) shape(action Action) Action {
+	switch a := action.(type) {
+	case Click:
+		a.Human = a.Human || c.human
+		return a
+	case Hover:
+		a.Human = a.Human || c.human
+		return a
+	case Fill:
+		if a.Mode == "" {
+			a.Mode = c.inputMode()
+		}
+		return a
+	case Type:
+		if a.Mode == "" {
+			a.Mode = c.inputMode()
+		}
+		return a
+	}
+	return action
 }
 
 func (c actionConfig) inputMode() InputMode {
@@ -322,50 +581,77 @@ func configure(options []ActionOption) actionConfig {
 	return config
 }
 
+// Outcome says whether an action's completion was proven.
 type Outcome string
 
 const (
-	OutcomeNotDispatched    Outcome = "not_dispatched"
-	OutcomeUnknown          Outcome = "outcome_unknown"
+	// OutcomeNotDispatched means no input reached the page; the action can be retried.
+	OutcomeNotDispatched Outcome = "not_dispatched"
+	// OutcomeUnknown means input may have reached the page but completion was not proven.
+	OutcomeUnknown Outcome = "outcome_unknown"
+	// OutcomeVerifiedComplete means the expectation or the action's own check held.
 	OutcomeVerifiedComplete Outcome = "verified_complete"
 )
 
+// DispatchState says whether the action's input was sent to Chrome.
 type DispatchState string
 
 const (
-	DispatchNotSent         DispatchState = "not_sent"
+	// DispatchNotSent means nothing was sent.
+	DispatchNotSent DispatchState = "not_sent"
+	// DispatchMayHaveBeenSent means the send was interrupted and may have landed.
 	DispatchMayHaveBeenSent DispatchState = "may_have_been_sent"
-	DispatchAcknowledged    DispatchState = "acknowledged"
+	// DispatchAcknowledged means Chrome acknowledged the input.
+	DispatchAcknowledged DispatchState = "acknowledged"
 )
 
+// OperationState is the lifecycle state of a durable operation record.
 type OperationState string
 
 const (
-	OperationRunningState  OperationState = "running"
+	// OperationRunningState means the action is still running.
+	OperationRunningState OperationState = "running"
+	// OperationFinishedState means the action ended; see Outcome and ErrorCode.
 	OperationFinishedState OperationState = "finished"
+	// OperationInterruptedState means the server stopped before the action ended.
+	OperationInterruptedState OperationState = "interrupted"
+	// OperationExpiredState means the record outlived its retention and its result is gone.
+	OperationExpiredState OperationState = "expired"
 )
 
+// Receipt is the evidence for one action. It never contains input values or page text.
 type Receipt struct {
-	Action                     string        `json:"action"`
-	Outcome                    Outcome       `json:"outcome"`
-	Dispatch                   DispatchState `json:"dispatch"`
-	Verification               string        `json:"verification,omitempty"`
-	Effect                     string        `json:"effect,omitempty"`
-	AlreadySatisfied           bool          `json:"already_satisfied"`
-	PreparationMayHaveExecuted bool          `json:"preparation_may_have_executed"`
-	CleanupPending             bool          `json:"cleanup_pending"`
-	TargetID                   string        `json:"target_id"`
-	DestinationTargetID        string        `json:"destination_target_id,omitempty"`
-	DownloadGUID               string        `json:"download_guid,omitempty"`
-	StartedAtMS                uint64        `json:"started_at_ms"`
-	FinishedAtMS               uint64        `json:"finished_at_ms"`
-	ElapsedMS                  uint64        `json:"elapsed_ms"`
+	// Action is the action kind, such as "click".
+	Action   string        `json:"action"`
+	Outcome  Outcome       `json:"outcome"`
+	Dispatch DispatchState `json:"dispatch"`
+	// Verification names the check that proved completion, when one did.
+	Verification string `json:"verification,omitempty"`
+	// Effect names what a click without an expectation was seen to do.
+	Effect string `json:"effect,omitempty"`
+	// AlreadySatisfied is true when the expectation held before dispatch.
+	AlreadySatisfied bool `json:"already_satisfied"`
+	// PreparationMayHaveExecuted is true when scrolling or focusing may have run.
+	PreparationMayHaveExecuted bool `json:"preparation_may_have_executed"`
+	// CleanupPending is true when held keys or buttons were not yet released.
+	CleanupPending bool `json:"cleanup_pending"`
+	// TargetID is the tab the action ran in.
+	TargetID string `json:"target_id"`
+	// DestinationTargetID is the tab the action opened, with InNewTab.
+	DestinationTargetID string `json:"destination_target_id,omitempty"`
+	// DownloadGUID identifies a download the action started.
+	DownloadGUID string `json:"download_guid,omitempty"`
+	StartedAtMS  uint64 `json:"started_at_ms"`
+	FinishedAtMS uint64 `json:"finished_at_ms"`
+	ElapsedMS    uint64 `json:"elapsed_ms"`
 }
 
+// Elapsed is how long the action took.
 func (r Receipt) Elapsed() time.Duration {
 	return time.Duration(r.ElapsedMS) * time.Millisecond
 }
 
+// StartedAt is when the action started.
 func (r Receipt) StartedAt() time.Time {
 	return time.UnixMilli(int64(r.StartedAtMS))
 }

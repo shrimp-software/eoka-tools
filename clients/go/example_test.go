@@ -45,8 +45,8 @@ func ExamplePage_Click() {
 	if _, err := page.Fill(ctx, eoka.Label("Email"), "ada@example.com"); err != nil {
 		log.Fatal(err)
 	}
-	receipt, err := page.Click(ctx, eoka.Role("button", "Sign in"),
-		eoka.Expect(eoka.ExpectURLContains("/home")),
+	receipt, err := page.Click(ctx, eoka.Role("button").Named("Sign in"),
+		eoka.ExpectURLContains("/home"),
 		eoka.Timeout(10*time.Second),
 	)
 	if err != nil {
@@ -67,7 +67,7 @@ func ExampleOperationError() {
 		log.Fatal(err)
 	}
 
-	_, err = page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
+	_, err = page.Click(ctx, eoka.CSS("#save"), eoka.ExpectText(eoka.CSS("#status"), "Saved"))
 	var opErr *eoka.OperationError
 	switch {
 	case err == nil:
@@ -75,7 +75,7 @@ func ExampleOperationError() {
 	case errors.As(err, &opErr) && opErr.Uncertain:
 		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID, 0)
 		fmt.Println("the click may have landed:", record.Outcome, recoverErr)
-	case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
+	case errors.Is(err, eoka.CodeDialogOpen):
 		fmt.Println("a dialog is open; accept or dismiss it first")
 	default:
 		log.Fatal(err)

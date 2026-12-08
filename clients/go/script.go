@@ -8,10 +8,13 @@ import (
 	"time"
 )
 
-const ErrCodeScriptStepFailed Code = "script_step_failed"
+// CodeScriptStepFailed is the code of a ScriptRunError: a script step failed.
+// The error also matches the failed step's own code.
+const CodeScriptStepFailed Code = "script_step_failed"
 
 const defaultScriptRunTimeout = 5 * time.Minute
 
+// ScriptSaveOptions configures SaveScript.
 type ScriptSaveOptions struct {
 	Name          string `json:"name,omitempty"`
 	FromStep      int    `json:"from_step,omitempty"`
@@ -19,6 +22,7 @@ type ScriptSaveOptions struct {
 	AllowUnstable bool   `json:"allow_unstable,omitempty"`
 }
 
+// ScriptSaveResult is a YAML script built from this page's recorded actions.
 type ScriptSaveResult struct {
 	YAML     string   `json:"yaml"`
 	Name     string   `json:"name"`
@@ -28,11 +32,13 @@ type ScriptSaveResult struct {
 	Warnings []string `json:"warnings"`
 }
 
+// ScriptRunOptions supplies parameter values and a deadline to RunScript.
 type ScriptRunOptions struct {
 	Params  map[string]string
 	Timeout time.Duration
 }
 
+// ScriptStepSummary describes one script step, without its input values.
 type ScriptStepSummary struct {
 	Index   int     `json:"index"`
 	Action  string  `json:"action"`
@@ -42,6 +48,7 @@ type ScriptStepSummary struct {
 	Frame   *string `json:"frame"`
 }
 
+// ScriptFailedStep is the step that stopped a script run, and why.
 type ScriptFailedStep struct {
 	ScriptStepSummary
 	OperationID *string      `json:"operation_id"`
@@ -49,6 +56,7 @@ type ScriptFailedStep struct {
 	Error       *ErrorDetail `json:"error"`
 }
 
+// ScriptRunResult reports a script run step by step.
 type ScriptRunResult struct {
 	Status           string              `json:"status"`
 	Name             string              `json:"name"`
@@ -62,6 +70,7 @@ type ScriptRunResult struct {
 	Next             *string             `json:"next"`
 }
 
+// ScriptTraceStep is one recorded action in the page's trace.
 type ScriptTraceStep struct {
 	Index    int            `json:"index"`
 	Command  string         `json:"command"`
@@ -74,33 +83,40 @@ type ScriptTraceStep struct {
 	Unstable *string        `json:"unstable"`
 }
 
+// ScriptFrame identifies the frame a traced step ran in.
 type ScriptFrame struct {
 	URL   *string `json:"url"`
 	Name  *string `json:"name"`
 	Index *int    `json:"index"`
 }
 
+// ScriptTrace is the page's recorded actions; Dropped counts steps that fell off the end.
 type ScriptTrace struct {
 	Steps   []ScriptTraceStep `json:"steps"`
 	Dropped int               `json:"dropped"`
 }
 
+// ScriptRunError is returned when a script run does not complete. It matches
+// CodeScriptStepFailed and the failed step's own code with errors.Is.
 type ScriptRunError struct {
 	Result ScriptRunResult
 }
 
+// Code returns the failed step's code, or CodeScriptStepFailed.
 func (e *ScriptRunError) Code() Code {
 	if step := e.Result.FailedStep; step != nil && step.Error != nil && step.Error.Code != "" {
 		return step.Error.Code
 	}
-	return ErrCodeScriptStepFailed
+	return CodeScriptStepFailed
 }
 
+// Is matches CodeScriptStepFailed and the failed step's own code.
 func (e *ScriptRunError) Is(target error) bool {
 	code, ok := target.(Code)
-	return ok && e.Code() == code
+	return ok && (code == CodeScriptStepFailed || e.Code() == code)
 }
 
+// OperationID returns the failed step's operation ID, if it had one.
 func (e *ScriptRunError) OperationID() string {
 	if step := e.Result.FailedStep; step != nil && step.OperationID != nil {
 		return *step.OperationID
@@ -108,6 +124,7 @@ func (e *ScriptRunError) OperationID() string {
 	return ""
 }
 
+// Error names the script, the failed step and its cause.
 func (e *ScriptRunError) Error() string {
 	var message strings.Builder
 	fmt.Fprintf(&message, "eoka: %s: script %s stopped", string(e.Code()), strconv.Quote(e.Result.Name))
@@ -125,6 +142,7 @@ func (e *ScriptRunError) Error() string {
 	return message.String()
 }
 
+// SaveScript turns the page's recorded actions into a replayable YAML script.
 func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (ScriptSaveResult, error) {
 	var result ScriptSaveResult
 	params, err := structParams(options)
@@ -135,6 +153,8 @@ func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (Scrip
 	return result, err
 }
 
+// RunScript runs a YAML script on this page. A failed step returns *ScriptRunError
+// along with the partial result.
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error) {
 	var result ScriptRunResult
 	timeout := options.Timeout
@@ -142,7 +162,7 @@ func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOpti
 		timeout = defaultScriptRunTimeout
 	}
 	if timeout < time.Millisecond {
-		return result, &Error{Code: ErrCodeInvalidParams, Message: "the script run timeout must be at least 1ms"}
+		return result, &Error{Class: ClassInvalidParams, Message: "the script run timeout must be at least 1ms"}
 	}
 	params := map[string]any{"yaml": yaml, "timeout_ms": timeout.Milliseconds()}
 	if len(options.Params) > 0 {
@@ -157,12 +177,14 @@ func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOpti
 	return result, nil
 }
 
+// ShowScript returns the page's recorded actions.
 func (p *Page) ShowScript(ctx context.Context) (ScriptTrace, error) {
 	var result ScriptTrace
 	err := p.call(ctx, OpScriptShow, nil, &result)
 	return result, err
 }
 
+// ClearScript clears the page's recorded actions and returns how many it dropped.
 func (p *Page) ClearScript(ctx context.Context) (int, error) {
 	var result struct {
 		Cleared int `json:"cleared"`

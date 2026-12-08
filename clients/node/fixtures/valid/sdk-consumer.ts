@@ -8,17 +8,24 @@ import {
   Page,
   Recording,
   RecordingError,
-  SidecarTransport,
   methodNames,
   protocolVersion,
   installBrowser,
-  releaseManifest,
-  selectPlatform,
+  css,
+  label,
+  placeholder,
+  role,
+  text,
+  expectAll,
+  expectText,
+  expectURLContains,
+  expectVisible,
 } from "@cbxss/eoka";
+import { SidecarTransport, releaseManifest, selectPlatform, type ReleaseManifest } from "@cbxss/eoka/internal";
 import type {
   Action,
   ActionOptions,
-  ActionReceipt,
+  Receipt,
   CallOptions,
   ConnectOptions,
   ErrorDetails,
@@ -28,7 +35,7 @@ import type {
   InstallBrowserOptions,
   InstallProgress,
   PlatformId,
-  ReleaseManifest,
+  JsonValue,
   LaunchOptions,
   LocatorSpec,
   MethodResults,
@@ -91,11 +98,14 @@ export const actionOptions: ActionOptions = { expect: expectation, timeout_ms: 5
 export const wireActionOptions: WireActionOptions = { expect: expectation };
 export const performOptions: PerformOptions = {
   operationId: "7f2e1450-f1bd-4a5e-b111-215a5d873e26",
-  actionOptions: { expect: expectation, timeout_ms: 5000 },
+  expect: expectVisible(label("Name")),
   timeoutMs: 6000,
+  missingTargetMs: 2000,
+  destination: "current",
+  waitForTarget: true,
 };
-export const reusedOptions: PerformOptions[] = [{ actionOptions }, { actionOptions: wireActionOptions }];
-export const waitOptions: WaitOptions = { waitTimeoutMs: 1000, timeoutMs: 2000 };
+export const reusedOptions: PerformOptions[] = [{ expect: expectAll(expectURLContains("/done"), expectText("#status", "Saved")) }, { expect: expectation }];
+export const waitOptions: WaitOptions = { timeoutMs: 2000 };
 export const callOptions: CallOptions = { signal: new AbortController().signal, timeoutMs: 2000 };
 export const details: ErrorDetails = { operationId: performOptions.operationId! };
 export const wireError: ServerError = { code: "InvalidParams", message: "Invalid request" };
@@ -121,7 +131,7 @@ export async function useClient<M extends MethodName>(client: InvokeClient, meth
   return client.invoke(method, params, callOptions);
 }
 
-export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; record: OperationRecord; evaluation: MethodResults["eval"] }> {
+export async function usePage(page: Page): Promise<{ receipt: Receipt; record: OperationRecord; evaluation: MethodResults["eval"] }> {
   const receipt = await page.fill(locator, "Ada", performOptions);
   const operation: Operation = await page.perform(action, performOptions);
   const record = await operation.wait(waitOptions);
@@ -130,7 +140,9 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
   const evaluation = await page.invoke("eval", { pageId: page.id, code: "()=>({ answer: 42 })", function: true });
   const sum: number = await page.evaluate((a: number, b: number) => a + b, [2, 3]);
   const awaited: { answer: number } = await page.evaluate(async () => ({ answer: 42 }), [], callOptions);
-  const dynamic: unknown = await page.evaluate("()=>({ answer: 42 })");
+  const dynamic: JsonValue = await page.evaluate("()=>({ answer: 42 })");
+  const stamped: string = await page.evaluate(() => new Date());
+  const dropped: { kept: number } = await page.evaluate(() => ({ kept: 1, skipped: undefined, run: () => 1 }));
   await page.execute(() => undefined);
   await page.execute("(value)=>{ void value; }", [sum]);
   void [awaited, dynamic];
@@ -140,18 +152,25 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
   void [retainedBytes, omission];
   return { receipt, record, evaluation };
 }
-export const textClickOptions: TextClickOptions = { exact: true, actionOptions: { expect: expectation }, timeoutMs: 5000 };
+export const textClickOptions: TextClickOptions = { exact: true, expect: expectation, timeoutMs: 5000 };
 export const mouseButton: MouseButton = "right";
 export const mouseButtonOptions: MouseButtonOptions = { button: mouseButton, ...callOptions };
-export const turnstileOptions: SolveTurnstileOptions = { solveTimeoutMs: 60000, timeoutMs: 75000 };
+export const turnstileOptions: SolveTurnstileOptions = { timeoutMs: 60000 };
 export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: "https://example.com/", websiteKey: "site", enterprisePayload: { s: "token" }, timeoutMs: 180000 };
 
-export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
-  const receipts: ActionReceipt[] = [
+export async function useInputHelpers(page: Page): Promise<{ receipts: Receipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
+  const receipts: Receipt[] = [
     await page.clickText("Sign in", textClickOptions),
-    await page.humanClick("#submit", performOptions),
-    await page.humanClick(locator, performOptions),
-    await page.humanClickText("Next", { actionOptions: { expect: expectation } }),
+    await page.humanClick("#submit", { ...performOptions, expect: expectation }),
+    await page.humanClick(locator, { expect: expectation }),
+    await page.doubleClick(css("#row"), { expect: { kind: "visible", target: role("dialog", { name: "Edit" }) } }),
+    await page.upload(label("Avatar"), "./avatar.png"),
+    await page.focus(placeholder("Search")),
+    await page.scrollIntoView(text("Footer", { exact: true })),
+    await page.back(),
+    await page.forward(performOptions),
+    await page.reload(),
+    await page.humanClickText("Next", { expect: expectation }),
     await page.humanFill("#name", "Ada"),
     await page.humanFill(locator, "Ada", performOptions),
   ];
@@ -196,10 +215,13 @@ export async function useBrowser(): Promise<void> {
   const browser = await Browser.launch(launchOptions);
   try {
     const page: Page = await browser.newPage("https://example.com/", { timeoutMs: 15000 });
-    const receipt: ActionReceipt = await page.goto("https://example.com/", { timeoutMs: 15000 });
+    const receipt: Receipt = await page.goto("https://example.com/", { timeoutMs: 15000 });
     const supported: boolean = browser.supports("eval");
     const ownership: "owned" | "borrowed" = browser.ownership;
     const records: OperationRecord[] = await browser.operations();
+    const satisfied: boolean = receipt.alreadySatisfied;
+    const errorCode: string | undefined = records[0]?.errorCode;
+    void [satisfied, errorCode];
     void [receipt, supported, ownership, records];
   } finally {
     await browser.close();

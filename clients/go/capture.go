@@ -7,14 +7,19 @@ import (
 	"path/filepath"
 )
 
+// ScreenshotFormat is a screenshot image format.
 type ScreenshotFormat string
 
 const (
-	ScreenshotPNG  ScreenshotFormat = "png"
+	// ScreenshotPNG is lossless PNG, the default.
+	ScreenshotPNG ScreenshotFormat = "png"
+	// ScreenshotJPEG is JPEG at ScreenshotOptions.Quality.
 	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	// ScreenshotWebP is WebP at ScreenshotOptions.Quality.
 	ScreenshotWebP ScreenshotFormat = "webp"
 )
 
+// ScreenshotClip is a page region in CSS pixels.
 type ScreenshotClip struct {
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`
@@ -22,6 +27,8 @@ type ScreenshotClip struct {
 	Height float64 `json:"height"`
 }
 
+// ScreenshotOptions configures ScreenshotWith and ScreenshotToFile. Quality applies
+// to JPEG and WebP (1-100); Clip and FullPage are exclusive.
 type ScreenshotOptions struct {
 	Format   ScreenshotFormat
 	Quality  int
@@ -29,6 +36,7 @@ type ScreenshotOptions struct {
 	FullPage bool
 }
 
+// Artifact is a file eoka-server wrote.
 type Artifact struct {
 	Path      string `json:"path"`
 	Bytes     uint64 `json:"bytes"`
@@ -59,6 +67,7 @@ func (o ScreenshotOptions) params() (map[string]any, error) {
 	return params, nil
 }
 
+// ScreenshotWith captures the page with options and returns the encoded image.
 func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error) {
 	params, err := options.params()
 	if err != nil {
@@ -81,6 +90,7 @@ func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([
 	return data, nil
 }
 
+// ScreenshotToFile has eoka-server write the screenshot to path.
 func (p *Page) ScreenshotToFile(ctx context.Context, path string, options ScreenshotOptions) (Artifact, error) {
 	var artifact Artifact
 	params, err := options.params()
@@ -99,30 +109,39 @@ func (p *Page) ScreenshotToFile(ctx context.Context, path string, options Screen
 	return artifact, err
 }
 
+// RecordOptions configures a recording; zero fields keep the server defaults.
 type RecordOptions struct {
 	FPS       int
 	MaxWidth  int
 	MaxHeight int
 }
 
+// RecordingState is the lifecycle state of a recording.
 type RecordingState string
 
 const (
-	RecordingRunning    RecordingState = "running"
+	// RecordingRunning is capturing frames.
+	RecordingRunning RecordingState = "running"
+	// RecordingFinalizing has stopped capturing and is writing the file.
 	RecordingFinalizing RecordingState = "finalizing"
-	RecordingCompleted  RecordingState = "completed"
-	RecordingCancelled  RecordingState = "cancelled"
-	RecordingFailed     RecordingState = "failed"
+	// RecordingCompleted wrote its file.
+	RecordingCompleted RecordingState = "completed"
+	// RecordingCancelled stopped without a file.
+	RecordingCancelled RecordingState = "cancelled"
+	// RecordingFailed stopped with an error, reported in its Failure.
+	RecordingFailed RecordingState = "failed"
 )
 
+// RecordingFailure explains why a recording failed and what it left behind.
 type RecordingFailure struct {
-	Stage            string  `json:"stage"`
-	Code             Code    `json:"code"`
-	Message          string  `json:"message"`
-	PartialPath      *string `json:"partialPath"`
-	CleanupUncertain *bool   `json:"cleanupUncertain"`
+	Stage            string     `json:"stage"`
+	Code             ErrorClass `json:"code"`
+	Message          string     `json:"message"`
+	PartialPath      *string    `json:"partialPath"`
+	CleanupUncertain *bool      `json:"cleanupUncertain"`
 }
 
+// RecordingRecord is the server's record of a recording.
 type RecordingRecord struct {
 	RecordingID string            `json:"recordingId"`
 	PageID      string            `json:"pageId"`
@@ -132,13 +151,16 @@ type RecordingRecord struct {
 	Failure     *RecordingFailure `json:"failure"`
 }
 
+// Recording is a running video recording of a page. End it with Stop or Cancel.
 type Recording struct {
 	id string
 	b  *Browser
 }
 
+// ID returns the recording's ID.
 func (r *Recording) ID() string { return r.id }
 
+// Record starts recording the page to a video file at path.
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -147,10 +169,7 @@ func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (
 	if err := p.b.t.requireCapability("nativeRecording"); err != nil {
 		return nil, err
 	}
-	id, err := NewOperationID()
-	if err != nil {
-		return nil, err
-	}
+	id := NewOperationID()
 	params := map[string]any{"recordingId": id, "path": absolute}
 	for name, value := range map[string]int{"fps": options.FPS, "maxWidth": options.MaxWidth, "maxHeight": options.MaxHeight} {
 		if value < 0 {
@@ -170,10 +189,12 @@ func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (
 	return &Recording{id: id, b: p.b}, nil
 }
 
+// Status returns the recording's current record.
 func (r *Recording) Status(ctx context.Context) (RecordingRecord, error) {
 	return r.call(ctx, "recording.get")
 }
 
+// Stop finishes the recording and returns the video file.
 func (r *Recording) Stop(ctx context.Context) (Artifact, error) {
 	record, err := r.call(ctx, "recording.stop")
 	if err != nil {
@@ -185,6 +206,7 @@ func (r *Recording) Stop(ctx context.Context) (Artifact, error) {
 	return *record.Artifact, nil
 }
 
+// Cancel stops the recording and discards the video.
 func (r *Recording) Cancel(ctx context.Context) (RecordingRecord, error) {
 	return r.call(ctx, "recording.cancel")
 }
@@ -200,7 +222,7 @@ func (r *Recording) call(ctx context.Context, method string) (RecordingRecord, e
 
 func (record RecordingRecord) failure(id string) error {
 	if record.Failure != nil {
-		return &Error{Code: record.Failure.Code, Message: record.Failure.Message}
+		return &Error{Class: record.Failure.Code, Message: record.Failure.Message}
 	}
-	return &Error{Code: ErrCodeRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
+	return &Error{Class: ClassRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
 }
