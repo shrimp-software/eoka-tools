@@ -355,8 +355,6 @@ async fn every_mcp_tool_answers() {
         ("find_text", json!({"text": "Next"})),
         ("find_text", json!({"text": "Absent"})),
         ("snapshot", json!({})),
-        ("observe", json!({})),
-        ("observe", json!({"structured": true, "max": 2})),
         ("spa_info", json!({})),
         ("cookies", json!({})),
         ("set_cookie", json!({"name": "added", "value": "yes"})),

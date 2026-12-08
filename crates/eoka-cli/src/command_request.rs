@@ -101,7 +101,7 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
     request
 }
 
-pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
+pub(crate) fn command_to_request(cmd: &Command) -> Request {
     match cmd.clone() {
         Command::View(args) => Request::AgentObserve(args),
         Command::Step { request } => {
@@ -130,10 +130,6 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
         Command::Forward => Request::Forward(Default::default()),
         Command::Reload => Request::Reload,
         Command::Snapshot(args) => Request::Snapshot(args),
-        Command::Observe(mut args) => {
-            args.structured |= agent_mode;
-            Request::Observe(args)
-        }
         Command::Screenshot(mut args) => {
             args.output = args.output.map(absolute_path);
             Request::Screenshot(args)

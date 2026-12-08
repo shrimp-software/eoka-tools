@@ -223,9 +223,6 @@ const (
 	// MethodNetworkWait is the catalog method "network.wait", for eoka.Page.Invoke.
 	MethodNetworkWait = "network.wait"
 
-	// MethodObserve is the catalog method "observe", for eoka.Page.Invoke.
-	MethodObserve = "observe"
-
 	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
 	MethodOpen = "open"
 
@@ -366,7 +363,6 @@ func Methods() []string {
 		MethodNetworkRecordStop,
 		MethodNetworkShow,
 		MethodNetworkWait,
-		MethodObserve,
 		MethodOpen,
 		MethodReleaseAllInputs,
 		MethodReload,
@@ -1077,17 +1073,6 @@ func (c Client) NetworkWait(ctx context.Context, input NetworkWaitInput) (Networ
 		return result, err
 	}
 	err = c.page.Invoke(ctx, MethodNetworkWait, params, &result)
-	return result, err
-}
-
-// Observe calls the catalog operation "observe" on the page.
-func (c Client) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, error) {
-	var result json.RawMessage
-	params, err := encode(input)
-	if err != nil {
-		return result, err
-	}
-	err = c.page.Invoke(ctx, MethodObserve, params, &result)
 	return result, err
 }
 
@@ -2368,17 +2353,6 @@ type NetworkMatch struct {
 	Matched bool `json:"matched"`
 	// Meta is the "meta" field.
 	Meta NetworkMeta `json:"meta"`
-}
-
-// ObserveInput is part of the observe operation's input.
-type ObserveInput struct {
-	// Filter is filter: 'inputs' for form elements, 'buttons' for buttons and
-	// links, or 'all' for all observed elements.
-	Filter *string `json:"filter,omitempty"`
-	// Max is maximum elements to return.
-	Max *uint64 `json:"max,omitempty"`
-	// Structured is the "structured" field; leave it unset for the server default.
-	Structured *bool `json:"structured,omitempty"`
 }
 
 // OpenInput is part of the open operation's input.

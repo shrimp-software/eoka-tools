@@ -199,13 +199,6 @@ impl super::scope::PageScope {
         Ok(Reply::text(result.tree_text))
     }
 
-    pub(super) async fn cmd_observe(&self, args: &ObserveArgs) -> Answer {
-        let (tab, viewport_only) = self.tab_with_config()?;
-        let (elements, data) = observe::inspect(&tab.page, viewport_only, args).await?;
-        tab.set_elements(elements);
-        Reply::json(data)
-    }
-
     pub(super) async fn cmd_screenshot(&self, capture: ScreenshotArgs) -> Answer {
         capture.validate()?;
         if !capture.annotate {

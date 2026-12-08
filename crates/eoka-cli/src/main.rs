@@ -230,7 +230,7 @@ async fn main() {
         })
     });
     let request = command_request::with_action_settings(
-        command_request::command_to_request(command, agent_mode),
+        command_request::command_to_request(command),
         eoka_protocol::ActionSettings {
             operation_id: cli.operation_id.clone(),
             expect,

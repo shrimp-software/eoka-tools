@@ -67,9 +67,6 @@ __all__ = [
     "NetworkEntryDetail2",
     "NetworkShow",
     "NetworkMatch",
-    "ElementBox",
-    "ObservedElement",
-    "StructuredObservation",
     "ScreenshotClip",
     "InlineScreenshot",
     "ScreenshotFile",
@@ -157,7 +154,6 @@ METHODS: tuple[str, ...] = (
     "network.record.stop",
     "network.show",
     "network.wait",
-    "observe",
     "open",
     "release_all_inputs",
     "reload",
@@ -1087,59 +1083,6 @@ class NetworkMatch(TypedDict):
     """The "matched" field."""
     meta: NetworkMeta
     """The "meta" field."""
-
-
-class ElementBox(TypedDict):
-    """Part of a catalog operation's result."""
-
-    height: float
-    """The "height" field."""
-    width: float
-    """The "width" field."""
-    x: float
-    """The "x" field."""
-    y: float
-    """The "y" field."""
-
-
-class ObservedElement(TypedDict):
-    """Part of a catalog operation's result."""
-
-    bbox: ElementBox
-    """The "bbox" field."""
-    checked: bool
-    """The "checked" field."""
-    disabled: bool
-    """The "disabled" field."""
-    index: int
-    """The "index" field."""
-    input_type: NotRequired[str | None]
-    """The "input_type" field; absent when the server omits it."""
-    placeholder: NotRequired[str | None]
-    """The "placeholder" field; absent when the server omits it."""
-    role: NotRequired[str | None]
-    """The "role" field; absent when the server omits it."""
-    selector: str
-    """The "selector" field."""
-    tag: str
-    """The "tag" field."""
-    text: str
-    """The "text" field."""
-    value: NotRequired[str | None]
-    """The "value" field; absent when the server omits it."""
-    visible: bool
-    """The "visible" field."""
-
-
-class StructuredObservation(TypedDict):
-    """Part of a catalog operation's result."""
-
-    elements: list[ObservedElement]
-    """The "elements" field."""
-    page: NotRequired[PageContext | None]
-    """The "page" field; absent when the server omits it."""
-    text: str
-    """The "text" field."""
 
 
 class ScreenshotClip(TypedDict):
@@ -2211,19 +2154,6 @@ class Operations:
                 the operation requests).
         """
         return cast("NetworkMatch", await self._page.invoke("network.wait", _params({"include_existing": include_existing, "method": method, "pattern": pattern, "since": since, "status": status, "timeout": timeout}), timeout=call_timeout))
-
-    async def observe(self, *, filter: str | None = None, max: int | None = None, structured: bool | None = None, call_timeout: float | None = None) -> str | StructuredObservation:
-        """Calls the catalog operation "observe" on the page.
-
-        Args:
-            filter: Filter: 'inputs' for form elements, 'buttons' for buttons and links, or
-                'all' for all observed elements.
-            max: Maximum elements to return.
-            structured: The "structured" parameter; None leaves it to the server default.
-            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
-                the operation requests).
-        """
-        return cast("str | StructuredObservation", await self._page.invoke("observe", _params({"filter": filter, "max": max, "structured": structured}), timeout=call_timeout))
 
     async def open(self, *, url: str, bypass_csp: bool | None = None, expect: Expectation | None = None, headers: Any = None, inject_js: str | None = None, load_state: str | None = None, operation_id: str | None = None, timeout_ms: int | None = None, user_agent: str | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "open" on the page.
@@ -3314,19 +3244,6 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("NetworkMatch", self._page.invoke("network.wait", _params({"include_existing": include_existing, "method": method, "pattern": pattern, "since": since, "status": status, "timeout": timeout}), timeout=call_timeout))
-
-    def observe(self, *, filter: str | None = None, max: int | None = None, structured: bool | None = None, call_timeout: float | None = None) -> str | StructuredObservation:
-        """Calls the catalog operation "observe" on the page.
-
-        Args:
-            filter: Filter: 'inputs' for form elements, 'buttons' for buttons and links, or
-                'all' for all observed elements.
-            max: Maximum elements to return.
-            structured: The "structured" parameter; None leaves it to the server default.
-            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
-                the operation requests).
-        """
-        return cast("str | StructuredObservation", self._page.invoke("observe", _params({"filter": filter, "max": max, "structured": structured}), timeout=call_timeout))
 
     def open(self, *, url: str, bypass_csp: bool | None = None, expect: Expectation | None = None, headers: Any = None, inject_js: str | None = None, load_state: str | None = None, operation_id: str | None = None, timeout_ms: int | None = None, user_agent: str | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "open" on the page.

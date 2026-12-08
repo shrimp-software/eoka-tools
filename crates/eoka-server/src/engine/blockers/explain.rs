@@ -182,7 +182,6 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         Id::Wait if arguments["ms"].is_u64() => Policy::Free,
         Id::Wait => Policy::Wait,
         Id::Snapshot
-        | Id::Observe
         | Id::Info
         | Id::Frames
         | Id::Text
