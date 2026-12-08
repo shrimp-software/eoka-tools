@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.42.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.42.0).
+   [`v0.43.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.43.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -438,6 +438,36 @@ Inspect the operation/receipt before another action; a lost response is not proo
 that nothing happened. Use `CancelOperation` to cancel an operation by ID.
 `Browser.CloseTab` returns an error matching `CodeCleanupFailed` when held-input
 cleanup fails after the tab has already closed; treat the tab as closed in that case.
+
+## Live view and handoff
+
+When a flow needs a person (an MFA code, a login, a captcha), hand them the page:
+
+```go
+view, err := page.Handoff(ctx, "Enter the SMS code")
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("Open", view.URL)
+for {
+	back, err := page.WaitForHandback(ctx, 5*time.Minute)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if back.Handoff.State != eoka.HandoffWithHuman {
+		fmt.Println(back.Handoff.Note)
+		break
+	}
+}
+```
+
+`view.URL` serves a live view on 127.0.0.1: the person sees the page and uses
+mouse and keyboard until they press Hand back, and their input reaches the page
+as trusted native events. A wait that runs out is not an error: the state is
+still `HandoffWithHuman`. `StartLiveView(ctx, LiveViewOptions{Control})` shows
+the page without a handoff and `StopLiveView` ends it, cancelling an open
+handoff. The URL carries a secret token after `#`; share it only with the
+person who should control the browser.
 
 ## Protocol and capabilities
 

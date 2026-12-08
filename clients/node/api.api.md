@@ -209,7 +209,7 @@ export interface CaptchaInjection {
 export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
 // @public
-export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.show" | "network.wait" | "observe" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
+export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.show" | "network.wait" | "observe" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
 
 // @public
 export interface CatalogOperations {
@@ -264,6 +264,10 @@ export interface CatalogOperations {
     key(input: CatalogInput<"key">, options?: CallOptions): Promise<MethodResults["key"]>;
     keyDown(input: CatalogInput<"key.down">, options?: CallOptions): Promise<MethodResults["key.down"]>;
     keyUp(input: CatalogInput<"key.up">, options?: CallOptions): Promise<MethodResults["key.up"]>;
+    liveHandoff(input: CatalogInput<"live.handoff">, options?: CallOptions): Promise<MethodResults["live.handoff"]>;
+    liveStart(input?: CatalogInput<"live.start">, options?: CallOptions): Promise<MethodResults["live.start"]>;
+    liveStop(input?: CatalogInput<"live.stop">, options?: CallOptions): Promise<MethodResults["live.stop"]>;
+    liveWait(input?: CatalogInput<"live.wait">, options?: CallOptions): Promise<MethodResults["live.wait"]>;
     loadState(input: CatalogInput<"load_state">, options?: CallOptions): Promise<MethodResults["load_state"]>;
     mouseDown(input: CatalogInput<"mouse.down">, options?: CallOptions): Promise<MethodResults["mouse.down"]>;
     mouseMove(input: CatalogInput<"mouse.move">, options?: CallOptions): Promise<MethodResults["mouse.move"]>;
@@ -505,6 +509,21 @@ export interface FrameInfo {
 }
 
 // @public
+export type HandbackWaitOptions = CallOptions;
+
+// @public
+export interface Handoff {
+    endedAtMs?: number;
+    note?: string;
+    reason: string;
+    requestedAtMs: number;
+    state: HandoffState;
+}
+
+// @public
+export type HandoffState = 'with_human' | 'returned' | 'cancelled';
+
+// @public
 export function inFrame(target: LocatorInput, frameId: string): LocatorObject;
 
 // @public
@@ -585,6 +604,20 @@ export interface LaunchOptions extends BrowserOptions {
 }
 
 // @public
+export interface LiveView {
+    control: boolean;
+    handoff?: Handoff;
+    tabId?: string;
+    url: string;
+    viewers: number;
+}
+
+// @public
+export interface LiveViewOptions extends CallOptions {
+    control?: boolean;
+}
+
+// @public
 export function locator(target: LocatorInput): LocatorObject;
 
 // @public
@@ -629,7 +662,7 @@ export type LocatorQuery = ({
 export type MethodName = keyof MethodParams;
 
 // @public
-export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.show", "network.wait", "observe", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
+export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "live.handoff", "live.start", "live.stop", "live.wait", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.show", "network.wait", "observe", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
 
 // @public
 export type MouseButton = MethodParams['mouse.down']['button'];
@@ -720,6 +753,7 @@ export class Page implements InvokeClient {
     getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null>;
     getText(selector: string, options?: CallOptions): Promise<string>;
     goto(url: string, options?: PerformOptions): Promise<Receipt>;
+    handoff(reason: string, options?: CallOptions): Promise<LiveView>;
     hasCapability(name: string): boolean;
     hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
@@ -755,7 +789,9 @@ export class Page implements InvokeClient {
     showScript(options?: CallOptions): Promise<ScriptTrace>;
     solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection>;
     solveTurnstile(options?: SolveTurnstileOptions): Promise<TurnstileResult>;
+    startLiveView(options?: LiveViewOptions): Promise<LiveView>;
     step(action: AgentAction, options?: AgentStepOptions): Promise<AgentStepResult>;
+    stopLiveView(options?: CallOptions): Promise<Handoff | undefined>;
     submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     supports(method: string): boolean;
     text(options?: CallOptions): Promise<string>;
@@ -766,6 +802,7 @@ export class Page implements InvokeClient {
     upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt>;
     url(options?: CallOptions): Promise<string>;
     waitFor(selector: string, options?: PageWaitOptions): Promise<void>;
+    waitForHandback(options?: HandbackWaitOptions): Promise<LiveView>;
     waitForText(text: string, options?: PageWaitOptions): Promise<void>;
     waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void>;
     waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void>;

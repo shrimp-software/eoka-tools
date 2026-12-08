@@ -57,6 +57,8 @@ consume those contracts.
   `captcha.inject`, `captcha.datadome`, catalog recordings) and run one at a
   time across pages. `agent.observe` and `agent.step` run per page; their
   observation targets are kept per page.
+- `live.wait`, which waits for a person to hand the browser back, runs outside
+  the page queues, so the page keeps answering while it waits.
 - `operations.wait` and `operations.list` run outside the page queues, and so do
   `operations.get` and `operations.cancel` for an admitted ID; an unknown ID
   waits only for an earlier queued request carrying it. They still count toward
@@ -215,7 +217,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `server.hello` | `protocol` | `HelloResult` |
 | `server.shutdown` | none | `Empty` |
 
-Catalog operations (87), each taking its catalog input plus `pageId`: `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.show`, `network.wait`, `observe`, `open`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
+Catalog operations (91), each taking its catalog input plus `pageId`: `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `live.handoff`, `live.start`, `live.stop`, `live.wait`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.show`, `network.wait`, `observe`, `open`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
 <!-- /generated:methods -->
 
 The sections below describe behavior the schemas can't express.

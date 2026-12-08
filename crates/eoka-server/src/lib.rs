@@ -12,6 +12,7 @@ pub mod engine;
 pub mod features;
 pub mod file_policy;
 mod file_publication;
+pub mod live;
 mod methods;
 pub mod observe;
 pub mod operations;

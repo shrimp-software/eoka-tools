@@ -142,6 +142,36 @@ successful no-op. Blocks, bans, failed clearance and errors exit nonzero. No
 session is launched/restarted and no preceding application action is replayed.
 See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
+## Live view and handoff
+
+`live start` serves a live view of the current tab on `127.0.0.1` (a free
+port) and prints its URL. The page streams over a WebSocket from Chrome's
+screencast, which runs only while a viewer is connected, and follows the tab
+the session is on. A view is watch-only unless started with `--control`.
+
+`live handoff REASON` asks a person to take over: it starts the view if
+needed, shows REASON at the top, and gives viewers mouse and keyboard until
+they press **Hand back** (with an optional note). `live wait` blocks until then
+(`--timeout-ms`, default 30000, at most 600000) and prints the view with
+`handoff.state`: `returned` (continue, and observe the page first: it may have
+changed), `with_human` (timed out, wait again) or `cancelled` (`live stop` ran
+or the browser closed). While a person is connected or a handoff is open the
+daemon does not idle out. `live stop` disconnects viewers and cancels an open
+handoff.
+
+The URL carries a 256-bit token after `#`, which the browser never sends to a
+server; the viewer page moves it into the WebSocket request and removes it from
+the address bar. The server answers only loopback `Host` headers on its own
+port, refuses WebSocket upgrades from any other `Origin`, and serves the page
+with a CSP that allows nothing but its own inline script. Anyone with the URL
+can control the tab, so share it only with the person who should. To watch a
+remote machine, forward the port over SSH (`ssh -L PORT:127.0.0.1:PORT host`).
+
+Input from the view reaches the page as native, trusted CDP input events, the
+same kind eoka's own actions send: mouse moves, presses, wheel and keys, with
+pasted text typed one key at a time. Nothing is injected into the page, and
+the screencast uses its own CDP session.
+
 ## Save and replay
 
 The browser session keeps the last 500 steps in memory, whichever
