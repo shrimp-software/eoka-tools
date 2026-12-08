@@ -79,7 +79,7 @@ Page content can steer an agent, so the server keeps local files in one folder.
 Tools that read or write a path (downloads, `save_state`/`load_state`, script
 files, recordings, HAR exports, interception files) and `upload` actions accept
 only paths under `~/Downloads/eoka`, which is created on start. Anything else,
-including a symlink that leads out, fails with `path_not_allowed`. Set
+including a symlink that leads out, fails with `invalid_input` and names the allowed folders. Set
 `EOKA_MCP_FILE_ROOTS` to other folders, separated like `PATH`, or to `*` to lift
 the limit. `script_run` scripts follow the same rule, and they can't open `file:`
 URLs unless `EOKA_ALLOW_FILE_URLS=1`. The server only runs the tools it lists, so a tool

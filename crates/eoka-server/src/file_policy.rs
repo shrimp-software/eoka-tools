@@ -61,7 +61,7 @@ pub fn ensure_request_allowed(
         .map_or(Ok(()), |roots| check_request(roots, cmd, arguments))
         .map_err(|message| {
             eoka_protocol::sidecar::ServerError::coded(
-                eoka_protocol::DetailCode::PathNotAllowed,
+                eoka_protocol::DetailCode::InvalidInput,
                 message,
             )
         })

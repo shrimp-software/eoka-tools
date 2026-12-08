@@ -509,7 +509,6 @@ const (
 	CodeNetworkWaitTimeout              Code = "network_wait_timeout"
 	CodeInterceptRuleNotFound           Code = "intercept_rule_not_found"
 	CodeFileUrlBlocked                  Code = "file_url_blocked"
-	CodePathNotAllowed                  Code = "path_not_allowed"
 	CodeStateFileUnreadable             Code = "state_file_unreadable"
 	CodeWasmMemoryUnavailable           Code = "wasm_memory_unavailable"
 	CodeFetchFailed                     Code = "fetch_failed"

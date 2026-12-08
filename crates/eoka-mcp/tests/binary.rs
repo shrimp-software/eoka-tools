@@ -156,7 +156,7 @@ fn local_files_outside_the_allowed_folder_are_refused() {
         "{instructions}"
     );
     let outside = refusal_text(&replies[1]);
-    assert!(outside.contains("path_not_allowed"), "{outside}");
+    assert!(outside.contains("outside the folders"), "{outside}");
     let unlisted = refusal_text(&replies[2]);
     assert!(unlisted.contains("not enabled"), "{unlisted}");
 }

@@ -258,8 +258,6 @@ detail_codes! {
         "No intercept rule has this ID. List the intercept rules to find current IDs.";
     FileUrlBlocked = "file_url_blocked", InvalidParams, NO, 1,
         "Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.";
-    PathNotAllowed = "path_not_allowed", InvalidParams, NO, 1,
-        "Use a path inside the folders the server allows; only the person running it can widen them.";
     StateFileUnreadable = "state_file_unreadable", InvalidParams, NO, 1,
         "Pass the path of a state file that a save-state command wrote.";
     WasmMemoryUnavailable = "wasm_memory_unavailable", Operation, NO, 1,
