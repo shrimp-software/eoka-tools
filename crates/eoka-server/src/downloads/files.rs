@@ -230,7 +230,7 @@ fn free_name(directory: &Path, suggested: &str) -> PathBuf {
         .extension()
         .map(|extension| format!(".{}", extension.to_string_lossy()));
     let extension = extension.unwrap_or_default();
-    (1..)
+    (1..=10_000)
         .map(|n| match n {
             1 => directory.join(format!("{stem}{extension}")),
             n => directory.join(format!("{stem} ({n}){extension}")),
