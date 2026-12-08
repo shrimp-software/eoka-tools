@@ -361,6 +361,16 @@ eoka.class FrameInfo()
   id: str
   url: str
   name: str | None
+eoka.class Handoff()
+  reason: str
+  state: HandoffState
+  requested_at_ms: int
+  note: str | None
+  ended_at_ms: int | None
+eoka.class HandoffState(StrEnum)
+  WITH_HUMAN = 'with_human'
+  RETURNED = 'returned'
+  CANCELLED = 'cancelled'
 eoka.class History()
   delta: int
 eoka.class Hover()
@@ -370,6 +380,12 @@ eoka.class InputMode(StrEnum)
   SEQUENTIAL = 'sequential'
   BULK = 'bulk'
   HUMAN = 'human'
+eoka.class LiveView()
+  url: str
+  control: bool
+  viewers: int
+  tab_id: str | None
+  handoff: Handoff | None
 eoka.class Locator()
   kind: Literal['css', 'text', 'label', 'placeholder', 'role', 'id']
   value: str
@@ -442,6 +458,7 @@ eoka.class Page()
   async def get_attribute(self, selector: 'str', name: 'str', *, timeout: 'float | None' = None) -> 'str | None'
   async def get_text(self, selector: 'str', *, timeout: 'float | None' = None) -> 'str'
   async def goto(self, url: 'str', *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def handoff(self, reason: 'str', *, timeout: 'float | None' = None) -> 'LiveView'
   def has_capability(self, name: 'str') -> 'bool'
   async def hover(self, target: 'Locator | str', *, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   property id
@@ -470,7 +487,9 @@ eoka.class Page()
   async def show_script(self, *, timeout: 'float | None' = None) -> 'ScriptTrace'
   async def solve_captcha(self, *, api_key: 'str', website_url: 'str', website_key: 'str', enterprise_payload: 'Any' = None, api_domain: 'str | None' = None, callback: 'str | None' = None, timeout: 'float | None' = None) -> 'CaptchaInjection'
   async def solve_turnstile(self, *, timeout: 'float | None' = None) -> 'TurnstileResult'
+  async def start_live_view(self, *, control: 'bool' = False, timeout: 'float | None' = None) -> 'LiveView'
   async def step(self, action: 'AgentAction', *, expect: 'Expectation | None' = None, mode: 'AgentMode | None' = None, destination: 'Destination | None' = None, action_timeout: 'float | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'AgentStepResult'
+  async def stop_live_view(self, *, timeout: 'float | None' = None) -> 'Handoff | None'
   async def submit(self, target: 'Locator | str', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   def supports(self, method: 'str') -> 'bool'
   async def text(self, *, timeout: 'float | None' = None) -> 'str'
@@ -479,6 +498,7 @@ eoka.class Page()
   async def upload(self, target: 'Locator | str', *files: 'str | os.PathLike[str]', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   async def url(self, *, timeout: 'float | None' = None) -> 'str'
   async def wait_for(self, selector: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def wait_for_handback(self, *, timeout: 'float | None' = None) -> 'LiveView'
   async def wait_for_text(self, text: 'str', *, timeout: 'float | None' = None) -> 'None'
   async def wait_for_visible(self, target: 'Locator | str', *, timeout: 'float | None' = None) -> 'None'
   async def wait_until(self, expect: 'Expectation', *, timeout: 'float | None' = None) -> 'None'
@@ -712,6 +732,7 @@ eoka.sync.class Page()
   def get_attribute(self, selector: 'str', name: 'str', *, timeout: 'float | None' = None) -> 'str | None'
   def get_text(self, selector: 'str', *, timeout: 'float | None' = None) -> 'str'
   def goto(self, url: 'str', *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def handoff(self, reason: 'str', *, timeout: 'float | None' = None) -> 'LiveView'
   def has_capability(self, name: 'str') -> 'bool'
   def hover(self, target: 'Locator | str', *, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   property id
@@ -740,7 +761,9 @@ eoka.sync.class Page()
   def show_script(self, *, timeout: 'float | None' = None) -> 'ScriptTrace'
   def solve_captcha(self, *, api_key: 'str', website_url: 'str', website_key: 'str', enterprise_payload: 'Any' = None, api_domain: 'str | None' = None, callback: 'str | None' = None, timeout: 'float | None' = None) -> 'CaptchaInjection'
   def solve_turnstile(self, *, timeout: 'float | None' = None) -> 'TurnstileResult'
+  def start_live_view(self, *, control: 'bool' = False, timeout: 'float | None' = None) -> 'LiveView'
   def step(self, action: 'AgentAction', *, expect: 'Expectation | None' = None, mode: 'AgentMode | None' = None, destination: 'Destination | None' = None, action_timeout: 'float | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'AgentStepResult'
+  def stop_live_view(self, *, timeout: 'float | None' = None) -> 'Handoff | None'
   def submit(self, target: 'Locator | str', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   def supports(self, method: 'str') -> 'bool'
   def text(self, *, timeout: 'float | None' = None) -> 'str'
@@ -749,6 +772,7 @@ eoka.sync.class Page()
   def upload(self, target: 'Locator | str', *files: 'str | os.PathLike[str]', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
   def url(self, *, timeout: 'float | None' = None) -> 'str'
   def wait_for(self, selector: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def wait_for_handback(self, *, timeout: 'float | None' = None) -> 'LiveView'
   def wait_for_text(self, text: 'str', *, timeout: 'float | None' = None) -> 'None'
   def wait_for_visible(self, target: 'Locator | str', *, timeout: 'float | None' = None) -> 'None'
   def wait_until(self, expect: 'Expectation', *, timeout: 'float | None' = None) -> 'None'
@@ -940,6 +964,12 @@ eoka.ops.class FrameSummary
   id: str
   name: str | None
   url: str
+eoka.ops.class Handoff
+  ended_at_ms: int | None
+  note: str | None
+  reason: str
+  requested_at_ms: int
+  state: Literal['with_human', 'returned', 'cancelled']
 eoka.ops.class InlineScreenshot
   dataBase64: str
   elements: str | None
@@ -958,6 +988,15 @@ eoka.ops.class InterceptRuleSummary
   pattern: str
   respond: str | None
   status: int
+eoka.ops.class LiveStopped
+  handoff: Handoff | None
+  stopped: bool
+eoka.ops.class LiveView
+  control: bool
+  handoff: Handoff | None
+  tab_id: str | None
+  url: str
+  viewers: int
 eoka.ops.class NetworkBody
   base64: bool
   bytes: int
@@ -1181,6 +1220,10 @@ eoka.ops.class Operations
   async def key(self, *, key: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def key_down(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
   async def key_up(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def live_handoff(self, *, reason: 'str', call_timeout: 'float | None' = None) -> 'LiveView'
+  async def live_start(self, *, control: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  async def live_stop(self, *, call_timeout: 'float | None' = None) -> 'LiveStopped'
+  async def live_wait(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
   async def load_state(self, *, path: 'str', no_navigate: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   async def mouse_down(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
   async def mouse_move(self, *, x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
@@ -1374,6 +1417,10 @@ eoka.ops.class SyncOperations
   def key(self, *, key: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def key_down(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
   def key_up(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def live_handoff(self, *, reason: 'str', call_timeout: 'float | None' = None) -> 'LiveView'
+  def live_start(self, *, control: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  def live_stop(self, *, call_timeout: 'float | None' = None) -> 'LiveStopped'
+  def live_wait(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
   def load_state(self, *, path: 'str', no_navigate: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   def mouse_down(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
   def mouse_move(self, *, x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'

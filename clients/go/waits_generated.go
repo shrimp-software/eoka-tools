@@ -20,6 +20,7 @@ var serverWaits = map[string]map[string]int64{
 	"forward":            {"timeout_ms": 0},
 	"hover":              {"timeout_ms": 0},
 	"key":                {"timeout_ms": 0},
+	"live.wait":          {"timeout_ms": 30000},
 	"network.export":     {"settle_ms": 0},
 	"network.wait":       {"timeout": 0},
 	"open":               {"timeout_ms": 0},

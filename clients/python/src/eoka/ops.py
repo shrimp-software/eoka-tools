@@ -45,6 +45,9 @@ __all__ = [
     "InterceptRuleSummary",
     "InterceptLogRecord",
     "ScriptPolicy",
+    "Handoff",
+    "LiveView",
+    "LiveStopped",
     "NetworkMeta",
     "NetworkCleared",
     "NetworkExport",
@@ -138,6 +141,10 @@ METHODS: tuple[str, ...] = (
     "key",
     "key.down",
     "key.up",
+    "live.handoff",
+    "live.start",
+    "live.stop",
+    "live.wait",
     "load_state",
     "mouse.down",
     "mouse.move",
@@ -668,6 +675,47 @@ class ScriptPolicy(TypedDict):
     """The "block" field."""
     mode: Literal["allow-all", "block-all"]
     """The "mode" field."""
+
+
+class Handoff(TypedDict):
+    """Part of a catalog operation's result."""
+
+    ended_at_ms: NotRequired[int | None]
+    """The "ended_at_ms" field; absent when the server omits it."""
+    note: NotRequired[str | None]
+    """What the person typed when handing back. Untrusted text."""
+    reason: str
+    """The "reason" field."""
+    requested_at_ms: int
+    """The "requested_at_ms" field."""
+    state: Literal["with_human", "returned", "cancelled"]
+    """The "state" field."""
+
+
+class LiveView(TypedDict):
+    """Part of a catalog operation's result."""
+
+    control: bool
+    """Whether viewers can use the mouse and keyboard right now."""
+    handoff: NotRequired[Handoff | None]
+    """The "handoff" field; absent when the server omits it."""
+    tab_id: NotRequired[str | None]
+    """The "tab_id" field; absent when the server omits it."""
+    url: str
+    """Local URL of the live view. It carries a secret token after #: give it only to
+    the person who should see and control this browser.
+    """
+    viewers: int
+    """The "viewers" field."""
+
+
+class LiveStopped(TypedDict):
+    """Part of a catalog operation's result."""
+
+    handoff: NotRequired[Handoff | None]
+    """The "handoff" field; absent when the server omits it."""
+    stopped: bool
+    """The "stopped" field."""
 
 
 class NetworkMeta(TypedDict):
@@ -1982,6 +2030,48 @@ class Operations:
         """
         return cast("str", await self._page.invoke("key.up", _params({"key": key}), timeout=call_timeout))
 
+    async def live_handoff(self, *, reason: str, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.handoff" on the page.
+
+        Args:
+            reason: What the person should do, shown at the top of the live view, such as
+                "Enter the SMS code". At most 500 characters.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", await self._page.invoke("live.handoff", _params({"reason": reason}), timeout=call_timeout))
+
+    async def live_start(self, *, control: bool | None = None, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.start" on the page.
+
+        Args:
+            control: Let viewers control the page with mouse and keyboard. Default false:
+                watch only. A handoff gives control until the person hands back.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", await self._page.invoke("live.start", _params({"control": control}), timeout=call_timeout))
+
+    async def live_stop(self, *, call_timeout: float | None = None) -> LiveStopped:
+        """Calls the catalog operation "live.stop" on the page.
+
+        Args:
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveStopped", await self._page.invoke("live.stop", _params({}), timeout=call_timeout))
+
+    async def live_wait(self, *, timeout_ms: int | None = None, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.wait" on the page.
+
+        Args:
+            timeout_ms: How long to wait for the person to hand back, 1 to 600000 ms. A timeout
+                is not an error: the handoff stays open and its state stays with_human.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", await self._page.invoke("live.wait", _params({"timeout_ms": timeout_ms}), timeout=call_timeout))
+
     async def load_state(self, *, path: str, no_navigate: bool | None = None, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "load_state" on the page.
 
@@ -3042,6 +3132,48 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("str", self._page.invoke("key.up", _params({"key": key}), timeout=call_timeout))
+
+    def live_handoff(self, *, reason: str, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.handoff" on the page.
+
+        Args:
+            reason: What the person should do, shown at the top of the live view, such as
+                "Enter the SMS code". At most 500 characters.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", self._page.invoke("live.handoff", _params({"reason": reason}), timeout=call_timeout))
+
+    def live_start(self, *, control: bool | None = None, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.start" on the page.
+
+        Args:
+            control: Let viewers control the page with mouse and keyboard. Default false:
+                watch only. A handoff gives control until the person hands back.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", self._page.invoke("live.start", _params({"control": control}), timeout=call_timeout))
+
+    def live_stop(self, *, call_timeout: float | None = None) -> LiveStopped:
+        """Calls the catalog operation "live.stop" on the page.
+
+        Args:
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveStopped", self._page.invoke("live.stop", _params({}), timeout=call_timeout))
+
+    def live_wait(self, *, timeout_ms: int | None = None, call_timeout: float | None = None) -> LiveView:
+        """Calls the catalog operation "live.wait" on the page.
+
+        Args:
+            timeout_ms: How long to wait for the person to hand back, 1 to 600000 ms. A timeout
+                is not an error: the handoff stays open and its state stays with_human.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("LiveView", self._page.invoke("live.wait", _params({"timeout_ms": timeout_ms}), timeout=call_timeout))
 
     def load_state(self, *, path: str, no_navigate: bool | None = None, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "load_state" on the page.

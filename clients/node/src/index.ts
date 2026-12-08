@@ -45,6 +45,11 @@ export type {
   ScriptSaveOptions,
   ScriptRunOptions,
   ScriptSaveResult,
+  LiveView,
+  LiveViewOptions,
+  Handoff,
+  HandoffState,
+  HandbackWaitOptions,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
 export type {

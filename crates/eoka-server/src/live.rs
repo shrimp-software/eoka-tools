@@ -1,0 +1,315 @@
+mod input;
+mod server;
+mod stream;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{
+    Answer, DetailCode, Handoff, HandoffArgs, HandoffState, HandoffWaitArgs, LiveStopped, LiveView,
+    Reply, Request,
+};
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+
+use crate::sync::lock;
+use stream::{Commands, Focus};
+
+const STOP_GRACE: Duration = Duration::from_secs(3);
+
+pub struct Frame {
+    data: String,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PageMeta {
+    url: String,
+    title: String,
+}
+
+#[derive(Clone, Default)]
+pub struct ViewerStatus {
+    control: bool,
+    handoff: Option<Handoff>,
+}
+
+impl ViewerStatus {
+    fn control(&self) -> bool {
+        self.control
+            || self
+                .handoff
+                .as_ref()
+                .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+    }
+
+    fn end_handoff(&mut self, state: HandoffState, note: Option<String>) -> bool {
+        match &mut self.handoff {
+            Some(handoff) if handoff.state == HandoffState::WithHuman => {
+                handoff.state = state;
+                handoff.note = note;
+                handoff.ended_at_ms = Some(now_ms());
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+pub struct Shared {
+    token: String,
+    port: u16,
+    frames: watch::Sender<Option<Arc<Frame>>>,
+    page: watch::Sender<PageMeta>,
+    status: watch::Sender<ViewerStatus>,
+    viewers: watch::Sender<u32>,
+    commands: mpsc::Sender<Commands>,
+}
+
+impl Shared {
+    fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/#{}", self.port, self.token)
+    }
+
+    fn hand_back(&self, note: Option<String>) {
+        self.status
+            .send_if_modified(|status| status.end_handoff(HandoffState::Returned, note));
+    }
+
+    fn view(&self, tab_id: Option<String>) -> LiveView {
+        let status = self.status.borrow().clone();
+        LiveView {
+            url: self.url(),
+            control: status.control(),
+            viewers: *self.viewers.borrow(),
+            tab_id,
+            handoff: status.handoff,
+        }
+    }
+}
+
+struct Running {
+    shared: Arc<Shared>,
+    focus: watch::Sender<Option<Focus>>,
+    stop: watch::Sender<bool>,
+    server: JoinHandle<()>,
+    stream: JoinHandle<()>,
+}
+
+impl Running {
+    fn tab_id(&self) -> Option<String> {
+        self.focus
+            .borrow()
+            .as_ref()
+            .map(|focus| focus.target_id.clone())
+    }
+
+    fn view(&self) -> LiveView {
+        self.shared.view(self.tab_id())
+    }
+
+    fn follow(&self, page: &eoka::Page) {
+        let focus = Focus {
+            transport: page.session().transport().clone(),
+            target_id: page.target_id().to_owned(),
+        };
+        self.focus.send_if_modified(|current| {
+            let same = current.as_ref().is_some_and(|current| {
+                current.target_id == focus.target_id
+                    && Arc::ptr_eq(&current.transport, &focus.transport)
+            });
+            if !same {
+                *current = Some(focus);
+            }
+            !same
+        });
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Live {
+    running: Arc<Mutex<Option<Running>>>,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+fn token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn invalid_state(message: &str) -> ServerError {
+    ServerError::coded(DetailCode::InvalidState, message)
+}
+
+impl Live {
+    pub fn is_busy(&self) -> bool {
+        lock(&self.running).as_ref().is_some_and(|running| {
+            *running.shared.viewers.borrow() > 0
+                || running
+                    .shared
+                    .status
+                    .borrow()
+                    .handoff
+                    .as_ref()
+                    .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+        })
+    }
+
+    pub fn follow(&self, page: Option<&eoka::Page>) {
+        if let (Some(running), Some(page)) = (lock(&self.running).as_ref(), page) {
+            running.follow(page);
+        }
+    }
+
+    pub async fn start(
+        &self,
+        page: &eoka::Page,
+        control: Option<bool>,
+    ) -> Result<LiveView, ServerError> {
+        if let Some(running) = lock(&self.running).as_ref() {
+            running.follow(page);
+            if let Some(control) = control {
+                running.shared.status.send_if_modified(|status| {
+                    std::mem::replace(&mut status.control, control) != control
+                });
+            }
+            return Ok(running.view());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|error| {
+            ServerError::internal(format!("Could not open the live view port: {error}"))
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| ServerError::internal(error.to_string()))?
+            .port();
+        let (commands, command_rx) = mpsc::channel(64);
+        let shared = Arc::new(Shared {
+            token: token(),
+            port,
+            frames: watch::channel(None).0,
+            page: watch::channel(PageMeta::default()).0,
+            status: watch::channel(ViewerStatus {
+                control: control.unwrap_or(false),
+                handoff: None,
+            })
+            .0,
+            viewers: watch::channel(0).0,
+            commands,
+        });
+        let (focus, focus_rx) = watch::channel(None);
+        let (stop, stop_rx) = watch::channel(false);
+        let running = Running {
+            server: tokio::spawn(server::serve(listener, shared.clone())),
+            stream: tokio::spawn(stream::run(shared.clone(), focus_rx, command_rx, stop_rx)),
+            shared,
+            focus,
+            stop,
+        };
+        running.follow(page);
+        let view = running.view();
+        let previous = lock(&self.running).replace(running);
+        if let Some(previous) = previous {
+            Self::shut(previous).await;
+        }
+        Ok(view)
+    }
+
+    pub async fn handoff(
+        &self,
+        page: &eoka::Page,
+        args: &HandoffArgs,
+    ) -> Result<LiveView, ServerError> {
+        args.validate()
+            .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
+        self.start(page, None).await?;
+        let running = lock(&self.running);
+        let running = running
+            .as_ref()
+            .ok_or_else(|| invalid_state("The live view stopped while starting the handoff"))?;
+        running.shared.status.send_modify(|status| {
+            status.end_handoff(HandoffState::Cancelled, None);
+            status.handoff = Some(Handoff {
+                reason: args.reason.trim().to_owned(),
+                state: HandoffState::WithHuman,
+                note: None,
+                requested_at_ms: now_ms(),
+                ended_at_ms: None,
+            });
+        });
+        Ok(running.view())
+    }
+
+    pub async fn wait(&self, args: &HandoffWaitArgs) -> Result<LiveView, ServerError> {
+        args.validate()
+            .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
+        let (shared, tab_id) = {
+            let running = lock(&self.running);
+            let running = running
+                .as_ref()
+                .ok_or_else(|| invalid_state("No handoff is open; call handoff first"))?;
+            (running.shared.clone(), running.tab_id())
+        };
+        if shared.status.borrow().handoff.is_none() {
+            return Err(invalid_state("No handoff is open; call handoff first"));
+        }
+        let mut status = shared.status.subscribe();
+        let _ = tokio::time::timeout(
+            Duration::from_millis(args.timeout_ms),
+            status.wait_for(|status| {
+                status
+                    .handoff
+                    .as_ref()
+                    .is_none_or(|handoff| handoff.state != HandoffState::WithHuman)
+            }),
+        )
+        .await;
+        Ok(shared.view(tab_id))
+    }
+
+    pub async fn stop(&self) -> LiveStopped {
+        let running = lock(&self.running).take();
+        let Some(running) = running else {
+            return LiveStopped {
+                stopped: false,
+                handoff: None,
+            };
+        };
+        running
+            .shared
+            .status
+            .send_if_modified(|status| status.end_handoff(HandoffState::Cancelled, None));
+        let handoff = running.shared.status.borrow().handoff.clone();
+        Self::shut(running).await;
+        LiveStopped {
+            stopped: true,
+            handoff,
+        }
+    }
+
+    async fn shut(running: Running) {
+        running.server.abort();
+        let _ = running.stop.send(true);
+        let _ = tokio::time::timeout(STOP_GRACE, running.stream).await;
+    }
+
+    pub async fn query(&self, request: &Request) -> Option<Answer> {
+        match request {
+            Request::HandoffWait(args) => Some(self.wait(args).await.and_then(Reply::json)),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

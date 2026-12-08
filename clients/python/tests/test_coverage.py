@@ -52,6 +52,21 @@ REPLIES: dict[str, Any] = {
     "script.run": [RUN, {**RUN, "status": "outcome_unknown", "completed": 0, "remaining": [{"index": 0, "action": "click"}]}],
     "script.show": {"steps": [{"action": "click"}], "dropped": 0},
     "script.clear": {"cleared": 3},
+    "live.start": {"url": "http://127.0.0.1:4100/#t", "control": False, "viewers": 0},
+    "live.handoff": {
+        "url": "http://127.0.0.1:4100/#t",
+        "control": True,
+        "viewers": 0,
+        "tab_id": "P1",
+        "handoff": {"reason": "Enter the code", "state": "with_human", "requested_at_ms": 1},
+    },
+    "live.wait": {
+        "url": "http://127.0.0.1:4100/#t",
+        "control": False,
+        "viewers": 1,
+        "handoff": {"reason": "Enter the code", "state": "returned", "note": "done", "requested_at_ms": 1, "ended_at_ms": 2},
+    },
+    "live.stop": {"stopped": True, "handoff": {"reason": "Enter the code", "state": "returned", "requested_at_ms": 1, "ended_at_ms": 2}},
     "agent.observe": OBSERVATION,
     "operations.list": [record(OP, "click")],
     "operations.get": record(OP, "click"),
@@ -133,6 +148,16 @@ async def test_every_page_and_browser_call_reaches_its_method(fake: Fake, tmp_pa
         assert stopped.value.result.remaining[0].action == "click"
         assert (await page.show_script()).dropped == 0
         assert await page.clear_script() == 3
+        assert not (await page.start_live_view()).control
+        handed = await page.handoff("Enter the code")
+        assert handed.handoff is not None
+        assert handed.handoff.state == eoka.HandoffState.WITH_HUMAN
+        back = await page.wait_for_handback(timeout=5)
+        assert back.handoff is not None
+        assert back.handoff.note == "done"
+        stopped_handoff = await page.stop_live_view()
+        assert stopped_handoff is not None
+        assert stopped_handoff.ended_at_ms == 2
         recording = await page.record(tmp_path / "out.mp4", fps=30, recording_id=REC)
         assert recording.id == REC
         assert recording.record is not None
