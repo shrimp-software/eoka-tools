@@ -273,44 +273,63 @@ func (a Drag) Expecting(expect *Expectation) Action { return expectingAction{a, 
 // Navigate loads URL in the page, optionally with a referrer or with extra
 // request headers (not both: put the referrer in Headers as "Referer").
 type Navigate struct {
-	URL      string
+	// URL is the address to load.
+	URL string
+	// Referrer is sent as the Referer of the navigation.
 	Referrer string
-	Headers  map[string]string
+	// Headers are extra request headers for this navigation only.
+	Headers map[string]string
 }
 
 // History moves through session history: -1 is back, 1 is forward, 0 reloads.
-type History struct{ Delta int }
+type History struct {
+	// Delta moves through history: -1 back, 1 forward, 0 reload.
+	Delta int
+}
 
 // Click clicks Target. Human moves the pointer along a human path first; Double double-clicks.
 type Click struct {
+	// Target is the element to click.
 	Target Locator
-	Human  bool
+	// Human moves the pointer along a human path and clicks with human timing.
+	Human bool
+	// Double sends a double click.
 	Double bool
 }
 
 // Hover moves the pointer over Target.
 type Hover struct {
+	// Target is the element to hover.
 	Target Locator
-	Human  bool
+	// Human moves the pointer along a human path.
+	Human bool
 }
 
 // Fill replaces the value of an input, textarea or editable element.
 type Fill struct {
+	// Target is the input, textarea or editable element to fill.
 	Target Locator
-	Value  string
-	Mode   InputMode
+	// Value replaces the element's current value.
+	Value string
+	// Mode is how the text is entered (default InputSequential).
+	Mode InputMode
 }
 
 // Type types Text into the focused editable Target without clearing it first.
 type Type struct {
+	// Target is the element to type into; zero types into the focused element.
 	Target Locator
-	Text   string
-	Mode   InputMode
+	// Text is typed after the current value.
+	Text string
+	// Mode is how the text is entered (default InputSequential).
+	Mode InputMode
 }
 
 // Select chooses options of a select element by value.
 type Select struct {
+	// Target is the select element.
 	Target Locator
+	// Values are the option values to select (several for a multiple select).
 	Values []string
 }
 
@@ -318,37 +337,57 @@ type Select struct {
 // to the option whose visible label is exactly Value. Page.Select sends Select,
 // which matches values only.
 type SelectOption struct {
+	// Target is the select element.
 	Target Locator
-	Value  string
+	// Value is the option value, or its label when no value matches.
+	Value string
 }
 
 // SelectText chooses the option of a select element whose visible label is Text.
 type SelectText struct {
+	// Target is the select element.
 	Target Locator
-	Text   string
+	// Text is the visible label of the option to select.
+	Text string
 }
 
 // Upload sets the files of a file input. Paths are read by eoka-server.
 type Upload struct {
+	// Target is the file input.
 	Target Locator
-	Files  []string
+	// Files are the paths of the files to attach.
+	Files []string
 }
 
 // PressKey presses one key, such as "Enter" or "Control+A".
-type PressKey struct{ Key string }
+type PressKey struct {
+	// Key is the key to press, such as "Enter" or "Tab".
+	Key string
+}
 
 // Submit submits the form that contains Target.
-type Submit struct{ Target Locator }
+type Submit struct {
+	// Target is the form, or an element inside it, to submit.
+	Target Locator
+}
 
 // Focus focuses Target.
-type Focus struct{ Target Locator }
+type Focus struct {
+	// Target is the element to focus.
+	Target Locator
+}
 
 // ScrollIntoView scrolls Target into the viewport.
-type ScrollIntoView struct{ Target Locator }
+type ScrollIntoView struct {
+	// Target is the element to scroll into view.
+	Target Locator
+}
 
 // Drag presses on Target and moves the pointer by DX, DY pixels before releasing.
 type Drag struct {
+	// Target is the element to press and drag.
 	Target Locator
+	// DX is the horizontal distance to drag, in CSS pixels.
 	DX, DY float64
 }
 
@@ -817,8 +856,10 @@ const (
 // Receipt is the evidence for one action. It never contains input values or page text.
 type Receipt struct {
 	// Action is the action kind, such as "click".
-	Action   string        `json:"action"`
-	Outcome  Outcome       `json:"outcome"`
+	Action string `json:"action"`
+	// Outcome says whether completion was proven.
+	Outcome Outcome `json:"outcome"`
+	// Dispatch says whether the input may have reached the page.
 	Dispatch DispatchState `json:"dispatch"`
 	// Verification names the check that proved completion, when one did.
 	Verification string `json:"verification,omitempty"`
@@ -836,9 +877,12 @@ type Receipt struct {
 	DestinationTargetID string `json:"destination_target_id,omitempty"`
 	// DownloadGUID identifies a download the action started.
 	DownloadGUID string `json:"download_guid,omitempty"`
-	StartedAtMS  uint64 `json:"started_at_ms"`
+	// StartedAtMS is when the action started, in Unix milliseconds.
+	StartedAtMS uint64 `json:"started_at_ms"`
+	// FinishedAtMS is when the action finished, in Unix milliseconds.
 	FinishedAtMS uint64 `json:"finished_at_ms"`
-	ElapsedMS    uint64 `json:"elapsed_ms"`
+	// ElapsedMS is how long the action took, in milliseconds.
+	ElapsedMS uint64 `json:"elapsed_ms"`
 }
 
 // Elapsed is how long the action took.

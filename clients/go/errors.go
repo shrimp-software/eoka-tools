@@ -90,7 +90,18 @@ type Error struct {
 	// Data is the raw error data: detail, receipt, operation ID, blocker or CDP error.
 	Data json.RawMessage
 
-	cause error
+	cause  error
+	server bool
+}
+
+func answeredByServer(err error) bool {
+	for err != nil {
+		if failure, ok := err.(*Error); ok && failure.server {
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
 }
 
 // Unwrap returns the underlying error, such as the decoding failure or the
@@ -155,11 +166,16 @@ func (e *Error) Is(target error) bool {
 // PageBlocker says what kept a page from answering: an open JavaScript dialog
 // (Kind "dialog") or a navigation that has not committed (Kind "navigation").
 type PageBlocker struct {
-	Kind       string
+	// Kind is "dialog" or "navigation".
+	Kind string
+	// DialogType is alert, confirm, prompt or beforeunload, for a dialog.
 	DialogType string
-	Message    string
-	URL        string
-	Elapsed    time.Duration
+	// Message is the dialog's text.
+	Message string
+	// URL is the pending navigation's address.
+	URL string
+	// Elapsed is how long the page has been blocked.
+	Elapsed time.Duration
 }
 
 // Blocker returns the dialog or navigation that blocked the page, for errors
@@ -198,7 +214,7 @@ func NotSent(err error) bool {
 }
 
 func serverError(class ErrorClass, message string, data json.RawMessage) *Error {
-	failure := &Error{Class: class, Message: message, Data: data}
+	failure := &Error{Class: class, Message: message, Data: data, server: true}
 	var fields struct {
 		Detail *ErrorDetail `json:"detail"`
 	}

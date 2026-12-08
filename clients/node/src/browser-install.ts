@@ -1,3 +1,4 @@
+import { checkOptionKeys } from './options.js';
 import { createBrowserInstaller } from './browser-install-engine.js';
 import { detectPlatform, type PlatformId } from './platform.js';
 import { releaseManifest } from './release.js';
@@ -44,6 +45,7 @@ export interface BrowserInstallation {
 
 /** Downloads and verifies the Chrome build pinned by this SDK release, or reuses a verified cached copy. */
 export async function installBrowser(options: InstallBrowserOptions = {}): Promise<BrowserInstallation> {
+  checkOptionKeys(options, ['browserCacheDir', 'download', 'signal', 'timeoutMs', 'onProgress', 'env'], 'installBrowser');
   const platform = detectPlatform();
   return await createBrowserInstaller({ platform, buildId: releaseManifest.chrome.buildId, pin: releaseManifest.chrome.platforms[platform] })(options);
 }

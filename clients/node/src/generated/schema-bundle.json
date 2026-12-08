@@ -20071,6 +20071,13 @@
           "pageId": {
             "type": "string"
           },
+          "timeoutMs": {
+            "default": 600000,
+            "format": "uint64",
+            "maximum": 600000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "websiteKey": {
             "type": "string"
           },

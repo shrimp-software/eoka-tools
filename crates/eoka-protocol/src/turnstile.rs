@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub const TURNSTILE_DEFAULT_TIMEOUT_MS: u64 = 30_000;
 pub const TURNSTILE_MAX_TIMEOUT_MS: u64 = 120_000;
+pub const CAPTCHA_SOLVE_TIMEOUT_MS: u64 = 600_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]

@@ -59,29 +59,47 @@ func durationMS(d time.Duration) uint64 {
 
 // ErrorDetail is the precise reason for a failure, with recovery advice.
 type ErrorDetail struct {
-	Code      Code            `json:"code"`
-	Message   string          `json:"message"`
-	Retryable *bool           `json:"retryable"`
-	Hint      *string         `json:"hint"`
-	Context   json.RawMessage `json:"context"`
+	// Code is the precise reason.
+	Code Code `json:"code"`
+	// Message explains the reason.
+	Message string `json:"message"`
+	// Retryable reports whether repeating the call may succeed.
+	Retryable *bool `json:"retryable"`
+	// Hint is the protocol's recovery advice.
+	Hint *string `json:"hint"`
+	// Context is extra data about the failure, as sent.
+	Context json.RawMessage `json:"context"`
 }
 
 // OperationRecord is the server's durable record of one action, kept so a caller
 // can learn what happened after a lost reply.
 type OperationRecord struct {
-	Error             *ErrorDetail   `json:"error"`
-	ID                string         `json:"id"`
-	RuntimeID         string         `json:"runtime_id"`
-	TargetID          string         `json:"target_id"`
-	State             OperationState `json:"state"`
-	Outcome           Outcome        `json:"outcome"`
-	DispatchIntent    bool           `json:"dispatch_intent"`
-	PreparationIntent bool           `json:"preparation_intent"`
-	Receipt           *Receipt       `json:"receipt"`
-	ErrorCode         Code           `json:"error_code"`
-	Action            string         `json:"action"`
-	StartedAtMS       uint64         `json:"started_at_ms"`
-	FinishedAtMS      *uint64        `json:"finished_at_ms"`
+	// Error explains a failed operation.
+	Error *ErrorDetail `json:"error"`
+	// ID identifies the operation.
+	ID string `json:"id"`
+	// RuntimeID identifies the server run that owns the operation.
+	RuntimeID string `json:"runtime_id"`
+	// TargetID is the tab the action ran in.
+	TargetID string `json:"target_id"`
+	// State is where the operation is in its life.
+	State OperationState `json:"state"`
+	// Outcome says whether completion was proven.
+	Outcome Outcome `json:"outcome"`
+	// DispatchIntent reports whether input was about to be sent.
+	DispatchIntent bool `json:"dispatch_intent"`
+	// PreparationIntent reports whether preparation (scrolling, focusing) may have run.
+	PreparationIntent bool `json:"preparation_intent"`
+	// Receipt is the action's receipt, once finished.
+	Receipt *Receipt `json:"receipt"`
+	// ErrorCode is the failure's code, when it failed.
+	ErrorCode Code `json:"error_code"`
+	// Action is the action's kind.
+	Action string `json:"action"`
+	// StartedAtMS is when the operation started, in Unix milliseconds.
+	StartedAtMS uint64 `json:"started_at_ms"`
+	// FinishedAtMS is when it finished, in Unix milliseconds.
+	FinishedAtMS *uint64 `json:"finished_at_ms"`
 }
 
 // StartedAt is when the action started.
@@ -101,11 +119,16 @@ func (r OperationRecord) FinishedAt() (time.Time, bool) {
 // when the server could not prove the input was never sent, so a true value
 // does not mean the action ran.
 type OperationError struct {
+	// OperationID identifies the operation, for Browser.Operation and WaitOperation.
 	OperationID string
-	Uncertain   bool
-	Record      OperationRecord
-	Err         error
-	Receipt     *Receipt
+	// Uncertain is true when input may have landed and the outcome is unknown; recover the record before retrying.
+	Uncertain bool
+	// Record is the operation's last known record.
+	Record OperationRecord
+	// Err is the underlying error.
+	Err error
+	// Receipt is the action's receipt, when there is one.
+	Receipt *Receipt
 }
 
 // Error names the operation, says when its outcome is unknown, and gives the cause.
@@ -139,7 +162,23 @@ type contextFailure struct {
 	err error
 }
 
-func (e *contextFailure) Error() string { return e.err.Error() }
+func (e *contextFailure) Error() string { return e.coded().Error() }
+
+func (e *contextFailure) coded() *Error {
+	if errors.Is(e.err, context.DeadlineExceeded) {
+		return sdkError(ClassDeadlineExceeded, CodeDeadlineExceeded, e.err, "the context deadline passed")
+	}
+	return sdkError(ClassCancelled, CodeCancelled, e.err, "the context was cancelled")
+}
+
+// As lets errors.As find the context failure as an *Error with its class and code.
+func (e *contextFailure) As(target any) bool {
+	if failure, ok := target.(**Error); ok {
+		*failure = e.coded()
+		return true
+	}
+	return false
+}
 
 func (e *contextFailure) Unwrap() error { return e.err }
 
@@ -161,7 +200,8 @@ func operationError(id string, record OperationRecord, err error) error {
 	var serverError *Error
 	var unsent *notSent
 	var lost *transportFailure
-	uncertain := (!errors.As(err, &serverError) || errors.As(err, &lost)) && !errors.As(err, &unsent)
+	errors.As(err, &serverError)
+	uncertain := (!answeredByServer(err) || errors.As(err, &lost)) && !errors.As(err, &unsent)
 	operationErr := &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: uncertain, Err: err}
 	if serverError != nil {
 		var data struct {

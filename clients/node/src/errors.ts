@@ -38,7 +38,7 @@ export interface ErrorDetails {
   /** The tail of eoka-server's stderr, for process failures. */
   stderr?: string | undefined;
   /** The precise snake_case reason, when the class alone is too coarse. */
-  detailCode?: DetailCode | undefined;
+  detailCode?: EokaErrorCode | undefined;
   /** The underlying error. */
   cause?: unknown;
 }

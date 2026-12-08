@@ -25,23 +25,32 @@ const (
 // AgentObserveOptions filters and pages an AgentObserve snapshot.
 type AgentObserveOptions struct {
 	// Cursor continues from a previous observation's NextCursor.
-	Cursor      string `json:"cursor,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Name        string `json:"name,omitempty"`
-	MaxControls int    `json:"max_controls,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
+	// Role keeps only controls with this ARIA role.
+	Role string `json:"role,omitempty"`
+	// Name keeps only controls whose accessible name contains this text.
+	Name string `json:"name,omitempty"`
+	// MaxControls caps the controls returned (server default when zero).
+	MaxControls int `json:"max_controls,omitempty"`
 }
 
 // AgentStepRequest runs one action and then observes the page, for agent loops.
 type AgentStepRequest struct {
-	Destination Destination  `json:"destination,omitempty"`
-	OperationID string       `json:"operation_id,omitempty"`
-	Action      AgentAction  `json:"action"`
-	Mode        AgentMode    `json:"mode,omitempty"`
-	Expect      *Expectation `json:"expect,omitempty"`
+	// Destination says which tab may satisfy the expectation.
+	Destination Destination `json:"destination,omitempty"`
+	// OperationID is your own operation ID; one is generated when empty.
+	OperationID string `json:"operation_id,omitempty"`
+	// Action is the action to run; targets are control IDs or one-line locators.
+	Action AgentAction `json:"action"`
+	// Mode is AgentVerify (default) or AgentExplore.
+	Mode AgentMode `json:"mode,omitempty"`
+	// Expect proves the action worked; required in verify mode for clicks, typing and key presses.
+	Expect *Expectation `json:"expect,omitempty"`
 	// ActionTimeout bounds the action within the step; zero ends it when the
 	// step's response is due.
 	ActionTimeout time.Duration `json:"-"`
-	MaxControls   int           `json:"max_controls,omitempty"`
+	// MaxControls caps the controls in the observation that follows.
+	MaxControls int `json:"max_controls,omitempty"`
 }
 
 // MarshalJSON encodes the request in the wire form, durations in milliseconds.
@@ -158,69 +167,110 @@ func agentAction(action AgentAction) (map[string]any, error) {
 // AgentControl is one interactive control in an observation. Target is a
 // one-line locator for ParseLocator.
 type AgentControl struct {
-	Focused           bool    `json:"focused"`
-	Editable          bool    `json:"editable"`
-	Readonly          bool    `json:"readonly"`
-	Required          bool    `json:"required"`
-	Invalid           bool    `json:"invalid"`
+	// Focused reports whether the control has focus.
+	Focused bool `json:"focused"`
+	// Editable reports whether the control takes text.
+	Editable bool `json:"editable"`
+	// Readonly reports whether the control is read-only.
+	Readonly bool `json:"readonly"`
+	// Required reports whether the control must be filled.
+	Required bool `json:"required"`
+	// Invalid reports whether the control fails validation.
+	Invalid bool `json:"invalid"`
+	// ValidationMessage is the browser's validation message, when invalid.
 	ValidationMessage *string `json:"validation_message"`
-	Target            string  `json:"target"`
-	Role              string  `json:"role"`
-	Name              string  `json:"name"`
-	Disabled          bool    `json:"disabled"`
-	Checked           *bool   `json:"checked"`
-	Expanded          *bool   `json:"expanded"`
-	Frame             *string `json:"frame,omitempty"`
+	// Target is the control's ID for AgentStep, valid for this observation.
+	Target string `json:"target"`
+	// Role is the control's ARIA role.
+	Role string `json:"role"`
+	// Name is the control's accessible name.
+	Name string `json:"name"`
+	// Disabled reports whether the control is disabled.
+	Disabled bool `json:"disabled"`
+	// Checked is the checked state of a checkbox, radio or switch.
+	Checked *bool `json:"checked"`
+	// Expanded is the expanded state of a disclosure control.
+	Expanded *bool `json:"expanded"`
+	// Frame names the frame the control is in, when not the main frame.
+	Frame *string `json:"frame,omitempty"`
 }
 
 // AgentFrame is a frame's text summary inside an observation.
 type AgentFrame struct {
-	URL         string   `json:"url"`
-	Title       string   `json:"title"`
-	Headings    []string `json:"headings"`
-	Messages    []string `json:"messages"`
-	TextExcerpt string   `json:"text_excerpt"`
-	Truncated   bool     `json:"truncated"`
+	// URL is the frame's address.
+	URL string `json:"url"`
+	// Title is the document title.
+	Title string `json:"title"`
+	// Headings are the visible headings, in order.
+	Headings []string `json:"headings"`
+	// Messages are visible alerts and status messages.
+	Messages []string `json:"messages"`
+	// TextExcerpt is the start of the visible text.
+	TextExcerpt string `json:"text_excerpt"`
+	// Truncated reports whether the excerpt was cut.
+	Truncated bool `json:"truncated"`
 }
 
 // AgentPage is the observed page's summary: its frame summary plus the tab,
 // document.readyState and child frames.
 type AgentPage struct {
 	AgentFrame
-	TabID      string       `json:"tab_id"`
-	ReadyState string       `json:"ready_state"`
-	Frames     []AgentFrame `json:"frames,omitempty"`
+	// TabID is the tab's ID.
+	TabID string `json:"tab_id"`
+	// ReadyState is the document's readyState.
+	ReadyState string `json:"ready_state"`
+	// Frames are the page's child frames.
+	Frames []AgentFrame `json:"frames,omitempty"`
 }
 
 // AgentTab is an open tab in an observation; Selected marks the observed one.
 type AgentTab struct {
-	ID       string `json:"id"`
-	Selected bool   `json:"selected"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
+	// ID is the tab's ID.
+	ID string `json:"id"`
+	// Selected reports whether this is the observed tab.
+	Selected bool `json:"selected"`
+	// Title is the tab's document title.
+	Title string `json:"title"`
+	// URL is the tab's address.
+	URL string `json:"url"`
 }
 
 // AgentObservation is a compact, paged snapshot of a page's controls and tabs.
 type AgentObservation struct {
-	NextCursor    *string        `json:"next_cursor"`
-	TotalControls int            `json:"total_controls"`
-	ObservationID string         `json:"observation_id"`
-	TabID         string         `json:"tab_id"`
-	Page          *AgentPage     `json:"page"`
-	Tabs          []AgentTab     `json:"tabs"`
-	Controls      []AgentControl `json:"controls"`
-	Truncated     bool           `json:"truncated"`
-	Warnings      []string       `json:"warnings"`
+	// NextCursor continues the control list in AgentObserveOptions.Cursor when more remain.
+	NextCursor *string `json:"next_cursor"`
+	// TotalControls counts every matching control, including those not returned.
+	TotalControls int `json:"total_controls"`
+	// ObservationID identifies this observation.
+	ObservationID string `json:"observation_id"`
+	// TabID is the observed tab.
+	TabID string `json:"tab_id"`
+	// Page describes the observed page and its frames.
+	Page *AgentPage `json:"page"`
+	// Tabs lists every open tab.
+	Tabs []AgentTab `json:"tabs"`
+	// Controls are the interactive controls, at most MaxControls of them.
+	Controls []AgentControl `json:"controls"`
+	// Truncated reports whether controls were left out.
+	Truncated bool `json:"truncated"`
+	// Warnings note anything that limited the observation.
+	Warnings []string `json:"warnings"`
 }
 
 // AgentStepResult is the action's record or error and the observation after it.
 type AgentStepResult struct {
-	Status           string            `json:"status"`
-	OperationID      string            `json:"operation_id"`
-	Operation        *OperationRecord  `json:"operation"`
-	OperationError   *ErrorDetail      `json:"operation_error"`
-	Observation      *AgentObservation `json:"observation"`
-	ObservationError *string           `json:"observation_error"`
+	// Status says how the step ended.
+	Status string `json:"status"`
+	// OperationID identifies the step's operation, for Browser.Operation.
+	OperationID string `json:"operation_id"`
+	// Operation is the action's record, when it ran.
+	Operation *OperationRecord `json:"operation"`
+	// OperationError explains why the action failed, when it did.
+	OperationError *ErrorDetail `json:"operation_error"`
+	// Observation is the page after the action.
+	Observation *AgentObservation `json:"observation"`
+	// ObservationError explains why the page could not be observed.
+	ObservationError *string `json:"observation_error"`
 }
 
 // AgentObserve returns the page's interactive controls, for agents choosing

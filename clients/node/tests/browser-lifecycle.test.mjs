@@ -127,6 +127,7 @@ test('explicit paths override environment paths and launch defaults keep sandbox
   assert.equal(browser.browserVersion, 'Chrome/fixture');
   assert.deepEqual({ ...browser.sessionInfo }, { ownership: 'owned', browserVersion: 'Chrome/fixture' });
   assert.ok(Object.isFrozen(browser.sessionInfo));
+  assert.equal(browser.recording('rec-1').id, 'rec-1');
   assert.ok(browser.hello.methods.includes('browser.launch'));
   await assert.rejects(browser.newPage(undefined, { bogus: 1 }), error => error.requestState === 'not_sent' && /Unknown newPage option "bogus"/.test(error.message));
   assert.equal((await f.events()).filter(event => event.method === 'browser.new_page').length, 0);

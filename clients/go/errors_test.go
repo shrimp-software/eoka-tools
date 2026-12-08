@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -209,5 +210,37 @@ func TestSDKRaisedErrorsCarryAClassAndACode(t *testing.T) {
 	var recordingErr *Error
 	if err := failed.failure("r1"); !errors.As(err, &recordingErr) || !errors.Is(err, CodeRecordingFailed) || !strings.Contains(string(recordingErr.Data), `"stage":"write"`) {
 		t.Fatalf("recording failure: %v %s", err, recordingErr.Data)
+	}
+}
+
+func TestEveryLocalFailureIsACodedError(t *testing.T) {
+	ctx := context.Background()
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		return map[string]any{}, nil
+	})
+	page := b.Page("P1")
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, newPageErr := b.NewPage(cancelled, "")
+	_, encodeErr := page.Evaluate(ctx, "(x) => x", math.NaN())
+	b.t.mu.Lock()
+	b.t.messageLimit = 64
+	b.t.mu.Unlock()
+	_, largeErr := page.Evaluate(ctx, "() => '"+strings.Repeat("x", 200)+"'")
+	for name, c := range map[string]struct {
+		err  error
+		code Code
+	}{
+		"NewPage with a done ctx": {newPageErr, CodeCancelled},
+		"unencodable argument":    {encodeErr, CodeInvalidParams},
+		"oversized request":       {largeErr, CodeMessageTooLarge},
+	} {
+		var coded *Error
+		if !errors.As(c.err, &coded) || coded.Code() != c.code || coded.Class == "" || !NotSent(c.err) || !strings.HasPrefix(c.err.Error(), "eoka: ") {
+			t.Fatalf("%s: %v (NotSent %v)", name, c.err, NotSent(c.err))
+		}
+	}
+	if !errors.Is(newPageErr, context.Canceled) {
+		t.Fatal("a context failure must still match context.Canceled")
 	}
 }
