@@ -31,7 +31,10 @@ impl Destination {
         }
         ensure_space(&parent, expected.unwrap_or(0))?;
         let staging = parent.join(format!(".eoka-download-{id}"));
-        #[cfg_attr(not(unix), allow(unused_mut))]
+        #[cfg_attr(
+            not(unix),
+            expect(unused_mut, reason = "only Unix sets a directory mode")
+        )]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -95,7 +98,7 @@ impl Destination {
                 "Saved file size does not match expected transfer size",
             ));
         }
-        file.sync_all().map_err(io_failure)?;
+        sync_read_only(&file).map_err(io_failure)?;
         let (hash, device, inode) = verify(&path, received, total, expected)?;
         if let Some(journal) = journal {
             journal.intent(hash, device, inode).map_err(|_| {
@@ -128,9 +131,7 @@ impl Destination {
             .output
             .parent()
             .ok_or_else(|| failure("download_io_error", "Output has no parent directory"))?;
-        std::fs::File::open(parent)
-            .and_then(|parent| parent.sync_all())
-            .map_err(io_failure)?;
+        sync_directory(parent).map_err(io_failure)?;
         let (published_device, published_inode) =
             verify_file(&self.output, received, total, expected, None)?;
         if (device, inode) != (published_device, published_inode) {
@@ -230,15 +231,38 @@ fn verify_file(
             "Artifact changed during verification",
         ));
     }
-    file.sync_all().map_err(io_failure)?;
+    sync_read_only(&file).map_err(io_failure)?;
     #[cfg(unix)]
     let identity = {
         use std::os::unix::fs::MetadataExt;
         (metadata.dev(), metadata.ino())
     };
     #[cfg(not(unix))]
-    let identity = (0, 0);
+    let identity = {
+        let (volume, id) = crate::file_publication::identity(&file).map_err(io_failure)?;
+        (volume, (id as u64) ^ ((id >> 64) as u64))
+    };
     Ok(identity)
+}
+
+#[cfg(unix)]
+pub(super) fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::File::open(directory)?.sync_all()
+}
+
+#[cfg(not(unix))]
+pub(super) fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::metadata(directory).map(drop)
+}
+
+#[cfg(unix)]
+fn sync_read_only(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_read_only(_file: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -293,11 +317,52 @@ pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[expect(
+    unsafe_code,
+    reason = "GetDiskFreeSpaceExW writes one u64 through the pointer it is given"
+)]
+#[cfg(windows)]
+pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            directory: *const u16,
+            available_to_caller: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    if wide[..wide.len() - 1].contains(&0) {
+        return Err(failure("invalid_input", "Invalid output path"));
+    }
+    let mut available = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &raw mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io_failure(std::io::Error::last_os_error()));
+    }
+    if available < needed.max(1024 * 1024) {
+        return Err(failure(
+            "download_no_space",
+            "Insufficient free space on destination filesystem",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn ensure_space(_path: &Path, _needed: u64) -> Result<(), ErrorDetail> {
     Err(failure(
         "download_unsupported",
-        "Downloads currently require a Unix filesystem",
+        "Downloads require a Unix or Windows filesystem",
     ))
 }
 

@@ -240,12 +240,11 @@ fn recover_file(
         save_evidence(connection, id, &evidence)?;
         std::fs::hard_link(&path, output)?;
     }
-    std::fs::File::open(
+    super::files::sync_directory(
         output
             .parent()
             .ok_or_else(|| anyhow!("Output has no parent"))?,
-    )?
-    .sync_all()?;
+    )?;
     complete(connection, id)?;
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir(staging);
