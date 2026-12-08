@@ -1,4 +1,5 @@
 use super::*;
+use eoka_protocol::{FetchArgs, NetworkReplayArgs};
 
 impl Engine {
     pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, ServerError> {
@@ -302,6 +303,20 @@ fn recorder_idle() -> ServerError {
         eoka_protocol::DetailCode::NetworkRecorderIdle,
         "No network recorder has been started",
     )
+}
+
+impl Engine {
+    pub(super) async fn network_replay_fetch(
+        &mut self,
+        args: NetworkReplayArgs,
+    ) -> Result<FetchArgs, ServerError> {
+        let id = args.id;
+        let recorder = self.network.as_ref().ok_or_else(|| entry_not_found(id))?;
+        recorder
+            .replay(args)
+            .await
+            .ok_or_else(|| entry_not_found(id))?
+    }
 }
 
 fn entry_not_found(id: u64) -> ServerError {

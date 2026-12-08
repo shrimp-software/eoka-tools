@@ -325,7 +325,7 @@ impl OperationSpec {
             "wasm_find" => serde_json::json!({"pattern":"00"}),
             "network_record_start" => serde_json::json!({"patterns":["*"]}),
             "network_log" => serde_json::json!({"limit":10}),
-            "network_show" => serde_json::json!({"id":1}),
+            "network_show" | "network_replay" => serde_json::json!({"id":1}),
             "intercept_remove" => serde_json::json!({"id":"1"}),
             "network_wait" => serde_json::json!({"pattern":"*"}),
             "intercept_add" => serde_json::json!({"url_pattern":"*"}),

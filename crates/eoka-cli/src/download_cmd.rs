@@ -17,8 +17,7 @@ pub struct DownloadCli {
     pub url: Option<String>,
     #[arg(
         long = "out",
-        required = true,
-        help = "New output filename; parent must exist"
+        help = "New output file (its parent must exist), or an existing directory to save under the browser's suggested name [default: current directory]"
     )]
     pub output: Option<PathBuf>,
     #[arg(long, help = "Fail unless the file has exactly this many bytes")]
@@ -83,7 +82,7 @@ impl DownloadCli {
                 Request::DownloadCancel(DownloadIdArgs { id: id.clone() })
             }
             None => {
-                let output = self.output.as_ref().ok_or("--out is required")?;
+                let output = self.output.clone().unwrap_or_else(|| PathBuf::from("."));
                 let output = std::path::absolute(output).map_err(|e| e.to_string())?;
                 let output = output
                     .to_str()
@@ -279,7 +278,6 @@ mod tests {
                 "--out",
                 "file",
             ],
-            vec!["eoka", "download", "--click", "@e1"],
         ] {
             assert!(crate::cli::Cli::try_parse_from(args).is_err());
         }

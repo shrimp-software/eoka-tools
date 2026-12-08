@@ -871,6 +871,13 @@ export type MethodNetworkRecordStopResult = { "meta": MethodNetworkRecordStopRes
 export type MethodNetworkRecordStopResult__NetworkMeta = { "active": boolean; "body_failed": number; "body_pending": number; "entry_count": number; "in_flight": number; "last_id": number; "namespace": string; "next_since": number; "suggested_commands": Array<string>; "warnings": Array<string>; };
 export type MethodNetworkRecordStopResult__NetworkStatus = { "active": boolean; "body_failed": number; "body_limit_bytes": number; "body_pending": number; "captured_body_bytes": number; "dropped_events": number; "entry_count": number; "in_flight": number; "lagged_events": number; "last_id": number; "next_since": number; "patterns": Array<string>; "per_body_limit_bytes": number; "session_id"?: (string | null); "started_at"?: (number | null); "target_id"?: (string | null); };
 
+/** The protocol type MethodNetworkReplayParams, generated from the eoka-protocol schema. */
+export type MethodNetworkReplayParams = { "body"?: (string | null); "body_only"?: boolean; "headers"?: unknown; "id": number; "max_body"?: (number | null); "method"?: (string | null); "pageId": string; "url"?: (string | null); };
+
+/** The protocol type MethodNetworkReplayResult, generated from the eoka-protocol schema. */
+export type MethodNetworkReplayResult = (string | MethodNetworkReplayResult__FetchedResponse);
+export type MethodNetworkReplayResult__FetchedResponse = { "body": string; "bodyOmitted"?: (string | null); "bytesRead": number; "headers": Record<string, string>; "redirected": boolean; "status": number; "statusText": string; "truncated": boolean; "type": string; "url": string; };
+
 /** The protocol type MethodNetworkShowParams, generated from the eoka-protocol schema. */
 export type MethodNetworkShowParams = { "body"?: boolean; "id": number; "max_body"?: (number | null); "pageId": string; };
 
@@ -1343,6 +1350,7 @@ export type MethodParams = {
   "network.record.start": MethodNetworkRecordStartParams;
   "network.record.status": MethodNetworkRecordStatusParams;
   "network.record.stop": MethodNetworkRecordStopParams;
+  "network.replay": MethodNetworkReplayParams;
   "network.show": MethodNetworkShowParams;
   "network.wait": MethodNetworkWaitParams;
   "observe": MethodObserveParams;
@@ -1456,6 +1464,7 @@ export type MethodResults = {
   "network.record.start": MethodNetworkRecordStartResult;
   "network.record.status": MethodNetworkRecordStatusResult;
   "network.record.stop": MethodNetworkRecordStopResult;
+  "network.replay": MethodNetworkReplayResult;
   "network.show": MethodNetworkShowResult;
   "network.wait": MethodNetworkWaitResult;
   "observe": MethodObserveResult;
@@ -1515,4 +1524,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

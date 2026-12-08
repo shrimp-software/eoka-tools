@@ -6,16 +6,27 @@ use std::sync::Mutex;
 pub struct Destination {
     pub output: PathBuf,
     pub staging: PathBuf,
+    named: Option<std::sync::OnceLock<PathBuf>>,
 }
 
 impl Destination {
     pub fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
         let path = Path::new(output);
         if output.ends_with(std::path::is_separator) || path.is_dir() {
-            return Err(failure(
-                "invalid_input",
-                "Output is a directory; pass a new file path inside it, such as DIR/report.csv",
-            ));
+            let directory = dunce::canonicalize(path).map_err(io_failure)?;
+            if !directory.is_dir() {
+                return Err(failure(
+                    "invalid_input",
+                    "Output directory is not a directory",
+                ));
+            }
+            ensure_space(&directory, expected.unwrap_or(0))?;
+            let staging = create_staging(&directory, id)?;
+            return Ok(Self {
+                output: directory,
+                staging,
+                named: Some(std::sync::OnceLock::new()),
+            });
         }
         let parent = path
             .parent()
@@ -36,19 +47,28 @@ impl Destination {
             Err(error) => return Err(io_failure(error)),
         }
         ensure_space(&parent, expected.unwrap_or(0))?;
-        let staging = parent.join(format!(".eoka-download-{id}"));
-        #[cfg_attr(
-            not(unix),
-            expect(unused_mut, reason = "only Unix sets a directory mode")
-        )]
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&staging).map_err(io_failure)?;
-        Ok(Self { output, staging })
+        let staging = create_staging(&parent, id)?;
+        Ok(Self {
+            output,
+            staging,
+            named: None,
+        })
+    }
+
+    pub fn output(&self) -> &Path {
+        self.named
+            .as_ref()
+            .and_then(std::sync::OnceLock::get)
+            .unwrap_or(&self.output)
+    }
+
+    pub fn name_in_directory(&self, suggested: &str) -> Option<PathBuf> {
+        let named = self.named.as_ref()?;
+        Some(
+            named
+                .get_or_init(|| free_name(&self.output, suggested))
+                .clone(),
+        )
     }
 
     #[cfg(all(test, unix))]
@@ -121,7 +141,7 @@ impl Destination {
                 "Download canceled before publication",
             ));
         }
-        crate::file_publication::publish_no_replace(&path, &self.output).map_err(|error| {
+        crate::file_publication::publish_no_replace(&path, self.output()).map_err(|error| {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 failure(
                     "download_destination_exists",
@@ -134,12 +154,12 @@ impl Destination {
         *state = Publication::Publishing;
         drop(state);
         let parent = self
-            .output
+            .output()
             .parent()
             .ok_or_else(|| failure("download_io_error", "Output has no parent directory"))?;
         sync_directory(parent).map_err(io_failure)?;
         let (published_device, published_inode) =
-            verify_file(&self.output, received, total, expected, None)?;
+            verify_file(self.output(), received, total, expected, None)?;
         if (device, inode) != (published_device, published_inode) {
             return Err(failure(
                 "download_invalid_file",
@@ -166,6 +186,57 @@ impl Destination {
             Err(_) => None,
         }
     }
+}
+
+fn create_staging(parent: &Path, id: &str) -> Result<PathBuf, ErrorDetail> {
+    let staging = parent.join(format!(".eoka-download-{id}"));
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "only Unix sets a directory mode")
+    )]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&staging).map_err(io_failure)?;
+    Ok(staging)
+}
+
+fn free_name(directory: &Path, suggested: &str) -> PathBuf {
+    let cleaned: String = suggested
+        .chars()
+        .map(|c| {
+            if std::path::is_separator(c) || c.is_control() || c == ':' {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    let name = Path::new(if cleaned.is_empty() {
+        "download"
+    } else {
+        cleaned
+    });
+    let stem = name
+        .file_stem()
+        .unwrap_or(name.as_os_str())
+        .to_string_lossy()
+        .into_owned();
+    let extension = name
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()));
+    let extension = extension.unwrap_or_default();
+    (1..)
+        .map(|n| match n {
+            1 => directory.join(format!("{stem}{extension}")),
+            n => directory.join(format!("{stem} ({n}){extension}")),
+        })
+        .find(|candidate| candidate.symlink_metadata().is_err())
+        .unwrap_or_else(|| directory.join(format!("{stem}{extension}")))
 }
 
 impl Drop for Destination {
@@ -389,15 +460,36 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_directory_output_is_refused_before_anything_is_created() {
+    fn a_directory_output_takes_the_suggested_name_without_replacing_files() {
         let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("report.csv"), b"old").unwrap();
+        let destination =
+            Destination::prepare(&format!("{}/", root.path().display()), "test", None).unwrap();
+        let named = destination.name_in_directory("../report.csv").unwrap();
+        assert_eq!(
+            named,
+            dunce::canonicalize(root.path())
+                .unwrap()
+                .join("_report.csv")
+        );
+        let destination = Destination::prepare(root.path().to_str().unwrap(), "two", None).unwrap();
+        let named = destination.name_in_directory("report.csv").unwrap();
+        assert!(named.ends_with("report (2).csv"), "{}", named.display());
+        assert_eq!(destination.name_in_directory("other.csv").unwrap(), named);
+        let gate = Mutex::new(Publication::Open);
+        std::fs::write(destination.staging.join("guid"), b"content").unwrap();
+        destination
+            .publish("guid", 7, None, Some(7), &gate)
+            .unwrap();
+        assert_eq!(std::fs::read(&named).unwrap(), b"content");
+        assert_eq!(
+            std::fs::read(root.path().join("report.csv")).unwrap(),
+            b"old"
+        );
         let missing = format!("{}/new/", root.path().display());
-        for output in [root.path().to_str().unwrap(), missing.as_str()] {
-            let error = Destination::prepare(output, "test", None).err().unwrap();
-            assert_eq!(error.code, "invalid_input", "{output}");
-        }
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        assert!(Destination::prepare(&missing, "three", None).is_err());
     }
 
     #[cfg(unix)]

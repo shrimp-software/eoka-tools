@@ -10,10 +10,10 @@ use eoka_protocol::{
     ConsoleArgs, DeleteCookieArgs, DomainArgs, EmulateArgs, FakeCameraArgs, FetchArgs, FillArgs,
     FrameEvalArgs, HeadersArgs, HeldKeyArgs, IdArgs, InterceptAddArgs, KeyArgs, LoadStateArgs,
     ModeArgs, MouseButtonArgs, MouseMoveArgs, NetworkExportArgs, NetworkLogArgs,
-    NetworkRecordStartArgs, NetworkShowArgs, NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs,
-    PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs, SetCookieArgs,
-    SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
-    WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
+    NetworkRecordStartArgs, NetworkReplayArgs, NetworkShowArgs, NetworkWaitArgs, ObserveArgs,
+    OpenArgs, PathArgs, PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs,
+    SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs,
+    TextArgs, WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
 };
 
 macro_rules! forward_requests {
@@ -156,6 +156,7 @@ impl EokaClient {
         fn network_log(args: NetworkLogArgs) => NetworkLog;
         fn network_show(args: NetworkShowArgs) => NetworkShow;
         fn network_wait(args: NetworkWaitArgs) => NetworkWait;
+        fn network_replay(args: NetworkReplayArgs) => NetworkReplay;
         fn network_export(args: NetworkExportArgs) => NetworkExport;
         fn network_clear() => NetworkClear;
         fn js_mode(args: ModeArgs) => JsMode;

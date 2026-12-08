@@ -64,6 +64,7 @@ const (
 	opNetworkRecordStart  = "network.record.start"
 	opNetworkRecordStatus = "network.record.status"
 	opNetworkRecordStop   = "network.record.stop"
+	opNetworkReplay       = "network.replay"
 	opNetworkShow         = "network.show"
 	opNetworkWait         = "network.wait"
 	opObserve             = "observe"

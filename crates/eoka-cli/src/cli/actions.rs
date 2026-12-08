@@ -25,6 +25,16 @@ pub enum NetworkAction {
     Export(eoka_protocol::NetworkExportArgs),
     #[command(about = "Wait for a matching request")]
     Wait(eoka_protocol::NetworkWaitArgs),
+    #[command(about = "Send a recorded request again from the page, with its cookies and headers")]
+    Replay {
+        #[arg(
+            long,
+            help = "Headers to add or replace as a JSON object; \"\" removes one"
+        )]
+        headers: Option<String>,
+        #[command(flatten)]
+        args: eoka_protocol::NetworkReplayArgs,
+    },
     #[command(about = "Discard recorded requests")]
     Clear,
     #[command(

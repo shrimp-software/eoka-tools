@@ -23,7 +23,9 @@ eoka --agent --session files download list
 ```
 
 Replace the selector and `JOB_ID` with observed values. The output parent must
-exist; relative paths resolve in the calling shell's directory. Publication never
+exist; relative paths resolve in the calling shell's directory. An existing
+directory as `--out` saves under the browser's suggested name (`published_path`
+says which). Publication never
 overwrites an existing destination. `--expect-bytes` verifies a known size.
 `--start-timeout-ms` bounds native-start detection (default 30000, maximum 300000);
 `--timeout-ms` only bounds a wait. Neither wait timeout nor client exit cancels the
