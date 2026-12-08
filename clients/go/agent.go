@@ -14,14 +14,14 @@ type AgentObserveOptions struct {
 }
 
 type AgentStepRequest struct {
-	Destination     string         `json:"destination,omitempty"`
-	OperationID     string         `json:"operation_id,omitempty"`
-	Action          map[string]any `json:"action"`
-	Mode            string         `json:"mode,omitempty"`
-	Expect          *Expectation   `json:"expect,omitempty"`
-	TimeoutMS       uint64         `json:"timeout_ms,omitempty"`
-	ActionTimeoutMS uint64         `json:"action_timeout_ms,omitempty"`
-	MaxControls     int            `json:"max_controls,omitempty"`
+	Destination     string       `json:"destination,omitempty"`
+	OperationID     string       `json:"operation_id,omitempty"`
+	Action          Action       `json:"action"`
+	Mode            string       `json:"mode,omitempty"`
+	Expect          *Expectation `json:"expect,omitempty"`
+	TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
+	ActionTimeoutMS uint64       `json:"action_timeout_ms,omitempty"`
+	MaxControls     int          `json:"max_controls,omitempty"`
 }
 
 type AgentControl struct {

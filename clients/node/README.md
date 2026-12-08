@@ -245,6 +245,19 @@ try {
 }
 ```
 
+`error.code` is typed as `EokaErrorCode`: the server's protocol codes (`DialogOpen`), the snake_case codes an action or operation reports (`action_timeout`, `dialog_open`), and the SDK's own (`DeadlineExceeded`, `Configuration`). `isEokaError(error, code?)` narrows an unknown error:
+
+```js
+import { isEokaError } from "@cbxss/eoka";
+
+try {
+  await page.click("#save", { actionOptions: { expect: { kind: "text", target: "css:#status", value: "Saved" } } });
+} catch (error) {
+  if (!isEokaError(error, "action_timeout")) throw error;
+  console.log(error.requestState, error.receipt?.dispatch);
+}
+```
+
 `error.stack` includes the line of your code that made the call. A failed action also carries `record`, `receipt` and, as `cause`, the server's own message. `error.requestState` says whether the request was `not_sent`, `may_have_been_sent` or `acknowledged`, and `error.blocker` is set when a dialog or a pending navigation is in the way (see [Dialogs and stalled pages](#dialogs-and-stalled-pages)).
 
 ## Linux and Docker

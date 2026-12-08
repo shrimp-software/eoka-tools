@@ -32,7 +32,7 @@ func TestLaunchParamsIncludeRedactedProxyFields(t *testing.T) {
 
 func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	o := options{headless: true}
-	WithAutoSolveCloudflare(0, 0)(&o)
+	WithAutoSolveCloudflare(0, 0).applyLaunch(&o)
 	params, err := o.launchParams()
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	if got, ok := params["autoSolveCloudflare"].(map[string]any); !ok || len(got) != 0 {
 		t.Fatalf("autoSolveCloudflare = %#v", params["autoSolveCloudflare"])
 	}
-	WithAutoSolveCloudflare(time.Second, 10*time.Second)(&o)
+	WithAutoSolveCloudflare(time.Second, 10*time.Second).applyLaunch(&o)
 	params, err = o.launchParams()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	if got := params["autoSolveCloudflare"].(map[string]any); got["intervalMs"] != want["intervalMs"] || got["timeoutMs"] != want["timeoutMs"] {
 		t.Fatalf("autoSolveCloudflare = %#v", got)
 	}
-	WithAutoSolveCloudflare(50*time.Millisecond, 0)(&o)
+	WithAutoSolveCloudflare(50*time.Millisecond, 0).applyLaunch(&o)
 	if _, err := o.launchParams(); err == nil {
 		t.Fatal("launchParams accepted a 50ms poll interval")
 	}
@@ -246,13 +246,9 @@ func TestConnectRejectsLaunchOnlyOptionsBeforeStartingSidecar(t *testing.T) {
 		"sandbox disabled": WithSandbox(false),
 		"scale":            WithDeviceScaleFactor(1),
 	} {
-		t.Run(name, func(t *testing.T) {
-			b, err := Connect(context.Background(), "ws://localhost:9222/devtools/browser/id",
-				WithServerPath(filepath.Join(t.TempDir(), "missing-sidecar")), opt)
-			if b != nil || err == nil || !strings.Contains(err.Error(), "launch options") {
-				t.Fatalf("Connect accepted launch-only option: browser=%v error=%v", b, err)
-			}
-		})
+		if _, ok := opt.(ConnectOption); ok {
+			t.Errorf("launch-only option %s can be passed to Connect", name)
+		}
 	}
 }
 

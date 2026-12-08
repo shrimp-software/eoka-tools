@@ -58,8 +58,9 @@ export {
   ProtocolError,
   ServerOperationError,
   ScriptRunError,
+  isEokaError,
 } from "./errors.js";
-export type { ErrorDetails, RequestState } from "./errors.js";
+export type { ClientErrorCode, EokaErrorCode, ErrorDetails, RequestState } from "./errors.js";
 export type { CallOptions, InvokeClient } from "./client.js";
 export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {
@@ -80,6 +81,7 @@ export type {
   RecordingFailure,
   RecordingFailureStage,
   DispatchState,
+  DetailCode,
   ErrorCode,
   ErrorData,
   ErrorDetail,

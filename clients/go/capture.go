@@ -1,0 +1,206 @@
+package eoka
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"path/filepath"
+)
+
+type ScreenshotFormat string
+
+const (
+	ScreenshotPNG  ScreenshotFormat = "png"
+	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	ScreenshotWebP ScreenshotFormat = "webp"
+)
+
+type ScreenshotClip struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type ScreenshotOptions struct {
+	Format   ScreenshotFormat
+	Quality  int
+	Clip     *ScreenshotClip
+	FullPage bool
+}
+
+type Artifact struct {
+	Path      string `json:"path"`
+	Bytes     uint64 `json:"bytes"`
+	MimeType  string `json:"mimeType"`
+	Container string `json:"container,omitempty"`
+}
+
+func (o ScreenshotOptions) params() (map[string]any, error) {
+	params := map[string]any{}
+	if o.Format != "" {
+		params["format"] = o.Format
+	}
+	if o.Quality != 0 {
+		if o.Quality < 0 || o.Quality > 100 {
+			return nil, invalidArgument("screenshot quality must be between 1 and 100")
+		}
+		params["quality"] = o.Quality
+	}
+	if o.Clip != nil {
+		if o.FullPage {
+			return nil, invalidArgument("a screenshot clip conflicts with FullPage")
+		}
+		params["clip"] = o.Clip
+	}
+	if o.FullPage {
+		params["full_page"] = true
+	}
+	return params, nil
+}
+
+func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error) {
+	params, err := options.params()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.b.t.requireCapability("screenshotOptions"); err != nil {
+		return nil, err
+	}
+	params["inline"] = true
+	var res struct {
+		DataBase64 string `json:"dataBase64"`
+	}
+	if err := p.call(ctx, OpScreenshot, params, &res); err != nil {
+		return nil, err
+	}
+	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
+	if err != nil {
+		return nil, fmt.Errorf("eoka: decoding screenshot data: %w", err)
+	}
+	return data, nil
+}
+
+func (p *Page) ScreenshotToFile(ctx context.Context, path string, options ScreenshotOptions) (Artifact, error) {
+	var artifact Artifact
+	params, err := options.params()
+	if err != nil {
+		return artifact, err
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return artifact, invalidArgument("screenshot path %q: %v", path, err)
+	}
+	if err := p.b.t.requireCapability("screenshotFile"); err != nil {
+		return artifact, err
+	}
+	params["output"] = absolute
+	err = p.call(ctx, OpScreenshot, params, &artifact)
+	return artifact, err
+}
+
+type RecordOptions struct {
+	FPS       int
+	MaxWidth  int
+	MaxHeight int
+}
+
+type RecordingState string
+
+const (
+	RecordingRunning    RecordingState = "running"
+	RecordingFinalizing RecordingState = "finalizing"
+	RecordingCompleted  RecordingState = "completed"
+	RecordingCancelled  RecordingState = "cancelled"
+	RecordingFailed     RecordingState = "failed"
+)
+
+type RecordingFailure struct {
+	Stage            string  `json:"stage"`
+	Code             Code    `json:"code"`
+	Message          string  `json:"message"`
+	PartialPath      *string `json:"partialPath"`
+	CleanupUncertain *bool   `json:"cleanupUncertain"`
+}
+
+type RecordingRecord struct {
+	RecordingID string            `json:"recordingId"`
+	PageID      string            `json:"pageId"`
+	Path        string            `json:"path"`
+	State       RecordingState    `json:"state"`
+	Artifact    *Artifact         `json:"artifact"`
+	Failure     *RecordingFailure `json:"failure"`
+}
+
+type Recording struct {
+	id string
+	b  *Browser
+}
+
+func (r *Recording) ID() string { return r.id }
+
+func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, invalidArgument("recording path %q: %v", path, err)
+	}
+	if err := p.b.t.requireCapability("nativeRecording"); err != nil {
+		return nil, err
+	}
+	id, err := NewOperationID()
+	if err != nil {
+		return nil, err
+	}
+	params := map[string]any{"recordingId": id, "path": absolute}
+	for name, value := range map[string]int{"fps": options.FPS, "maxWidth": options.MaxWidth, "maxHeight": options.MaxHeight} {
+		if value < 0 {
+			return nil, invalidArgument("recording %s must not be negative", name)
+		}
+		if value != 0 {
+			params[name] = value
+		}
+	}
+	var record RecordingRecord
+	if err := p.call(ctx, "recording.start", params, &record); err != nil {
+		return nil, err
+	}
+	if record.State == RecordingFailed || record.State == RecordingCancelled {
+		return nil, record.failure(id)
+	}
+	return &Recording{id: id, b: p.b}, nil
+}
+
+func (r *Recording) Status(ctx context.Context) (RecordingRecord, error) {
+	return r.call(ctx, "recording.get")
+}
+
+func (r *Recording) Stop(ctx context.Context) (Artifact, error) {
+	record, err := r.call(ctx, "recording.stop")
+	if err != nil {
+		return Artifact{}, err
+	}
+	if record.State != RecordingCompleted || record.Artifact == nil {
+		return Artifact{}, record.failure(r.id)
+	}
+	return *record.Artifact, nil
+}
+
+func (r *Recording) Cancel(ctx context.Context) (RecordingRecord, error) {
+	return r.call(ctx, "recording.cancel")
+}
+
+func (r *Recording) call(ctx context.Context, method string) (RecordingRecord, error) {
+	var record RecordingRecord
+	if err := r.b.t.requireCapability("nativeRecording"); err != nil {
+		return record, err
+	}
+	err := r.b.t.call(ctx, method, map[string]any{"recordingId": r.id}, &record)
+	return record, err
+}
+
+func (record RecordingRecord) failure(id string) error {
+	if record.Failure != nil {
+		return &Error{Code: record.Failure.Code, Message: record.Failure.Message}
+	}
+	return &Error{Code: ErrCodeRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
+}

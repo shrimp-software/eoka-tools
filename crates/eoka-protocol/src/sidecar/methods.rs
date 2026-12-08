@@ -323,5 +323,9 @@ pub fn schema_bundle() -> Value {
     bundle["types"]["Destination"] = schema::<crate::Destination>();
     bundle["types"]["CloudflareAutoSolve"] = schema::<CloudflareAutoSolve>();
     bundle["types"]["PageBlocker"] = schema::<PageBlocker>();
+    bundle["types"]["DetailCode"] = json!({
+        "type": "string",
+        "enum": crate::DetailCode::ALL.iter().map(|code| code.as_str()).collect::<Vec<_>>(),
+    });
     bundle
 }

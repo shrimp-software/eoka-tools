@@ -1,7 +1,18 @@
-import type { ActionReceipt, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
+import type { ActionReceipt, DetailCode, ErrorCode, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
 import { pageBlocker, withNodeNextStep } from './page-blockers.js';
 
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
+
+export type ClientErrorCode =
+  | 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration'
+  | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed'
+  | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process'
+  | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain'
+  | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup'
+  | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write'
+  | 'script_step_failed' | 'verified_complete';
+
+export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
 
 export interface ErrorDetails {
   requestId?: number | undefined;
@@ -15,7 +26,7 @@ export interface ErrorDetails {
 }
 
 export class EokaError extends Error {
-  readonly code: string;
+  readonly code: EokaErrorCode;
   requestId?: number | undefined;
   operationId?: string | undefined;
   requestState?: RequestState | undefined;
@@ -27,7 +38,7 @@ export class EokaError extends Error {
   constructor(code: string, message: string, details: ErrorDetails = {}) {
     super(message, { cause: details.cause });
     this.name = new.target.name;
-    this.code = code;
+    this.code = code as EokaErrorCode;
     this.requestId = details.requestId;
     this.operationId = details.operationId;
     this.requestState = details.requestState;
@@ -36,6 +47,10 @@ export class EokaError extends Error {
     this.data = details.data;
     this.stderr = details.stderr;
   }
+}
+
+export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError {
+  return error instanceof EokaError && (code === undefined || error.code === code);
 }
 
 export function inheritedDetails(error: unknown): ErrorDetails {

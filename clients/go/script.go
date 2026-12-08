@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const ErrCodeScriptStepFailed = "script_step_failed"
+const ErrCodeScriptStepFailed Code = "script_step_failed"
 
 const defaultScriptRunTimeout = 5 * time.Minute
 
@@ -89,11 +89,16 @@ type ScriptRunError struct {
 	Result ScriptRunResult
 }
 
-func (e *ScriptRunError) Code() string {
+func (e *ScriptRunError) Code() Code {
 	if step := e.Result.FailedStep; step != nil && step.Error != nil && step.Error.Code != "" {
 		return step.Error.Code
 	}
 	return ErrCodeScriptStepFailed
+}
+
+func (e *ScriptRunError) Is(target error) bool {
+	code, ok := target.(Code)
+	return ok && e.Code() == code
 }
 
 func (e *ScriptRunError) OperationID() string {
@@ -105,7 +110,7 @@ func (e *ScriptRunError) OperationID() string {
 
 func (e *ScriptRunError) Error() string {
 	var message strings.Builder
-	fmt.Fprintf(&message, "eoka: %s: script %s stopped", e.Code(), strconv.Quote(e.Result.Name))
+	fmt.Fprintf(&message, "eoka: %s: script %s stopped", string(e.Code()), strconv.Quote(e.Result.Name))
 	reason := "the run ended " + e.Result.Status
 	if step := e.Result.FailedStep; step != nil {
 		fmt.Fprintf(&message, " at step %d (%s)", step.Index, step.Action)

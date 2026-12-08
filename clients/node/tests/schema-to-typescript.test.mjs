@@ -125,3 +125,25 @@ test("method maps correlate requests and concrete array and dynamic evaluation r
     "declare const result: MethodResults['page.evaluate']; const bad: string = result.result;",
   ]) assert.ok(diagnostics(`${generated}\n${source}`).length > 0, source);
 });
+
+test("objects are closed unless the schema opens them, and string constants are plain literals", () => {
+  const [closed] = schemaDeclarations({ type: "object", properties: { kind: { type: "string", const: "url" }, value: { type: "string" } }, required: ["kind", "value"] }, "Closed");
+  assert.equal(closed, 'export type Closed = { "kind": "url"; "value": string; };');
+  const [open] = schemaDeclarations({ type: "object", properties: { a: { type: "string" } }, additionalProperties: true }, "Open");
+  assert.equal(open, 'export type Open = { "a"?: string; [key: string]: unknown; };');
+  const [kinds] = schemaDeclarations({ type: "string", enum: ["a", "b"] }, "Kinds");
+  assert.equal(kinds, 'export type Kinds = ("a" | "b");');
+});
+
+test("a discriminated union keeps excess-property checks without never padding", () => {
+  const union = {
+    oneOf: [
+      { type: "object", properties: { kind: { type: "string", const: "url" }, value: { type: "string" } }, required: ["kind", "value"] },
+      { type: "object", properties: { kind: { type: "string", const: "visible" }, target: { type: "string" } }, required: ["kind", "target"] },
+    ],
+  };
+  const declarations = schemaDeclarations(union, "Expect").join("\n");
+  assert.doesNotMatch(declarations, /never/);
+  assert.ok(diagnostics(`${declarations}\nconst ok: Expect = { kind: "url", value: "/home" };\nexport { ok };`).length === 0);
+  assert.ok(diagnostics(`${declarations}\nconst typo: Expect = { kind: "url", valu: "/home" };\nexport { typo };`).length > 0);
+});

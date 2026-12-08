@@ -42,7 +42,7 @@ type rpcRequest struct {
 }
 
 type rpcError struct {
-	Code    string          `json:"code"`
+	Code    Code            `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }

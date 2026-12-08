@@ -89,7 +89,9 @@ export function schemaDeclarations(root, name) {
       if (!own(schema, key)) continue;
       if (!Array.isArray(schema[key]) || schema[key].length === 0) throw new Error(`${path}: invalid ${key}`);
       const values = schema[key].map((item, index) => convert(item, `${path}.${key}[${index}]`));
-      if (key !== "allOf" && schema[key].every((item) => item?.type === "object" && item.additionalProperties === false)) {
+      const discriminated = Object.keys(schema[key][0]?.properties ?? {}).some((field) =>
+        schema[key].every((item) => own(item?.properties?.[field] ?? {}, "const")));
+      if (key !== "allOf" && !discriminated && schema[key].every((item) => item?.type === "object" && (item.additionalProperties ?? false) === false)) {
         const keys = [...new Set(schema[key].flatMap((item) => Object.keys(item.properties ?? {})))];
         for (let index = 0; index < values.length; index += 1) {
           const properties = schema[key][index].properties ?? {};
@@ -101,10 +103,13 @@ export function schemaDeclarations(root, name) {
       }
       parts.push(key === "allOf" ? `(${values.join(" & ")})` : union(values));
     }
-    if (Array.isArray(schema.type)) {
+    const scalar = (type) => ["string", "number", "integer", "boolean", "null"].includes(type);
+    const literalOnly = (own(schema, "const") || own(schema, "enum"))
+      && (Array.isArray(schema.type) ? schema.type.every(scalar) : !own(schema, "type") || scalar(schema.type));
+    if (!literalOnly && Array.isArray(schema.type)) {
       if (schema.type.length === 0) throw new Error(`${path}: empty type union`);
       parts.push(union(schema.type.map((type) => primitive({ ...schema, type }, path))));
-    } else if (own(schema, "type")) {
+    } else if (!literalOnly && own(schema, "type")) {
       parts.push(primitive(schema, path));
     } else if (own(schema, "properties") || own(schema, "additionalProperties") || own(schema, "required")) {
       parts.push(object(schema, path));
@@ -149,7 +154,7 @@ export function schemaDeclarations(root, name) {
       const optional = requiredKeys.has(key) ? "" : "?";
       return `${JSON.stringify(key)}${optional}: ${convert(value, `${path}.properties.${key}`)};`;
     });
-    if (additional !== false) rows.push(`[key: string]: ${extra};`);
+    if (own(schema, "additionalProperties") && additional !== false) rows.push(`[key: string]: ${extra};`);
     return `{ ${rows.join(" ")} }`;
   }
 
