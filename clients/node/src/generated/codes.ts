@@ -214,6 +214,16 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "retryable": false,
     "hint": "The page's renderer crashed. Reload the page or open a URL to continue."
   },
+  "target_closed": {
+    "class": "Operation",
+    "retryable": false,
+    "hint": "The tab or frame was closed. Switch to another tab or open a new one."
+  },
+  "unresponsive": {
+    "class": "PageUnresponsive",
+    "retryable": true,
+    "hint": "The page did not answer: a script may be blocking it or a dialog may be open. Answer the dialog, wait and retry, or open a new tab."
+  },
   "ambiguous_target": {
     "class": "InvalidParams",
     "retryable": false,

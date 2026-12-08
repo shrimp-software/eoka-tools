@@ -239,6 +239,12 @@ const (
 	// CodeTargetCrashed is the "target_crashed" reason, reported in class Operation. The page's renderer crashed. Reload the page or open a URL to continue.
 	CodeTargetCrashed Code = "target_crashed"
 
+	// CodeTargetClosed is the "target_closed" reason, reported in class Operation. The tab or frame was closed. Switch to another tab or open a new one.
+	CodeTargetClosed Code = "target_closed"
+
+	// CodeUnresponsive is the "unresponsive" reason, reported in class PageUnresponsive. The page did not answer: a script may be blocking it or a dialog may be open. Answer the dialog, wait and retry, or open a new tab.
+	CodeUnresponsive Code = "unresponsive"
+
 	// CodeAmbiguousTarget is the "ambiguous_target" reason, reported in class InvalidParams. More than one element matched. Use a more specific selector or locator.
 	CodeAmbiguousTarget Code = "ambiguous_target"
 
@@ -607,6 +613,8 @@ var codeHints = map[Code]string{
 	CodeTargetUnavailable:               "No element matched within 5 s, or it is not rendered. Observe the page and retry with a target that matches; for an element that appears later, raise the action timeout.",
 	CodeTargetStale:                     "The element was replaced. Find it again before acting on it.",
 	CodeTargetCrashed:                   "The page's renderer crashed. Reload the page or open a URL to continue.",
+	CodeTargetClosed:                    "The tab or frame was closed. Switch to another tab or open a new one.",
+	CodeUnresponsive:                    "The page did not answer: a script may be blocking it or a dialog may be open. Answer the dialog, wait and retry, or open a new tab.",
 	CodeAmbiguousTarget:                 "More than one element matched. Use a more specific selector or locator.",
 	CodeActionabilityChanged:            "The target moved, changed or became covered. Observe the page and retry.",
 	CodeHistoryUnavailable:              "There is no history entry in that direction. Open a URL instead.",
@@ -760,6 +768,8 @@ var codeClasses = map[Code]ErrorClass{
 	CodeTargetUnavailable:               ClassOperation,
 	CodeTargetStale:                     ClassOperation,
 	CodeTargetCrashed:                   ClassOperation,
+	CodeTargetClosed:                    ClassOperation,
+	CodeUnresponsive:                    ClassPageUnresponsive,
 	CodeAmbiguousTarget:                 ClassInvalidParams,
 	CodeActionabilityChanged:            ClassOperation,
 	CodeHistoryUnavailable:              ClassOperation,

@@ -751,3 +751,26 @@ async fn a_lost_browser_is_noticed_by_an_engine_tool_and_relaunched() {
     call(&client, "close", json!({})).await.unwrap();
     let _ = client.cancel().await;
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; a hung page is reported without relaunching the browser"]
+async fn a_hung_page_does_not_relaunch_the_browser() {
+    let server = EokaServer::listing(false);
+    let client = connect(server.clone()).await;
+    call(
+        &client,
+        "navigate",
+        json!({"url": "data:text/html,<title>hung</title><p>busy</p><script>setTimeout(()=>{for(;;){}},300)</script>"}),
+    )
+    .await
+    .unwrap();
+    let before = server.engine.lock().await.current_page().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let stuck = call(&client, "page_text", json!({})).await.unwrap();
+    assert_eq!(stuck.is_error, Some(true), "{}", text(&stuck));
+    assert!(!text(&stuck).contains("browser_lost"), "{}", text(&stuck));
+    assert!(server.engine.lock().await.is_open());
+    assert!(!before.session().transport().is_closed());
+    call(&client, "close", json!({})).await.unwrap();
+    let _ = client.cancel().await;
+}
