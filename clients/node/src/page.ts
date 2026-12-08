@@ -134,7 +134,7 @@ function rejectUnknownActionOptions(options: object, operationId: string): void 
   for (const key of Object.keys(options)) {
     if (actionOptionKeys.includes(key)) continue;
     if (key === 'actionOptions') {
-      throw new ConfigurationError('actionOptions was removed in 0.30.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
+      throw new ConfigurationError('actionOptions was removed in 0.31.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
     }
     const intended = actionOptionKeys.find(name => comparable(name) === comparable(key));
     throw new ConfigurationError(

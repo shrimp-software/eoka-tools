@@ -101,7 +101,7 @@ test('perform returns admission only and Operation.wait exposes the latest runni
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].params, { id, timeout_ms: 4 });
   assert.equal(calls[1].options.timeoutMs, 10_004);
-  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /waitTimeoutMs was removed in 0\.30\.0/);
+  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /waitTimeoutMs was removed in 0\.31\.0/);
 });
 
 test('a convenience cannot resolve merely because the action was admitted', { timeout: 1_000 }, async () => {
@@ -441,7 +441,7 @@ test('unknown action options are refused before any request and name the valid o
     [() => page.fill('#input', 'value', { operationId: id, timeout_ms: 2_000 }), /Unknown action option "timeout_ms"; did you mean "timeoutMs"\? Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget, inputMode, exact\./],
     [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
     [() => page.perform({ kind: 'reload' }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
-    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.30\.0/],
+    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.31\.0/],
   ]) {
     await assert.rejects(run(), (error) => {
       assert.ok(error instanceof ConfigurationError);

@@ -44,7 +44,7 @@ test('solveTurnstile refuses a solve deadline the server would reject before sen
   for (const [options, pattern] of [
     [{ timeoutMs: 0 }, /^timeoutMs must be an integer between 1 and 120000/], [{ timeoutMs: 120_001 }, /^timeoutMs must be an integer between 1 and 120000/],
     [{ timeoutMs: 1.5 }, /^timeoutMs must be an integer between 1 and 120000/], [{ timeoutMs: Number.NaN }, /^timeoutMs must be an integer between 1 and 120000/],
-    [{ solveTimeoutMs: 60_000 }, /^solveTimeoutMs was removed in 0\.30\.0/],
+    [{ solveTimeoutMs: 60_000 }, /^solveTimeoutMs was removed in 0\.31\.0/],
   ]) {
     await assert.rejects(page.solveTurnstile(options), (error) => {
       assert.ok(error instanceof ConfigurationError);

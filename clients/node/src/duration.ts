@@ -18,7 +18,7 @@ export interface ServerWait {
 
 export function serverWait(options: { signal?: AbortSignal | undefined; operationId?: string | undefined; timeoutMs?: number | undefined }, removed: string): ServerWait {
   if (Object.hasOwn(options, removed)) {
-    throw new ConfigurationError(`${removed} was removed in 0.30.0: timeoutMs now sets how long the server waits, and the SDK waits ${serverGraceMs} ms longer for its answer.`, { requestState: 'not_sent' });
+    throw new ConfigurationError(`${removed} was removed in 0.31.0: timeoutMs now sets how long the server waits, and the SDK waits ${serverGraceMs} ms longer for its answer.`, { requestState: 'not_sent' });
   }
   const call: ServerWait['call'] = {};
   if (options.signal !== undefined) call.signal = options.signal;
