@@ -278,6 +278,66 @@ const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeou
 const maximumCaptchaSolveMs = 600_000;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const fetchOptionKeys = ['method', 'headers', 'body', 'redirect'];
+/** Who has the browser during a handoff: the person, back with the agent, or cancelled because the live view stopped. */
+export type HandoffState = 'with_human' | 'returned' | 'cancelled';
+/** A request for a person to take over the browser. */
+export interface Handoff {
+  /** What the person was asked to do. */
+  reason: string;
+  /** Who has the browser. */
+  state: HandoffState;
+  /** What the person typed when handing back. Untrusted text. */
+  note?: string;
+  /** When the handoff started, in Unix milliseconds. */
+  requestedAtMs: number;
+  /** When the handoff ended, in Unix milliseconds. */
+  endedAtMs?: number;
+}
+/** A local page that streams the browser to a person. */
+export interface LiveView {
+  /** Opens the live view. It carries a secret token after `#`: share it only with the person who should see and control this browser. */
+  url: string;
+  /** Whether viewers can use the mouse and keyboard now. */
+  control: boolean;
+  /** How many live views are open. */
+  viewers: number;
+  /** The tab being shown. */
+  tabId?: string;
+  /** The latest handoff, if one was requested. */
+  handoff?: Handoff;
+}
+/** Options for `startLiveView`. */
+export interface LiveViewOptions extends CallOptions {
+  /** Let viewers use the mouse and keyboard, not only watch (default false). */
+  control?: boolean;
+}
+/** Options for `waitForHandback`. `timeoutMs` is how long the server waits, 1 to 600000 ms (default 30000). */
+export type HandbackWaitOptions = CallOptions;
+
+const handoffWait = bundle.methods['live.wait'].params.properties.timeout_ms;
+
+function toHandoff(handoff: MethodResults['live.start']['handoff']): Handoff | undefined {
+  if (handoff == null) return undefined;
+  return {
+    reason: handoff.reason,
+    state: handoff.state,
+    ...(handoff.note == null ? {} : { note: handoff.note }),
+    requestedAtMs: handoff.requested_at_ms,
+    ...(handoff.ended_at_ms == null ? {} : { endedAtMs: handoff.ended_at_ms }),
+  };
+}
+
+function toLiveView(view: MethodResults['live.start']): LiveView {
+  const handoff = toHandoff(view.handoff);
+  return {
+    url: view.url,
+    control: view.control,
+    viewers: view.viewers,
+    ...(view.tab_id == null ? {} : { tabId: view.tab_id }),
+    ...(handoff === undefined ? {} : { handoff }),
+  };
+}
+
 const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
 
 function solveDeadline(value: number, name: string): number {
@@ -937,6 +997,46 @@ export class Page implements InvokeClient {
   /** Forgets the recorded steps and returns how many there were. */
   async clearScript(options?: CallOptions): Promise<number> {
     return (await this.invoke('script.clear', { pageId: this.id }, options)).cleared;
+  }
+
+  /**
+   * Starts a live view of this page on 127.0.0.1 and returns its URL. Calling
+   * it again returns the running view with `control` applied. Input from the
+   * view reaches the page as trusted native events.
+   */
+  async startLiveView(options: LiveViewOptions = {}): Promise<LiveView> {
+    checkOptionKeys(options, ['control', ...callOptionKeys], 'startLiveView');
+    const { control = false, ...call } = options;
+    return toLiveView(await this.invoke('live.start', { pageId: this.id, control }, call));
+  }
+
+  /**
+   * Asks a person to take over this page, for an MFA code, a login or a
+   * captcha. Resolves with the live view whose URL to give them; they get
+   * control until they press Hand back. Wait with `waitForHandback` before
+   * acting on the page again.
+   */
+  async handoff(reason: string, options?: CallOptions): Promise<LiveView> {
+    return toLiveView(await this.invoke('live.handoff', { pageId: this.id, reason }, options));
+  }
+
+  /**
+   * Waits for the person to hand back. Running out of time is not an error:
+   * `handoff.state` is still `with_human`, so wait again.
+   */
+  async waitForHandback(options: HandbackWaitOptions = {}): Promise<LiveView> {
+    checkOptionKeys(options, callOptionKeys, 'waitForHandback');
+    const waitMs = options.timeoutMs ?? handoffWait.default;
+    if (!Number.isInteger(waitMs) || waitMs < handoffWait.minimum || waitMs > handoffWait.maximum) {
+      throw new ConfigurationError(`timeoutMs must be an integer between ${handoffWait.minimum} and ${handoffWait.maximum} milliseconds`, { requestState: 'not_sent' });
+    }
+    const view = await this.invoke('live.wait', { pageId: this.id, timeout_ms: waitMs }, { ...options, timeoutMs: waitMs + serverGraceMs });
+    return toLiveView(view);
+  }
+
+  /** Stops the live view, disconnects its viewers and cancels an open handoff. Resolves with the handoff as it ended, if there was one. */
+  async stopLiveView(options?: CallOptions): Promise<Handoff | undefined> {
+    return toHandoff((await this.invoke('live.stop', { pageId: this.id }, options)).handoff);
   }
 
   /** Closes this tab. */

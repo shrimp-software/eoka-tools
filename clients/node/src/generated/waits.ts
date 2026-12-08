@@ -54,6 +54,9 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
   "key": {
     "timeout_ms": 0
   },
+  "live.wait": {
+    "timeout_ms": 30000
+  },
   "network.export": {
     "settle_ms": 0
   },

@@ -81,6 +81,23 @@ of params; `--from-step N` starts the script at a later recorded step;
 as the `script_save`, `script_run`, `script_show` and `script_clear` tools and
 the `script.*` sidecar methods; `script_save` returns the YAML text.
 
+When the agent hits something only a person can do (an MFA code, a login, a
+captcha that will not solve), it can hand the browser over. `live handoff`
+starts a live view on `127.0.0.1` and prints its URL; the person opens it,
+sees the page as it is, uses mouse and keyboard, and presses **Hand back**.
+`live wait` returns once they have, with any note they typed:
+
+```sh
+eoka --session demo live handoff "Enter the SMS code"
+eoka --session demo live wait --timeout-ms 300000
+```
+
+`live start` shows the same view without a handoff (watch only, or
+`--control`), and `live stop` ends it. MCP has the `handoff`, `handoff_wait`,
+`live_view` and `live_stop` tools; Node has `page.handoff()`,
+`page.waitForHandback()`, `page.startLiveView()` and `page.stopLiveView()`, Go
+the matching `Page` methods. See [the CLI guide](docs/cli.md#live-view-and-handoff).
+
 **MCP**, with `eoka-mcp` installed by the same script:
 
 ```sh

@@ -173,6 +173,8 @@ In `"verify"` mode (the default) clicks, typing and key presses need an expectat
 
 The session records verified navigations and actions. `save_script()` returns them as eoka-runner YAML and `run_script(yaml, params=...)` replays it; a run that stops early raises `ScriptRunError`, whose `result` names the failed step and carries a fresh observation. `capture_state()` returns a `BrowserState` (`cookies`, `user_agent`, `url`, `local_storage`, `session_storage`; plain JSON, so `json.dumps` it and store it owner-only) and `restore_state(state)` brings it back in another session; camelCase keys are refused before sending.
 
+When a flow needs a person (an MFA code, a login, a captcha), `view = await page.handoff("Enter the SMS code")` returns a live view on 127.0.0.1; give the person `view.url` (it carries a secret token after `#`). They see the page and use mouse and keyboard, with their input reaching the page as trusted native events, until they press Hand back. `await page.wait_for_handback(timeout=300)` returns once they have, with `handoff.state` `RETURNED` and their `note` (untrusted text); a wait that runs out is not an error and leaves the state `WITH_HUMAN`. `start_live_view(control=...)` shows the page without a handoff and `stop_live_view()` ends it.
+
 ## Everything else
 
 `page.ops` exposes every page-scoped operation in the eoka catalog, generated from it with typed arguments and results: console and error logs, cookies and storage, network recording and interception, downloads, dialogs and more. Results are the wire shapes (`TypedDict`), on purpose.

@@ -1387,6 +1387,31 @@ type FrameInfo struct {
 }
     FrameInfo is one frame of a page, from Page.Frames.
 
+type Handoff struct {
+	// Reason is what the person was asked to do.
+	Reason string `json:"reason"`
+	// State says who has the browser.
+	State HandoffState `json:"state"`
+	// Note is what the person typed when handing back. It is untrusted text.
+	Note string `json:"note,omitempty"`
+	// RequestedAtMs is when the handoff started, in Unix milliseconds.
+	RequestedAtMs int64 `json:"requested_at_ms"`
+	// EndedAtMs is when the handoff ended, in Unix milliseconds, or 0 while it is open.
+	EndedAtMs int64 `json:"ended_at_ms,omitempty"`
+}
+    Handoff is a request for a person to take over the browser.
+
+type HandoffState string
+    HandoffState says who has the browser during a handoff.
+
+const (
+	// HandoffWithHuman means the person has control and has not handed back yet.
+	HandoffWithHuman HandoffState = "with_human"
+	// HandoffReturned means the person pressed Hand back.
+	HandoffReturned HandoffState = "returned"
+	// HandoffCancelled means the live view stopped before the person handed back.
+	HandoffCancelled HandoffState = "cancelled"
+)
 type History struct {
 	// Delta moves through history: -1 back, 1 forward, 0 reload.
 	Delta int
@@ -1464,6 +1489,27 @@ func WithViewport(width, height int) LaunchOption
 
 func WithVisible() LaunchOption
     WithVisible shows the Chrome window; it is WithHeadless(false).
+
+type LiveView struct {
+	// URL opens the live view. It carries a secret token after #: share it
+	// only with the person who should see and control this browser.
+	URL string `json:"url"`
+	// Control reports whether viewers can use the mouse and keyboard now.
+	Control bool `json:"control"`
+	// Viewers counts the open live views.
+	Viewers int `json:"viewers"`
+	// TabID is the tab being shown.
+	TabID string `json:"tab_id,omitempty"`
+	// Handoff is the latest handoff, if one was requested.
+	Handoff *Handoff `json:"handoff,omitempty"`
+}
+    LiveView is a local page that streams the browser to a person.
+
+type LiveViewOptions struct {
+	// Control lets viewers use the mouse and keyboard, not only watch.
+	Control bool `json:"control"`
+}
+    LiveViewOptions configures StartLiveView.
 
 type Locator struct {
 	// Has unexported fields.
@@ -1761,6 +1807,12 @@ func (p *Page) GetText(ctx context.Context, selector string) (string, error)
 func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error)
     Goto navigates to url and verifies that the navigation committed.
 
+func (p *Page) Handoff(ctx context.Context, reason string) (LiveView, error)
+    Handoff asks a person to take over this page, for an MFA code, a login or a
+    captcha. It returns the live view whose URL to give them; they get control
+    until they press Hand back. Wait for that with WaitForHandback before acting
+    on the page again.
+
 func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
     Hover moves the pointer over target and verifies it is hovered.
 
@@ -1855,6 +1907,15 @@ func (p *Page) SolveTurnstile(ctx context.Context, options ...WaitOption) (Turns
     page for its Timeout (default 30s, at most 120s), ending sooner when ctx's
     deadline comes first.
 
+func (p *Page) StartLiveView(ctx context.Context, options LiveViewOptions) (LiveView, error)
+    StartLiveView starts a live view of this page on 127.0.0.1 and returns its
+    URL. Calling it again returns the running view with options.Control applied.
+    Input from the view reaches the page as trusted native events.
+
+func (p *Page) StopLiveView(ctx context.Context) (*Handoff, error)
+    StopLiveView stops the live view, disconnects its viewers and cancels an
+    open handoff. It returns the handoff as it ended, if there was one.
+
 func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
     Submit submits target's form. It waits until expect holds; a nil expect
     fails before sending.
@@ -1879,6 +1940,11 @@ func (p *Page) WaitFor(ctx context.Context, selector string, options ...WaitOpti
     WaitFor waits until a CSS selector matches an element. Like every wait it
     runs for its Timeout (default 30s), ending sooner when ctx's deadline comes
     first.
+
+func (p *Page) WaitForHandback(ctx context.Context, timeout time.Duration) (LiveView, error)
+    WaitForHandback waits up to timeout (default 30s, at most 10m; a sooner ctx
+    deadline shortens it) for the person to hand back. Running out of time is
+    not an error: the result's Handoff.State is still HandoffWithHuman.
 
 func (p *Page) WaitForText(ctx context.Context, text string, options ...WaitOption) error
     WaitForText waits until the page shows text.
@@ -2588,6 +2654,18 @@ const (
 	// MethodKeyUp is the catalog method "key.up", for eoka.Page.Invoke.
 	MethodKeyUp = "key.up"
 
+	// MethodLiveHandoff is the catalog method "live.handoff", for eoka.Page.Invoke.
+	MethodLiveHandoff = "live.handoff"
+
+	// MethodLiveStart is the catalog method "live.start", for eoka.Page.Invoke.
+	MethodLiveStart = "live.start"
+
+	// MethodLiveStop is the catalog method "live.stop", for eoka.Page.Invoke.
+	MethodLiveStop = "live.stop"
+
+	// MethodLiveWait is the catalog method "live.wait", for eoka.Page.Invoke.
+	MethodLiveWait = "live.wait"
+
 	// MethodLoadState is the catalog method "load_state", for eoka.Page.Invoke.
 	MethodLoadState = "load_state"
 
@@ -3003,6 +3081,18 @@ func (c Client) KeyDown(ctx context.Context, input KeyDownInput) (string, error)
 
 func (c Client) KeyUp(ctx context.Context, input KeyUpInput) (string, error)
     KeyUp calls the catalog operation "key.up" on the page.
+
+func (c Client) LiveHandoff(ctx context.Context, input LiveHandoffInput) (LiveView, error)
+    LiveHandoff calls the catalog operation "live.handoff" on the page.
+
+func (c Client) LiveStart(ctx context.Context, input LiveStartInput) (LiveView, error)
+    LiveStart calls the catalog operation "live.start" on the page.
+
+func (c Client) LiveStop(ctx context.Context) (LiveStopped, error)
+    LiveStop calls the catalog operation "live.stop" on the page.
+
+func (c Client) LiveWait(ctx context.Context, input LiveWaitInput) (LiveView, error)
+    LiveWait calls the catalog operation "live.wait" on the page.
 
 func (c Client) LoadState(ctx context.Context, input LoadStateInput) (string, error)
     LoadState calls the catalog operation "load_state" on the page.
@@ -3505,6 +3595,20 @@ type GetTextInput struct {
 }
     GetTextInput is part of the get_text operation's input.
 
+type Handoff struct {
+	// EndedAtMS is the "ended_at_ms" field; absent when the server omits it.
+	EndedAtMS *uint64 `json:"ended_at_ms,omitempty"`
+	// Note is what the person typed when handing back. Untrusted text.
+	Note *string `json:"note,omitempty"`
+	// Reason is the "reason" field.
+	Reason string `json:"reason"`
+	// RequestedAtMS is the "requested_at_ms" field.
+	RequestedAtMS uint64 `json:"requested_at_ms"`
+	// State is the "state" field.
+	State string `json:"state"`
+}
+    Handoff is part of an operation's result.
+
 type HeadersInput struct {
 	// HeadersJSON is the "headers_json" field; required.
 	HeadersJSON string `json:"headers_json"`
@@ -3638,6 +3742,51 @@ type KeyUpInput struct {
 	Key string `json:"key"`
 }
     KeyUpInput is part of the key.up operation's input.
+
+type LiveHandoffInput struct {
+	// Reason is what the person should do, shown at the top of the live view, such
+	// as "Enter the SMS code". At most 500 characters.
+	Reason string `json:"reason"`
+}
+    LiveHandoffInput is part of the live.handoff operation's input.
+
+type LiveStartInput struct {
+	// Control is let viewers control the page with mouse and keyboard. Default
+	// false: watch only. A handoff gives control until the person hands back.
+	Control *bool `json:"control,omitempty"`
+}
+    LiveStartInput is part of the live.start operation's input.
+
+type LiveStopped struct {
+	// Handoff is the "handoff" field; absent when the server omits it.
+	Handoff *Handoff `json:"handoff,omitempty"`
+	// Stopped is the "stopped" field.
+	Stopped bool `json:"stopped"`
+}
+    LiveStopped is part of an operation's result.
+
+type LiveView struct {
+	// Control is whether viewers can use the mouse and keyboard right now.
+	Control bool `json:"control"`
+	// Handoff is the "handoff" field; absent when the server omits it.
+	Handoff *Handoff `json:"handoff,omitempty"`
+	// TabID is the "tab_id" field; absent when the server omits it.
+	TabID *string `json:"tab_id,omitempty"`
+	// URL is local URL of the live view. It carries a secret token after #: give
+	// it only to the person who should see and control this browser.
+	URL string `json:"url"`
+	// Viewers is the "viewers" field.
+	Viewers uint64 `json:"viewers"`
+}
+    LiveView is part of an operation's result.
+
+type LiveWaitInput struct {
+	// TimeoutMS is how long to wait for the person to hand back, 1 to 600000 ms. A
+	// timeout is not an error: the handoff stays open and its state stays
+	// with_human.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
+}
+    LiveWaitInput is part of the live.wait operation's input.
 
 type LoadStateInput struct {
 	// NoNavigate is the "no_navigate" field; leave it unset for the server

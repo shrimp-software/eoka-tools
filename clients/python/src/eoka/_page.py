@@ -47,6 +47,8 @@ from ._records import (
     CaptchaInjection,
     FetchResponse,
     FrameInfo,
+    Handoff,
+    LiveView,
     OperationRecord,
     OperationState,
     Outcome,
@@ -90,6 +92,8 @@ DEFAULT_OBSERVE = 3.0
 DEFAULT_STEP = 10.0
 DEFAULT_SCRIPT = 300.0
 DEFAULT_TURNSTILE = 30.0
+DEFAULT_HANDBACK = 30.0
+MAX_HANDBACK = 600.0
 _RECORDING_ID = UUID_PATTERN
 _PREPARATION = (
     "target not found",
@@ -1114,6 +1118,40 @@ class Page:
     async def clear_script(self, *, timeout: float | None = None) -> int:
         """Forgets the recorded steps and returns how many there were."""
         return int((await self.invoke("script.clear", timeout=timeout))["cleared"])
+
+    async def start_live_view(self, *, control: bool = False, timeout: float | None = None) -> LiveView:
+        """Starts a live view of this page on 127.0.0.1 and returns its URL.
+
+        Calling it again returns the running view with ``control`` applied. Input from the
+        view reaches the page as trusted native events.
+        """
+        return decode(LiveView, await self.invoke("live.start", {"control": control}, timeout=timeout))
+
+    async def handoff(self, reason: str, *, timeout: float | None = None) -> LiveView:
+        """Asks a person to take over this page, for an MFA code, a login or a captcha.
+
+        Returns the live view whose URL to give them; they get control until they press
+        Hand back. Wait with ``wait_for_handback`` before acting on the page again.
+        """
+        return decode(LiveView, await self.invoke("live.handoff", {"reason": reason}, timeout=timeout))
+
+    async def wait_for_handback(self, *, timeout: float | None = None) -> LiveView:
+        """Waits up to ``timeout`` seconds (default 30, at most 600) for the person to hand back.
+
+        Running out of time is not an error: ``handoff.state`` is still ``WITH_HUMAN``.
+        """
+        budget = DEFAULT_HANDBACK if timeout is None else seconds(timeout, "timeout", maximum=MAX_HANDBACK)
+        result = await self.invoke("live.wait", {"timeout_ms": max(1, millis(budget))}, timeout=budget + SERVER_GRACE)
+        return decode(LiveView, result)
+
+    async def stop_live_view(self, *, timeout: float | None = None) -> Handoff | None:
+        """Stops the live view, disconnects its viewers and cancels an open handoff.
+
+        Returns the handoff as it ended, if there was one.
+        """
+        result = await self.invoke("live.stop", timeout=timeout)
+        handoff = result.get("handoff")
+        return None if handoff is None else decode(Handoff, handoff)
 
     async def close(self, *, timeout: float | None = None) -> None:
         """Closes this tab.

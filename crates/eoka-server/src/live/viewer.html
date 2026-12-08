@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>eoka live view</title>
+<style>
+:root { color-scheme: light dark; --bar: #1d1f23; --text: #e8e8ea; --muted: #9a9ca3; --accent: #3d7bfd; --warn: #f5a524; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0f1012; color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bar); border-bottom: 1px solid #2c2f35; }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
+#dot.live { background: #2ecc71; }
+#url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#mode { flex: none; padding: 2px 8px; border-radius: 10px; background: #2c2f35; font-size: 12px; }
+#mode.control { background: var(--accent); color: #fff; }
+#handoff { display: none; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; background: #2a2210; border-bottom: 1px solid var(--warn); }
+#handoff.open { display: flex; }
+#reason { flex: 1 1 280px; font-weight: 600; }
+#note { flex: 1 1 200px; padding: 6px 8px; border-radius: 6px; border: 1px solid #555; background: #15161a; color: var(--text); }
+button { padding: 6px 14px; border-radius: 6px; border: 0; background: var(--warn); color: #111; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px; }
+#screen { max-width: 100%; max-height: 100%; object-fit: contain; outline: none; user-select: none; -webkit-user-drag: none; background: #000; }
+#screen.control { cursor: default; box-shadow: 0 0 0 2px var(--accent); }
+#empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+<span id="dot"></span>
+<span id="url">Connecting…</span>
+<span id="mode">Watching</span>
+</header>
+<div id="handoff">
+<span id="reason"></span>
+<input id="note" maxlength="2000" placeholder="Note for the agent (optional)" autocomplete="off">
+<button id="handback">Hand back to agent</button>
+</div>
+<main>
+<img id="screen" alt="" tabindex="0" hidden>
+<span id="empty">Waiting for the browser…</span>
+</main>
+<script>
+"use strict";
+const stored = sessionStorage.getItem("eoka-live-token");
+const token = location.hash.length > 1 ? location.hash.slice(1) : stored;
+if (token) sessionStorage.setItem("eoka-live-token", token);
+history.replaceState(null, "", location.pathname);
+const $ = (id) => document.getElementById(id);
+const screen = $("screen");
+let socket = null;
+let control = false;
+let frame = { w: 0, h: 0 };
+let pendingMove = null;
+let retry = 500;
+
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function modifiers(e) {
+  return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+}
+
+function point(e) {
+  const box = screen.getBoundingClientRect();
+  return {
+    x: ((e.clientX - box.left) / box.width) * frame.w,
+    y: ((e.clientY - box.top) / box.height) * frame.h,
+  };
+}
+
+const BUTTONS = ["left", "middle", "right", "back", "forward"];
+
+function mouse(type, e, extra) {
+  if (!control || !frame.w) return;
+  const at = point(e);
+  send(Object.assign({ t: "mouse", type, x: at.x, y: at.y, buttons: e.buttons, modifiers: modifiers(e) }, extra));
+}
+
+screen.addEventListener("mousedown", (e) => {
+  e.preventDefault();
+  screen.focus();
+  mouse("mousePressed", e, { button: BUTTONS[e.button] || "none", clickCount: e.detail || 1 });
+});
+window.addEventListener("mouseup", (e) => {
+  if (e.target !== screen) return;
+  mouse("mouseReleased", e, { button: BUTTONS[e.button] || "none", clickCount: e.detail || 1 });
+});
+screen.addEventListener("mousemove", (e) => {
+  if (!control) return;
+  const first = pendingMove === null;
+  pendingMove = e;
+  if (first) requestAnimationFrame(() => {
+    const move = pendingMove;
+    pendingMove = null;
+    mouse("mouseMoved", move, { button: "none" });
+  });
+});
+screen.addEventListener("wheel", (e) => {
+  if (!control) return;
+  e.preventDefault();
+  const scale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? frame.h : 1;
+  mouse("mouseWheel", e, { button: "none", deltaX: e.deltaX * scale, deltaY: e.deltaY * scale });
+}, { passive: false });
+screen.addEventListener("contextmenu", (e) => e.preventDefault());
+screen.addEventListener("dragstart", (e) => e.preventDefault());
+
+function key(type, e) {
+  if (!control || document.activeElement === $("note")) return;
+  if (e.isComposing) return;
+  e.preventDefault();
+  send({ t: "key", type, key: e.key, code: e.code, keyCode: e.keyCode, location: e.location, modifiers: modifiers(e), repeat: e.repeat });
+}
+const pasting = (e) => (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v";
+window.addEventListener("keydown", (e) => { if (!pasting(e)) key("down", e); });
+window.addEventListener("keyup", (e) => { if (!pasting(e)) key("up", e); });
+window.addEventListener("paste", (e) => {
+  if (!control || document.activeElement === $("note")) return;
+  e.preventDefault();
+  const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+  if (text) send({ t: "text", text });
+});
+
+$("handback").addEventListener("click", () => {
+  send({ t: "handback", note: $("note").value });
+  $("handback").disabled = true;
+});
+
+function status(message) {
+  control = message.control;
+  $("mode").textContent = control ? "You have control" : "Watching";
+  $("mode").classList.toggle("control", control);
+  screen.classList.toggle("control", control);
+  $("url").textContent = message.url || "";
+  $("url").title = message.url || "";
+  if (message.title) document.title = message.title + " · eoka live view";
+  const handoff = message.handoff;
+  const open = handoff && handoff.state === "with_human";
+  $("handoff").classList.toggle("open", !!handoff);
+  $("note").hidden = !open;
+  $("handback").hidden = !open;
+  $("handback").disabled = false;
+  if (handoff) {
+    $("reason").textContent = open
+      ? "The agent needs you: " + handoff.reason
+      : handoff.state === "returned" ? "Handed back. The agent continues." : "The agent cancelled the handoff.";
+  }
+}
+
+function show(message) {
+  frame = { w: message.w, h: message.h };
+  screen.src = "data:image/jpeg;base64," + message.data;
+  screen.hidden = false;
+  $("empty").hidden = true;
+}
+
+function connect() {
+  if (!token) {
+    $("url").textContent = "This link is missing its token. Ask the agent for a new live view URL.";
+    return;
+  }
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(scheme + "://" + location.host + "/ws?token=" + encodeURIComponent(token));
+  socket.onopen = () => { retry = 500; $("dot").classList.add("live"); };
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.t === "frame") show(message);
+    else if (message.t === "status") status(message);
+  };
+  socket.onclose = () => {
+    $("dot").classList.remove("live");
+    $("url").textContent = "Disconnected. Retrying…";
+    control = false;
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 10000);
+  };
+}
+connect();
+</script>
+</body>
+</html>
