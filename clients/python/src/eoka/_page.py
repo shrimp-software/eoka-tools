@@ -69,6 +69,7 @@ from ._timing import (
     MAX_WAIT,
     SERVER_GRACE,
     millis,
+    scale_factor,
     seconds,
 )
 
@@ -164,6 +165,15 @@ def _params(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 _STATE_WIRE = {"user_agent": "userAgent", "local_storage": "localStorage", "session_storage": "sessionStorage"}
 _STATE_KEYS = {wire: sdk for sdk, wire in _STATE_WIRE.items()}
+
+
+def _destination(value: Destination | str) -> str:
+    try:
+        return str(Destination(value))
+    except ValueError:
+        raise invalid(f"destination must be one of {', '.join(item.value for item in Destination)}, got {value!r}") from None
+
+
 _BUTTONS = ("left", "right", "middle")
 
 
@@ -370,7 +380,7 @@ class Page:
             if missing_target is not None:
                 options["missing_target_ms"] = millis(seconds(missing_target, "missing_target", maximum=MAX_ACTION_TIMEOUT))
             if destination is not None:
-                options["destination"] = str(Destination(destination))
+                options["destination"] = _destination(destination)
             if wait_for_target is not None:
                 options["wait_for_target"] = bool(wait_for_target)
         except EokaError as error:
@@ -737,7 +747,7 @@ class Page:
         It is a primitive: nothing verifies the click's effect. ``timeout`` is how long the
         server looks for the element, in seconds (default 10).
         """
-        budget = None if timeout is None else seconds(timeout, "timeout")
+        budget = None if timeout is None else seconds(timeout, "timeout", maximum=MAX_WAIT - SERVER_GRACE)
         params = _params({"selector": selector, "frame_id": frame_id, "timeout_ms": None if budget is None else millis(budget)})
         return decode(ShadowClick, await self.invoke("click_shadow", params, timeout=None if budget is None else budget + SERVER_GRACE))
 
@@ -943,7 +953,7 @@ class Page:
         """
         _bounded_int(width, "width", 1, 2_147_483_647)
         _bounded_int(height, "height", 1, 2_147_483_647)
-        scale = seconds(device_scale_factor, "device_scale_factor", maximum=1e6, minimum=1e-9)
+        scale = scale_factor(device_scale_factor)
         self._session.require_capability("viewportEmulation")
         await self.invoke("emulate", {"width": width, "height": height, "dpr": scale, "desktop": True}, timeout=timeout)
 
@@ -1038,7 +1048,7 @@ class Page:
                     "operation_id": identifier,
                     "expect": None if expectation is None else expectation._wire(),
                     "mode": mode,
-                    "destination": None if destination is None else str(Destination(destination)),
+                    "destination": None if destination is None else _destination(destination),
                     "action_timeout_ms": None if action_timeout is None else millis(seconds(action_timeout, "action_timeout", maximum=MAX_STEP_ACTION)),
                     "max_controls": max_controls,
                     "timeout_ms": millis(budget),

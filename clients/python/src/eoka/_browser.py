@@ -18,7 +18,7 @@ from ._recording import Recording
 from ._records import BrowserOwnership, BrowserSessionInfo, OperationRecord, ProtocolVersion, ServerInfo, TabInfo, TransportLimits, decode
 from ._server import ServerProcess, Source, resolve_server, spawn
 from ._session import Session
-from ._timing import DEFAULT_CALL_TIMEOUT, DEFAULT_WAIT_TIMEOUT, MAX_WAIT, SERVER_GRACE, millis, seconds
+from ._timing import DEFAULT_CALL_TIMEOUT, DEFAULT_WAIT_TIMEOUT, MAX_WAIT, SERVER_GRACE, millis, scale_factor, seconds
 from ._transport import MAX_IN_FLIGHT, MAX_MESSAGE_BYTES, Transport
 from ._version import __version__
 
@@ -507,7 +507,10 @@ def launch(
     seconds (None turns it off). Invalid options raise ``Code.INVALID_PARAMS`` before
     anything starts.
     """
-    params: dict[str, Any] = {"headless": bool(headless), "sandbox": bool(sandbox)}
+    for flag, value in (("headless", headless), ("sandbox", sandbox)):
+        if not isinstance(value, bool):
+            raise invalid(f"{flag} must be True or False, got {value!r}")
+    params: dict[str, Any] = {"headless": headless, "sandbox": sandbox}
     chrome = executable_path if executable_path is not None else os.environ.get("EOKA_CHROME_PATH") or None
     fields = {
         "executablePath": _absolute(chrome, "executable_path"),
@@ -522,7 +525,7 @@ def launch(
     if viewport is not None:
         params["viewportWidth"], params["viewportHeight"] = _viewport(viewport)
     if device_scale_factor is not None:
-        params["deviceScaleFactor"] = seconds(device_scale_factor, "device_scale_factor", maximum=1e6, minimum=1e-9)
+        params["deviceScaleFactor"] = scale_factor(device_scale_factor)
     if isinstance(extra_args, str) or not all(isinstance(arg, str) for arg in extra_args):
         raise invalid("extra_args is a sequence of Chrome switches such as ['--lang=fr']")
     if extra_args:

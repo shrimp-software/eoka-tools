@@ -67,7 +67,7 @@ fields = [label("Email"), placeholder("Search"), by_id("main")]
 
 ## Actions
 
-Every action returns once its result is verified and gives back a `Receipt`. Click, `type`, `press_key`, `submit` and `drag` cannot know on their own that they worked, so they take a required `expect`: the condition that proves it. Fill, select, upload, focus, hover, scroll and navigation verify themselves and take an optional `expect`.
+Every action returns once its result is verified and gives back a `Receipt`. Click, `type`, `press_key`, `submit` and `drag` cannot know on their own that they worked, so they take a required `expect`: the condition that proves it. Fill, select, upload, focus, hover, scroll and navigation verify themselves; fill, select, upload, hover and navigation also take an optional `expect` (for focus and scroll, pass one through `page.do`).
 
 ```python
 from eoka import InputMode, expect_all, expect_text, expect_url_contains

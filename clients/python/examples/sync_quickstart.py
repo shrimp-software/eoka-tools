@@ -5,12 +5,12 @@ from __future__ import annotations
 import os
 import sys
 
-from eoka import EokaError, expect_document_ready, sync
+from eoka import EokaError, sync
 
 
 def main(url: str) -> None:
     with sync.launch(sandbox=os.environ.get("EOKA_NO_SANDBOX") != "1") as browser:
-        page = browser.new_page(url, expect=expect_document_ready())
+        page = browser.new_page(url)
         print(page.title())
         for control in page.observe(max_controls=10).controls:
             print(f"  {control.role:10} {control.name[:40]:40} {control.target}")
