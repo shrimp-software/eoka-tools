@@ -310,12 +310,6 @@ if len(tabs) != 0 {
 }
 ```
 
-`page.Read(ctx, eoka.ReadOptions{})` returns the main content as compact
-markdown (iframes and shadow DOM included), and `page.Extract(ctx,
-eoka.ExtractOptions{Schema: schema})` turns tables, lists and cards into rows
-and fills a JSON Schema from them by rules, listing what it could not map in
-`Missing`. Neither calls a model.
-
 `page.Frames(ctx)` lists a page's frames (`FrameInfo{ID, URL, Name}`), and
 `page.ClickShadow(ctx, selector, eoka.ClickShadowOptions{FrameID: id})` clicks
 through closed shadow roots and returns where it clicked (`ShadowClick`); it is
