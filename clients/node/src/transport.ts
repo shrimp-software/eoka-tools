@@ -43,6 +43,55 @@ type Pending = {
 type Contract = { params: object; result: { title?: string } };
 const contracts = bundle.methods as Record<MethodName, Contract>;
 let ajv: Ajv2020 | undefined;
+let explainer: Ajv2020 | undefined;
+const explainers = new Map<string, ValidateFunction>();
+
+function schemaErrors(all: NonNullable<ValidateFunction['errors']>): string {
+  const variantOf = (schemaPath: string): string | undefined => /^(.*\/(?:anyOf|oneOf)\/\d+)\//.exec(schemaPath)?.[1];
+  const wrongKind = new Map<string, { at: string; kind: unknown }>();
+  for (const error of all) {
+    const variant = variantOf(error.schemaPath);
+    if (error.keyword === 'const' && error.instancePath.endsWith('/kind') && variant !== undefined) {
+      wrongKind.set(variant, { at: error.instancePath, kind: (error.params as { allowedValue?: unknown }).allowedValue });
+    }
+  }
+  const lines = new Set<string>();
+  const unions = new Map<string, { at: string; kinds: unknown[] }>();
+  for (const [variant, { at, kind }] of wrongKind) {
+    const union = variant.replace(/\/\d+$/, '');
+    const entry = unions.get(union) ?? { at, kinds: [] };
+    entry.kinds.push(kind);
+    unions.set(union, entry);
+  }
+  const errors = all.filter(error => {
+    const variant = variantOf(error.schemaPath);
+    return variant === undefined || !wrongKind.has(variant);
+  });
+  for (const error of all) {
+    if ((error.keyword === 'anyOf' || error.keyword === 'oneOf') && unions.has(error.schemaPath)) {
+      const union = unions.get(error.schemaPath);
+      if (union === undefined) continue;
+      const options = (error.parentSchema as Record<string, unknown[]> | undefined)?.[error.keyword]?.length ?? 0;
+      if (union.kinds.length >= options) lines.add(`${union.at.slice(1).replaceAll('/', '.')} must be one of ${union.kinds.map(kind => JSON.stringify(kind)).join(', ')}`);
+    }
+  }
+  for (const error of errors) {
+    const at = error.instancePath === '' ? 'params' : error.instancePath.slice(1).replaceAll('/', '.');
+    const params = error.params as { additionalProperty?: string; allowedValues?: unknown[]; missingProperty?: string };
+    const known = (error.parentSchema as { properties?: Record<string, unknown> } | undefined)?.properties;
+    if (error.keyword === 'additionalProperties' && params.additionalProperty !== undefined) {
+      lines.add(`${at} has unknown field "${params.additionalProperty}"${known ? `; valid fields: ${Object.keys(known).join(', ')}` : ''}`);
+    } else if (error.keyword === 'enum' && params.allowedValues) {
+      lines.add(`${at} must be one of ${params.allowedValues.map(item => JSON.stringify(item)).join(', ')}`);
+    } else if (error.keyword === 'required' && params.missingProperty !== undefined) {
+      lines.add(`${at} is missing "${params.missingProperty}"`);
+    } else if (!['anyOf', 'oneOf', 'if'].includes(error.keyword) && !(error.keyword === 'type' && (error.params as { type?: unknown }).type === 'null')) {
+      lines.add(`${at} ${error.message ?? 'is invalid'}`);
+    }
+    if (lines.size === 4) break;
+  }
+  return [...lines].join('; ') || 'does not match the protocol schema';
+}
 const validators = new Map<string, ValidateFunction>();
 const localMessageLimit = 32 * 1024 * 1024;
 const localPendingLimit = 128;
@@ -214,7 +263,7 @@ export class SidecarTransport implements InvokeClient {
       try {
         await transport.close();
       } catch (cleanup) {
-        throw new TransportError('StartupCleanup', 'Sidecar startup failed and cleanup did not complete gracefully', { cause: new AggregateError([error, cleanup]), stderr: transport.stderr });
+        throw new TransportError('CleanupUncertain', 'Sidecar startup failed and cleanup did not complete gracefully', { detailCode: 'StartupCleanup', cause: new AggregateError([error, cleanup]), stderr: transport.stderr });
       }
       throw error;
     }
@@ -280,7 +329,15 @@ export class SidecarTransport implements InvokeClient {
       validator = compiler.compile(schema);
       validators.set(key, validator);
     }
-    if (!validator(value)) throw new ProtocolError(`Invalid ${key}: ${compiler.errorsText(validator.errors)}`);
+    if (!validator(value)) {
+      let explain = explainers.get(key);
+      if (!explain) {
+        explain = (explainer ??= new Ajv2020({ strict: false, validateFormats: false, verbose: true, allErrors: true })).compile(schema);
+        explainers.set(key, explain);
+      }
+      explain(value);
+      throw new ProtocolError(`Invalid ${key}: ${schemaErrors(explain.errors ?? validator.errors ?? [])}`);
+    }
   }
 
   private request<M extends MethodName>(method: M, params: MethodParams[M], options: CallOptions, completion?: Completion, cleanup = false): Promise<MethodResults[M]> {
@@ -304,7 +361,7 @@ export class SidecarTransport implements InvokeClient {
       try {
         this.validate(`${method} params`, contracts[method].params, params);
       } catch (cause) {
-        throw new ConfigurationError(`Invalid parameters for ${method}`, { ...details, cause });
+        throw new ConfigurationError(`Invalid parameters for ${method}: ${cause instanceof Error ? cause.message.replace(/^Invalid [^:]*: /, '') : String(cause)}`, { ...details, cause });
       }
       const id = this.nextId++;
       let serialized: string;
@@ -525,7 +582,7 @@ export class SidecarTransport implements InvokeClient {
       try {
         this.child.stdin.end();
       } catch (cause) {
-        this.cleanupError = new TransportError('ShutdownWrite', 'Could not end sidecar input after a fatal failure', { cause: new AggregateError([this.cleanupError ?? error, cause]), stderr: this.stderr });
+        this.cleanupError = new TransportError('CleanupUncertain', 'Could not end sidecar input after a fatal failure', { detailCode: 'ShutdownWrite', cause: new AggregateError([this.cleanupError ?? error, cause]), stderr: this.stderr });
       }
     }
     void this.close().catch(() => {});
@@ -599,7 +656,7 @@ export class SidecarTransport implements InvokeClient {
         this.child.stdin.end(`${JSON.stringify({ id, method: 'server.shutdown', params: {} })}\n`);
       } else this.child.stdin.end();
     } catch (cause) {
-      this.cleanupError ??= new TransportError('ShutdownWrite', 'Could not send sidecar shutdown; cleanup may be incomplete', { cause, stderr: this.stderr });
+      this.cleanupError ??= new TransportError('CleanupUncertain', 'Could not send sidecar shutdown; cleanup may be incomplete', { detailCode: 'ShutdownWrite', cause, stderr: this.stderr });
     }
     this.closeDeadline = performance.now() + this.shutdownTimeoutMs;
     this.teardownTimer = setTimeout(() => { void this.terminate(); }, this.shutdownTimeoutMs);
@@ -619,7 +676,7 @@ export class SidecarTransport implements InvokeClient {
     clearTimeout(this.teardownTimer);
     this.teardownTimer = undefined;
     this.escalating = true;
-    this.cleanupError ??= new TransportError('ShutdownTimeout', 'Graceful sidecar cleanup exceeded its deadline; file and profile cleanup is uncertain', { stderr: this.stderr });
+    this.cleanupError ??= new TransportError('CleanupUncertain', 'Graceful sidecar cleanup exceeded its deadline; file and profile cleanup is uncertain', { detailCode: 'ShutdownTimeout', stderr: this.stderr });
     if (process.platform !== 'win32') {
       try {
         if (!await this.signalOwnedTree(false)) {
@@ -627,7 +684,7 @@ export class SidecarTransport implements InvokeClient {
           return;
         }
       } catch (cause) {
-        this.cleanupError = new TransportError('Terminate', 'Could not terminate the owned sidecar process group', { cause: new AggregateError([this.cleanupError, cause]), stderr: this.stderr });
+        this.cleanupError = new TransportError('CleanupUncertain', 'Could not terminate the owned sidecar process group', { detailCode: 'Terminate', cause: new AggregateError([this.cleanupError, cause]), stderr: this.stderr });
       }
     }
     this.teardownTimer = setTimeout(() => { void this.forceOwnedTree(); }, process.platform === 'win32' ? 0 : 1000);
@@ -638,9 +695,9 @@ export class SidecarTransport implements InvokeClient {
     try {
       const killed = await this.signalOwnedTree(true);
       if (process.platform === 'win32' && killed) this.windowsTreeTerminated = true;
-      if (killed) this.cleanupError = new TransportError('ForcedKill', 'Owned sidecar process tree required forced termination; file and profile cleanup is uncertain', { cause: this.cleanupError, stderr: this.stderr });
+      if (killed) this.cleanupError = new TransportError('CleanupUncertain', 'Owned sidecar process tree required forced termination; file and profile cleanup is uncertain', { detailCode: 'ForcedKill', cause: this.cleanupError, stderr: this.stderr });
     } catch (cause) {
-      this.cleanupError = new TransportError('ForcedKill', 'Could not force-kill the owned sidecar process tree; cleanup is uncertain', { cause: new AggregateError([this.cleanupError, cause]), stderr: this.stderr });
+      this.cleanupError = new TransportError('CleanupUncertain', 'Could not force-kill the owned sidecar process tree; cleanup is uncertain', { detailCode: 'ForcedKill', cause: new AggregateError([this.cleanupError, cause]), stderr: this.stderr });
     }
     this.teardownTimer = setTimeout(() => this.finishClose(), 1000);
   }

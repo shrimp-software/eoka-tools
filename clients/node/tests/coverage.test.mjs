@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
-  Browser, Page, css, text, label, placeholder, role, nth, inFrame, parseLocator, formatLocator,
+  Browser, Page, installBrowser, css, text, label, placeholder, role, nth, inFrame, parseLocator, formatLocator,
   expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
   expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
 } from '../dist/index.js';
@@ -10,7 +10,7 @@ import {
 const hash = '#a';
 
 test('parseLocator reads every one-line form and formatLocator writes it back', () => {
-  const lines = ['css:#save', 'text:Sign in', 'text=Sign in', 'label:Email', 'label=Email', 'placeholder:Search', 'role:button', 'role:button:Save', 'role=button:Save', 'css:a:hover'];
+  const lines = ['css:#save', 'text:Sign in', 'text=Sign in', 'label:Email', 'label=Email', 'placeholder:Search', 'role:button', 'role:button:Save', 'role=button:Save', 'css:a:hover', 'id:q', 'id:a"b'];
   for (const line of lines) assert.equal(formatLocator(parseLocator(line)), line);
   assert.deepEqual(parseLocator('role:button:Save'), role('button', { name: 'Save' }));
   assert.deepEqual(parseLocator('text=Go'), text('Go', { exact: true }));
@@ -119,6 +119,9 @@ test('every method with options refuses unknown keys before sending', async () =
     connect: () => Browser.connect({ browserWSEndpoint: 'ws://127.0.0.1:1/devtools/browser/x', server_path: '/x' }),
     listOperations: () => page.listOperations({ bogus: 1 }),
     clickShadowRemoved: () => page.clickShadow('#a', { frame_id: 'F1' }),
+    installBrowser: () => installBrowser({ cacheDir: '/tmp/x' }),
+    launchViewport: () => Browser.launch({ viewport: { width: 1, height: 1, dpr: 2 } }),
+    launchProxy: () => Browser.launch({ proxy: { server: 'http://127.0.0.1:1', user: 'x' } }),
   };
   for (const [name, call] of Object.entries(calls)) {
     await assert.rejects(call(), (error) => error.requestState === 'not_sent' && /Unknown .*option ".*"\. Valid options: |did you mean/.test(error.message), name);

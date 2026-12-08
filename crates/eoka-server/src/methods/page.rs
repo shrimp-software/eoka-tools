@@ -32,24 +32,37 @@ pub async fn solve_captcha(state: &AppState, params: Value) -> Result<Value, Ser
             "captchaMode must explicitly be anti_captcha_proxyless; proxy-backed and manual modes belong to the caller",
         ));
     }
-    let solution = match params.captcha_type.as_str() {
-        "recaptcha_v2_enterprise" => {
-            eoka_solvers::AntiCaptcha::new(params.api_key)
-                .solve_recaptcha_v2_enterprise(
-                    &params.website_url,
-                    &params.website_key,
-                    params.enterprise_payload,
-                    params.api_domain.as_deref(),
-                )
-                .await
-        }
-        other => {
-            return Err(ServerError::invalid_params(format!(
-                "unsupported captcha type {other:?}; supported: recaptcha_v2_enterprise"
-            )));
-        }
+    if !(1..=eoka_protocol::CAPTCHA_SOLVE_TIMEOUT_MS).contains(&params.timeout_ms) {
+        return Err(ServerError::invalid_params(
+            "timeoutMs must be between 1 and 600000",
+        ));
     }
-    .map_err(|error| ServerError::internal(format!("captcha solve failed: {error}")))?;
+    if params.captcha_type != "recaptcha_v2_enterprise" {
+        return Err(ServerError::invalid_params(format!(
+            "unsupported captcha type {:?}; supported: recaptcha_v2_enterprise",
+            params.captcha_type
+        )));
+    }
+    let solve = eoka_solvers::AntiCaptcha::new(params.api_key);
+    let solving = solve.solve_recaptcha_v2_enterprise(
+        &params.website_url,
+        &params.website_key,
+        params.enterprise_payload,
+        params.api_domain.as_deref(),
+    );
+    let solution =
+        tokio::time::timeout(std::time::Duration::from_millis(params.timeout_ms), solving)
+            .await
+            .map_err(|_| {
+                ServerError::new(
+                    eoka_protocol::sidecar::ErrorCode::Timeout,
+                    format!(
+                        "captcha solve did not finish within {} ms",
+                        params.timeout_ms
+                    ),
+                )
+            })?
+            .map_err(|error| ServerError::internal(format!("captcha solve failed: {error}")))?;
 
     let token = solution
         .token()

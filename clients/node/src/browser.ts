@@ -152,7 +152,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
   try {
     await rm(directory, { recursive: true, force: true });
   } catch (cause) {
-    const cleanup = new TransportError('RuntimeCleanup', `Could not remove owned browser runtime ${directory}`, { cause });
+    const cleanup = new TransportError('CleanupFailed', `Could not remove owned browser runtime ${directory}`, { detailCode: 'RuntimeCleanup', cause });
     if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed');
     throw cleanup;
   }
@@ -160,7 +160,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
 
 async function removeClosedRuntime(directory: string, transport?: SidecarTransport, primary?: unknown): Promise<void> {
   if (transport !== undefined && !transport.ownedProcessesTerminated) {
-    const cleanup = new TransportError('RuntimeCleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { data: { runtimeDir: directory } });
+    const cleanup = new TransportError('CleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { detailCode: 'RuntimeCleanupUncertain', data: { runtimeDir: directory } });
     if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain');
     throw cleanup;
   }
@@ -195,6 +195,7 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   }
   if (options.viewport !== undefined) {
     const viewport = options.viewport;
+    checkOptionKeys(viewport, ['width', 'height', 'deviceScaleFactor'], 'viewport');
     if (!viewport || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height) || viewport.width < 1 || viewport.height < 1 || viewport.width > 2_147_483_647 || viewport.height > 2_147_483_647) {
       throw new ConfigurationError('viewport width and height must be positive integers at most 2147483647');
     }
@@ -207,6 +208,7 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   }
   if (options.proxy !== undefined) {
     const proxy = options.proxy;
+    checkOptionKeys(proxy, ['server', 'username', 'password'], 'proxy');
     let endpoint: URL;
     try {
       endpoint = new URL(proxy.server);

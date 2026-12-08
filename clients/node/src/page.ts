@@ -167,8 +167,8 @@ export interface FetchOptions {
 }
 /** Request options for `fetchBounded`, with the most body bytes to keep. */
 export interface BoundedFetchOptions extends FetchOptions {
-  /** The most body bytes to keep; the rest is dropped and `truncated` is set. */
-  maxBytes?: number;
+  /** The most body bytes to keep, up to 16 MiB; the rest is dropped and `truncated` is set. 0 reads status and headers only, as Go's `FetchBounded(..., 0)` does. */
+  maxBytes: number;
 }
 /** A whole response read by `fetch`. */
 export interface FetchResult {
@@ -257,8 +257,8 @@ const inputOptionKeys = ['inputMode'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
 const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
+const maximumCaptchaSolveMs = 600_000;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
-const defaultBoundedFetchBytes = 8192;
 const fetchOptionKeys = ['method', 'headers', 'body', 'redirect'];
 const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
 
@@ -318,7 +318,7 @@ function fetchResponse(result: MethodResults['fetch']): BoundedFetchResult {
   return result as BoundedFetchResult;
 }
 
-function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, maxBody: number): MethodParams['fetch'] {
+function fetchParams(pageId: string, url: string, options: FetchOptions & { maxBytes?: number }, maxBody: number): MethodParams['fetch'] {
   const { maxBytes: _maxBytes, ...request } = options;
   return { ...request, pageId, url, max_body: maxBody };
 }
@@ -750,7 +750,12 @@ export class Page implements InvokeClient {
     if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
     if (apiDomain !== undefined) params.apiDomain = apiDomain;
     if (callback !== undefined) params.callback = callback;
-    const { injection } = await this.invoke('page.solve_captcha', params, localOptions);
+    const { serverMs, call } = serverWait(localOptions, 'solveTimeoutMs');
+    if (serverMs !== undefined) {
+      if (serverMs > maximumCaptchaSolveMs) throw new ConfigurationError(`timeoutMs must be at most ${maximumCaptchaSolveMs}`, { requestState: 'not_sent' });
+      params.timeoutMs = serverMs;
+    }
+    const { injection } = await this.invoke('page.solve_captcha', params, call);
     const result: CaptchaInjection = {
       kind: injection.kind, updatedCount: injection.updated_count, created: injection.created, callbacks: injection.callbacks, errors: injection.errors,
     };
@@ -780,9 +785,13 @@ export class Page implements InvokeClient {
   }
 
   /** Runs `fetch` in the page and returns at most `maxBytes` of the body, saying whether it was cut. */
-  async fetchBounded(url: string, fetchOptions: BoundedFetchOptions = {}, options?: CallOptions): Promise<BoundedFetchResult> {
+  async fetchBounded(url: string, fetchOptions: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult> {
     checkOptionKeys(fetchOptions, [...fetchOptionKeys, 'maxBytes'], 'fetchBounded request');
-    return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options));
+    const maxBytes = fetchOptions?.maxBytes;
+    if (!Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > maximumFetchBytes) {
+      throw new ConfigurationError(`fetchBounded needs maxBytes, an integer from 0 to ${maximumFetchBytes}`, { requestState: 'not_sent' });
+    }
+    return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maxBytes), options));
   }
 
   /** A screenshot of the page as image bytes (PNG by default). */

@@ -256,11 +256,11 @@ const (
 	// MethodSnapshot is the catalog method "snapshot", for eoka.Page.Invoke.
 	MethodSnapshot = "snapshot"
 
-	// MethodSpaInfo is the catalog method "spa.info", for eoka.Page.Invoke.
-	MethodSpaInfo = "spa.info"
+	// MethodSPAInfo is the catalog method "spa.info", for eoka.Page.Invoke.
+	MethodSPAInfo = "spa.info"
 
-	// MethodSpaNavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
-	MethodSpaNavigate = "spa.navigate"
+	// MethodSPANavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
+	MethodSPANavigate = "spa.navigate"
 
 	// MethodStorage is the catalog method "storage", for eoka.Page.Invoke.
 	MethodStorage = "storage"
@@ -365,8 +365,8 @@ func Methods() []string {
 		MethodSetCookie,
 		MethodSetStorage,
 		MethodSnapshot,
-		MethodSpaInfo,
-		MethodSpaNavigate,
+		MethodSPAInfo,
+		MethodSPANavigate,
 		MethodStorage,
 		MethodText,
 		MethodWait,
@@ -1173,21 +1173,21 @@ func (c Client) Snapshot(ctx context.Context, input SnapshotInput) (string, erro
 	return result, err
 }
 
-// SpaInfo calls the catalog operation "spa.info" on the page.
-func (c Client) SpaInfo(ctx context.Context) (SPAInfo, error) {
+// SPAInfo calls the catalog operation "spa.info" on the page.
+func (c Client) SPAInfo(ctx context.Context) (SPAInfo, error) {
 	var result SPAInfo
-	err := c.page.Invoke(ctx, MethodSpaInfo, nil, &result)
+	err := c.page.Invoke(ctx, MethodSPAInfo, nil, &result)
 	return result, err
 }
 
-// SpaNavigate calls the catalog operation "spa.navigate" on the page.
-func (c Client) SpaNavigate(ctx context.Context, input SPANavigateInput) (string, error) {
+// SPANavigate calls the catalog operation "spa.navigate" on the page.
+func (c Client) SPANavigate(ctx context.Context, input SPANavigateInput) (string, error) {
 	var result string
 	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, MethodSpaNavigate, params, &result)
+	err = c.page.Invoke(ctx, MethodSPANavigate, params, &result)
 	return result, err
 }
 

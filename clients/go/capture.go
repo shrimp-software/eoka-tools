@@ -23,26 +23,38 @@ const (
 
 // ScreenshotClip is a page region in CSS pixels.
 type ScreenshotClip struct {
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-	Width  float64 `json:"width"`
+	// X is the left edge, in CSS pixels.
+	X float64 `json:"x"`
+	// Y is the top edge, in CSS pixels.
+	Y float64 `json:"y"`
+	// Width is the region width, in CSS pixels.
+	Width float64 `json:"width"`
+	// Height is the region height, in CSS pixels.
 	Height float64 `json:"height"`
 }
 
 // ScreenshotOptions configures ScreenshotWith and ScreenshotToFile. Quality applies
 // to JPEG and WebP (1-100); Clip and FullPage are exclusive.
 type ScreenshotOptions struct {
-	Format   ScreenshotFormat
-	Quality  int
-	Clip     *ScreenshotClip
+	// Format is the image format (default PNG).
+	Format ScreenshotFormat
+	// Quality is the JPEG or WebP quality, 0 to 100.
+	Quality int
+	// Clip captures only this region.
+	Clip *ScreenshotClip
+	// FullPage captures the whole scrollable page.
 	FullPage bool
 }
 
 // Artifact is a file eoka-server wrote.
 type Artifact struct {
-	Path      string `json:"path"`
-	Bytes     uint64 `json:"bytes"`
-	MimeType  string `json:"mimeType"`
+	// Path is where the file was written.
+	Path string `json:"path"`
+	// Bytes is the file size.
+	Bytes uint64 `json:"bytes"`
+	// MimeType is the file's media type.
+	MimeType string `json:"mimeType"`
+	// Container is the file format, such as mp4.
 	Container string `json:"container,omitempty"`
 }
 
@@ -113,8 +125,11 @@ func (p *Page) ScreenshotToFile(ctx context.Context, path string, options Screen
 
 // RecordOptions configures a recording; zero fields keep the server defaults.
 type RecordOptions struct {
-	FPS       int
-	MaxWidth  int
+	// FPS is the frame rate, 1 to 120 (server default when zero).
+	FPS int
+	// MaxWidth caps the video width in pixels (no cap when zero).
+	MaxWidth int
+	// MaxHeight caps the video height in pixels (no cap when zero).
 	MaxHeight int
 }
 
@@ -136,21 +151,32 @@ const (
 
 // RecordingFailure explains why a recording failed and what it left behind.
 type RecordingFailure struct {
-	Stage            string     `json:"stage"`
-	Code             ErrorClass `json:"code"`
-	Message          string     `json:"message"`
-	PartialPath      *string    `json:"partialPath"`
-	CleanupUncertain *bool      `json:"cleanupUncertain"`
+	// Stage is where the recording failed, such as write or publish.
+	Stage string `json:"stage"`
+	// Code is the failure's error class.
+	Code ErrorClass `json:"code"`
+	// Message explains the failure.
+	Message string `json:"message"`
+	// PartialPath is the incomplete file left behind, if any.
+	PartialPath *string `json:"partialPath"`
+	// CleanupUncertain reports whether a partial file may remain.
+	CleanupUncertain *bool `json:"cleanupUncertain"`
 }
 
 // RecordingRecord is the server's record of a recording.
 type RecordingRecord struct {
-	RecordingID string            `json:"recordingId"`
-	PageID      string            `json:"pageId"`
-	Path        string            `json:"path"`
-	State       RecordingState    `json:"state"`
-	Artifact    *Artifact         `json:"artifact"`
-	Failure     *RecordingFailure `json:"failure"`
+	// RecordingID identifies the recording.
+	RecordingID string `json:"recordingId"`
+	// PageID is the recorded tab.
+	PageID string `json:"pageId"`
+	// Path is where the finished video goes.
+	Path string `json:"path"`
+	// State is where the recording is in its life.
+	State RecordingState `json:"state"`
+	// Artifact is the finished file, once completed.
+	Artifact *Artifact `json:"artifact"`
+	// Failure explains a failed recording.
+	Failure *RecordingFailure `json:"failure"`
 }
 
 // Recording is a running video recording of a page. End it with Stop or Cancel.

@@ -195,7 +195,7 @@ if (challenge) {
 const { clicks } = await page.solveTurnstile({ timeoutMs: 60000 });
 ```
 
-`page.solveCaptcha({ apiKey, websiteUrl, websiteKey, enterprisePayload?, apiDomain?, callback? })` solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token into the page, resolving with `{ kind, updatedCount, created, callbacks, errors, solverUserAgent? }`. It needs a server built with the `anti-captcha` feature (`browser.supports("page.solve_captcha")`); otherwise it rejects with `UnsupportedMethod`. The solve can take minutes, so pass a `timeoutMs` above the 120-second default.
+`page.solveCaptcha({ apiKey, websiteUrl, websiteKey, enterprisePayload?, apiDomain?, callback? })` solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token into the page, resolving with `{ kind, updatedCount, created, callbacks, errors, solverUserAgent? }`. It needs a server built with the `anti-captcha` feature (`browser.supports("page.solve_captcha")`); otherwise it rejects with `UnsupportedMethod`. The solve can take minutes: `timeoutMs` bounds it on the server (default and maximum 600000, 10 minutes), and the SDK waits 10 seconds longer for the answer.
 
 ### Automatic challenge handling
 
@@ -293,7 +293,7 @@ try {
 }
 ```
 
-When cleanup also fails, the SDK throws an `EokaAggregateError` (`class: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A script run that stops early throws `ScriptRunError` with `class: "ScriptStepFailed"` and the failed step's reason as `code`.
+When cleanup also fails, the SDK throws an `EokaAggregateError` (`class: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A shutdown or startup cleanup that may have left a process running throws `class: "CleanupUncertain"` with the step (`StartupCleanup`, `ShutdownWrite`, `ShutdownTimeout`, `Terminate`, `ForcedKill`) as `code`. `page.fetchBounded(url, { maxBytes })` requires `maxBytes` (0 reads headers only), as in the Go SDK. Option objects are checked key by key, nested ones (`viewport`, `proxy`) and `installBrowser` included, and an unknown key fails with the valid ones listed. A script run that stops early throws `ScriptRunError` with `class: "ScriptStepFailed"` and the failed step's reason as `code`.
 
 `error.stack` includes the line of your code that made the call. A failed action also carries `record`, `receipt` and, as `cause`, the server's own message. `error.requestState` says whether the request was `not_sent`, `may_have_been_sent` or `acknowledged`, and `error.blocker` is set when a dialog or a pending navigation is in the way (see [Dialogs and stalled pages](#dialogs-and-stalled-pages)).
 
