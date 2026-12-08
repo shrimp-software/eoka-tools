@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { releaseVersion } from '../clients/node/scripts/release-versions.mjs';
 
-const snapshots = ['clients/go/api.txt', 'clients/node/api.api.md'];
+const snapshots = ['clients/go/api.txt', 'clients/node/api.api.md', 'clients/python/api.txt'];
 const repoRoot = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const minorOf = version => version.split('.').slice(0, 2).join('.');
