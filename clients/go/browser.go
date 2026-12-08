@@ -313,6 +313,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 
 	cmd := exec.Command(binPath)
+	ownProcessGroup(cmd)
 	cmd.Stderr = o.stderr
 	cmd.WaitDelay = time.Second
 
@@ -653,7 +654,5 @@ func (b *Browser) joinCleanupFailures() {
 }
 
 func (b *Browser) killProcess() {
-	if b.cmd.Process != nil {
-		_ = b.cmd.Process.Kill()
-	}
+	killProcessTree(b.cmd)
 }

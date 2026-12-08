@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,8 +19,6 @@ const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
 const maxRequestID int64 = 1<<53 - 1
 const defaultCallTimeout = 120 * time.Second
-
-var serverWaitFields = []string{"timeout_ms", "timeout", "action_timeout_ms", "start_timeout_ms", "ms", "settle_ms"}
 
 // ErrClosed matches every error from a session that has ended: after Close,
 // or when eoka-server exited or sent a malformed reply. Start a new Browser.
@@ -286,7 +285,7 @@ func (t *transport) requireCapability(capability string) error {
 func (t *transport) call(ctx context.Context, method string, params any, result any) error {
 	if _, bounded := ctx.Deadline(); !bounded && method != "server.shutdown" && method != "browser.close" && t.defaultTimeout > 0 {
 		limit := t.defaultTimeout
-		if wait := requestedServerWait(params); wait > 0 {
+		if wait := requestedServerWait(method, params); wait > 0 {
 			limit = max(limit, wait+serverGrace)
 		}
 		var cancel context.CancelFunc
@@ -396,25 +395,32 @@ func (t *transport) freeSlotLocked() {
 	t.slotFreed = make(chan struct{})
 }
 
-func requestedServerWait(params any) time.Duration {
-	fields, ok := params.(map[string]any)
-	if !ok {
-		return 0
-	}
+func requestedServerWait(method string, params any) time.Duration {
+	fields, _ := params.(map[string]any)
 	var total time.Duration
-	for _, name := range serverWaitFields {
-		total += milliseconds(fields[name])
+	for path, fallback := range serverWaits[method] {
+		if wait, set := waitField(fields, path); set {
+			total += wait
+		} else {
+			total += time.Duration(fallback) * time.Millisecond
+		}
 	}
-	switch options := fields["options"].(type) {
+	return min(total, maxOperationWait)
+}
+
+func waitField(fields map[string]any, path string) (time.Duration, bool) {
+	parent, name, nested := strings.Cut(path, ".")
+	if !nested {
+		value, set := fields[path]
+		return milliseconds(value), set && value != nil
+	}
+	switch inner := fields[parent].(type) {
 	case ActionOptions:
-		total += options.Timeout
+		return inner.Timeout, name == "timeout_ms" && inner.Timeout > 0
 	case map[string]any:
-		total += milliseconds(options["timeout_ms"])
+		return waitField(inner, name)
 	}
-	if cloudflare, ok := fields["autoSolveCloudflare"].(map[string]any); ok {
-		total += milliseconds(cloudflare["timeoutMs"])
-	}
-	return total
+	return 0, false
 }
 
 func milliseconds(value any) time.Duration {

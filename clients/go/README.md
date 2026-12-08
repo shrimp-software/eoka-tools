@@ -178,12 +178,12 @@ its failure.
 
 ## Deadlines
 
-An action without `Timeout` gets a 30s server budget
-when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
-With a `ctx` deadline, the server budget is the time remaining less a grace of
-up to 10s (half the remaining time for short deadlines), so the server reports
-a verified timeout before the context ends. An explicit `Timeout` is sent as
-given, or shortened to that budget when `ctx` ends sooner. A still-running operation at the deadline returns an uncertain
+An action's server budget is its `Timeout`, or 30s without one. When `ctx` has
+no deadline the client waits that budget plus a 10s grace. When `ctx` ends
+sooner, the budget shrinks to the time remaining less a grace of up to 10s
+(half the remaining time for short deadlines), so the server reports a verified
+timeout before the context ends; a long `ctx` never stretches the budget past
+`Timeout` or 30s. A still-running operation at the deadline returns an uncertain
 `OperationError` (`OperationRunning`, or the context's deadline error).
 
 Every other call made with a context that has no deadline gets a 120s default

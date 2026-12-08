@@ -2,6 +2,7 @@ package eoka
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -67,5 +68,12 @@ func TestLocatorNthAndInFrameEncodeIndexAndFrame(t *testing.T) {
 		if err != nil || string(got) != want {
 			t.Errorf("Marshal(%s) = %s, %v; want %s", locator, got, err, want)
 		}
+	}
+}
+
+func TestNavigateRefusesHeadersWithReferrer(t *testing.T) {
+	_, err := json.Marshal(Navigate{URL: "https://a.test/", Referrer: "https://r.test/", Headers: map[string]string{"X": "1"}})
+	if !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("Navigate with both = %v", err)
 	}
 }
