@@ -25,30 +25,31 @@ test('solveTurnstile is one server call whose local deadline outlasts the solve'
   ]);
 });
 
-test('solveTurnstile keeps solveTimeoutMs on the server and timeoutMs local when both are given', async () => {
+test('solveTurnstile sends timeoutMs as the solve deadline and waits 10s longer for the answer', async () => {
   const calls = [];
   const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return { clicks: 0, elapsed_ms: 5, tab_id: 'tab' }; } }, 'tab');
-  await page.solveTurnstile({ solveTimeoutMs: 60_000 });
-  await page.solveTurnstile({ solveTimeoutMs: 120_000, timeoutMs: 3000 });
-  await page.solveTurnstile({ solveTimeoutMs: 1, timeoutMs: 0, operationId: 'op' });
+  await page.solveTurnstile();
+  await page.solveTurnstile({ timeoutMs: 120_000 });
+  await page.solveTurnstile({ timeoutMs: 1, operationId: 'op' });
   assert.deepEqual(calls.map(call => [call.params.timeout_ms, call.options]), [
-    [60_000, { timeoutMs: 70_000 }],
-    [120_000, { timeoutMs: 3000 }],
-    [1, { timeoutMs: 0, operationId: 'op' }],
+    [30_000, { timeoutMs: 40_000 }],
+    [120_000, { timeoutMs: 130_000 }],
+    [1, { timeoutMs: 10_001, operationId: 'op' }],
   ]);
 });
 
 test('solveTurnstile refuses a solve deadline the server would reject before sending anything', async () => {
   let sent = 0;
   const page = new Page({ invoke: async () => { sent++; } }, 'tab');
-  for (const [options, name] of [
-    [{ solveTimeoutMs: 0 }, 'solveTimeoutMs'], [{ solveTimeoutMs: 120_001 }, 'solveTimeoutMs'], [{ solveTimeoutMs: 1.5 }, 'solveTimeoutMs'],
-    [{ solveTimeoutMs: Number.NaN, timeoutMs: 1000 }, 'solveTimeoutMs'], [{ timeoutMs: 180_000 }, 'timeoutMs'],
+  for (const [options, pattern] of [
+    [{ timeoutMs: 0 }, /^timeoutMs must be an integer between 1 and 120000/], [{ timeoutMs: 120_001 }, /^timeoutMs must be an integer between 1 and 120000/],
+    [{ timeoutMs: 1.5 }, /^timeoutMs must be an integer between 1 and 120000/], [{ timeoutMs: Number.NaN }, /^timeoutMs must be an integer between 1 and 120000/],
+    [{ solveTimeoutMs: 60_000 }, /^solveTimeoutMs was removed in 0\.30\.0/],
   ]) {
     await assert.rejects(page.solveTurnstile(options), (error) => {
       assert.ok(error instanceof ConfigurationError);
       assert.equal(error.requestState, 'not_sent');
-      assert.match(error.message, new RegExp(`^${name} must be an integer between 1 and 120000`));
+      assert.match(error.message, pattern);
       return true;
     });
   }

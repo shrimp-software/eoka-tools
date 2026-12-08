@@ -1,11 +1,10 @@
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
+import { serverWait } from './duration.js';
 import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
 import type { MethodParams, OperationRecord } from './generated/protocol.js';
 
-export interface WaitOptions extends CallOptions {
-  waitTimeoutMs?: number;
-}
+export type WaitOptions = CallOptions;
 
 export class OperationError extends EokaError {
   readonly record: OperationRecord | undefined;
@@ -48,11 +47,11 @@ export class Operation {
     return this.refresh('operations.get', { id: this.id }, { ...options, operationId: this.id });
   }
 
-  wait(options: WaitOptions = {}): Promise<OperationRecord> {
-    const { waitTimeoutMs, ...localOptions } = options;
+  async wait(options: WaitOptions = {}): Promise<OperationRecord> {
+    const { serverMs, call } = serverWait(options, 'waitTimeoutMs');
     const params: MethodParams['operations.wait'] = { id: this.id };
-    if (waitTimeoutMs !== undefined) params.timeout_ms = waitTimeoutMs;
-    return this.refresh('operations.wait', params, { ...localOptions, operationId: this.id });
+    if (serverMs !== undefined) params.timeout_ms = serverMs;
+    return this.refresh('operations.wait', params, { ...call, operationId: this.id });
   }
 
   cancel(options?: CallOptions): Promise<OperationRecord> {

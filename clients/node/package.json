@@ -16,6 +16,10 @@
       "types": "./dist/generated/protocol.d.ts",
       "import": "./dist/generated/protocol.js"
     },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
+    },
     "./release-manifest.json": "./dist/release-manifest.json"
   },
   "files": [

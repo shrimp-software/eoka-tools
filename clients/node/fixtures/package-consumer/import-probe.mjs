@@ -21,6 +21,7 @@ globalThis.fetch = () => { throw new Error("Import attempted fetch"); };
 syncBuiltinESMExports();
 const sdk = await import("@cbxss/eoka");
 const protocol = await import("@cbxss/eoka/protocol");
-if (typeof sdk.Browser !== "function" || typeof sdk.Recording !== "function" || typeof sdk.RecordingError !== "function" || typeof sdk.Page.prototype.screenshotToFile !== "function" || typeof sdk.Page.prototype.record !== "function" || typeof sdk.Browser.prototype.recording !== "function" || typeof sdk.installBrowser !== "function" || typeof sdk.InstallationError !== "function" || typeof sdk.detectPlatform !== "function" || !sdk.releaseManifest || sdk.protocolVersion.major !== protocol.protocolVersion.major) {
+const internal = await import("@cbxss/eoka/internal");
+if (typeof sdk.Browser !== "function" || typeof sdk.Recording !== "function" || typeof sdk.RecordingError !== "function" || typeof sdk.Page.prototype.screenshotToFile !== "function" || typeof sdk.Page.prototype.record !== "function" || typeof sdk.Browser.prototype.recording !== "function" || typeof sdk.installBrowser !== "function" || typeof sdk.InstallationError !== "function" || typeof internal.detectPlatform !== "function" || !internal.releaseManifest || typeof internal.SidecarTransport !== "function" || typeof sdk.EokaAggregateError !== "function" || sdk.protocolVersion.major !== protocol.protocolVersion.major) {
   throw new Error("Package exports did not load");
 }

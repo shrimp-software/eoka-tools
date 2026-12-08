@@ -93,11 +93,12 @@ test('perform returns admission only and Operation.wait exposes the latest runni
   const operation = await page.perform({ kind: 'click', target }, { operationId: id, expect });
   assert.ok(operation instanceof Operation);
   assert.equal(operation.record, admitted);
-  assert.equal(await operation.wait({ waitTimeoutMs: 4, timeoutMs: 50 }), stillRunning);
+  assert.equal(await operation.wait({ timeoutMs: 4 }), stillRunning);
   assert.equal(operation.record, stillRunning);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].params, { id, timeout_ms: 4 });
-  assert.equal(calls[1].options.timeoutMs, 50);
+  assert.equal(calls[1].options.timeoutMs, 10_004);
+  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /waitTimeoutMs was removed in 0\.30\.0/);
 });
 
 test('a convenience cannot resolve merely because the action was admitted', { timeout: 1_000 }, async () => {
@@ -175,13 +176,18 @@ test('wire errors retain canonical code, data, receipt, and their original error
 });
 
 for (const requestState of ['not_sent', 'may_have_been_sent']) {
-  test(`local abort preserves ${requestState} and recovers by ID without performing again`, async () => {
+  test(`local abort preserves ${requestState}, cancels a possibly-sent action and recovers by ID without performing again`, async () => {
     const controller = new AbortController();
     const dispatched = Promise.withResolvers();
     const calls = [];
     const page = new Page({ invoke: (method, params, options) => {
       calls.push(method);
       if (method === 'operations.get') return Promise.resolve(completed());
+      if (method === 'operations.cancel') {
+        assert.deepEqual(params, { id });
+        assert.equal(options.signal, undefined);
+        return Promise.resolve(record({ state: 'cancelled' }));
+      }
       assert.equal(params.operation_id, id);
       assert.equal(options.signal, controller.signal);
       dispatched.resolve();
@@ -200,7 +206,7 @@ for (const requestState of ['not_sent', 'may_have_been_sent']) {
     });
     const recovered = await page.operation(id).get();
     assert.equal(recovered.id, id);
-    assert.deepEqual(calls, ['actions.perform', 'operations.get']);
+    assert.deepEqual(calls, requestState === 'not_sent' ? ['actions.perform', 'operations.get'] : ['actions.perform', 'operations.cancel', 'operations.get']);
   });
 }
 
@@ -214,7 +220,7 @@ test('a lost wait response preserves the admission record and supports later rec
     }
     return completed();
   } }, id, admitted);
-  await assert.rejects(operation.wait({ waitTimeoutMs: 100, timeoutMs: 5 }), (error) => {
+  await assert.rejects(operation.wait({ timeoutMs: 100 }), (error) => {
     assert.equal(error.operationId, id);
     assert.equal(error.record, admitted);
     assert.equal(error.requestId, 3);
@@ -738,7 +744,7 @@ test('read wrappers decode canonical state and PNG bytes while raw invoke remain
   assert.equal((await page.invoke('operations.list', {}))[0].id, id);
 });
 
-test('page waits keep the server wait timeout distinct from local cancellation and deadlines', async () => {
+test('page waits send timeoutMs to the server and wait 10s longer locally', async () => {
   const controller = new AbortController();
   const observed = [];
   const page = new Page({ invoke: async (method, params, options) => {
@@ -746,12 +752,16 @@ test('page waits keep the server wait timeout distinct from local cancellation a
     return {};
   } }, 'tab');
   for (const [method, value] of [['waitFor', '#target'], ['waitForVisible', '#target'], ['waitForText', 'ready']]) {
-    await page[method](value, { waitTimeoutMs: 25, timeoutMs: 10, signal: controller.signal });
+    await page[method](value, { timeoutMs: 25, signal: controller.signal });
   }
+  await page.waitFor('#default');
+  assert.equal(observed.at(-1).params.timeout, 30_000);
+  assert.equal(observed.pop().options.timeoutMs, 40_000);
+  await assert.rejects(page.waitFor('#target', { waitTimeoutMs: 25 }), /waitTimeoutMs was removed/);
   for (const call of observed) {
     assert.equal(call.method, 'wait');
     assert.equal(call.params.timeout, 25);
-    assert.equal(call.options.timeoutMs, 10);
+    assert.equal(call.options.timeoutMs, 10_025);
     assert.equal(call.options.signal, controller.signal);
     assert.equal(Object.hasOwn(call.params, 'signal'), false);
     assert.equal(Object.hasOwn(call.options, 'waitTimeoutMs'), false);

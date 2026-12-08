@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { Browser, ConfigurationError, OperationError, ProtocolError } from '../dist/index.js';
+import { Browser, ConfigurationError, EokaAggregateError, OperationError, ProtocolError } from '../dist/index.js';
 import { readJsonLines, sidecarLauncher } from './fixtures/release-support.mjs';
 
 const supported = process.platform !== 'win32';
@@ -180,7 +180,7 @@ test('startup abort does not cancel bounded cleanup for either ownership path', 
 test('startup preserves both primary failure and cleanup failure', { skip: !supported }, async t => {
   const f = await fixture(t, 'failed-session-cleanup');
   await assert.rejects(Browser.launch(f.options), error => {
-    assert.ok(error instanceof AggregateError);
+    assert.ok(error instanceof EokaAggregateError);
     assert.match(error.errors[0].message, /session initialization failed/);
     assert.match(error.errors[1].message, /shutdown cleanup failed/);
     assert.equal(error.cause, error.errors[0]);
@@ -377,7 +377,7 @@ test('navigation and input cleanup failures preserve both pieces of evidence', {
   const browser = await Browser.launch(f.options);
   f.track(browser);
   await assert.rejects(browser.newPage('http://example.test/unknown'), error => {
-    assert.ok(error instanceof AggregateError);
+    assert.ok(error instanceof EokaAggregateError);
     assert.ok(error.errors[0] instanceof OperationError);
     assert.equal(error.errors[0].receipt.outcome, 'outcome_unknown');
     assert.equal(error.errors[1].data.cleanupError, 'input release failed');
@@ -456,7 +456,7 @@ test('missing native creation completion is bounded and disposal reports unknown
   const browser = await Browser.connect(connectOptions(f.options, { shutdownTimeoutMs: 350 }));
   const controller = new AbortController();
   const rejected = assert.rejects(browser.newPage(undefined, { signal: controller.signal }), error => {
-    assert.ok(error instanceof AggregateError);
+    assert.ok(error instanceof EokaAggregateError);
     assert.equal(error.cause.code, 'Aborted');
     assert.equal(error.errors[1].code, 'CleanupUncertain');
     return true;
@@ -464,7 +464,7 @@ test('missing native creation completion is bounded and disposal reports unknown
   await f.waitFor(event => event.method === 'browser.new_page');
   controller.abort();
   await rejected;
-  await assert.rejects(browser.close(), AggregateError);
+  await assert.rejects(browser.close(), EokaAggregateError);
   const events = await f.events();
   assert.equal(events.some(event => event.event === 'cleanup'), true);
   assert.equal(events.some(event => event.method === 'browser.close_tab'), false);
@@ -510,7 +510,7 @@ test('unconfirmed process termination retains owned runtime and reports its path
       let owned;
       let pid;
       const failure = error => {
-        assert.ok(error instanceof AggregateError);
+        assert.ok(error instanceof EokaAggregateError);
         const uncertainty = error.errors.find(item => item.code === 'RuntimeCleanupUncertain');
         assert.ok(uncertainty);
         assert.equal(uncertainty.data.runtimeDir, owned);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Page } from '../dist/page.js';
-import { EokaError, ScriptRunError } from '../dist/index.js';
+import { EokaError, ScriptRunError, isEokaError } from '../dist/index.js';
 
 function fakePage(answer) {
   const calls = [];
@@ -38,7 +38,7 @@ test('saveScript leaves values out of the YAML unless asked', async () => {
 test('runScript passes params and the run deadline and resolves on a verified run', async () => {
   const ok = { status: 'verified_complete', name: 'Join', total: 1, completed: 1, steps: [{ index: 1, action: 'goto' }], remaining: [] };
   const { page, calls } = fakePage(() => ok);
-  assert.deepEqual(await page.runScript('name: Join\n', { params: { email: 'a@example.test' }, runTimeoutMs: 60000 }), ok);
+  assert.deepEqual(await page.runScript('name: Join\n', { params: { email: 'a@example.test' }, timeoutMs: 60000 }), ok);
   assert.equal(calls[0].method, 'script.run');
   assert.deepEqual(calls[0].params, { pageId: 'tab', yaml: 'name: Join\n', params: { email: 'a@example.test' }, timeout_ms: 60000 });
 });
@@ -48,7 +48,9 @@ test('runScript throws ScriptRunError carrying the failed step and the way on', 
   await assert.rejects(page.runScript('name: Join\n'), (error) => {
     assert.ok(error instanceof ScriptRunError);
     assert.ok(error instanceof EokaError);
-    assert.equal(error.code, 'expectation_failed');
+    assert.equal(error.code, 'ScriptStepFailed');
+    assert.equal(error.detailCode, 'expectation_failed');
+    assert.ok(isEokaError(error, 'expectation_failed'));
     assert.equal(error.operationId, 'op-2');
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.result, failed);
@@ -62,7 +64,8 @@ test('runScript throws ScriptRunError carrying the failed step and the way on', 
 test('runScript reports a run that stopped without a failed step', async () => {
   const { page } = fakePage(() => ({ ...failed, failed_step: null, next: null }));
   await assert.rejects(page.runScript('name: Join\n'), (error) => {
-    assert.equal(error.code, 'script_step_failed');
+    assert.equal(error.code, 'ScriptStepFailed');
+    assert.equal(error.detailCode, undefined);
     assert.equal(error.operationId, undefined);
     return true;
   });

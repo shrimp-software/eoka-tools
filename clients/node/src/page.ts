@@ -6,14 +6,14 @@ import { resolve } from 'node:path';
 import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
-import { duration, maximumTimer, serverGraceMs } from './duration.js';
+import { duration, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
   Action, ActionOptions as WireActionOptions, ActionReceipt, AgentAction, AgentMode, AgentObservation,
   AgentStepResult, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
   MethodParams, MethodResults, OperationRecord, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
-import { Operation, OperationError, operationFailure, type WaitOptions } from './operations.js';
+import { Operation, OperationError, operationFailure } from './operations.js';
 import { expectation, locator, type LocatorInput } from './locators.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
@@ -21,6 +21,14 @@ import { Recording, RecordingError, recordingFailure, requireCaptureCapability, 
 type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
 export type ActionOptions = Declared<WireActionOptions>;
 export type PageFunction<R = unknown> = (...args: any[]) => R;
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type Jsonified<T> =
+  T extends JsonValue ? T
+    : T extends undefined | symbol | ((...args: never[]) => unknown) ? null
+      : T extends { toJSON(): infer R } ? Jsonified<R>
+        : T extends readonly (infer U)[] ? Jsonified<U>[]
+          : T extends object ? { [K in keyof T as T[K] extends undefined | symbol | ((...args: never[]) => unknown) ? never : K]: Jsonified<T[K]> }
+            : JsonValue;
 
 export interface PerformOptions {
   operationId?: string;
@@ -35,15 +43,12 @@ export interface PerformOptions {
 export type ExpectingOptions = PerformOptions & { expect: Expectation };
 export type InputOptions = PerformOptions & { inputMode?: InputMode };
 
-export interface PageWaitOptions extends CallOptions {
-  waitTimeoutMs?: number;
-}
+export type PageWaitOptions = CallOptions;
 
 export interface AgentObserveOptions extends CallOptions {
   cursor?: string;
   role?: string;
   name?: string;
-  observationTimeoutMs?: number;
   maxControls?: number;
 }
 
@@ -52,11 +57,12 @@ export interface AgentStepOptions extends AgentObserveOptions {
   expect?: Expectation;
   mode?: AgentMode;
   actionTimeoutMs?: number;
+  observationTimeoutMs?: number;
 }
 
 export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
 export interface TurnstileResult { clicks: number; elapsedMs: number }
-export interface SolveTurnstileOptions extends CallOptions { solveTimeoutMs?: number }
+export type SolveTurnstileOptions = CallOptions;
 export type MouseButton = MethodParams['mouse.down']['button'];
 export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
 export type TextClickOptions = ExpectingOptions & { exact?: boolean };
@@ -85,7 +91,7 @@ export interface ScreenshotOptions { format?: ScreenshotFormat | null; quality?:
 export type ScreenshotFileOptions = ScreenshotOptions & { path: string } & CallOptions;
 export type ScreenshotFile = Artifact & { size: number };
 export interface ScriptSaveOptions extends CallOptions { name?: string; fromStep?: number; inlineValues?: boolean; allowUnstable?: boolean }
-export interface ScriptRunOptions extends CallOptions { params?: Record<string, string>; runTimeoutMs?: number }
+export interface ScriptRunOptions extends CallOptions { params?: Record<string, string> }
 export type ScriptSaveResult = MethodResults['script.save'];
 export type ScriptRunResult = MethodResults['script.run'];
 export type ScriptTrace = MethodResults['script.show'];
@@ -95,6 +101,7 @@ const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget', 'inputMode', 'exact'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
 const defaultMissingTargetMs = 5_000;
+const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const defaultBoundedFetchBytes = 8192;
@@ -236,14 +243,21 @@ export class Page implements InvokeClient {
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
     const missingTargetMs = options.missingTargetMs ?? (options.timeoutMs === undefined ? undefined : Math.max(defaultMissingTargetMs, budget.actionMs));
-    const operation = await this.start(action, options, id, budget.actionMs, missingTargetMs, budget.localMs);
+    const operation = await this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, budget.actionMs, missingTargetMs, budget.localMs));
     let record = operation.record;
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw actionDeadlineElapsed(operation.id, record);
     if (record?.state === 'running' || record === undefined) {
-      const waitOptions: WaitOptions = { timeoutMs: remaining, waitTimeoutMs: Math.min(maximumWaitMs, Math.floor(Math.max(0, remaining - budget.settleMs))) };
-      if (options.signal !== undefined) waitOptions.signal = options.signal;
-      record = await operation.wait(waitOptions);
+      const call: CallOptions = { timeoutMs: remaining, operationId: id };
+      if (options.signal !== undefined) call.signal = options.signal;
+      const serverMs = Math.min(maximumWaitMs, Math.floor(Math.max(0, remaining - budget.settleMs)));
+      record = await this.cancelOnAbort(id, options.signal, async () => {
+        try {
+          return await this.invoke('operations.wait', { id, timeout_ms: serverMs }, call);
+        } catch (error) {
+          throw operationFailure(error, id, operation.record);
+        }
+      });
     }
     if (performance.now() >= deadline) throw actionDeadlineElapsed(operation.id, record);
     if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
@@ -253,6 +267,17 @@ export class Page implements InvokeClient {
       throw new OperationError(code, actionFailureMessage(action, options.expect, budget.actionMs, record), operation.id, record, details);
     }
     return record.receipt;
+  }
+
+  private async cancelOnAbort<T>(id: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (signal?.aborted === true && !(error instanceof EokaError && error.requestState === 'not_sent')) {
+        await this.invoke('operations.cancel', { id }, { operationId: id }).catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   goto(url: string, options?: PerformOptions): Promise<ActionReceipt> {
@@ -404,18 +429,19 @@ export class Page implements InvokeClient {
   }
 
   private async wait(condition: { selector: string; state: 'attached' | 'visible' } | { text: string }, options: PageWaitOptions = {}): Promise<void> {
-    const { waitTimeoutMs = 30_000, ...localOptions } = options;
-    await this.invoke('wait', { ...condition, pageId: this.id, timeout: waitTimeoutMs }, localOptions);
+    const { serverMs = defaultWaitMs, call } = serverWait(options, 'waitTimeoutMs');
+    if (call.timeoutMs === undefined) call.timeoutMs = serverMs + serverGraceMs;
+    await this.invoke('wait', { ...condition, pageId: this.id, timeout: serverMs }, call);
   }
 
-  evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
-  evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<unknown>;
+  evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
+  evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
   async evaluate(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<unknown> {
     return this.invoke('eval', { pageId: this.id, code: functionSource(fn, 'page.evaluate'), function: true, arguments: args }, options);
   }
 
-  async evaluateRaw(js: string, options?: CallOptions): Promise<unknown> {
-    return this.invoke('eval', { pageId: this.id, code: js, raw: true, json: true }, options);
+  async evaluateRaw(js: string, options?: CallOptions): Promise<JsonValue> {
+    return await this.invoke('eval', { pageId: this.id, code: js, raw: true, json: true }, options) as JsonValue;
   }
 
   execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
@@ -434,12 +460,10 @@ export class Page implements InvokeClient {
 
   async clickShadow(
     selector: string,
-    options: { frameId?: string; resolveTimeoutMs?: number } & CallOptions = {},
+    options: { frameId?: string } & CallOptions = {},
   ): Promise<ShadowClickResult> {
-    const { frameId, resolveTimeoutMs, ...callOptions } = options;
-    if (callOptions.timeoutMs === undefined && resolveTimeoutMs !== undefined) {
-      callOptions.timeoutMs = resolveTimeoutMs + serverGraceMs;
-    }
+    const { frameId } = options;
+    const { serverMs: resolveTimeoutMs, call: callOptions } = serverWait(options, 'resolveTimeoutMs');
     const click = await this.invoke('click_shadow', {
       pageId: this.id,
       selector,
@@ -450,11 +474,9 @@ export class Page implements InvokeClient {
   }
 
   async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
-    const { solveTimeoutMs, ...localOptions } = options;
-    const legacy = solveTimeoutMs === undefined && localOptions.timeoutMs !== undefined;
-    const solveMs = solveDeadline(solveTimeoutMs ?? localOptions.timeoutMs ?? turnstileTimeout.default, legacy ? 'timeoutMs' : 'solveTimeoutMs');
-    const timeoutMs = legacy || localOptions.timeoutMs === undefined ? solveMs + serverGraceMs : localOptions.timeoutMs;
-    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...localOptions, timeoutMs });
+    const solveMs = solveDeadline(options.timeoutMs ?? turnstileTimeout.default, 'timeoutMs');
+    const { call } = serverWait(options, 'solveTimeoutMs');
+    const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...call, timeoutMs: solveMs + serverGraceMs });
     return { clicks: solved.clicks, elapsedMs: solved.elapsed_ms };
   }
 
@@ -540,12 +562,13 @@ export class Page implements InvokeClient {
   }
 
   observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
-    const { observationTimeoutMs, maxControls, cursor, role, name, ...localOptions } = options;
+    const { maxControls, cursor, role, name } = options;
+    const { serverMs, call: localOptions } = serverWait(options, 'observationTimeoutMs');
     const params: MethodParams['agent.observe'] = { pageId: this.id };
     if (cursor !== undefined) params.cursor = cursor;
     if (role !== undefined) params.role = role;
     if (name !== undefined) params.name = name;
-    if (observationTimeoutMs !== undefined) params.timeout_ms = observationTimeoutMs;
+    if (serverMs !== undefined) params.timeout_ms = serverMs;
     if (maxControls !== undefined) params.max_controls = maxControls;
     return this.invoke('agent.observe', params, localOptions);
   }
@@ -589,10 +612,11 @@ export class Page implements InvokeClient {
    * failed step, the steps left and the page as it stands.
    */
   async runScript(yaml: string, options: ScriptRunOptions = {}): Promise<ScriptRunResult> {
-    const { params: values, runTimeoutMs, ...localOptions } = options;
+    const { params: values } = options;
+    const { serverMs, call: localOptions } = serverWait(options, 'runTimeoutMs');
     const params: MethodParams['script.run'] = { pageId: this.id, yaml };
     if (values !== undefined) params.params = values;
-    if (runTimeoutMs !== undefined) params.timeout_ms = runTimeoutMs;
+    if (serverMs !== undefined) params.timeout_ms = serverMs;
     const result = await this.invoke('script.run', params, localOptions);
     if (result.status !== 'verified_complete') throw new ScriptRunError(result);
     return result;

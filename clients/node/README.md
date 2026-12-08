@@ -82,7 +82,7 @@ try {
 }
 ```
 
-`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible (no `undefined`, `NaN`, `Date` or DOM nodes) and at most 1 MiB. `execute(fn, args)` is for side effects: it runs the function and discards the result.
+`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible and at most 1 MiB. The result is typed as what JSON makes of the function's return type (`Jsonified<T>`: a `Date` becomes a `string`, functions and `undefined` properties drop out), and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
 ```js
 const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
@@ -118,13 +118,13 @@ When that time runs out the call rejects with `code: "action_timeout"` and a mes
 
 The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent.
 
-For every other call, `timeoutMs` is a local deadline for that call, and server-side waits have their own option (`waitTimeoutMs`, `resolveTimeoutMs`). A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
+`timeoutMs` has one meaning everywhere: how long the server may take. For a call that waits on the page (`waitFor`, `waitForVisible`, `waitForText`, `operation.wait`, `clickShadow`, `solveTurnstile`, `runScript`, `observe`) it is the server-side wait, and the SDK waits 10 seconds longer for the answer; the old `waitTimeoutMs`, `resolveTimeoutMs`, `solveTimeoutMs`, `runTimeoutMs` and `observationTimeoutMs` are refused before sending. For a plain request it is the deadline for the answer. A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
 
 ### Parallel calls
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
-An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting stops waiting, not the action: if `requestState` is `may_have_been_sent`, recover it with `page.operation(error.operationId).wait()` or stop it with `.cancel()`. `Page` and `Browser` support `await using`.
+An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting a verified action (`click`, `fill`, `goto` and the rest) also asks the server to cancel it when it may have been sent; read the final record with `page.operation(error.operationId).get()`. Aborting any other call stops waiting, not the work. `Page` and `Browser` support `await using`.
 
 ## Dialogs and stalled pages
 
@@ -170,7 +170,7 @@ try {
 
 ## Shadow DOM and Turnstile
 
-`page.frames()` lists every frame, including cross-origin OOPIFs. `page.clickShadow(selector, { frameId?, resolveTimeoutMs? })` searches the frame's light DOM and every shadow root (closed roots included), maps the matched node's center to viewport coordinates, and clicks with human-like movement. `resolveTimeoutMs` bounds the server-side resolution; `CallOptions.timeoutMs` remains the RPC deadline and defaults to the resolution deadline plus 10 seconds when omitted:
+`page.frames()` lists every frame, including cross-origin OOPIFs. `page.clickShadow(selector, { frameId?, timeoutMs? })` searches the frame's light DOM and every shadow root (closed roots included), maps the matched node's center to viewport coordinates, and clicks with human-like movement. `timeoutMs` bounds the server-side resolution:
 
 ```js
 const challenge = (await page.frames()).find(frame =>
@@ -180,12 +180,12 @@ if (challenge) {
 }
 ```
 
-`page.solveTurnstile({ solveTimeoutMs, timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
+`page.solveTurnstile({ timeoutMs })` is a best-effort helper for interactive Cloudflare challenge pages. The server finds the challenge frame, clicks the checkbox, and waits for the page to leave the challenge state, then resolves with `{ clicks, elapsedMs }` (zero clicks on a normal page). It is not a general CAPTCHA solver.
 
-`solveTimeoutMs` is how long the server tries, from 1 to 120000 ms (default 30000); a value outside that range is refused before anything is sent. `timeoutMs` is the local deadline and defaults to the solve deadline plus 10 seconds. For compatibility, a `timeoutMs` given without `solveTimeoutMs` is still used as the solve deadline, as in earlier releases, with the local deadline 10 seconds past it.
+`timeoutMs` is how long the server tries, from 1 to 120000 ms (default 30000); a value outside that range is refused before anything is sent.
 
 ```js
-const { clicks } = await page.solveTurnstile({ solveTimeoutMs: 60000 });
+const { clicks } = await page.solveTurnstile({ timeoutMs: 60000 });
 ```
 
 `page.solveCaptcha({ apiKey, websiteUrl, websiteKey, enterprisePayload?, apiDomain?, callback? })` solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token into the page, resolving with `{ kind, updatedCount, created, callbacks, errors, solverUserAgent? }`. It needs a server built with the `anti-captcha` feature (`browser.supports("page.solve_captcha")`); otherwise it rejects with `UnsupportedMethod`. The solve can take minutes, so pass a `timeoutMs` above the 120-second default.
@@ -251,6 +251,10 @@ To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`.
 | `EOKA_SERVER_BIN` | Use your own `eoka-server` binary |
 | `HTTPS_PROXY`, `NO_PROXY` | Proxy for the Chrome download |
 
+## Internals
+
+`@cbxss/eoka/internal` exports the pieces the SDK is built from, for release tooling and tests: `SidecarTransport`, `detectPlatform`, `selectPlatform` and `releaseManifest`. They follow the SDK's version but may change in any minor release.
+
 ## Errors
 
 Every SDK error extends `EokaError` and has a stable `code`:
@@ -278,6 +282,8 @@ try {
   console.log(error.requestState, error.receipt?.dispatch);
 }
 ```
+
+When cleanup also fails, the SDK throws an `EokaAggregateError` (`code: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A script run that stops early throws `ScriptRunError` with `code: "ScriptStepFailed"` and the failed step's code as `detailCode`.
 
 `error.stack` includes the line of your code that made the call. A failed action also carries `record`, `receipt` and, as `cause`, the server's own message. `error.requestState` says whether the request was `not_sent`, `may_have_been_sent` or `acknowledged`, and `error.blocker` is set when a dialog or a pending navigation is in the way (see [Dialogs and stalled pages](#dialogs-and-stalled-pages)).
 

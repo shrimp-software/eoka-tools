@@ -9,8 +9,7 @@ export type ClientErrorCode =
   | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process'
   | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain'
   | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup'
-  | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write'
-  | 'script_step_failed';
+  | 'ScriptStepFailed' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write';
 
 export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
 
@@ -22,6 +21,7 @@ export interface ErrorDetails {
   blocker?: PageBlocker | undefined;
   data?: unknown;
   stderr?: string | undefined;
+  detailCode?: DetailCode | undefined;
   cause?: unknown;
 }
 
@@ -48,7 +48,7 @@ export class EokaError extends Error {
     super(message, { cause: details.cause });
     this.name = new.target.name;
     this.code = code as EokaErrorCode;
-    this.detailCode = detailCodeOf(details.data) ?? (/^[a-z][a-z0-9_]*$/.test(code) ? code as DetailCode : undefined);
+    this.detailCode = details.detailCode ?? detailCodeOf(details.data) ?? (/^[a-z][a-z0-9_]*$/.test(code) ? code as DetailCode : undefined);
     this.requestId = details.requestId;
     this.operationId = details.operationId;
     this.requestState = details.requestState;
@@ -60,11 +60,24 @@ export class EokaError extends Error {
 }
 
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError {
-  return error instanceof EokaError && (code === undefined || error.code === code || error.detailCode === code || hasCauseCode(error.cause, code));
+  return error instanceof EokaError && (code === undefined || matchesCode(error, code, new Set()));
 }
 
-function hasCauseCode(cause: unknown, code: EokaErrorCode): boolean {
-  return cause instanceof EokaError && (cause.code === code || cause.detailCode === code);
+function matchesCode(error: unknown, code: EokaErrorCode, seen: Set<unknown>): boolean {
+  if (error === null || typeof error !== 'object' || seen.has(error)) return false;
+  seen.add(error);
+  if (error instanceof EokaError && (error.code === code || error.detailCode === code)) return true;
+  if (error instanceof AggregateError && error.errors.some(inner => matchesCode(inner, code, seen))) return true;
+  return error instanceof Error && matchesCode(error.cause, code, seen);
+}
+
+export class EokaAggregateError extends EokaError {
+  readonly errors: unknown[];
+
+  constructor(errors: unknown[], message: string, details: ErrorDetails = {}) {
+    super('CleanupFailed', message, { ...inheritedDetails(errors[0]), ...details, cause: errors[0] });
+    this.errors = errors;
+  }
 }
 
 export function inheritedDetails(error: unknown): ErrorDetails {
@@ -115,9 +128,10 @@ export class ScriptRunError extends EokaError {
     const reason = failed?.error?.message ?? `the run ended ${result.status}`;
     const step = failed == null ? '' : ` at step ${failed.index} (${failed.action})`;
     const next = result.next == null ? '' : ` ${result.next}`;
-    super(failed?.error?.code ?? 'script_step_failed', `Script ${JSON.stringify(result.name)} stopped${step} after ${result.completed} of ${result.total} steps: ${reason}.${next}`, {
+    super('ScriptStepFailed', `Script ${JSON.stringify(result.name)} stopped${step} after ${result.completed} of ${result.total} steps: ${reason}.${next}`, {
       requestState: 'acknowledged',
       operationId: failed?.operation_id ?? undefined,
+      detailCode: failed?.error?.code as DetailCode | undefined,
       data: result,
     });
     this.result = result;

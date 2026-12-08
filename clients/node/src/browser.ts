@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { maximumTimer } from './duration.js';
-import { ConfigurationError, EokaError, ProtocolError, TransportError } from './errors.js';
+import { ConfigurationError, EokaAggregateError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 import { Operation } from './operations.js';
 import { Page, type PerformOptions } from './page.js';
@@ -130,7 +130,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
     await rm(directory, { recursive: true, force: true });
   } catch (cause) {
     const cleanup = new TransportError('RuntimeCleanup', `Could not remove owned browser runtime ${directory}`, { cause });
-    if (primary !== undefined) throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed', { cause: primary });
+    if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed');
     throw cleanup;
   }
 }
@@ -138,7 +138,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
 async function removeClosedRuntime(directory: string, transport?: SidecarTransport, primary?: unknown): Promise<void> {
   if (transport !== undefined && !transport.ownedProcessesTerminated) {
     const cleanup = new TransportError('RuntimeCleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { data: { runtimeDir: directory } });
-    if (primary !== undefined) throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain', { cause: primary });
+    if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain');
     throw cleanup;
   }
   await removeRuntime(directory, primary);
@@ -345,7 +345,7 @@ export class Browser implements InvokeClient {
       try {
         await transport.close();
       } catch (cleanup) {
-        throw new AggregateError([primary, cleanup], 'Browser lifecycle failed and sidecar cleanup failed; browser cleanup may be uncertain', { cause: primary });
+        throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and sidecar cleanup failed; browser cleanup may be uncertain');
       }
       throw primary;
     }
@@ -404,7 +404,7 @@ export class Browser implements InvokeClient {
         await cleanup;
       } catch (failure) {
         this.#creationCleanupFailures.push(failure);
-        throw new AggregateError([primary, failure], 'New page creation failed and late-created-tab cleanup failed', { cause: primary });
+        throw new EokaAggregateError([primary, failure], 'New page creation failed and late-created-tab cleanup failed');
       }
       throw primary;
     }
@@ -418,7 +418,7 @@ export class Browser implements InvokeClient {
         const cleanup = await this.#transport.invokeCleanup('browser.close_tab', { pageId: page.id }, { timeoutMs: this.#shutdownTimeoutMs });
         if (cleanup.cleanupError) throw new TransportError('CleanupFailed', 'Created tab was closed but input cleanup failed', { data: cleanup });
       } catch (cleanup) {
-        throw new AggregateError([primary, cleanup], 'New page failed and created-tab cleanup failed', { cause: primary });
+        throw new EokaAggregateError([primary, cleanup], 'New page failed and created-tab cleanup failed');
       }
       throw primary;
     }
@@ -446,7 +446,7 @@ export class Browser implements InvokeClient {
         try {
           await this.#transport.close();
         } catch (cleanup) {
-          throw new AggregateError([uncertainty, cleanup], 'Abandoned page creation and sidecar cleanup remain uncertain', { cause: uncertainty });
+          throw new EokaAggregateError([uncertainty, cleanup], 'Abandoned page creation and sidecar cleanup remain uncertain');
         }
       }
       throw uncertainty;
@@ -475,7 +475,7 @@ export class Browser implements InvokeClient {
       if (transportFailure !== undefined) failures.unshift(transportFailure);
       if (runtimeFailure !== undefined) failures.push(runtimeFailure);
       if (failures.length === 1 && this.#creationCleanupFailures.length === 0 && runtimeFailure === undefined) throw transportFailure;
-      if (failures.length) throw new AggregateError(failures, 'Browser disposal includes resource cleanup failures', { cause: failures[0] });
+      if (failures.length) throw new EokaAggregateError(failures, 'Browser disposal includes resource cleanup failures');
     });
     return this.#closePromise;
   }

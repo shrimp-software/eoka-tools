@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Browser, EokaError } from "@cbxss/eoka";
+import { Browser, EokaAggregateError, EokaError } from "@cbxss/eoka";
 
 const serverPath = process.argv[2] ?? process.env.EOKA_SERVER_BIN;
 const executablePath = process.argv[3] ?? process.env.EOKA_CHROME_PATH;
@@ -26,7 +26,7 @@ try {
   console.log(JSON.stringify({ ownership: browser.ownership, browserVersion: browser.browserVersion, operationId, receipt }, null, 2));
   console.log(JSON.stringify(await page.evaluate('()=>({name: document.querySelector("#name").value})')));
 } catch (error) {
-  const primary = error instanceof AggregateError ? error.cause : error;
+  const primary = error instanceof EokaAggregateError ? error.cause : error;
   if (primary instanceof EokaError && primary.operationId) {
     console.error(JSON.stringify({ code: primary.code, operationId: primary.operationId, requestState: primary.requestState, receipt: primary.receipt }));
     try {

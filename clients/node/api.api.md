@@ -172,8 +172,6 @@ export interface AgentObserveOptions extends CallOptions {
     // (undocumented)
     name?: string;
     // (undocumented)
-    observationTimeoutMs?: number;
-    // (undocumented)
     role?: string;
 }
 
@@ -187,6 +185,8 @@ export interface AgentStepOptions extends AgentObserveOptions {
     expect?: Expectation;
     // (undocumented)
     mode?: AgentMode;
+    // (undocumented)
+    observationTimeoutMs?: number;
 }
 
 // @public (undocumented)
@@ -361,27 +361,7 @@ export type CatalogMethod = (typeof catalogMethods)[number];
 export type CatalogOperations = ReturnType<typeof catalogOperations>;
 
 // @public (undocumented)
-export interface ChromePlatformRelease {
-    // (undocumented)
-    readonly executablePath: string;
-    // (undocumented)
-    readonly platform: 'linux' | 'linux_arm' | 'mac' | 'mac_arm' | 'win64';
-    // (undocumented)
-    readonly sha256: string;
-    // (undocumented)
-    readonly url: string;
-}
-
-// @public (undocumented)
-export interface ChromeRelease {
-    // (undocumented)
-    readonly buildId: string;
-    // (undocumented)
-    readonly platforms: Readonly<Record<PlatformId, ChromePlatformRelease>>;
-}
-
-// @public (undocumented)
-export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write' | 'script_step_failed';
+export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'ScriptStepFailed' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write';
 
 // @public
 export interface CloudflareOptions {
@@ -410,10 +390,14 @@ export type Destination = ("current" | "new_tab" | "current_or_new");
 export type DetailCode = ("element_not_found" | "element_not_visible" | "timeout" | "retry_exhausted" | "cdp_error" | "invalid_page" | "invalid_params" | "unknown_method" | "internal" | "protocol_mismatch" | "message_too_large" | "server_busy" | "shutting_down" | "cancelled" | "action" | "operation" | "screenshot_too_large" | "file_output" | "recording_unsupported" | "recording_not_found" | "recording_conflict" | "recording_already_active" | "recording_invalid_state" | "recording_failed" | "dialog_open" | "navigation_pending" | "page_unresponsive" | "navigation_timeout" | "no_dialog" | "action_timeout" | "launch_failed" | "chrome_not_found" | "invalid_url" | "result_too_large" | "decode_failed" | "action_failed" | "input_state" | "unsupported_input" | "invalid_input_value" | "target_unavailable" | "target_stale" | "target_crashed" | "ambiguous_target" | "actionability_changed" | "history_unavailable" | "expectation_required" | "expectation_already_satisfied" | "invalid_expectation" | "invalid_timeout" | "invalid_argument" | "ambiguous_destination" | "navigation_failed" | "navigation_aborted" | "value_mismatch" | "download_busy" | "download_unsupported" | "unsupported" | "precondition_failed" | "busy" | "invalid_state" | "cleanup_uncertain" | "transport" | "serialization" | "io" | "patching" | "no_browser_open" | "no_active_tab" | "session_unavailable" | "invalid_input" | "unknown_command" | "feature_unavailable" | "unsupported_operation" | "transport_error" | "eoka_error" | "daemon_busy" | "daemon_unresponsive" | "reply_timeout" | "frame_transport_error" | "session_mode_conflict" | "session_configuration_conflict" | "caller_left" | "batch_error" | "agent_error" | "observation_transport_error" | "operation_pending" | "not_dispatched" | "outcome_unknown" | "operation_transport_error" | "operation_error" | "invalid_action" | "runtime_interrupted" | "cleanup_failed" | "network_recorder_failed" | "network_recorder_idle" | "network_entry_not_found" | "network_wait_timeout" | "intercept_rule_not_found" | "file_url_blocked" | "state_file_unreadable" | "wasm_memory_unavailable" | "fetch_failed" | "fetch_binary_body" | "fetch_body_truncated" | "file_start" | "file_stop" | "file_read" | "file_write" | "file_flush" | "file_close" | "file_publish" | "file_cancel" | "file_disconnect" | "download_admission_failed" | "download_canceled" | "download_cleanup_failed" | "download_destination_exists" | "download_event_loss" | "download_failed" | "download_interrupted" | "download_invalid_event" | "download_invalid_file" | "download_io_error" | "download_multiple_files" | "download_no_space" | "download_not_found" | "download_not_started" | "download_owned_elsewhere" | "download_setup_canceled" | "download_setup_failed" | "download_size_mismatch" | "download_store_failed" | "download_target_disabled" | "download_target_hidden" | "download_target_not_found" | "download_target_resolution_failed" | "download_target_stale" | "download_transport_error" | "download_trigger_failed" | "download_wait_busy" | "download_wait_timeout" | "datadome_blocked" | "datadome_ip_banned" | "datadome_failed" | "datadome_timeout" | "datadome_browser_error" | "datadome_puzzle_error" | "datadome_cleanup_failed" | "datadome_interception_unavailable" | "datadome_transport_error");
 
 // @public (undocumented)
-export function detectPlatform(): PlatformId;
+export type DispatchState = ("not_sent" | "may_have_been_sent" | "acknowledged");
 
 // @public (undocumented)
-export type DispatchState = ("not_sent" | "may_have_been_sent" | "acknowledged");
+export class EokaAggregateError extends EokaError {
+    constructor(errors: unknown[], message: string, details?: ErrorDetails);
+    // (undocumented)
+    readonly errors: unknown[];
+}
 
 // @public (undocumented)
 export class EokaError extends Error {
@@ -476,6 +460,8 @@ export interface ErrorDetails {
     cause?: unknown;
     // (undocumented)
     data?: unknown;
+    // (undocumented)
+    detailCode?: DetailCode | undefined;
     // (undocumented)
     operationId?: string | undefined;
     // (undocumented)
@@ -682,6 +668,18 @@ export interface InvokeClient {
 
 // @public (undocumented)
 export function isEokaError(error: unknown, code?: EokaErrorCode): error is EokaError;
+
+// @public (undocumented)
+export type Jsonified<T> = T extends JsonValue ? T : T extends undefined | symbol | ((...args: never[]) => unknown) ? null : T extends {
+    toJSON(): infer R;
+} ? Jsonified<R> : T extends readonly (infer U)[] ? Jsonified<U>[] : T extends object ? {
+    [K in keyof T as T[K] extends undefined | symbol | ((...args: never[]) => unknown) ? never : K]: Jsonified<T[K]>;
+} : JsonValue;
+
+// @public (undocumented)
+export type JsonValue = null | boolean | number | string | JsonValue[] | {
+    [key: string]: JsonValue;
+};
 
 // @public (undocumented)
 export function label(value: string, options?: ExactOptions): LocatorObject;
@@ -1059,7 +1057,6 @@ export class Page implements InvokeClient {
     // (undocumented)
     clickShadow(selector: string, options?: {
         frameId?: string;
-        resolveTimeoutMs?: number;
     } & CallOptions): Promise<ShadowClickResult>;
     // (undocumented)
     clickText(text: string, options: TextClickOptions): Promise<ActionReceipt>;
@@ -1072,11 +1069,11 @@ export class Page implements InvokeClient {
     // (undocumented)
     drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<ActionReceipt>;
     // (undocumented)
-    evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Awaited<ReturnType<F>>>;
+    evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
     // (undocumented)
-    evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<unknown>;
+    evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
     // (undocumented)
-    evaluateRaw(js: string, options?: CallOptions): Promise<unknown>;
+    evaluateRaw(js: string, options?: CallOptions): Promise<JsonValue>;
     // (undocumented)
     execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
     // (undocumented)
@@ -1209,10 +1206,7 @@ export type PageBlocker = ({
 export type PageFunction<R = unknown> = (...args: any[]) => R;
 
 // @public (undocumented)
-export interface PageWaitOptions extends CallOptions {
-    // (undocumented)
-    waitTimeoutMs?: number;
-}
+export type PageWaitOptions = CallOptions;
 
 // @public (undocumented)
 export interface PerformOptions {
@@ -1338,23 +1332,6 @@ export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps'
 };
 
 // @public (undocumented)
-export interface ReleaseManifest {
-    // (undocumented)
-    readonly chrome: ChromeRelease;
-    // (undocumented)
-    readonly installerVersion: string;
-    // (undocumented)
-    readonly schemaVersion: 1;
-    // (undocumented)
-    readonly sdkVersion: string;
-    // (undocumented)
-    readonly server: ServerRelease;
-}
-
-// @public (undocumented)
-export const releaseManifest: ReleaseManifest;
-
-// @public (undocumented)
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
 
 // @public (undocumented)
@@ -1410,8 +1387,6 @@ export class ScriptRunError extends EokaError {
 export interface ScriptRunOptions extends CallOptions {
     // (undocumented)
     params?: Record<string, string>;
-    // (undocumented)
-    runTimeoutMs?: number;
 }
 
 // @public (undocumented)
@@ -1436,9 +1411,6 @@ export type ScriptSaveResult = MethodResults['script.save'];
 export type ScriptTrace = MethodResults['script.show'];
 
 // @public (undocumented)
-export function selectPlatform(os: string, arch: string, glibcRuntimeVersion?: string): PlatformId;
-
-// @public (undocumented)
 export type ServerError = {
     "code": ServerError__ErrorCode;
     "data"?: (ServerError__ErrorData | null);
@@ -1453,38 +1425,6 @@ export class ServerOperationError extends EokaError {
 }
 
 // @public (undocumented)
-export interface ServerPlatformRelease {
-    // (undocumented)
-    readonly asset: string;
-    // (undocumented)
-    readonly development: boolean;
-    // (undocumented)
-    readonly executablePath: string;
-    // (undocumented)
-    readonly minimumGlibc: string | null;
-    // (undocumented)
-    readonly packageName: string;
-    // (undocumented)
-    readonly packageVersion: string;
-    // (undocumented)
-    readonly sha256: string | null;
-    // (undocumented)
-    readonly size: number | null;
-    // (undocumented)
-    readonly target: string;
-}
-
-// @public (undocumented)
-export interface ServerRelease {
-    // (undocumented)
-    readonly platforms: Readonly<Record<PlatformId, ServerPlatformRelease>>;
-    // (undocumented)
-    readonly protocolVersion: string;
-    // (undocumented)
-    readonly version: string;
-}
-
-// @public (undocumented)
 export interface ShadowClickResult {
     // (undocumented)
     frameId: string;
@@ -1494,57 +1434,6 @@ export interface ShadowClickResult {
     x: number;
     // (undocumented)
     y: number;
-}
-
-// @public (undocumented)
-export interface SidecarStartOptions {
-    // (undocumented)
-    defaultTimeoutMs?: number | null;
-    // (undocumented)
-    env?: NodeJS.ProcessEnv;
-    // (undocumented)
-    onTransport?: (transport: SidecarTransport) => void;
-    // (undocumented)
-    redactionValues?: readonly string[];
-    // (undocumented)
-    serverPath: string;
-    // (undocumented)
-    shutdownTimeoutMs?: number;
-    // (undocumented)
-    signal?: AbortSignal;
-    // (undocumented)
-    timeoutMs?: number;
-}
-
-// @public (undocumented)
-export class SidecarTransport implements InvokeClient {
-    // (undocumented)
-    close(): Promise<void>;
-    // (undocumented)
-    hasCapability(name: string): boolean;
-    // (undocumented)
-    get hello(): MethodResults['server.hello'];
-    // (undocumented)
-    invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
-    // (undocumented)
-    invokeCleanup(method: 'browser.close_tab', params: MethodParams['browser.close_tab'], options?: {
-        timeoutMs?: number;
-    }): Promise<MethodResults['browser.close_tab']>;
-    // (undocumented)
-    invokeTracked<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): {
-        result: Promise<MethodResults[M]>;
-        completion: Promise<MethodResults[M]>;
-    };
-    // (undocumented)
-    get ownedProcessesTerminated(): boolean;
-    // (undocumented)
-    quiesce(): void;
-    // (undocumented)
-    static start(options: SidecarStartOptions): Promise<SidecarTransport>;
-    // (undocumented)
-    supports(method: string): boolean;
-    // (undocumented)
-    whenClosed(): Promise<void>;
 }
 
 // @public (undocumented)
@@ -1568,10 +1457,7 @@ export interface SolveCaptchaOptions extends CallOptions {
 }
 
 // @public (undocumented)
-export interface SolveTurnstileOptions extends CallOptions {
-    // (undocumented)
-    solveTimeoutMs?: number;
-}
+export type SolveTurnstileOptions = CallOptions;
 
 // @public (undocumented)
 export function text(value: string, options?: ExactOptions): LocatorObject;
@@ -1610,10 +1496,7 @@ export interface ViewportOptions {
 }
 
 // @public (undocumented)
-export interface WaitOptions extends CallOptions {
-    // (undocumented)
-    waitTimeoutMs?: number;
-}
+export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //

@@ -4,15 +4,6 @@ export type { CloudflareOptions } from "./cloudflare.js";
 export { installBrowser } from "./browser-install.js";
 export type { InstallBrowserOptions, InstallProgress, BrowserInstallation } from "./browser-install.js";
 export { InstallationError } from "./install-errors.js";
-export { releaseManifest } from "./release.js";
-export type {
-  ReleaseManifest,
-  ChromeRelease,
-  ChromePlatformRelease,
-  ServerRelease,
-  ServerPlatformRelease,
-} from "./release.js";
-export { detectPlatform, selectPlatform } from "./platform.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
 export { css, text, label, placeholder, role, locator, expectation } from "./locators.js";
@@ -25,6 +16,8 @@ export type { CatalogOperations, CatalogMethod, CatalogInput } from "./generated
 export type {
   ActionOptions,
   PageFunction,
+  JsonValue,
+  Jsonified,
   PerformOptions,
   ExpectingOptions,
   InputOptions,
@@ -57,8 +50,6 @@ export type {
 export { Operation, OperationError } from "./operations.js";
 export type { WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
-export { SidecarTransport } from "./transport.js";
-export type { SidecarStartOptions } from "./transport.js";
 export {
   EokaError,
   ConfigurationError,
@@ -66,6 +57,7 @@ export {
   ProtocolError,
   ServerOperationError,
   ScriptRunError,
+  EokaAggregateError,
   isEokaError,
 } from "./errors.js";
 export type { ClientErrorCode, EokaErrorCode, ErrorDetails, RequestState } from "./errors.js";

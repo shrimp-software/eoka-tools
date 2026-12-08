@@ -8,12 +8,9 @@ import {
   Page,
   Recording,
   RecordingError,
-  SidecarTransport,
   methodNames,
   protocolVersion,
   installBrowser,
-  releaseManifest,
-  selectPlatform,
   css,
   label,
   placeholder,
@@ -24,6 +21,7 @@ import {
   expectURLContains,
   expectVisible,
 } from "@cbxss/eoka";
+import { SidecarTransport, releaseManifest, selectPlatform, type ReleaseManifest } from "@cbxss/eoka/internal";
 import type {
   Action,
   ActionOptions,
@@ -37,7 +35,7 @@ import type {
   InstallBrowserOptions,
   InstallProgress,
   PlatformId,
-  ReleaseManifest,
+  JsonValue,
   LaunchOptions,
   LocatorSpec,
   MethodResults,
@@ -107,7 +105,7 @@ export const performOptions: PerformOptions = {
   waitForTarget: true,
 };
 export const reusedOptions: PerformOptions[] = [{ expect: expectAll(expectURLContains("/done"), expectText("#status", "Saved")) }, { expect: expectation }];
-export const waitOptions: WaitOptions = { waitTimeoutMs: 1000, timeoutMs: 2000 };
+export const waitOptions: WaitOptions = { timeoutMs: 2000 };
 export const callOptions: CallOptions = { signal: new AbortController().signal, timeoutMs: 2000 };
 export const details: ErrorDetails = { operationId: performOptions.operationId! };
 export const wireError: ServerError = { code: "InvalidParams", message: "Invalid request" };
@@ -142,7 +140,9 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
   const evaluation = await page.invoke("eval", { pageId: page.id, code: "()=>({ answer: 42 })", function: true });
   const sum: number = await page.evaluate((a: number, b: number) => a + b, [2, 3]);
   const awaited: { answer: number } = await page.evaluate(async () => ({ answer: 42 }), [], callOptions);
-  const dynamic: unknown = await page.evaluate("()=>({ answer: 42 })");
+  const dynamic: JsonValue = await page.evaluate("()=>({ answer: 42 })");
+  const stamped: string = await page.evaluate(() => new Date());
+  const dropped: { kept: number } = await page.evaluate(() => ({ kept: 1, skipped: undefined, run: () => 1 }));
   await page.execute(() => undefined);
   await page.execute("(value)=>{ void value; }", [sum]);
   void [awaited, dynamic];
@@ -155,7 +155,7 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
 export const textClickOptions: TextClickOptions = { exact: true, expect: expectation, timeoutMs: 5000 };
 export const mouseButton: MouseButton = "right";
 export const mouseButtonOptions: MouseButtonOptions = { button: mouseButton, ...callOptions };
-export const turnstileOptions: SolveTurnstileOptions = { solveTimeoutMs: 60000, timeoutMs: 75000 };
+export const turnstileOptions: SolveTurnstileOptions = { timeoutMs: 60000 };
 export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: "https://example.com/", websiteKey: "site", enterprisePayload: { s: "token" }, timeoutMs: 180000 };
 
 export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
