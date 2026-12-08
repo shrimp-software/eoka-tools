@@ -17,7 +17,7 @@ impl Destination {
         let name = path
             .file_name()
             .ok_or_else(|| failure("invalid_input", "Output needs a filename"))?;
-        let parent = std::fs::canonicalize(parent).map_err(io_failure)?;
+        let parent = dunce::canonicalize(parent).map_err(io_failure)?;
         let output = parent.join(name);
         match std::fs::symlink_metadata(&output) {
             Ok(_) => {

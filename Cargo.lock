@@ -657,6 +657,7 @@ version = "0.38.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dunce",
  "eoka",
  "eoka-protocol",
  "eoka-runner",
@@ -765,6 +766,7 @@ version = "0.38.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "dunce",
  "eoka",
  "eoka-protocol",
  "eoka-solvers",

@@ -72,7 +72,7 @@ fn new_command_flags_reach_their_requests() {
         "640",
     ]);
     assert_eq!(cmd, "recording_start");
-    assert_eq!(start["path"], "/tmp/a.mp4");
+    assert_eq!(start["path"], absolute_path("/tmp/a.mp4".into()));
     assert_eq!(start["fps"], 24);
     assert_eq!(start["max_width"], 640);
 
@@ -148,7 +148,7 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "clone-from", "9222"], json!({"source": "9222"})),
         (
             &["eoka", "network", "export", "/e.har"],
-            json!({"path": "/e.har"}),
+            json!({"path": absolute_path("/e.har".into())}),
         ),
         (
             &["eoka", "network", "intercept", "add", "*a*"],
@@ -163,7 +163,7 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "operations", "list"], json!({})),
         (
             &["eoka", "recording", "start", "/a.mp4"],
-            json!({"path": "/a.mp4"}),
+            json!({"path": absolute_path("/a.mp4".into())}),
         ),
         (
             &["eoka", "recording", "status", "i"],
@@ -337,7 +337,10 @@ fn cli_flags_reach_their_request_fields() {
         std::path::Path::new(path.as_str().unwrap()).is_absolute(),
         "{path}"
     );
-    assert!(path.as_str().unwrap().ends_with("/capture.json"), "{path}");
+    assert!(
+        std::path::Path::new(path.as_str().unwrap()).ends_with("capture.json"),
+        "{path}"
+    );
     let (_cli, command) = parsed_command(&["eoka", "observe"]);
     assert_eq!(
         command_to_request(&command, true).args_json()["structured"],

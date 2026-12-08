@@ -333,7 +333,7 @@ fn path_shadow(dest: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<PathBu
     let first = std::env::split_paths(path_var?)
         .map(|directory| directory.join(executable("eoka")))
         .find(|candidate| candidate.is_file())?;
-    let same = std::fs::canonicalize(&first).is_ok_and(|resolved| resolved == dest);
+    let same = dunce::canonicalize(&first).is_ok_and(|resolved| resolved == dest);
     (!same).then_some(first)
 }
 
@@ -396,7 +396,7 @@ fn summary(data: &Value) -> String {
 async fn update(args: &UpdateArgs) -> Result<Value, String> {
     remove_retired_binaries();
     let dest = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(dunce::canonicalize)
         .map_err(|error| format!("Cannot locate the running eoka binary: {error}"))?;
     let current = Version::parse(env!("CARGO_PKG_VERSION"))
         .ok_or_else(|| "This build has an unrecognized version".to_string())?;
@@ -684,7 +684,7 @@ mod tests {
     fn path_shadow_reports_an_earlier_eoka() {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
-        let dest = std::fs::canonicalize(second.path()).unwrap().join("eoka");
+        let dest = dunce::canonicalize(second.path()).unwrap().join("eoka");
         std::fs::write(&dest, "new").unwrap();
         let path = std::env::join_paths([first.path(), second.path()]).unwrap();
         assert_eq!(path_shadow(&dest, Some(&path)), None);
