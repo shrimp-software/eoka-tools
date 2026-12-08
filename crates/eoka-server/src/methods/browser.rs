@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
 use crate::proxy::ProxyConfig;
-use eoka::{Browser, StealthConfig};
+use eoka::{Browser, BrowserConfig};
 
 use super::{encode, parse_params, PageIdParams};
 use crate::state::AppState;
@@ -25,34 +25,38 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
     let auto_solve = params.auto_solve_cloudflare.take();
     let browser = match crate::warm::acquire_for(&params).await {
         Some(browser) => browser,
-        None => Browser::launch_with_config(stealth_config(params)?).await?,
+        None => Browser::launch().config(stealth_config(params)?).await?,
     };
     initialize_browser(state, browser, auto_solve).await
 }
 
-pub(crate) fn stealth_config(params: LaunchParams) -> Result<StealthConfig, ServerError> {
+pub(crate) fn stealth_config(params: LaunchParams) -> Result<BrowserConfig, ServerError> {
     let proxy = resolve_proxy(params.proxy)?;
     let mut config = {
-        let mut c = StealthConfig::default();
-        c.headless = params.headless;
-        c.user_agent = params.user_agent;
-        c.timezone = params.timezone;
-        c.user_data_dir = params.user_data_dir;
-        c.chrome_path = params.executable_path;
-        c.runtime_dir = params.runtime_dir;
-        c.sandbox = params.sandbox;
-        c.geo_align = params.geo_align;
-        c.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
+        let mut c = BrowserConfig::default();
+        c.launch.headless = params.headless;
+        if let Some(stealth) = c.stealth_mut() {
+            stealth.user_agent = params.user_agent;
+            stealth.timezone = params.timezone;
+            stealth.geo_align = params.geo_align;
+        }
+        if let Some(dir) = params.user_data_dir {
+            c.launch.profile = eoka::Profile::durable(dir);
+        }
+        c.launch.chrome_path = params.executable_path.map(Into::into);
+        c.launch.runtime_dir = params.runtime_dir.map(Into::into);
+        c.launch.sandbox = params.sandbox;
+        c.viewport.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
         c
     };
     if !params.extra_args.is_empty() {
-        config.extra_args = params.extra_args;
+        config.launch.extra_args = params.extra_args;
     }
     if let Some(width) = params.viewport_width {
-        config.viewport_width = width;
+        config.viewport.width = width;
     }
     if let Some(height) = params.viewport_height {
-        config.viewport_height = height;
+        config.viewport.height = height;
     }
     if let Some(proxy) = proxy {
         config.proxy = Some(proxy.into());
@@ -180,7 +184,10 @@ async fn navigate_opened_page(page: &eoka::Page, url: &str) -> Result<(), Server
     match navigation {
         Ok(result) => {
             if let Some(error) = result["errorText"].as_str() {
-                return Err(eoka::Error::coded(eoka::ErrorCode::NavigationFailed, error).into());
+                return Err(ServerError::coded(
+                    eoka_protocol::DetailCode::NavigationFailed,
+                    error,
+                ));
             }
             tokio::time::sleep(OPENED_PAGE_SETTLE).await;
             Ok(())
@@ -299,7 +306,9 @@ mod tests {
 
     #[test]
     fn close_tab_reports_cleanup_error_after_close() {
-        let response = close_tab_response(Some(eoka::Error::cdp_msg("release failed").into()));
+        let response = close_tab_response(Some(
+            eoka::testing::error(eoka::ErrorCode::CdpError, "release failed").into(),
+        ));
 
         assert!(response["cleanupError"]
             .as_str()

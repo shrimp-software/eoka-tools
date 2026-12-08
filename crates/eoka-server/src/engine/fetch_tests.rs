@@ -274,7 +274,7 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     let port = port_listener.local_addr().unwrap().port();
     drop(port_listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
@@ -375,9 +375,9 @@ async fn network_wait_sees_a_response_mocked_while_it_waits() {
     let port = port_listener.local_addr().unwrap().port();
     drop(port_listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.chrome_path = std::env::var("EOKA_TEST_CHROME_PATH").ok();
-        config.sandbox = false;
-        config.extra_args.extend([
+        config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
+        config.launch.sandbox = false;
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--no-proxy-server".into(),
         ]);

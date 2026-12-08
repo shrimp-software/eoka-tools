@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use eoka::Page;
+use eoka_protocol::sidecar::ServerError;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -35,7 +36,10 @@ pub struct TurnstileReceipt {
     pub elapsed: Duration,
 }
 
-pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<TurnstileReceipt> {
+pub async fn solve_turnstile(
+    page: &Page,
+    timeout: Duration,
+) -> Result<TurnstileReceipt, ServerError> {
     let started = Instant::now();
     let deadline = started + timeout;
     let mut clicks = 0;
@@ -71,10 +75,13 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
             let cause = last_error.map_or_else(Default::default, |error| {
                 format!("; last click failed: {error}")
             });
-            return Err(eoka::Error::timeout(format!(
-                "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
-                timeout.as_millis()
-            )));
+            return Err(ServerError::coded(
+                eoka_protocol::DetailCode::Timeout,
+                format!(
+                    "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
+                    timeout.as_millis()
+                ),
+            ));
         }
         tokio::time::sleep(RETRY_INTERVAL).await;
     }

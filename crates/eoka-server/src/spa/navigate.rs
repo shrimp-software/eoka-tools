@@ -1,4 +1,7 @@
-use crate::eoka::{Page, Result};
+use crate::eoka::Page;
+use eoka_protocol::sidecar::ServerError;
+
+type Result<T> = std::result::Result<T, ServerError>;
 
 use super::RouterType;
 
@@ -30,17 +33,19 @@ pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> 
     );
 
     let json: String = page.eval(&js).await?;
-    let result: NavResult = serde_json::from_str(&json).map_err(|e| {
-        crate::eoka::Error::cdp_msg(format!("Failed to parse navigation result: {e}"))
-    })?;
+    let result: NavResult = serde_json::from_str(&json)
+        .map_err(|e| ServerError::internal(format!("Failed to parse navigation result: {e}")))?;
 
     if result.success {
         page.wait(std::time::Duration::from_millis(100)).await;
         Ok(result.new_path.unwrap_or_else(|| path.to_string()))
     } else {
-        Err(crate::eoka::Error::cdp_msg(format!(
-            "SPA navigation failed: {}",
-            result.error.unwrap_or_else(|| "unknown error".into())
-        )))
+        Err(ServerError::coded(
+            eoka_protocol::DetailCode::NavigationFailed,
+            format!(
+                "SPA navigation failed: {}",
+                result.error.unwrap_or_else(|| "unknown error".into())
+            ),
+        ))
     }
 }

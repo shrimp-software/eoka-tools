@@ -850,8 +850,8 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.patch_binary = false;
         config
+            .launch
             .extra_args
             .push(format!("--remote-debugging-port={port}"));
     })

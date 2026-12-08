@@ -471,22 +471,23 @@ async fn cancellation_and_publication_are_linearized_without_success_named_parti
 }
 
 struct FakeSource {
-    chunks: Mutex<std::collections::VecDeque<Result<eoka::RecordingChunk, RecordingError>>>,
+    chunks: Mutex<std::collections::VecDeque<Result<eoka::RecordingChunk, eoka::Error>>>,
     close_fails: bool,
 }
 
 impl RecordingSource for FakeSource {
-    async fn stop(&self) -> Result<(), RecordingError> {
+    async fn stop(&self) -> Result<(), eoka::Error> {
         Ok(())
     }
-    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, RecordingError> {
+    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, eoka::Error> {
         self.chunks.lock().unwrap().pop_front().unwrap()
     }
-    async fn close(&self) -> Result<(), RecordingError> {
+    async fn close(&self) -> Result<(), eoka::Error> {
         if self.close_fails {
-            Err(RecordingError::Core(eoka::Error::cdp_msg(
+            Err(eoka::testing::error(
+                eoka::ErrorCode::CdpError,
                 "IO.close failed",
-            )))
+            ))
         } else {
             Ok(())
         }
@@ -499,15 +500,15 @@ struct ClosingSource {
 }
 
 impl RecordingSource for ClosingSource {
-    async fn stop(&self) -> Result<(), RecordingError> {
+    async fn stop(&self) -> Result<(), eoka::Error> {
         self.source.stop().await
     }
 
-    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, RecordingError> {
+    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, eoka::Error> {
         self.source.read_chunk().await
     }
 
-    async fn close(&self) -> Result<(), RecordingError> {
+    async fn close(&self) -> Result<(), eoka::Error> {
         self.entered.notify_one();
         std::future::pending().await
     }
@@ -675,9 +676,10 @@ async fn stream_and_close_faults_preserve_stage_without_success_named_output() {
             eof: close_fails,
         }));
         if !close_fails {
-            chunks.push_back(Err(RecordingError::Core(eoka::Error::cdp_msg(
+            chunks.push_back(Err(eoka::testing::error(
+                eoka::ErrorCode::CdpError,
                 "IO.read disconnected",
-            ))));
+            )));
         }
         let source = FakeSource {
             chunks: Mutex::new(chunks),

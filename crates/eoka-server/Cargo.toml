@@ -46,6 +46,7 @@ fs2 = "0.4"
 toml = "1.1"
 
 [dev-dependencies]
+eoka = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 reqwest = { version = "0.13", features = ["json"] }
 futures-util = { version = "0.3", features = ["sink"] }

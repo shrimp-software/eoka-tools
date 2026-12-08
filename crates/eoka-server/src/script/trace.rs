@@ -260,8 +260,10 @@ impl Recorder {
         if !recordable(action) {
             return false;
         }
-        let command =
-            origin.map_or_else(|| action.kind().to_owned(), |origin| origin.command.clone());
+        let command = origin.map_or_else(
+            || action.kind().as_str().to_owned(),
+            |origin| origin.command.clone(),
+        );
         let kind = match action {
             Action::Navigate {
                 url,

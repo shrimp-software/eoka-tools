@@ -21,5 +21,8 @@ clap = { workspace = true, optional = true }
 
 eoka = { workspace = true, features = ["schema"] }
 
+[dev-dependencies]
+eoka = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

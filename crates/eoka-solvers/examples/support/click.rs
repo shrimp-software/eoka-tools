@@ -4,7 +4,9 @@ mod tests;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use eoka::{Error, Page, Result};
+use eoka::Page;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 use serde_json::{json, Value};
 
 static NEXT_GUARD: AtomicU64 = AtomicU64::new(0);
@@ -48,7 +50,9 @@ pub async fn click_visible(
     selector: &str,
     text: Option<&str>,
 ) -> Result<()> {
-    let unavailable = || Error::element_not_visible(selector);
+    let unavailable = || -> Box<dyn std::error::Error + Send + Sync> {
+        format!("Element not visible: {selector}").into()
+    };
     if selector.len() > 4096 {
         return Err(unavailable());
     }
@@ -80,7 +84,7 @@ pub async fn click_visible(
         }
         let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;
         if !ready { return Err(unavailable()); }
-        page.click_at(position.0,position.1).await
+        Ok(page.click_at(position.0,position.1).await?)
     }.await;
     if result.is_err() {
         let _ = page

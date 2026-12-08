@@ -32,6 +32,6 @@ pub mod warm;
 
 pub use browser::{InteractiveElement, ObserveConfig};
 pub use eoka;
-pub use eoka::{Browser, Error, StealthConfig};
+pub use eoka::{Browser, BrowserConfig, Error};
 pub use spa::{RouterType, SpaRouterInfo};
 pub use target::{LivePattern, Target};
