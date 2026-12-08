@@ -11,6 +11,7 @@ use eoka_protocol::{
     ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationRecord,
     OperationState, ScriptFrame,
 };
+use std::time::Duration;
 
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const TARGET_UNAVAILABLE: &str = "target_unavailable";
@@ -110,9 +111,13 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
         }
     };
     let mut options = ActionOptions::default()
-        .with_timeout_ms(settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS))
-        .with_expect(settings.expect.clone())
-        .with_wait_for_target(!optional);
+        .with_timeout(Duration::from_millis(
+            settings.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),
+        ))
+        .with_expect(settings.expect.clone());
+    if optional {
+        options = options.fail_fast();
+    }
     if let Some(timeout) = settings.timeout_ms {
         options.missing_target_ms = options.missing_target_ms.max(timeout);
     }
@@ -267,9 +272,9 @@ pub(super) async fn try_click_any(
         tracing::info!(operation_id=%id,group_id=%group,"Trying durable click candidate");
         let click = Core::click(target);
         let options = ActionOptions::default()
-            .with_timeout_ms(remaining)
+            .with_timeout(Duration::from_millis(remaining))
             .with_expect(action.operation.expect.clone())
-            .with_wait_for_target(false);
+            .fail_fast();
         if settle(
             page,
             ctx,

@@ -87,13 +87,13 @@ async fn verify_password_stage(page: &Page, options: &Options, identifier: &str)
 
 async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
     page.goto(&options.url).await?;
-    page.wait_for_visible(
+    page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::css(
         options
             .success_selector
             .as_deref()
             .expect("validated proof selector"),
-        std::time::Duration::from_secs(10),
-    )
+    )))
+    .timeout(std::time::Duration::from_secs(10))
     .await?;
     let expected = url::Url::parse(&options.url)?;
     let actual = url::Url::parse(&page.url().await?)?;

@@ -4,7 +4,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use eoka::cdp::Transport;
-use eoka::{Page, ScreenshotOptions};
+use eoka::Page;
+use eoka_protocol::sidecar::ScreenshotSettings;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
@@ -46,9 +47,9 @@ pub(crate) async fn quiet() {
     let _ = tokio::time::timeout(QUIET_DEADLINE, count.wait_for(|count| *count == 0)).await;
 }
 
-pub async fn screenshot(page: &Page, options: &ScreenshotOptions) -> eoka::Result<Vec<u8>> {
+pub async fn screenshot(page: &Page, options: &ScreenshotSettings) -> eoka::Result<Vec<u8>> {
     let demand = FrameDemand::open(page).await;
-    let captured = page.screenshot_with_options(options).await;
+    let captured = options.apply(page.screenshot()).await;
     demand.close().await;
     captured
 }

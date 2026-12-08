@@ -192,10 +192,9 @@ impl From<eoka::CookiePartitionKey> for CookiePartitionKey {
 }
 impl From<CookiePartitionKey> for eoka::CookiePartitionKey {
     fn from(key: CookiePartitionKey) -> Self {
-        Self {
-            top_level_site: key.top_level_site,
-            has_cross_site_ancestor: key.has_cross_site_ancestor,
-        }
+        let mut converted = Self::new(key.top_level_site);
+        converted.has_cross_site_ancestor = key.has_cross_site_ancestor;
+        converted
     }
 }
 dto!(BrowserState {
@@ -232,27 +231,27 @@ impl From<eoka::BrowserState> for BrowserState {
 }
 impl From<BrowserState> for eoka::BrowserState {
     fn from(state: BrowserState) -> Self {
-        Self {
-            cookies: state
-                .cookies
-                .into_iter()
-                .map(|cookie| eoka::SessionCookie {
-                    name: cookie.name,
-                    value: cookie.value,
-                    domain: cookie.domain,
-                    path: cookie.path,
-                    secure: cookie.secure,
-                    http_only: cookie.http_only,
-                    same_site: cookie.same_site,
-                    expires: cookie.expires,
-                    partition_key: cookie.partition_key.map(Into::into),
-                })
-                .collect(),
-            local_storage: state.local_storage,
-            session_storage: state.session_storage,
-            user_agent: state.user_agent,
-            url: state.url,
-        }
+        let mut converted = Self::default();
+        converted.cookies = state
+            .cookies
+            .into_iter()
+            .map(|cookie| {
+                let mut session_cookie =
+                    eoka::SessionCookie::new(cookie.name, cookie.value, cookie.domain);
+                session_cookie.path = cookie.path;
+                session_cookie.secure = cookie.secure;
+                session_cookie.http_only = cookie.http_only;
+                session_cookie.same_site = cookie.same_site;
+                session_cookie.expires = cookie.expires;
+                session_cookie.partition_key = cookie.partition_key.map(Into::into);
+                session_cookie
+            })
+            .collect();
+        converted.local_storage = state.local_storage;
+        converted.session_storage = state.session_storage;
+        converted.user_agent = state.user_agent;
+        converted.url = state.url;
+        converted
     }
 }
 

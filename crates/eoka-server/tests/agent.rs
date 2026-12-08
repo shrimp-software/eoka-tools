@@ -565,12 +565,10 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             result.operation_error
         );
     }
-    page.wait_for_expectation(
-        &eoka_server::eoka::Expectation::Visible {
-            target: "text:Secure payment".parse().unwrap(),
-        },
-        std::time::Duration::from_secs(2),
-    )
+    page.wait_until(eoka_server::eoka::Expectation::Visible {
+        target: "text:Secure payment".parse().unwrap(),
+    })
+    .timeout(std::time::Duration::from_secs(2))
     .await
     .unwrap();
 

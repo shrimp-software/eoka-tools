@@ -106,7 +106,7 @@ pub async fn execute_with_context(
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
-            page.wait(Duration::from_millis(a.ms)).await;
+            tokio::time::sleep(Duration::from_millis(a.ms)).await;
         }
         Action::WaitForNetworkIdle(a) => {
             debug!(
@@ -121,12 +121,14 @@ pub async fn execute_with_context(
         }
         Action::WaitForText(a) => {
             debug!("wait_for_text: '{}'", a.text);
-            page.wait_for_text(&a.text, Duration::from_millis(a.timeout_ms))
+            page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::text(&a.text)))
+                .timeout(Duration::from_millis(a.timeout_ms))
                 .await?;
         }
         Action::WaitForUrl(a) => {
             debug!("wait_for_url: contains '{}'", a.contains);
-            page.wait_for_url_contains(&a.contains, Duration::from_millis(a.timeout_ms))
+            page.wait_until(eoka::Expectation::url_contains(&a.contains))
+                .timeout(Duration::from_millis(a.timeout_ms))
                 .await?;
         }
         Action::WaitForEmail(a) => {
@@ -186,18 +188,23 @@ pub async fn execute_with_context(
         }
         Action::WaitFor(a) => {
             debug!("wait_for: {}", a.selector);
-            page.wait_for(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            wait_attached(page, &a.selector, Duration::from_millis(a.timeout_ms)).await?;
         }
         Action::WaitForVisible(a) => {
             debug!("wait_for_visible: {}", a.selector);
-            page.wait_for_visible(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::css(
+                &a.selector,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
+            .await?;
         }
         Action::WaitForHidden(a) => {
             debug!("wait_for_hidden: {}", a.selector);
-            page.wait_for_hidden(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            page.wait_until(eoka::Expectation::hidden(eoka::LocatorSpec::css(
+                &a.selector,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
+            .await?;
         }
         Action::IfTextExists(a) => {
             let text = page.text().await?;
@@ -359,4 +366,19 @@ async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result
         .discard()
         .await?;
     Ok(())
+}
+
+async fn wait_attached(page: &Page, selector: &str, timeout: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if page.exists(eoka::LocatorSpec::css(selector)).await? {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Error::Timeout(format!(
+                "Element '{selector}' not found within {timeout:?}"
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

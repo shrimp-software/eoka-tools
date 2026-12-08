@@ -370,7 +370,7 @@ impl Transfer {
                         NativeDownloadState::InProgress | NativeDownloadState::Completed => {}
                     }
                 }
-                DownloadEvent::Progress(_) => {}
+                DownloadEvent::Progress(_) | _ => {}
             }
         }
     }

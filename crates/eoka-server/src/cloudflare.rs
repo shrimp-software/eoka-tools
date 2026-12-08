@@ -1,3 +1,4 @@
+use std::future::IntoFuture as _;
 use std::time::{Duration, Instant};
 
 use eoka::Page;
@@ -53,11 +54,11 @@ pub async fn solve_turnstile(
         match frame {
             Some(frame) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
-                let click = page.click_shadow_with_timeout(
-                    Some(&frame.id),
-                    CHECKBOX,
-                    remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)),
-                );
+                let click = page
+                    .locator(eoka::LocatorSpec::css(CHECKBOX).in_frame(&frame.id))
+                    .click()
+                    .timeout(remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)))
+                    .into_future();
                 match crate::capture::painting(page, click).await {
                     Ok(_) => clicks += 1,
                     Err(error) => last_error = Some(error),

@@ -755,16 +755,18 @@ fn state_conversion_preserves_chips_partition_key() {
     let core: eoka::BrowserState = state.into();
     assert_eq!(
         core.cookies[0].partition_key,
-        Some(eoka::CookiePartitionKey {
-            top_level_site: "https://top.test".into(),
-            has_cross_site_ancestor: true,
+        Some({
+            let mut built = eoka::CookiePartitionKey::new("https://top.test");
+            built.has_cross_site_ancestor = true;
+            built
         })
     );
     assert_eq!(
         core.cookies[1].partition_key,
-        Some(eoka::CookiePartitionKey {
-            top_level_site: "https://top.test".into(),
-            has_cross_site_ancestor: false,
+        Some({
+            let mut built = eoka::CookiePartitionKey::new("https://top.test");
+            built.has_cross_site_ancestor = false;
+            built
         })
     );
     assert_eq!(serde_json::to_value(&core).unwrap(), before);

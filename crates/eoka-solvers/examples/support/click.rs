@@ -77,14 +77,14 @@ pub async fn click_visible(
     let guard = format!("globalThis[{}]", serde_json::to_string(&key)?);
     let result = async {
         let position = page.frame_point_for_input(frame_id,x,y).await?;
-        page.mouse_move(position.0,position.1).await?;
+        page.mouse().move_to(position.0,position.1).await?;
         page.eval::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
         if page.frame_point_for_input(frame_id,x,y).await? != position {
             return Err(unavailable());
         }
         let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;
         if !ready { return Err(unavailable()); }
-        Ok(page.click_at(position.0,position.1).await?)
+        Ok(page.mouse().click(position.0,position.1).await?)
     }.await;
     if result.is_err() {
         let _ = page

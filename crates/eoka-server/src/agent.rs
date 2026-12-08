@@ -674,7 +674,7 @@ impl AgentSession {
                             missing_target_wait(
                                 ActionOptions::default()
                                     .with_destination(args.destination)
-                                    .with_timeout_ms(action_timeout_ms)
+                                    .with_timeout(Duration::from_millis(action_timeout_ms))
                                     .with_expect(args.expect.clone()),
                                 args.action_timeout_ms,
                             ),
@@ -1124,7 +1124,7 @@ fn missing_target_wait(options: ActionOptions, explicit_timeout_ms: Option<u64>)
     match explicit_timeout_ms {
         Some(timeout) => {
             let wait = options.missing_target_ms.max(timeout);
-            options.with_missing_target_ms(wait)
+            options.with_missing_target(Duration::from_millis(wait))
         }
         None => options,
     }

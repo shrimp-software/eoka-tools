@@ -14,11 +14,9 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, super::Serv
 }
 
 pub async fn wait_for_stable(page: &Page) -> eoka::Result<()> {
-    page.wait_for_expectation(
-        &eoka::Expectation::DocumentReady,
-        std::time::Duration::from_secs(10),
-    )
-    .await
+    page.wait_until(eoka::Expectation::DocumentReady)
+        .timeout(std::time::Duration::from_secs(10))
+        .await
 }
 
 pub async fn title_nonblocking(page: &Page) -> String {

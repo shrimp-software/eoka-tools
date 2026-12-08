@@ -671,10 +671,12 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
         finish_cancel(&entry, None, &mut stage, None).await;
         return;
     }
-    let options = NativeRecordingOptions {
-        max_width: entry.params.max_width,
-        max_height: entry.params.max_height,
-        fps: entry.params.fps.map(f64::from),
+    let options = {
+        let mut built = NativeRecordingOptions::default();
+        built.max_width = entry.params.max_width;
+        built.max_height = entry.params.max_height;
+        built.fps = entry.params.fps.map(f64::from);
+        built
     };
     let started =
         tokio::time::timeout(Duration::from_secs(20), page.start_recording(options)).await;

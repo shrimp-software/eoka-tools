@@ -192,20 +192,18 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
         .as_str()
         .ok_or("missing main frame")?;
     let capture = page
-        .capture_frame_responses(
-            root,
-            FrameResponseCaptureOptions {
-                url_patterns: vec![
-                    "https://api-v2.soundcloud.com/me".into(),
-                    "https://api-v2.soundcloud.com/me?*".into(),
-                ],
-                capture_bodies: true,
-                max_responses: 8,
-                max_body_bytes: 65536,
-                max_total_body_bytes: 131072,
-                ..Default::default()
-            },
-        )
+        .capture_frame_responses(root, {
+            let mut capture = FrameResponseCaptureOptions::default();
+            capture.url_patterns = vec![
+                "https://api-v2.soundcloud.com/me".into(),
+                "https://api-v2.soundcloud.com/me?*".into(),
+            ];
+            capture.capture_bodies = true;
+            capture.max_responses = 8;
+            capture.max_body_bytes = 65536;
+            capture.max_total_body_bytes = 131072;
+            capture
+        })
         .await
         .map_err(|_| "cannot arm authenticated identity check")?;
     let result = async {
