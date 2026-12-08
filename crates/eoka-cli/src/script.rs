@@ -196,12 +196,15 @@ fn failure_text(data: &Value) -> String {
 
 fn write_script(path: &Path, yaml: &str, private: bool) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
     if private {
+        use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    #[cfg(not(unix))]
+    let _ = private;
     let mut file = options.open(path)?;
     file.write_all(yaml.as_bytes())?;
     file.sync_all()

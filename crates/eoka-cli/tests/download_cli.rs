@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![expect(
     clippy::panic,
     clippy::unwrap_used,

@@ -13,20 +13,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
-  windows-check:
-    name: Windows build of every crate
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
-        with:
-          cache-key: platforms
-      - shell: bash
-        run: |
-          for p in eoka-mcp eoka-cli eoka-sdk eoka-tack; do
-            echo "::group::$p"; cargo check -p $p --all-targets --locked 2>&1 | grep -E '^(error|warning: unused)' -A6 | head -120; echo "::endgroup::"
-          done
-
   browser:
     name: Browser (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -39,7 +25,7 @@ jobs:
             packages: --workspace
             server: eoka-server
           - os: windows-2025
-            packages: -p eoka-server -p eoka-runner -p eoka-solvers -p eoka-email
+            packages: --workspace
             server: eoka-server.exe
     env:
       EOKA_BROWSER_CACHE_DIR: ${{ github.workspace }}/../b

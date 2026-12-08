@@ -1,6 +1,6 @@
+use crate::ipc::ClientStream;
 use std::process::Command as StdCommand;
 use std::time::Duration;
-use tokio::net::UnixStream;
 
 use crate::launch_spec::LaunchSpec;
 use crate::session;
@@ -269,11 +269,11 @@ enum Lost {
 }
 
 async fn exchange(
-    stream: UnixStream,
+    stream: ClientStream,
     frame: Option<&serde_json::Value>,
     limit: Duration,
 ) -> Result<Response, Lost> {
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = tokio::io::BufReader::new(reader);
     let reply = wire::call(&mut reader, &mut writer, frame);
     match tokio::time::timeout(limit, reply).await {
@@ -664,11 +664,11 @@ async fn send_command_once(
     )
 }
 
-async fn connect_session(session_name: &str) -> std::io::Result<UnixStream> {
-    UnixStream::connect(session::trusted_socket_path(session_name)?).await
+async fn connect_session(session_name: &str) -> std::io::Result<ClientStream> {
+    crate::ipc::connect(session_name).await
 }
 
-async fn wait_for_socket(session_name: &str) -> anyhow::Result<UnixStream> {
+async fn wait_for_socket(session_name: &str) -> anyhow::Result<ClientStream> {
     let sock = session::socket_path(session_name);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -789,6 +789,14 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(
+            windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP
+                | windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+        );
+    }
 
     let mut child = cmd.spawn().map_err(|error| {
         anyhow::anyhow!(
@@ -813,13 +821,13 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
 }
 
 pub fn is_daemon_running(session_name: &str) -> bool {
-    session::trusted_socket_path(session_name)
-        .is_ok_and(|sock| std::os::unix::net::UnixStream::connect(sock).is_ok())
+    crate::ipc::is_listening(session_name)
 }
 
+#[cfg(unix)]
 pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     let sock = session::trusted_socket_path(session_name)?;
-    let daemon_is_listening = std::os::unix::net::UnixStream::connect(&sock).is_ok();
+    let daemon_is_listening = crate::ipc::is_listening(session_name);
     let pid_path = session::pid_path(session_name);
     let original_pid = std::fs::read_to_string(&pid_path).ok();
     let pid = original_pid
@@ -848,9 +856,53 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     Ok(killed)
 }
 
+#[cfg(unix)]
 #[expect(unsafe_code, reason = "kill has no memory-safety preconditions")]
 fn signal(pid: libc::pid_t, signal: libc::c_int) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
+}
+
+#[cfg(windows)]
+pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
+    let pid_path = session::pid_path(session_name);
+    let original_pid = std::fs::read_to_string(&pid_path).ok();
+    if !crate::ipc::is_listening(session_name) {
+        if original_pid.is_some() {
+            let _ = std::fs::remove_file(&pid_path);
+        }
+        return Ok(false);
+    }
+    let name = session_name.to_owned();
+    let asked = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .is_ok_and(|runtime| {
+                runtime.block_on(async {
+                    let Ok(stream) = connect_session(&name).await else {
+                        return false;
+                    };
+                    let frame = wire::request(&Request::Shutdown);
+                    exchange(stream, Some(&frame), Duration::from_secs(15))
+                        .await
+                        .is_ok()
+                })
+            })
+    })
+    .join()
+    .unwrap_or(false);
+    if asked {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while std::fs::read_to_string(&pid_path).ok() == original_pid
+            && crate::ipc::is_listening(session_name)
+        {
+            if std::time::Instant::now() >= deadline {
+                anyhow::bail!("Daemon is still shutting down; its pipe was retained");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    Ok(asked)
 }
 
 async fn send_operation(
@@ -920,5 +972,5 @@ async fn send_operation(
     Ok(response)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

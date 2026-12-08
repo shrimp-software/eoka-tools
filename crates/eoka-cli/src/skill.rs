@@ -47,7 +47,8 @@ impl Search {
                 .map(PathBuf::from)
         };
         Self {
-            home: directory("HOME"),
+            home: directory("HOME")
+                .or_else(|| cfg!(windows).then(|| directory("USERPROFILE")).flatten()),
             agent_homes: AGENT_HOME_VARIABLES
                 .iter()
                 .filter_map(|name| directory(name))
@@ -388,6 +389,7 @@ mod tests {
         differing_files(directory).is_empty()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_agent_directory_is_the_same_copy() {
         let home = tempfile::tempdir().unwrap();
@@ -409,6 +411,7 @@ mod tests {
         assert!(holds_current_skill(&home.join(".claude/skills/eoka")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_file_is_written_through() {
         let home = tempfile::tempdir().unwrap();
@@ -494,6 +497,7 @@ mod tests {
         assert!(install(None, &homeless).unwrap_err().contains("HOME"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_bare_install_also_reaches_claude_code() {
         let home = tempfile::tempdir().unwrap();
