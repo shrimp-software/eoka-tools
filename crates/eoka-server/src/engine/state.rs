@@ -149,11 +149,13 @@ impl BrowserState {
             c.proxy = proxy;
             c.cdp_timeout = cdp_timeout;
             c.launch.extra_args = extra_args;
+            c.launch.patch_binary = patch_binary && !no_stealth;
             if no_stealth {
                 c.mode = eoka::Mode::Plain;
             } else if let Some(stealth) = c.stealth_mut() {
-                stealth.patch_binary = patch_binary;
-                stealth.geo_align = geo_align;
+                if geo_align {
+                    stealth.timezone = eoka::Timezone::GeoAligned;
+                }
             }
             if let Some(dir) = user_data_dir {
                 c.launch.profile = eoka::Profile::durable(dir);
