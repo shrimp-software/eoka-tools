@@ -267,6 +267,7 @@ Run as a non-root user. On Ubuntu 23.10 and later, AppArmor may block Chrome's s
 ## Examples
 
 ```sh
+node node_modules/@cbxss/eoka/examples/actions.mjs   # fill, a verified click, and a failed expectation
 node node_modules/@cbxss/eoka/examples/install-browser.mjs
 node node_modules/@cbxss/eoka/examples/offline.mjs
 node node_modules/@cbxss/eoka/examples/capture.mjs ./captures

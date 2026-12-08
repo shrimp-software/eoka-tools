@@ -38,10 +38,7 @@ fn recorded() -> Recorder {
     let defaults = ActionOptions::default();
     recorder.record(
         Some(&Origin::new("open")),
-        &Action::Navigate {
-            url: "https://shop.test/login".into(),
-            referrer: None,
-        },
+        &Action::navigate("https://shop.test/login"),
         &defaults,
         &[],
     );
@@ -64,10 +61,10 @@ fn recorded() -> Recorder {
     recorder.record(
         Some(&Origin::new("step")),
         &Action::Type {
-            target: LocatorSpec::new(LocatorQuery::Label {
+            target: Some(LocatorSpec::new(LocatorQuery::Label {
                 text: "Email".into(),
                 exact: false,
-            }),
+            })),
             text: "ada@example.com".into(),
             input_mode: InputMode::Sequential,
         },
@@ -76,11 +73,7 @@ fn recorded() -> Recorder {
     );
     recorder.record(
         Some(&through_view("click", 14)),
-        &Action::Click {
-            target: backend(14),
-            human: false,
-            double: false,
-        },
+        &Action::click(backend(14)),
         &expecting(serde_json::json!({"kind": "url", "value": "/account", "contains": true})),
         &[],
     );
@@ -116,7 +109,9 @@ fn a_saved_script_is_an_eoka_runner_config_with_required_params() {
         .actions
         .iter()
         .find_map(|action| match action {
-            eoka_runner::Action::Perform(perform) if perform.request.action.kind() == eoka::ActionKind::Type => {
+            eoka_runner::Action::Perform(perform)
+                if perform.request.action.kind() == eoka::ActionKind::Type =>
+            {
                 Some(perform.request.clone())
             }
             _ => None,
@@ -171,10 +166,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
     let mut recorder = Recorder::default();
     recorder.record(
         None,
-        &Action::Navigate {
-            url: "https://shop.test/checkout".into(),
-            referrer: None,
-        },
+        &Action::navigate("https://shop.test/checkout"),
         &ActionOptions::default(),
         &[],
     );

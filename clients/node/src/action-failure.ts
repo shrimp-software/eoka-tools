@@ -11,6 +11,7 @@ const interruptions = {
 } as const;
 
 function locatorLabel(target: unknown): string {
+  if (typeof target === 'string' && target !== '') return `"${target}"`;
   const query = fields(fields(target)?.query);
   if (!query) return 'the target';
   if (query.kind === 'css') return `"${String(query.selector)}"`;

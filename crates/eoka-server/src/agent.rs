@@ -550,11 +550,7 @@ impl AgentSession {
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
         let action = match action {
-            AgentAction::Click { .. } => Action::Click {
-                target: locator()?,
-                human: false,
-                double: false,
-            },
+            AgentAction::Click { .. } => Action::click(locator()?),
             AgentAction::Fill {
                 value, input_mode, ..
             } => Action::Fill {
@@ -565,27 +561,22 @@ impl AgentSession {
             AgentAction::Type {
                 text, input_mode, ..
             } => Action::Type {
-                target: locator()?,
+                target: Some(locator()?),
                 text: text.clone(),
                 input_mode: *input_mode,
             },
             AgentAction::Focus { .. } => Action::Focus { target: locator()? },
-            AgentAction::Select { value, .. } => Action::SelectOption {
+            AgentAction::Select { value, .. } => Action::Select {
                 target: locator()?,
-                value: value.clone(),
+                values: vec![value.clone()],
+                by: eoka::OptionMatch::ValueOrLabel,
             },
-            AgentAction::Hover { .. } => Action::Hover {
-                target: locator()?,
-                human: false,
-            },
+            AgentAction::Hover { .. } => Action::hover(locator()?),
             AgentAction::ScrollIntoView { .. } => Action::ScrollIntoView { target: locator()? },
             AgentAction::PressKey { key } => Action::PressKey { key: key.clone() },
-            AgentAction::Navigate { url } => Action::Navigate {
-                url: url.clone(),
-                referrer: None,
-            },
-            AgentAction::Back => Action::Back,
-            AgentAction::Forward => Action::Forward,
+            AgentAction::Navigate { url } => Action::navigate(url.clone()),
+            AgentAction::Back => Action::back(),
+            AgentAction::Forward => Action::forward(),
         };
         Ok((action, replayable))
     }

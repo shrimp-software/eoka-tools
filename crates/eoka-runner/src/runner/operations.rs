@@ -39,35 +39,24 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
             }
             return Ok((request, false));
         }
-        Action::Goto(a) => (
-            Core::Navigate {
-                url: a.url.clone(),
-                referrer: None,
-            },
-            &a.operation,
-            false,
-        ),
-        Action::Back => (Core::Back, &defaults, false),
-        Action::Forward => (Core::Forward, &defaults, false),
-        Action::Reload => (Core::Reload, &defaults, false),
+        Action::Goto(a) => (Core::navigate(a.url.clone()), &a.operation, false),
+        Action::Back => (Core::back(), &defaults, false),
+        Action::Forward => (Core::forward(), &defaults, false),
+        Action::Reload => (Core::reload(), &defaults, false),
         Action::Click(a) => (
             Core::Click {
                 target: locator(&a.target)?,
-                human: a.human,
-                double: false,
+                pace: if a.human {
+                    eoka::Pace::Human
+                } else {
+                    eoka::Pace::Native
+                },
+                count: eoka::ClickCount::Single,
             },
             &a.operation,
             false,
         ),
-        Action::TryClick(a) => (
-            Core::Click {
-                target: locator(&a.target)?,
-                human: false,
-                double: false,
-            },
-            &a.operation,
-            true,
-        ),
+        Action::TryClick(a) => (Core::click(locator(&a.target)?), &a.operation, true),
         Action::Fill(a) => (
             Core::Fill {
                 target: locator(&a.target)?,
@@ -79,7 +68,7 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
         ),
         Action::Type(a) => (
             Core::Type {
-                target: locator(&a.target)?,
+                target: Some(locator(&a.target)?),
                 text: a.value.clone(),
                 input_mode: a.input_mode,
             },
@@ -96,22 +85,16 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
             false,
         ),
         Action::Select(a) => (
-            Core::SelectOption {
+            Core::Select {
                 target: locator(&a.target)?,
-                value: a.value.clone(),
+                values: vec![a.value.clone()],
+                by: eoka::OptionMatch::ValueOrLabel,
             },
             &a.operation,
             false,
         ),
         Action::PressKey(a) => (Core::PressKey { key: a.key.clone() }, &a.operation, false),
-        Action::Hover(a) => (
-            Core::Hover {
-                target: locator(&a.target)?,
-                human: false,
-            },
-            &a.operation,
-            false,
-        ),
+        Action::Hover(a) => (Core::hover(locator(&a.target)?), &a.operation, false),
         Action::ScrollTo(a) => (
             Core::ScrollIntoView {
                 target: locator(&a.target)?,
@@ -282,11 +265,7 @@ pub(super) async fn try_click_any(
         }
         let id = uuid::Uuid::new_v5(&group, &index.to_be_bytes()).to_string();
         tracing::info!(operation_id=%id,group_id=%group,"Trying durable click candidate");
-        let click = Core::Click {
-            target,
-            human: false,
-            double: false,
-        };
+        let click = Core::click(target);
         let options = ActionOptions::default()
             .with_timeout_ms(remaining)
             .with_expect(action.operation.expect.clone())

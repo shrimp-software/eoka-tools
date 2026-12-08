@@ -70,10 +70,7 @@ fn through_view(command: &str, id: i64) -> Origin {
 }
 
 fn navigate(url: &str) -> Action {
-    Action::Navigate {
-        url: url.into(),
-        referrer: None,
-    }
+    Action::navigate(url)
 }
 
 fn fill(target: LocatorSpec, value: &str) -> Action {
@@ -85,11 +82,7 @@ fn fill(target: LocatorSpec, value: &str) -> Action {
 }
 
 fn click(target: LocatorSpec) -> Action {
-    Action::Click {
-        target,
-        human: false,
-        double: false,
-    }
+    Action::click(target)
 }
 
 #[expect(
@@ -130,7 +123,7 @@ fn login_trace() -> Vec<ScriptStep> {
     recorder.record(
         Some(&Origin::new("step")),
         &Action::Type {
-            target: label("Email"),
+            target: Some(label("Email")),
             text: "ada@example.com".into(),
             input_mode: InputMode::Sequential,
         },
@@ -144,9 +137,10 @@ fn login_trace() -> Vec<ScriptStep> {
     );
     recorder.record(
         Some(&Origin::new("select")),
-        &Action::SelectOption {
+        &Action::Select {
             target: label("Plan"),
-            value: "pro".into(),
+            values: vec!["pro".into()],
+            by: eoka::OptionMatch::ValueOrLabel,
         },
         &defaults,
         &[],
@@ -173,14 +167,15 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     recorder.record(None, &click(css("#save")), &saved_status(), &[]);
     recorder.record(
         Some(&Origin::new("back")),
-        &Action::Back,
+        &Action::back(),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
         None,
-        &Action::NavigateWithHeaders {
+        &Action::Navigate {
             url: "https://shop.test/".into(),
+            referrer: None,
             headers: [("authorization".into(), "secret".into())].into(),
         },
         &ActionOptions::default(),
@@ -204,7 +199,10 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     );
     assert_eq!(options["expect"]["value"], "Saved");
     assert!(options.get("timeout_ms").is_none());
-    assert_eq!(perform(&steps[2]).0["kind"], "back");
+    assert_eq!(
+        *perform(&steps[2]).0,
+        json!({"kind": "history", "delta": -1})
+    );
     assert!(steps.iter().all(|step| step.unstable.is_none()));
     assert_eq!(recorder.clear(), 3);
     assert!(recorder.steps().is_empty());
@@ -316,7 +314,7 @@ fn typed_values_become_params_and_passwords_are_never_written() {
     assert_eq!(saved.url, "https://shop.test/login");
     assert!(saved.yaml.contains("${email}"));
     assert!(saved.yaml.contains("${password}"));
-    assert!(saved.yaml.contains("value: pro"), "{}", saved.yaml);
+    assert!(saved.yaml.contains("- pro"), "{}", saved.yaml);
     assert!(saved.yaml.contains("role: textbox"), "{}", saved.yaml);
 
     let mut recorder = Recorder::default();
@@ -558,7 +556,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
     assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
     assert_eq!(
         data["remaining"],
-        json!([{"index": 6, "action": "select_option", "locator": "label:Plan"}])
+        json!([{"index": 6, "action": "select", "locator": "label:Plan"}])
     );
     assert_eq!(data["observation"]["controls"][0]["name"], "Email");
     let next = data["next"].as_str().unwrap();

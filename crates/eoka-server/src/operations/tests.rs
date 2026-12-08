@@ -340,27 +340,21 @@ fn only_a_navigation_whose_command_never_returned_is_abandoned() {
 fn navigation_actions_are_the_only_ones_that_can_be_abandoned() {
     let target = eoka::LocatorSpec::css("#field");
     for action in [
+        Action::navigate("https://example.test/"),
         Action::Navigate {
             url: "https://example.test/".into(),
             referrer: None,
-        },
-        Action::NavigateWithHeaders {
-            url: "https://example.test/".into(),
             headers: Default::default(),
         },
-        Action::Reload,
-        Action::Back,
-        Action::Forward,
+        Action::reload(),
+        Action::back(),
+        Action::forward(),
         Action::History { delta: -2 },
     ] {
         assert!(navigates(&action), "{}", action.kind());
     }
     for action in [
-        Action::Click {
-            target: target.clone(),
-            human: false,
-            double: false,
-        },
+        Action::click(target.clone()),
         Action::Fill {
             target,
             value: "value".into(),

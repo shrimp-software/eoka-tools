@@ -102,11 +102,8 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
             .ok_or_else(|| anyhow!("Missing {key}"))
     };
     Ok(match cmd {
-        "click" | "dblclick" => Action::Click {
-            target: required()?,
-            human: false,
-            double: cmd == "dblclick",
-        },
+        "click" => Action::click(required()?),
+        "dblclick" => Action::double_click(required()?),
         "fill" => Action::Fill {
             target: required()?,
             value: string("value").or_else(|_| string("text"))?,
@@ -116,20 +113,18 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
                     .unwrap_or_else(|| serde_json::json!("sequential")),
             )?,
         },
-        "select" => Action::SelectOption {
+        "select" => Action::Select {
             target: required()?,
-            value: string("value")?,
+            values: vec![string("value")?],
+            by: eoka::OptionMatch::ValueOrLabel,
         },
-        "hover" => Action::Hover {
-            target: required()?,
-            human: false,
-        },
+        "hover" => Action::hover(required()?),
         "key" => Action::PressKey {
             key: string("key")?,
         },
-        "back" => Action::Back,
-        "forward" => Action::Forward,
-        "reload" => Action::Reload,
+        "back" => Action::back(),
+        "forward" => Action::forward(),
+        "reload" => Action::reload(),
         "history_go" => Action::History {
             delta: args["delta"]
                 .as_i64()

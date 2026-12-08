@@ -409,6 +409,7 @@ test('expectation and failure descriptions cover every kind without leaking subm
   const cases = [
     [{ kind: 'text', target, value: 'Saved' }, 'text of "#button" equals "Saved"'],
     [{ kind: 'visible', target }, '"#button" is visible'],
+    [{ kind: 'hidden', target: 'css:#row' }, '"css:#row" is hidden'],
     [{ kind: 'enabled', target, enabled: false }, '"#button" is disabled'],
     [{ kind: 'checked', target, checked: true }, '"#button" is checked'],
     [{ kind: 'value', target: input, value: 'hunter2' }, '"#secret" has the expected value'],
@@ -450,7 +451,7 @@ test('unknown actionOptions keys are refused before any request and name the val
   for (const [run, pattern] of [
     [() => page.fill('#input', 'value', { operationId: id, actionOptions: { timeoutMs: 2_000 } }), /Unknown actionOptions key "timeoutMs"; did you mean "timeout_ms"\? Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
     [() => page.click('#button', { operationId: id, actionOptions: { expct: expect } }), /Unknown actionOptions key "expct"\. Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
-    [() => page.perform({ kind: 'reload' }, { operationId: id, actionOptions: { waitForTarget: false } }), /Unknown actionOptions key "waitForTarget"; did you mean "wait_for_target"\?/],
+    [() => page.perform({ kind: 'history', delta: 0 }, { operationId: id, actionOptions: { waitForTarget: false } }), /Unknown actionOptions key "waitForTarget"; did you mean "wait_for_target"\?/],
   ]) {
     await assert.rejects(run(), (error) => {
       assert.ok(error instanceof ConfigurationError);

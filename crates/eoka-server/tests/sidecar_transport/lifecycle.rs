@@ -67,10 +67,7 @@ fn waits_are_independent_pending_ceiling_is_enforced_and_shutdown_cancels_all() 
     #[cfg(target_os = "linux")]
     let pid = browser_pid(&profile);
     let operation = uuid::Uuid::new_v4().to_string();
-    let action = eoka_server::eoka::Action::Navigate {
-        url: "about:blank".into(),
-        referrer: None,
-    };
+    let action = eoka_server::eoka::Action::navigate("about:blank");
     let record = server.request(
         3,
         "actions.perform",
@@ -154,10 +151,7 @@ fn fresh_operation_controls_preserve_queued_admission_order() {
     let mut server = Sidecar::start(&state, &scratch);
     let page = launch(&mut server, &root.path().join("profile"));
     let operation = uuid::Uuid::new_v4().to_string();
-    let action = eoka_server::eoka::Action::Navigate {
-        url: "about:blank".into(),
-        referrer: None,
-    };
+    let action = eoka_server::eoka::Action::navigate("about:blank");
     server.send(json!({
         "id":3,"method":"wait",
         "params":{"pageId":page,"text":"never present","timeout":2_000}
@@ -201,11 +195,7 @@ fn eof_during_dispatched_action_preserves_durable_unknown_outcome_and_closes_chr
     assert!(response.get("result").is_some(), "{response}");
     let operation = uuid::Uuid::new_v4().to_string();
     let target = eoka_server::eoka::LocatorSpec::css("#button");
-    let action = eoka_server::eoka::Action::Click {
-        target: target.clone(),
-        human: false,
-        double: false,
-    };
+    let action = eoka_server::eoka::Action::click(target.clone());
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),

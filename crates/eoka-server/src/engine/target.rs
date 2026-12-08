@@ -5,14 +5,7 @@ pub async fn click_once(page: &Page, target: &str) -> Result<String, super::Serv
     let target = crate::operations::commands::live_locator(target).map_err(|error| {
         super::ServerError::coded(eoka_protocol::DetailCode::InvalidInput, error.to_string())
     })?;
-    let click = page.explore(
-        eoka::Action::Click {
-            target,
-            human: false,
-            double: false,
-        },
-        Default::default(),
-    );
+    let click = page.explore(eoka::Action::click(target), Default::default());
     let receipt = crate::capture::painting(page, click).await?;
     Ok(match receipt.effect {
         Some(effect) => format!("Click dispatched; observed effect: {effect}"),

@@ -562,7 +562,7 @@ mod tests;
 fn action_values(action: &Action) -> Vec<String> {
     match action {
         Action::Fill { value, .. } => vec![value.clone()],
-        Action::Type { text, .. } | Action::InsertText { text } => vec![text.clone()],
+        Action::Type { text, .. } => vec![text.clone()],
         _ => Vec::new(),
     }
 }
@@ -839,15 +839,7 @@ pub(crate) fn redact(message: &str, sensitive: &[String]) -> String {
 }
 
 fn navigates(action: &Action) -> bool {
-    matches!(
-        action,
-        Action::Navigate { .. }
-            | Action::NavigateWithHeaders { .. }
-            | Action::Reload
-            | Action::Back
-            | Action::Forward
-            | Action::History { .. }
-    )
+    matches!(action, Action::Navigate { .. } | Action::History { .. })
 }
 
 fn navigation_unanswered(result: Option<&eoka::Result<ActionReceipt>>, dispatched: bool) -> bool {

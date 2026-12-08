@@ -690,11 +690,7 @@ async fn an_operation_started_by_the_engine_can_be_cancelled_from_mcp() {
         .submit(
             page,
             id.clone(),
-            Action::Click {
-                target: LocatorSpec::css("#b"),
-                human: false,
-                double: false,
-            },
+            Action::click(LocatorSpec::css("#b")),
             options,
         )
         .await
