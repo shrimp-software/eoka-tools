@@ -77,10 +77,10 @@ pub async fn click_visible(
     let [x, y] = point.ok_or_else(unavailable)?;
     let guard = format!("globalThis[{}]", serde_json::to_string(&key)?);
     let result = async {
-        let position = page.frame_point_for_input(frame_id,x,y).await?;
+        let position = page.frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Input).await?;
         page.mouse().move_to(position.0,position.1).await?;
         page.eval::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
-        if page.frame_point_for_input(frame_id,x,y).await? != position {
+        if page.frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Input).await? != position {
             return Err(unavailable());
         }
         let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;

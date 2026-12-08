@@ -162,11 +162,11 @@ impl DataDomeSolver {
         for attempt in 1..=self.max_attempts {
             tracing::debug!(attempt, "datadome: solve attempt");
             sleep(self.widget_settle).await;
-            let Some(frame) = page
-                .frames()
-                .await?
-                .into_iter()
+            let frames = page.frames().await?;
+            let Some(frame) = frames
+                .iter()
                 .find(|f| detect::classify_url(&f.url) != Detection::NotPresent)
+                .cloned()
             else {
                 return Ok(SolveOutcome::Failed);
             };
@@ -180,8 +180,7 @@ impl DataDomeSolver {
             if is_block_notice(&text) {
                 return Ok(SolveOutcome::Blocked);
             }
-            let mut lineage = page.frame_ancestor_ids(&frame.id).await?;
-            lineage.push(frame.id.clone());
+            let lineage = lineage(&frames, &frame.id);
             if let Some(drag) = slider::simple_geometry(page, &frame.id).await? {
                 perform_drag(drag).await?;
                 if let Some(outcome) = self.wait_for_completion(page, &baseline, &lineage).await? {
@@ -310,6 +309,24 @@ async fn observe(
     Ok(Observation::Pending {
         cleared: changed && !challenge_present,
     })
+}
+
+/// `frame`'s ancestors from its parent to the root, then `frame` itself.
+fn lineage(frames: &[eoka::FrameInfo], frame: &eoka::FrameId) -> Vec<eoka::FrameId> {
+    let mut chain = vec![frame.clone()];
+    while let Some(parent) = chain
+        .last()
+        .and_then(|id| frames.iter().find(|f| f.id == *id))
+        .and_then(|f| f.parent_id.clone())
+    {
+        if chain.contains(&parent) {
+            break;
+        }
+        chain.push(parent);
+    }
+    chain.remove(0);
+    chain.push(frame.clone());
+    chain
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ func TestExpectationsMarshalToTheServerShape(t *testing.T) {
 		"selected":         {ExpectSelected("css:select", "a", "b"), `{"kind":"selected","target":"css:select","values":["a","b"]}`},
 		"document ready":   {ExpectDocumentReady(), `{"kind":"document_ready"}`},
 		"download started": {ExpectDownloadStarted(), `{"kind":"download_started"}`},
+		"network idle":     {ExpectNetworkIdle(500), `{"idle_ms":500,"kind":"network_idle"}`},
 		"all":              {ExpectAll(ExpectURLContains("/done"), ExpectVisible("css:h1")), `{"conditions":[{"contains":true,"kind":"url","value":"/done"},{"kind":"visible","target":"css:h1"}],"kind":"all"}`},
 	}
 	for name, c := range cases {

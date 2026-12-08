@@ -38,8 +38,12 @@ pub async fn simple_geometry(
     {
         return Err(SolveError::Puzzle("invalid simple-slider geometry".into()));
     }
-    let start = page.frame_point_to_viewport(frame_id, x, y).await?;
-    let end = page.frame_point_to_viewport(frame_id, tx, y).await?;
+    let start = page
+        .frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Geometry)
+        .await?;
+    let end = page
+        .frame_point_to_viewport(frame_id, tx, y, eoka::PointCheck::Geometry)
+        .await?;
     tracing::debug!(
         dx = end.0 - start.0,
         "datadome: dragging simple slider to its visible target"
@@ -74,8 +78,12 @@ pub async fn image_geometry(
         .as_ref()
         .ok_or_else(|| SolveError::Puzzle("no unambiguous slider handle found".into()))?;
     let (x, y) = handle.center();
-    let start = page.frame_point_to_viewport(frame_id, x, y).await?;
-    let end = page.frame_point_to_viewport(frame_id, x + dx, y).await?;
+    let start = page
+        .frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Geometry)
+        .await?;
+    let end = page
+        .frame_point_to_viewport(frame_id, x + dx, y, eoka::PointCheck::Geometry)
+        .await?;
     if (start.1 - end.1).abs() > 0.5 {
         return Err(SolveError::Puzzle("non-horizontal frame mapping".into()));
     }

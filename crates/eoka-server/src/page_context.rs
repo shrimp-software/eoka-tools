@@ -27,7 +27,7 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
     };
     let reads: Vec<_> = sessions
         .into_iter()
-        .filter(|frame| frame.parent_id.is_some())
+        .filter(|frame| frame.info.parent_id.is_some())
         .map(|frame| tokio::spawn(frame_context(frame)))
         .collect();
     let mut contexts = Vec::new();

@@ -54,6 +54,7 @@ function expectationLabel(expectation: unknown): string {
     case 'all': return Array.isArray(expect.conditions) ? expect.conditions.map(expectationLabel).join(' and ') : 'all conditions';
     case 'document_ready': return 'the document is ready';
     case 'download_started': return 'a download starts';
+    case 'network_idle': return `the network is idle for ${String(expect.idle_ms)}ms`;
     default: return String(expect.kind);
   }
 }

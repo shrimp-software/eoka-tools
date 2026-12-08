@@ -262,7 +262,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     );
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let old_document_target = result.observation.unwrap().controls[0].target.clone();
-    page.reload().await.unwrap();
+    page.act(eoka::Action::reload()).await.unwrap();
     page.eval("document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0")
         .discard()
         .await

@@ -545,7 +545,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
         .unwrap();
     let original_id = original.target_id().to_string();
     runtime
-        .block_on(original.set_viewport(640, 360, 2.0))
+        .block_on(original.set_viewport(Some(eoka::Viewport::new(640, 360).scaled(2.0))))
         .unwrap();
     runtime.block_on(original.eval("globalThis.sidecarHeld=false;document.addEventListener('keydown',()=>globalThis.sidecarHeld=true);document.addEventListener('keyup',()=>globalThis.sidecarHeld=false)").discard().into_future()).unwrap();
     let endpoint: Value = runtime.block_on(async {

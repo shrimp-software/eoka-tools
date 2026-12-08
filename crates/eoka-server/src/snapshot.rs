@@ -298,7 +298,7 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
     };
     let children: Vec<_> = frames
         .iter()
-        .filter(|frame| frame.parent_id.is_some())
+        .filter(|frame| frame.info.parent_id.is_some())
         .collect();
     if children.len() > MAX_FRAMES {
         result.frame_errors.push(format!(

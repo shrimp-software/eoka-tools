@@ -84,7 +84,7 @@ async fn main() -> anyhow::Result<()> {
     let code = extract_code(&msg, &Regex::new(r"(\d{6})").unwrap())
         .expect("no code found");
 
-    page.fill("input[name=code]", &code).await?;
+    page.locator("input[name=code]").fill(&code).await?;
     Ok(())
 }
 ```

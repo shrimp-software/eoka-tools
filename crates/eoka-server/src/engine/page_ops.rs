@@ -21,17 +21,23 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
             url: page.url().await?,
             title: page.title().await?,
         }),
-        Request::GetText(args) => Ok(Reply::text(page.find(&args.selector).await?.text().await?)),
+        Request::GetText(args) => Ok(Reply::text(
+            page.locator(&args.selector).element().await?.text().await?,
+        )),
         Request::GetAttribute(args) => {
             let value = page
-                .find(&args.selector)
+                .locator(&args.selector)
+                .element()
                 .await?
                 .get_attribute(&args.name)
                 .await?;
             Reply::json(AttributeValue { value })
         }
         Request::Exists(args) => Reply::json(Existence {
-            exists: page.exists(LocatorSpec::css(&args.selector)).await?,
+            exists: page
+                .locator(LocatorSpec::css(&args.selector))
+                .exists()
+                .await?,
         }),
         Request::Frames => {
             let frames: Vec<FrameSummary> = page
@@ -213,12 +219,15 @@ fn inline_screenshot(bytes: &[u8]) -> Result<ScreenshotResult, ServerError> {
 
 pub(super) async fn viewport(page: &Page, args: &EmulateArgs) -> Answer {
     if args.reset {
-        page.reset_viewport().await?;
+        page.set_viewport(None).await?;
         disable_touch(page).await;
         return Ok(Reply::text("Device emulation cleared"));
     }
     eoka_protocol::sidecar::validate_viewport(args.width, args.height, args.dpr)?;
-    page.set_viewport(args.width, args.height, args.dpr).await?;
+    page.set_viewport(Some(
+        eoka::Viewport::new(args.width, args.height).scaled(args.dpr),
+    ))
+    .await?;
     disable_touch(page).await;
     Reply::json(Viewport {
         width: args.width,
@@ -320,10 +329,10 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         return Ok(Reply::text(format!("\"{selector}\" is {outcome}")));
     }
     if args.network_idle.is_some() || args.load.is_some() {
-        page.wait_for_network_idle(
-            Duration::from_millis(args.network_idle.unwrap_or(500)),
-            timeout_duration,
-        )
+        page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
+            args.network_idle.unwrap_or(500),
+        )))
+        .timeout(timeout_duration)
         .await?;
         return Ok(Reply::text("Network idle"));
     }
@@ -338,7 +347,7 @@ const ATTACHED_POLL: Duration = Duration::from_millis(50);
 async fn attached(page: &Page, selector: &str, timeout: u64) -> Result<(), ServerError> {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout);
     loop {
-        match page.exists(LocatorSpec::css(selector)).await {
+        match page.locator(LocatorSpec::css(selector)).exists().await {
             Ok(true) => return Ok(()),
             Ok(false) => {}
             Err(error) if navigated(&error) => request_new_document(page).await,

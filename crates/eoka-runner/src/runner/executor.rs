@@ -113,10 +113,10 @@ pub async fn execute_with_context(
                 "wait_for_network_idle: idle={}ms, timeout={}ms",
                 a.idle_ms, a.timeout_ms
             );
-            page.wait_for_network_idle(
-                Duration::from_millis(a.idle_ms),
-                Duration::from_millis(a.timeout_ms),
-            )
+            page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
+                a.idle_ms,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
             .await?;
         }
         Action::WaitForText(a) => {
@@ -222,7 +222,7 @@ pub async fn execute_with_context(
             execute_all(page, actions, ctx).await?;
         }
         Action::IfSelectorExists(a) => {
-            let exists = match page.find(&a.selector).await {
+            let exists = match page.locator(&a.selector).element().await {
                 Ok(_) => true,
                 Err(error) if error.code() == eoka::ErrorCode::ElementNotFound => false,
                 Err(error) => return Err(error.into()),
@@ -303,7 +303,7 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
                 "filling the code from the email ({} chars)",
                 code.chars().count()
             );
-            page.fill(&fill.selector, &code).await?;
+            page.locator(&fill.selector).fill(&code).await?;
         }
         None => {
             info!(
@@ -375,7 +375,11 @@ async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result
 async fn wait_attached(page: &Page, selector: &str, timeout: Duration) -> Result<()> {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
-        if page.exists(eoka::LocatorSpec::css(selector)).await? {
+        if page
+            .locator(eoka::LocatorSpec::css(selector))
+            .exists()
+            .await?
+        {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
