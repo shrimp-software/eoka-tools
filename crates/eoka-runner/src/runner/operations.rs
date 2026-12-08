@@ -243,6 +243,7 @@ pub(super) async fn run(
     request: ActionPerformArgs,
     optional: bool,
 ) -> Result<()> {
+    super::policy::ensure_perform_allowed(&request)?;
     let id = request.operation_id;
     tracing::info!(operation_id=%id,"Executing durable action");
     let check = if request.exploratory {

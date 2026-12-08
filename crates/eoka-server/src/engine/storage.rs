@@ -119,6 +119,8 @@ pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerErro
             format!("{path}: {error}"),
         )
     };
+    crate::file_policy::ensure_path_allowed(path, crate::file_policy::Access::Read)
+        .map_err(|message| ServerError::coded(eoka_protocol::DetailCode::InvalidInput, message))?;
     let json = std::fs::read_to_string(path).map_err(|e| unreadable(&e))?;
     let saved: SavedState = serde_json::from_str(&json).map_err(|e| unreadable(&e))?;
     crate::url_policy::ensure_url_allowed(&saved.url)

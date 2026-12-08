@@ -331,11 +331,11 @@ impl PageScope {
         if let Some(refusal) = guard.refuse(cmd, args, policy).await {
             return Err(refusal);
         }
-        let answer = match crate::url_policy::ensure_args_allowed(args) {
-            Err(error) => Err(ServerError::coded(
-                eoka_protocol::DetailCode::FileUrlBlocked,
-                error,
-            )),
+        let allowed = crate::url_policy::ensure_args_allowed(args)
+            .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
+            .and_then(|()| crate::file_policy::ensure_request_allowed(cmd, args));
+        let answer = match allowed {
+            Err(error) => Err(error),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
                 Prepared::Open(plan) => {

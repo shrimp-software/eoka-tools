@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 eoka skill install
 ```
 
-The script installs the latest `eoka` and `eoka-mcp` release binaries for Linux or macOS and verifies them against the release `SHA256SUMS`. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
+The script installs the latest `eoka` and `eoka-mcp` release binaries for Linux or macOS and verifies them against the release `SHA256SUMS`. Release assets from 0.29.1 on also carry GitHub build provenance: `gh attestation verify eoka-x86_64-unknown-linux-gnu.tar.gz --repo shrimp-software/eoka-tools` proves a file was built by this repository's release workflow. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
 
 ## Quick start
 
