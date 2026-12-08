@@ -38,6 +38,17 @@ pub enum Error {
     Operation(Box<eoka_protocol::OperationRecord>),
 }
 
+impl From<eoka_protocol::runner_config::ConfigError> for Error {
+    fn from(error: eoka_protocol::runner_config::ConfigError) -> Self {
+        use eoka_protocol::runner_config::ConfigError;
+        match error {
+            ConfigError::Invalid(message) => Self::Config(message),
+            ConfigError::Yaml(error) => Self::Yaml(error),
+            ConfigError::Io(error) => Self::Io(error),
+        }
+    }
+}
+
 fn operation_text(record: &eoka_protocol::OperationRecord) -> String {
     let mut text = format!(
         "Operation {}: {:?} ({})",

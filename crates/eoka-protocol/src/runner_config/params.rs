@@ -1,4 +1,4 @@
-use crate::{Error, Result};
+use super::{ConfigError, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -30,7 +30,7 @@ impl Params {
         let mut params = Self::new();
         for arg in args {
             let (key, value) = arg.split_once('=').ok_or_else(|| {
-                Error::Config(format!("invalid param '{arg}', expected key=value"))
+                ConfigError::Invalid(format!("invalid param '{arg}', expected key=value"))
             })?;
             params.values.insert(key.to_string(), value.to_string());
         }
@@ -76,7 +76,7 @@ pub fn substitute(
             if let Some(ref default) = def.default {
                 default.clone()
             } else if def.required {
-                return Err(Error::Config(format!(
+                return Err(ConfigError::Invalid(format!(
                     "missing required parameter: {var_name}"
                 )));
             } else {
