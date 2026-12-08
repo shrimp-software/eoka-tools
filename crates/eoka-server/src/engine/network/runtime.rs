@@ -438,7 +438,7 @@ async fn capture_response_body(
 ) {
     let result = transport
         .send_to_session::<_, Value>(
-            &session_id,
+            &eoka::SessionId::from(&session_id),
             "Network.getResponseBody",
             &json!({ "requestId": request_id }),
         )

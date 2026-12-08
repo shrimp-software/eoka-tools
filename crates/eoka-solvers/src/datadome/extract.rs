@@ -152,7 +152,10 @@ pub async fn extract(page: &Page, frame_id: &eoka::FrameId) -> Result<Option<Ext
     };
     for image in [bg, piece] {
         let quad = page
-            .frame_element_content_quad(frame_id, "img", image.index)
+            .locator("img")
+            .in_frame(frame_id.clone())
+            .nth(image.index)
+            .content_quad()
             .await?;
         if !positive_axis_aligned_quad(&quad) {
             return Err(SolveError::Puzzle("unsupported image placement".into()));

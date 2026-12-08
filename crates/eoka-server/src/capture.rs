@@ -189,7 +189,7 @@ impl FrameDemand {
         let started = tokio::time::timeout(
             FRAME_DEMAND_DEADLINE,
             self.transport.send_to_session::<_, Value>(
-                session,
+                &eoka::SessionId::from(session),
                 "Page.startScreencast",
                 &json!({
                     "format": "jpeg",
@@ -221,7 +221,7 @@ impl FrameDemand {
         Box::pin(async move {
             transport
                 .send_to_session::<_, Value>(
-                    &session,
+                    &eoka::SessionId::from(&session),
                     "Page.captureScreenshot",
                     &json!({ "format": "jpeg", "quality": 1, "optimizeForSpeed": true }),
                 )
@@ -260,7 +260,7 @@ impl FrameDemand {
             let answered = tokio::time::timeout(
                 FRAME_REQUEST_LIFETIME,
                 self.transport.send_to_session::<_, Value>(
-                    session,
+                    &eoka::SessionId::from(session),
                     "Runtime.evaluate",
                     &json!({ "expression": "0", "returnByValue": true }),
                 ),

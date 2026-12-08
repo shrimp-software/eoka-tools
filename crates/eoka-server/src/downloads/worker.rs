@@ -120,7 +120,10 @@ impl Transfer {
         }
         if result.is_err() {
             if let Some(guid) = &guid {
-                let _ = self.native.cancel(guid).await;
+                let _ = self
+                    .native
+                    .cancel(&eoka::DownloadId::from(guid.as_str()))
+                    .await;
             }
         }
         if let Some(journal) = &self.job.journal {
@@ -278,7 +281,7 @@ impl Transfer {
             };
             match event {
                 DownloadEvent::Beginning(begin) => {
-                    if !files::safe_guid(&begin.guid) {
+                    if !files::safe_guid(begin.guid.as_str()) {
                         return Err(failure(
                             "download_invalid_event",
                             "Invalid native download identifier",
@@ -304,10 +307,10 @@ impl Transfer {
                         self.job.cancel();
                         return Err(failure("download_multiple_files", "The trigger started multiple downloads; only single-file actions are supported"));
                     }
-                    *guid = Some(begin.guid.clone());
+                    *guid = Some(begin.guid.clone().into_string());
                     self.job
                         .update(|record| {
-                            record.native_guid = Some(begin.guid.clone());
+                            record.native_guid = Some(begin.guid.clone().into_string());
                             record.state = DownloadState::Downloading;
                             record.source_url = Some(redact_url(&begin.url));
                             record.suggested_filename =
@@ -315,7 +318,9 @@ impl Transfer {
                         })
                         .await?;
                 }
-                DownloadEvent::Progress(progress) if guid.as_deref() == Some(&progress.guid) => {
+                DownloadEvent::Progress(progress)
+                    if guid.as_deref() == Some(progress.guid.as_str()) =>
+                {
                     if verification.is_some() {
                         continue;
                     }
@@ -342,7 +347,7 @@ impl Transfer {
                             if let Some(journal) = &self.job.journal {
                                 journal
                                     .completed_event(super::durable::Evidence {
-                                        guid: Some(progress.guid.clone()),
+                                        guid: Some(progress.guid.clone().into_string()),
                                         native_complete: true,
                                         received,
                                         total,
@@ -363,7 +368,7 @@ impl Transfer {
                             let gate = self.job.publication.clone();
                             *verification = Some(tokio::task::spawn_blocking(move || {
                                 destination.publish_durable(
-                                    &progress.guid,
+                                    progress.guid.as_str(),
                                     received,
                                     total,
                                     expected,
