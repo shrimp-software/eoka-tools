@@ -19,13 +19,35 @@ var actionsRequiringExpectation = map[string]bool{
 	"click": true, "type": true, "press_key": true, "submit": true, "drag": true, "insert_text": true,
 }
 
+// ActionOptions sets several action options at once. It is an ActionOption;
+// zero fields keep their defaults.
 type ActionOptions struct {
-	Destination   string       `json:"destination,omitempty"`
-	TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
-	Expect        *Expectation `json:"expect,omitempty"`
-	WaitForTarget *bool        `json:"wait_for_target,omitempty"`
+	// Destination is "current" (default), "new_tab" or "current_or_new".
+	Destination string
+	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
+	Timeout time.Duration
+	Expect  *Expectation
+	// WaitForTarget false fails at once when the target is missing.
+	WaitForTarget *bool
 }
 
+func (o ActionOptions) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Destination   string       `json:"destination,omitempty"`
+		TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
+		Expect        *Expectation `json:"expect,omitempty"`
+		WaitForTarget *bool        `json:"wait_for_target,omitempty"`
+	}{o.Destination, durationMS(o.Timeout), o.Expect, o.WaitForTarget})
+}
+
+func durationMS(d time.Duration) uint64 {
+	if d <= 0 {
+		return 0
+	}
+	return uint64(max(time.Millisecond, d).Milliseconds())
+}
+
+// ErrorDetail is the precise reason for a failure, with recovery advice.
 type ErrorDetail struct {
 	Code      Code            `json:"code"`
 	Message   string          `json:"message"`
@@ -34,6 +56,8 @@ type ErrorDetail struct {
 	Context   json.RawMessage `json:"context"`
 }
 
+// OperationRecord is the server's durable record of one action, kept so a caller
+// can learn what happened after a lost reply.
 type OperationRecord struct {
 	Error             *ErrorDetail   `json:"error"`
 	ID                string         `json:"id"`
@@ -45,8 +69,25 @@ type OperationRecord struct {
 	PreparationIntent bool           `json:"preparation_intent"`
 	Receipt           *Receipt       `json:"receipt"`
 	ErrorCode         Code           `json:"error_code"`
+	Action            string         `json:"action"`
+	StartedAtMS       uint64         `json:"started_at_ms"`
+	FinishedAtMS      *uint64        `json:"finished_at_ms"`
 }
 
+// StartedAt is when the action started.
+func (r OperationRecord) StartedAt() time.Time { return time.UnixMilli(int64(r.StartedAtMS)) }
+
+// FinishedAt is when the action ended, if it has.
+func (r OperationRecord) FinishedAt() (time.Time, bool) {
+	if r.FinishedAtMS == nil {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(int64(*r.FinishedAtMS)), true
+}
+
+// OperationError wraps an action failure with its operation ID and record.
+// Uncertain is true when input may have reached the page: recover with
+// Browser.WaitOperation before retrying.
 type OperationError struct {
 	OperationID string
 	Uncertain   bool
@@ -125,11 +166,13 @@ func verifiedCompletion(id string, record OperationRecord) (Receipt, error) {
 	failure := &Error{Code: code, Message: fmt.Sprintf("operation is %s with outcome %s; verified completion was not established", record.State, record.Outcome)}
 	if record.Error != nil {
 		failure.Message = record.Error.Message
-		failure.Data, _ = json.Marshal(record.Error)
+		failure.Detail = record.Error
+		failure.Data, _ = json.Marshal(map[string]any{"detail": record.Error})
 	}
 	return Receipt{}, &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: record.Outcome != OutcomeNotDispatched, Err: failure}
 }
 
+// NewOperationID returns a random operation ID for WithOperationID.
 func NewOperationID() (string, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -140,6 +183,8 @@ func NewOperationID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), nil
 }
 
+// Perform starts action and returns its record without waiting for completion
+// proof. Most callers want Do.
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error) {
 	return p.perform(ctx, action, configure(options))
 }
@@ -161,7 +206,7 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 		return record, &OperationError{OperationID: id, Err: invalidArgument("Perform needs an action")}
 	}
 	if actionsRequiringExpectation[action.Kind()] && config.options.Expect.Kind() == "" {
-		return record, &OperationError{OperationID: id, Err: &Error{Code: ErrCodeExpectationRequired, Message: action.Kind() + " requires an expectation (eoka.Expect) before dispatch"}}
+		return record, &OperationError{OperationID: id, Err: &Error{Code: CodeExpectationRequired, Message: action.Kind() + " requires an expectation (eoka.Expect) before dispatch"}}
 	}
 	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": config.options}, &record)
 	if err != nil {
@@ -170,18 +215,22 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 	return record, nil
 }
 
+// Operation returns the current record of an operation.
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error) {
 	return b.operationCall(ctx, "durableActions", "operations.get", map[string]any{"id": id})
 }
 
-func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64) (OperationRecord, error) {
+// WaitOperation waits until an operation is no longer running, up to timeout
+// (zero uses the server's 30s default).
+func (b *Browser) WaitOperation(ctx context.Context, id string, timeout time.Duration) (OperationRecord, error) {
 	params := map[string]any{"id": id}
-	if timeoutMS != 0 {
-		params["timeout_ms"] = timeoutMS
+	if ms := durationMS(timeout); ms != 0 {
+		params["timeout_ms"] = ms
 	}
 	return b.operationCall(ctx, "durableActions", "operations.wait", params)
 }
 
+// CancelOperation asks the server to stop a running operation.
 func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error) {
 	return b.operationCall(ctx, "operationCancellation", "operations.cancel", map[string]any{"id": id})
 }
@@ -213,19 +262,19 @@ type actionBudget struct {
 
 func newActionBudget(ctx context.Context, options *ActionOptions) actionBudget {
 	deadline, bounded := ctx.Deadline()
-	requested := time.Duration(options.TimeoutMS) * time.Millisecond
+	requested := options.Timeout
 	if bounded {
 		if requested != 0 {
 			return actionBudget{ctx: ctx, cancel: func() {}}
 		}
 		remaining := time.Until(deadline)
 		grace := min(serverGrace, remaining/2)
-		options.TimeoutMS = uint64(max(time.Millisecond, remaining-grace).Milliseconds())
+		options.Timeout = max(time.Millisecond, remaining-grace)
 		return actionBudget{ctx: ctx, cancel: func() {}, settle: grace / 2}
 	}
 	if requested == 0 {
 		requested = defaultActionTimeout
-		options.TimeoutMS = uint64(requested.Milliseconds())
+		options.Timeout = requested
 	}
 	limit := requested + serverGrace
 	limited, cancel := context.WithTimeoutCause(ctx, limit, &deadlineError{what: "action", limit: limit})
@@ -241,6 +290,8 @@ func (budget actionBudget) waitMS() uint64 {
 	return uint64(wait.Milliseconds())
 }
 
+// Do runs action and returns its receipt once completion is verified. Failures
+// are *OperationError; check Uncertain before retrying.
 func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error) {
 	return p.do(ctx, action, configure(options))
 }

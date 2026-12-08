@@ -84,13 +84,13 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err := page.Execute(ctx, "()=>{const b=document.createElement('button');b.id='go';b.textContent='go';b.onclick=()=>{b.textContent='done'};document.body.append(b)}"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.Click(ctx, "#go"); !HasCode(err, ErrCodeExpectationRequired) {
+	if _, err := page.Click(ctx, "#go"); !HasCode(err, CodeExpectationRequired) {
 		t.Fatalf("click without expectation: %v", err)
 	}
-	if _, err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("css:#go", "done")}); err != nil {
+	if _, err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("#go", "done")}); err != nil {
 		t.Fatalf("verified click: %v", err)
 	}
-	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{TimeoutMS: 5000}); err == nil {
+	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{Timeout: 5 * time.Second}); err == nil {
 		t.Fatal("navigation to a closed port must fail")
 	}
 	tabs, err := browser.Tabs(ctx)

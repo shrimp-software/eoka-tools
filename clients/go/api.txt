@@ -1,96 +1,298 @@
 package eoka // import "github.com/shrimp-software/eoka-tools/clients/go"
 
+Package eoka drives a real Chrome through eoka-server, the eoka sidecar.
+
+Launch starts the server and Chrome; Connect attaches to a Chrome that is
+already running. Pages run verified actions: each one returns a Receipt only
+once its result is proven, either by the action's own check (Fill, Goto, Focus)
+or by an Expectation passed with Expect (Click, Type, PressKey, Submit, Drag).
+
+    browser, err := eoka.Launch(ctx)
+    if err != nil {
+    	return err
+    }
+    defer browser.Close(ctx)
+    page, err := browser.NewPage(ctx, "https://example.com/login")
+    if err != nil {
+    	return err
+    }
+    if _, err := page.Fill(ctx, eoka.Label("Email"), "ada@example.com"); err != nil {
+    	return err
+    }
+    _, err = page.Click(ctx, eoka.Role("button", "Sign in"),
+    	eoka.Expect(eoka.ExpectURLContains("/dashboard")))
+
+A plain string Locator is a CSS selector; Text, Role, Label, Placeholder and ID
+build the other kinds.
+
+Failures are *Error or *OperationError values that match Code constants with
+errors.Is. When OperationError.Uncertain is true the input may have reached
+the page, so recover the record with Browser.WaitOperation before retrying.
+Every call takes a context.Context and stops when it is done.
 
 CONSTANTS
 
 const (
-	OpBack                = "back"
-	OpCaptchaDatadome     = "captcha.datadome"
-	OpCaptchaDetect       = "captcha.detect"
-	OpCaptchaInject       = "captcha.inject"
-	OpCaptchaTurnstile    = "captcha.turnstile"
-	OpClearCookies        = "clear_cookies"
-	OpClick               = "click"
-	OpClickShadow         = "click_shadow"
-	OpCloneFrom           = "clone_from"
-	OpConsole             = "console"
-	OpContent             = "content"
-	OpCookies             = "cookies"
-	OpDeleteCookie        = "delete_cookie"
-	OpDialogAccept        = "dialog.accept"
-	OpDialogDismiss       = "dialog.dismiss"
-	OpDoubleClick         = "double_click"
-	OpDownloadCancel      = "download.cancel"
-	OpDownloadGet         = "download.get"
-	OpDownloadList        = "download.list"
-	OpDownloadStart       = "download.start"
-	OpDownloadWait        = "download.wait"
-	OpDumpStorage         = "dump_storage"
-	OpEmulate             = "emulate"
-	OpErrors              = "errors"
-	OpEval                = "eval"
-	OpExec                = "exec"
-	OpExists              = "exists"
-	OpFakeCamera          = "fake_camera"
-	OpFetch               = "fetch"
-	OpFill                = "fill"
-	OpFind                = "find"
-	OpForward             = "forward"
-	OpFrameEval           = "frame_eval"
-	OpFrames              = "frames"
-	OpGetAttribute        = "get_attribute"
-	OpGetText             = "get_text"
-	OpHeaders             = "headers"
-	OpHover               = "hover"
-	OpInfo                = "info"
-	OpInterceptAdd        = "intercept.add"
-	OpInterceptList       = "intercept.list"
-	OpInterceptLog        = "intercept.log"
-	OpInterceptRemove     = "intercept.remove"
-	OpJsAllow             = "js.allow"
-	OpJsBlock             = "js.block"
-	OpJsList              = "js.list"
-	OpJsMode              = "js.mode"
-	OpJsRemove            = "js.remove"
-	OpKey                 = "key"
-	OpKeyDown             = "key.down"
-	OpKeyUp               = "key.up"
-	OpLoadState           = "load_state"
-	OpMouseDown           = "mouse.down"
-	OpMouseMove           = "mouse.move"
-	OpMouseUp             = "mouse.up"
-	OpNetworkClear        = "network.clear"
-	OpNetworkExport       = "network.export"
-	OpNetworkLog          = "network.log"
-	OpNetworkRecordStart  = "network.record.start"
+	// OpBack is the catalog method "back", for Page.Invoke.
+	OpBack = "back"
+
+	// OpCaptchaDatadome is the catalog method "captcha.datadome", for Page.Invoke.
+	OpCaptchaDatadome = "captcha.datadome"
+
+	// OpCaptchaDetect is the catalog method "captcha.detect", for Page.Invoke.
+	OpCaptchaDetect = "captcha.detect"
+
+	// OpCaptchaInject is the catalog method "captcha.inject", for Page.Invoke.
+	OpCaptchaInject = "captcha.inject"
+
+	// OpCaptchaTurnstile is the catalog method "captcha.turnstile", for Page.Invoke.
+	OpCaptchaTurnstile = "captcha.turnstile"
+
+	// OpClearCookies is the catalog method "clear_cookies", for Page.Invoke.
+	OpClearCookies = "clear_cookies"
+
+	// OpClick is the catalog method "click", for Page.Invoke.
+	OpClick = "click"
+
+	// OpClickShadow is the catalog method "click_shadow", for Page.Invoke.
+	OpClickShadow = "click_shadow"
+
+	// OpCloneFrom is the catalog method "clone_from", for Page.Invoke.
+	OpCloneFrom = "clone_from"
+
+	// OpConsole is the catalog method "console", for Page.Invoke.
+	OpConsole = "console"
+
+	// OpContent is the catalog method "content", for Page.Invoke.
+	OpContent = "content"
+
+	// OpCookies is the catalog method "cookies", for Page.Invoke.
+	OpCookies = "cookies"
+
+	// OpDeleteCookie is the catalog method "delete_cookie", for Page.Invoke.
+	OpDeleteCookie = "delete_cookie"
+
+	// OpDialogAccept is the catalog method "dialog.accept", for Page.Invoke.
+	OpDialogAccept = "dialog.accept"
+
+	// OpDialogDismiss is the catalog method "dialog.dismiss", for Page.Invoke.
+	OpDialogDismiss = "dialog.dismiss"
+
+	// OpDoubleClick is the catalog method "double_click", for Page.Invoke.
+	OpDoubleClick = "double_click"
+
+	// OpDownloadCancel is the catalog method "download.cancel", for Page.Invoke.
+	OpDownloadCancel = "download.cancel"
+
+	// OpDownloadGet is the catalog method "download.get", for Page.Invoke.
+	OpDownloadGet = "download.get"
+
+	// OpDownloadList is the catalog method "download.list", for Page.Invoke.
+	OpDownloadList = "download.list"
+
+	// OpDownloadStart is the catalog method "download.start", for Page.Invoke.
+	OpDownloadStart = "download.start"
+
+	// OpDownloadWait is the catalog method "download.wait", for Page.Invoke.
+	OpDownloadWait = "download.wait"
+
+	// OpDumpStorage is the catalog method "dump_storage", for Page.Invoke.
+	OpDumpStorage = "dump_storage"
+
+	// OpEmulate is the catalog method "emulate", for Page.Invoke.
+	OpEmulate = "emulate"
+
+	// OpErrors is the catalog method "errors", for Page.Invoke.
+	OpErrors = "errors"
+
+	// OpEval is the catalog method "eval", for Page.Invoke.
+	OpEval = "eval"
+
+	// OpExec is the catalog method "exec", for Page.Invoke.
+	OpExec = "exec"
+
+	// OpExists is the catalog method "exists", for Page.Invoke.
+	OpExists = "exists"
+
+	// OpFakeCamera is the catalog method "fake_camera", for Page.Invoke.
+	OpFakeCamera = "fake_camera"
+
+	// OpFetch is the catalog method "fetch", for Page.Invoke.
+	OpFetch = "fetch"
+
+	// OpFill is the catalog method "fill", for Page.Invoke.
+	OpFill = "fill"
+
+	// OpFind is the catalog method "find", for Page.Invoke.
+	OpFind = "find"
+
+	// OpForward is the catalog method "forward", for Page.Invoke.
+	OpForward = "forward"
+
+	// OpFrameEval is the catalog method "frame_eval", for Page.Invoke.
+	OpFrameEval = "frame_eval"
+
+	// OpFrames is the catalog method "frames", for Page.Invoke.
+	OpFrames = "frames"
+
+	// OpGetAttribute is the catalog method "get_attribute", for Page.Invoke.
+	OpGetAttribute = "get_attribute"
+
+	// OpGetText is the catalog method "get_text", for Page.Invoke.
+	OpGetText = "get_text"
+
+	// OpHeaders is the catalog method "headers", for Page.Invoke.
+	OpHeaders = "headers"
+
+	// OpHover is the catalog method "hover", for Page.Invoke.
+	OpHover = "hover"
+
+	// OpInfo is the catalog method "info", for Page.Invoke.
+	OpInfo = "info"
+
+	// OpInterceptAdd is the catalog method "intercept.add", for Page.Invoke.
+	OpInterceptAdd = "intercept.add"
+
+	// OpInterceptList is the catalog method "intercept.list", for Page.Invoke.
+	OpInterceptList = "intercept.list"
+
+	// OpInterceptLog is the catalog method "intercept.log", for Page.Invoke.
+	OpInterceptLog = "intercept.log"
+
+	// OpInterceptRemove is the catalog method "intercept.remove", for Page.Invoke.
+	OpInterceptRemove = "intercept.remove"
+
+	// OpJsAllow is the catalog method "js.allow", for Page.Invoke.
+	OpJsAllow = "js.allow"
+
+	// OpJsBlock is the catalog method "js.block", for Page.Invoke.
+	OpJsBlock = "js.block"
+
+	// OpJsList is the catalog method "js.list", for Page.Invoke.
+	OpJsList = "js.list"
+
+	// OpJsMode is the catalog method "js.mode", for Page.Invoke.
+	OpJsMode = "js.mode"
+
+	// OpJsRemove is the catalog method "js.remove", for Page.Invoke.
+	OpJsRemove = "js.remove"
+
+	// OpKey is the catalog method "key", for Page.Invoke.
+	OpKey = "key"
+
+	// OpKeyDown is the catalog method "key.down", for Page.Invoke.
+	OpKeyDown = "key.down"
+
+	// OpKeyUp is the catalog method "key.up", for Page.Invoke.
+	OpKeyUp = "key.up"
+
+	// OpLoadState is the catalog method "load_state", for Page.Invoke.
+	OpLoadState = "load_state"
+
+	// OpMouseDown is the catalog method "mouse.down", for Page.Invoke.
+	OpMouseDown = "mouse.down"
+
+	// OpMouseMove is the catalog method "mouse.move", for Page.Invoke.
+	OpMouseMove = "mouse.move"
+
+	// OpMouseUp is the catalog method "mouse.up", for Page.Invoke.
+	OpMouseUp = "mouse.up"
+
+	// OpNetworkClear is the catalog method "network.clear", for Page.Invoke.
+	OpNetworkClear = "network.clear"
+
+	// OpNetworkExport is the catalog method "network.export", for Page.Invoke.
+	OpNetworkExport = "network.export"
+
+	// OpNetworkLog is the catalog method "network.log", for Page.Invoke.
+	OpNetworkLog = "network.log"
+
+	// OpNetworkRecordStart is the catalog method "network.record.start", for Page.Invoke.
+	OpNetworkRecordStart = "network.record.start"
+
+	// OpNetworkRecordStatus is the catalog method "network.record.status", for Page.Invoke.
 	OpNetworkRecordStatus = "network.record.status"
-	OpNetworkRecordStop   = "network.record.stop"
-	OpNetworkShow         = "network.show"
-	OpNetworkWait         = "network.wait"
-	OpObserve             = "observe"
-	OpOpen                = "open"
-	OpReleaseAllInputs    = "release_all_inputs"
-	OpReload              = "reload"
-	OpSaveState           = "save_state"
-	OpScreenshot          = "screenshot"
-	OpScriptClear         = "script.clear"
-	OpScriptRun           = "script.run"
-	OpScriptSave          = "script.save"
-	OpScriptShow          = "script.show"
-	OpScroll              = "scroll"
-	OpSelect              = "select"
-	OpSetCookie           = "set_cookie"
-	OpSetStorage          = "set_storage"
-	OpSnapshot            = "snapshot"
-	OpSpaInfo             = "spa.info"
-	OpSpaNavigate         = "spa.navigate"
-	OpStorage             = "storage"
-	OpText                = "text"
-	OpWait                = "wait"
-	OpWasmFind            = "wasm.find"
-	OpWasmInfo            = "wasm.info"
-	OpWasmRead            = "wasm.read"
-	OpWasmWrite           = "wasm.write"
+
+	// OpNetworkRecordStop is the catalog method "network.record.stop", for Page.Invoke.
+	OpNetworkRecordStop = "network.record.stop"
+
+	// OpNetworkShow is the catalog method "network.show", for Page.Invoke.
+	OpNetworkShow = "network.show"
+
+	// OpNetworkWait is the catalog method "network.wait", for Page.Invoke.
+	OpNetworkWait = "network.wait"
+
+	// OpObserve is the catalog method "observe", for Page.Invoke.
+	OpObserve = "observe"
+
+	// OpOpen is the catalog method "open", for Page.Invoke.
+	OpOpen = "open"
+
+	// OpReleaseAllInputs is the catalog method "release_all_inputs", for Page.Invoke.
+	OpReleaseAllInputs = "release_all_inputs"
+
+	// OpReload is the catalog method "reload", for Page.Invoke.
+	OpReload = "reload"
+
+	// OpSaveState is the catalog method "save_state", for Page.Invoke.
+	OpSaveState = "save_state"
+
+	// OpScreenshot is the catalog method "screenshot", for Page.Invoke.
+	OpScreenshot = "screenshot"
+
+	// OpScriptClear is the catalog method "script.clear", for Page.Invoke.
+	OpScriptClear = "script.clear"
+
+	// OpScriptRun is the catalog method "script.run", for Page.Invoke.
+	OpScriptRun = "script.run"
+
+	// OpScriptSave is the catalog method "script.save", for Page.Invoke.
+	OpScriptSave = "script.save"
+
+	// OpScriptShow is the catalog method "script.show", for Page.Invoke.
+	OpScriptShow = "script.show"
+
+	// OpScroll is the catalog method "scroll", for Page.Invoke.
+	OpScroll = "scroll"
+
+	// OpSelect is the catalog method "select", for Page.Invoke.
+	OpSelect = "select"
+
+	// OpSetCookie is the catalog method "set_cookie", for Page.Invoke.
+	OpSetCookie = "set_cookie"
+
+	// OpSetStorage is the catalog method "set_storage", for Page.Invoke.
+	OpSetStorage = "set_storage"
+
+	// OpSnapshot is the catalog method "snapshot", for Page.Invoke.
+	OpSnapshot = "snapshot"
+
+	// OpSpaInfo is the catalog method "spa.info", for Page.Invoke.
+	OpSpaInfo = "spa.info"
+
+	// OpSpaNavigate is the catalog method "spa.navigate", for Page.Invoke.
+	OpSpaNavigate = "spa.navigate"
+
+	// OpStorage is the catalog method "storage", for Page.Invoke.
+	OpStorage = "storage"
+
+	// OpText is the catalog method "text", for Page.Invoke.
+	OpText = "text"
+
+	// OpWait is the catalog method "wait", for Page.Invoke.
+	OpWait = "wait"
+
+	// OpWasmFind is the catalog method "wasm.find", for Page.Invoke.
+	OpWasmFind = "wasm.find"
+
+	// OpWasmInfo is the catalog method "wasm.info", for Page.Invoke.
+	OpWasmInfo = "wasm.info"
+
+	// OpWasmRead is the catalog method "wasm.read", for Page.Invoke.
+	OpWasmRead = "wasm.read"
+
+	// OpWasmWrite is the catalog method "wasm.write", for Page.Invoke.
+	OpWasmWrite = "wasm.write"
 )
 
 VARIABLES
@@ -184,13 +386,25 @@ var CatalogMethods = []string{
 	OpWasmRead,
 	OpWasmWrite,
 }
+    CatalogMethods lists every catalog method this SDK was generated against.
+
 var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
+    ErrServerBinaryNotFound is returned when no eoka-server binary is
+    configured, on PATH, or downloadable (WithNoAutoDownload).
+
 
 FUNCTIONS
 
 func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error)
+    EvaluateAs is Evaluate with the result decoded into T.
+
 func HasCode(err error, code Code) bool
+    HasCode reports whether err matches code as a class or a detail code.
+    It is errors.Is(err, code).
+
 func NewOperationID() (string, error)
+    NewOperationID returns a random operation ID for WithOperationID.
+
 
 TYPES
 
@@ -198,33 +412,62 @@ type Action interface {
 	Kind() string
 	// Has unexported methods.
 }
+    Action is one browser action for Page.Do or Page.Perform. The structs in
+    this package are the only implementations.
 
 type ActionOption interface {
 	// Has unexported methods.
 }
+    ActionOption configures one action call. Use the option functions in this
+    package, or an ActionOptions value for several at once.
 
 func Expect(expectation *Expectation) ActionOption
+    Expect sets the condition that proves the action worked. Click, Type,
+    PressKey, Submit and Drag require one; other actions verify their own
+    result.
 
 func Human() ActionOption
+    Human makes clicks and hovers follow a human pointer path and makes Fill and
+    Type use InputHuman, unless WithInputMode says otherwise.
 
 func InCurrentOrNewTab() ActionOption
+    InCurrentOrNewTab verifies the expectation in this tab or a tab the action
+    opened.
 
 func InNewTab() ActionOption
+    InNewTab expects the action to open a new tab and verifies the expectation
+    there.
 
 func NoWaitForTarget() ActionOption
+    NoWaitForTarget fails at once when the target is missing instead of waiting
+    for it.
 
 func Timeout(timeout time.Duration) ActionOption
+    Timeout bounds the whole action, from locating the target to verification.
+    Zero or a negative duration keeps the default of 30s or the context
+    deadline.
 
 func WithInputMode(mode InputMode) ActionOption
+    WithInputMode sets how Fill and Type enter text.
 
 func WithOperationID(id string) ActionOption
+    WithOperationID sets the operation ID, so a caller can recover the
+    action's record with Browser.Operation after a lost reply. IDs come from
+    NewOperationID.
 
 type ActionOptions struct {
-	Destination   string       `json:"destination,omitempty"`
-	TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
-	Expect        *Expectation `json:"expect,omitempty"`
-	WaitForTarget *bool        `json:"wait_for_target,omitempty"`
+	// Destination is "current" (default), "new_tab" or "current_or_new".
+	Destination string
+	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
+	Timeout time.Duration
+	Expect  *Expectation
+	// WaitForTarget false fails at once when the target is missing.
+	WaitForTarget *bool
 }
+    ActionOptions sets several action options at once. It is an ActionOption;
+    zero fields keep their defaults.
+
+func (o ActionOptions) MarshalJSON() ([]byte, error)
 
 type AgentControl struct {
 	Focused           bool    `json:"focused"`
@@ -241,6 +484,8 @@ type AgentControl struct {
 	Expanded          *bool   `json:"expanded"`
 	Frame             *string `json:"frame,omitempty"`
 }
+    AgentControl is one interactive control in an observation. Target is a
+    one-line locator for ParseLocator.
 
 type AgentObservation struct {
 	NextCursor    *string           `json:"next_cursor"`
@@ -253,25 +498,36 @@ type AgentObservation struct {
 	Truncated     bool              `json:"truncated"`
 	Warnings      []string          `json:"warnings"`
 }
+    AgentObservation is a compact, paged snapshot of a page's controls and tabs.
 
 type AgentObserveOptions struct {
+	// Cursor continues from a previous observation's NextCursor.
 	Cursor      string `json:"cursor,omitempty"`
 	Role        string `json:"role,omitempty"`
 	Name        string `json:"name,omitempty"`
 	MaxControls int    `json:"max_controls,omitempty"`
-	TimeoutMS   uint64 `json:"timeout_ms,omitempty"`
+	// Timeout bounds the observation; zero keeps the server default.
+	Timeout time.Duration `json:"-"`
 }
+    AgentObserveOptions filters and pages an AgentObserve snapshot.
+
+func (o AgentObserveOptions) MarshalJSON() ([]byte, error)
 
 type AgentStepRequest struct {
-	Destination     string       `json:"destination,omitempty"`
-	OperationID     string       `json:"operation_id,omitempty"`
-	Action          Action       `json:"action"`
-	Mode            string       `json:"mode,omitempty"`
-	Expect          *Expectation `json:"expect,omitempty"`
-	TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
-	ActionTimeoutMS uint64       `json:"action_timeout_ms,omitempty"`
-	MaxControls     int          `json:"max_controls,omitempty"`
+	Destination string        `json:"destination,omitempty"`
+	OperationID string        `json:"operation_id,omitempty"`
+	Action      Action        `json:"action"`
+	Mode        string        `json:"mode,omitempty"`
+	Expect      *Expectation  `json:"expect,omitempty"`
+	Timeout     time.Duration `json:"-"`
+	// ActionTimeout bounds the action within the step.
+	ActionTimeout time.Duration `json:"-"`
+	MaxControls   int           `json:"max_controls,omitempty"`
 }
+    AgentStepRequest runs one action and then observes the page, for agent
+    loops.
+
+func (r AgentStepRequest) MarshalJSON() ([]byte, error)
 
 type AgentStepResult struct {
 	Status           string            `json:"status"`
@@ -281,6 +537,8 @@ type AgentStepResult struct {
 	Observation      *AgentObservation `json:"observation"`
 	ObservationError *string           `json:"observation_error"`
 }
+    AgentStepResult is the action's record or error and the observation after
+    it.
 
 type Artifact struct {
 	Path      string `json:"path"`
@@ -288,6 +546,7 @@ type Artifact struct {
 	MimeType  string `json:"mimeType"`
 	Container string `json:"container,omitempty"`
 }
+    Artifact is a file eoka-server wrote.
 
 type BoundedFetchResponse struct {
 	URL         string            `json:"url"`
@@ -301,45 +560,71 @@ type BoundedFetchResponse struct {
 	BytesRead   int               `json:"bytesRead"`
 	BodyOmitted *string           `json:"bodyOmitted"`
 }
+    BoundedFetchResponse is a Fetch response whose body was capped; Truncated
+    says whether bytes were dropped.
 
 type Browser struct {
 	// Has unexported fields.
 }
+    Browser is a running eoka-server session driving one Chrome. Create it with
+    Launch or Connect and release it with Close. It is safe for concurrent use.
 
 func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error)
+    Connect starts eoka-server attached to a running Chrome at a
+    ws://host:port/devtools/browser/<id> endpoint. Close leaves that Chrome
+    running.
 
 func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error)
+    Launch starts eoka-server and a new Chrome. The server binary comes from
+    WithServerPath, EOKA_SERVER_BIN, PATH, or a verified download of the pinned
+    release, in that order. Close the Browser when done.
 
 func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error)
+    CancelOperation asks the server to stop a running operation.
 
 func (b *Browser) Close(ctx context.Context) error
+    Close ends the session and stops eoka-server, and Chrome too when eoka
+    launched it. It is safe to call more than once.
 
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error
+    CloseTab closes a tab.
 
 func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error)
+    NewPage opens a tab and navigates it to url, verified like Page.Goto.
 
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error)
+    Operation returns the current record of an operation.
 
 func (b *Browser) Page(pageID string) *Page
+    Page returns a handle for an existing tab ID, such as one from Tabs.
 
 func (b *Browser) ServerInfo() ServerInfo
+    ServerInfo returns a copy of the server's hello reply.
 
 func (b *Browser) SessionInfo() BrowserSessionInfo
+    SessionInfo reports who owns Chrome and its version.
 
 func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error)
+    Tabs lists the open tabs.
 
-func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64) (OperationRecord, error)
+func (b *Browser) WaitOperation(ctx context.Context, id string, timeout time.Duration) (OperationRecord, error)
+    WaitOperation waits until an operation is no longer running, up to timeout
+    (zero uses the server's 30s default).
 
 type BrowserOwnership string
+    BrowserOwnership says whether Close also ends Chrome.
 
 const (
-	BrowserOwnershipOwned    BrowserOwnership = "owned"
+	// BrowserOwnershipOwned means eoka launched Chrome and Close stops it.
+	BrowserOwnershipOwned BrowserOwnership = "owned"
+	// BrowserOwnershipBorrowed means Chrome was connected to and outlives Close.
 	BrowserOwnershipBorrowed BrowserOwnership = "borrowed"
 )
 type BrowserSessionInfo struct {
 	Ownership      BrowserOwnership `json:"ownership"`
 	BrowserVersion string           `json:"browserVersion"`
 }
+    BrowserSessionInfo describes the Chrome behind a Browser.
 
 type BrowserState struct {
 	Cookies        []SessionCookie   `json:"cookies"`
@@ -348,6 +633,8 @@ type BrowserState struct {
 	UserAgent      string            `json:"userAgent"`
 	URL            string            `json:"url"`
 }
+    BrowserState is a page's cookies, storage, user agent and URL, from
+    CaptureState.
 
 type CaptchaInjection struct {
 	Kind            string   `json:"kind"`
@@ -357,6 +644,7 @@ type CaptchaInjection struct {
 	Errors          []string `json:"errors"`
 	SolverUserAgent string   `json:"solverUserAgent"`
 }
+    CaptchaInjection reports how a captcha token was placed into the page.
 
 type CaptchaOptions struct {
 	APIKey            string          `json:"-"`
@@ -368,254 +656,672 @@ type CaptchaOptions struct {
 	APIDomain         string          `json:"-"`
 	Callback          string          `json:"-"`
 }
+    CaptchaOptions configures SolveCaptcha with a third-party solver. APIKey is
+    sent only to the solver.
 
 type Click struct {
 	Target Locator
 	Human  bool
 	Double bool
 }
+    Click clicks Target. Human moves the pointer along a human path first;
+    Double double-clicks.
 
 func (Click) Kind() string
 
 func (a Click) MarshalJSON() ([]byte, error)
 
 type Code string
+    Code identifies an eoka failure. ErrCode* constants are protocol error
+    classes and Code* constants are the precise reasons inside them. A Code is
+    itself an error, so errors.Is(err, eoka.CodeDialogOpen) matches through any
+    wrapping.
 
 const (
-	ErrCodeElementNotFound        Code = "ElementNotFound"
-	ErrCodeElementNotVisible      Code = "ElementNotVisible"
-	ErrCodeTimeout                Code = "Timeout"
-	ErrCodeRetryExhausted         Code = "RetryExhausted"
-	ErrCodeCdp                    Code = "Cdp"
-	ErrCodeInvalidPage            Code = "InvalidPage"
-	ErrCodeInvalidParams          Code = "InvalidParams"
-	ErrCodeUnknownMethod          Code = "UnknownMethod"
-	ErrCodeInternal               Code = "Internal"
-	ErrCodeProtocolMismatch       Code = "ProtocolMismatch"
-	ErrCodeMessageTooLarge        Code = "MessageTooLarge"
-	ErrCodeServerBusy             Code = "ServerBusy"
-	ErrCodeShuttingDown           Code = "ShuttingDown"
-	ErrCodeCancelled              Code = "Cancelled"
-	ErrCodeAction                 Code = "Action"
-	ErrCodeOperation              Code = "Operation"
-	ErrCodeScreenshotTooLarge     Code = "ScreenshotTooLarge"
-	ErrCodeFileOutput             Code = "FileOutput"
-	ErrCodeRecordingUnsupported   Code = "RecordingUnsupported"
-	ErrCodeRecordingNotFound      Code = "RecordingNotFound"
-	ErrCodeRecordingConflict      Code = "RecordingConflict"
+	// ErrCodeElementNotFound is the protocol error class "ElementNotFound". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeElementNotFound Code = "ElementNotFound"
+
+	// ErrCodeElementNotVisible is the protocol error class "ElementNotVisible". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeElementNotVisible Code = "ElementNotVisible"
+
+	// ErrCodeTimeout is the protocol error class "Timeout". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeTimeout Code = "Timeout"
+
+	// ErrCodeRetryExhausted is the protocol error class "RetryExhausted". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRetryExhausted Code = "RetryExhausted"
+
+	// ErrCodeCdp is the protocol error class "Cdp". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeCdp Code = "Cdp"
+
+	// ErrCodeInvalidPage is the protocol error class "InvalidPage". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeInvalidPage Code = "InvalidPage"
+
+	// ErrCodeInvalidParams is the protocol error class "InvalidParams". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeInvalidParams Code = "InvalidParams"
+
+	// ErrCodeUnknownMethod is the protocol error class "UnknownMethod". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeUnknownMethod Code = "UnknownMethod"
+
+	// ErrCodeInternal is the protocol error class "Internal". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeInternal Code = "Internal"
+
+	// ErrCodeProtocolMismatch is the protocol error class "ProtocolMismatch". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeProtocolMismatch Code = "ProtocolMismatch"
+
+	// ErrCodeMessageTooLarge is the protocol error class "MessageTooLarge". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeMessageTooLarge Code = "MessageTooLarge"
+
+	// ErrCodeServerBusy is the protocol error class "ServerBusy". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeServerBusy Code = "ServerBusy"
+
+	// ErrCodeShuttingDown is the protocol error class "ShuttingDown". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeShuttingDown Code = "ShuttingDown"
+
+	// ErrCodeCancelled is the protocol error class "Cancelled". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeCancelled Code = "Cancelled"
+
+	// ErrCodeAction is the protocol error class "Action". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeAction Code = "Action"
+
+	// ErrCodeOperation is the protocol error class "Operation". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeOperation Code = "Operation"
+
+	// ErrCodeScreenshotTooLarge is the protocol error class "ScreenshotTooLarge". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeScreenshotTooLarge Code = "ScreenshotTooLarge"
+
+	// ErrCodeFileOutput is the protocol error class "FileOutput". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeFileOutput Code = "FileOutput"
+
+	// ErrCodeRecordingUnsupported is the protocol error class "RecordingUnsupported". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRecordingUnsupported Code = "RecordingUnsupported"
+
+	// ErrCodeRecordingNotFound is the protocol error class "RecordingNotFound". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRecordingNotFound Code = "RecordingNotFound"
+
+	// ErrCodeRecordingConflict is the protocol error class "RecordingConflict". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRecordingConflict Code = "RecordingConflict"
+
+	// ErrCodeRecordingAlreadyActive is the protocol error class "RecordingAlreadyActive". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
 	ErrCodeRecordingAlreadyActive Code = "RecordingAlreadyActive"
-	ErrCodeRecordingInvalidState  Code = "RecordingInvalidState"
-	ErrCodeRecordingFailed        Code = "RecordingFailed"
-	ErrCodeDialogOpen             Code = "DialogOpen"
-	ErrCodeNavigationPending      Code = "NavigationPending"
-	ErrCodePageUnresponsive       Code = "PageUnresponsive"
+
+	// ErrCodeRecordingInvalidState is the protocol error class "RecordingInvalidState". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRecordingInvalidState Code = "RecordingInvalidState"
+
+	// ErrCodeRecordingFailed is the protocol error class "RecordingFailed". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeRecordingFailed Code = "RecordingFailed"
+
+	// ErrCodeDialogOpen is the protocol error class "DialogOpen". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeDialogOpen Code = "DialogOpen"
+
+	// ErrCodeNavigationPending is the protocol error class "NavigationPending". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodeNavigationPending Code = "NavigationPending"
+
+	// ErrCodePageUnresponsive is the protocol error class "PageUnresponsive". Error.Code holds a class;
+	// Error.Detail.Code holds the precise Code* reason.
+	ErrCodePageUnresponsive Code = "PageUnresponsive"
 )
 const (
-	CodeElementNotFound                 Code = "element_not_found"
-	CodeElementNotVisible               Code = "element_not_visible"
-	CodeTimeout                         Code = "timeout"
-	CodeRetryExhausted                  Code = "retry_exhausted"
-	CodeCdpError                        Code = "cdp_error"
-	CodeInvalidPage                     Code = "invalid_page"
-	CodeInvalidParams                   Code = "invalid_params"
-	CodeUnknownMethod                   Code = "unknown_method"
-	CodeInternal                        Code = "internal"
-	CodeProtocolMismatch                Code = "protocol_mismatch"
-	CodeMessageTooLarge                 Code = "message_too_large"
-	CodeServerBusy                      Code = "server_busy"
-	CodeShuttingDown                    Code = "shutting_down"
-	CodeCancelled                       Code = "cancelled"
-	CodeAction                          Code = "action"
-	CodeOperation                       Code = "operation"
-	CodeScreenshotTooLarge              Code = "screenshot_too_large"
-	CodeFileOutput                      Code = "file_output"
-	CodeRecordingUnsupported            Code = "recording_unsupported"
-	CodeRecordingNotFound               Code = "recording_not_found"
-	CodeRecordingConflict               Code = "recording_conflict"
-	CodeRecordingAlreadyActive          Code = "recording_already_active"
-	CodeRecordingInvalidState           Code = "recording_invalid_state"
-	CodeRecordingFailed                 Code = "recording_failed"
-	CodeDialogOpen                      Code = "dialog_open"
-	CodeNavigationPending               Code = "navigation_pending"
-	CodePageUnresponsive                Code = "page_unresponsive"
-	CodeNavigationTimeout               Code = "navigation_timeout"
-	CodeNoDialog                        Code = "no_dialog"
-	CodeActionTimeout                   Code = "action_timeout"
-	CodeLaunchFailed                    Code = "launch_failed"
-	CodeChromeNotFound                  Code = "chrome_not_found"
-	CodeInvalidUrl                      Code = "invalid_url"
-	CodeResultTooLarge                  Code = "result_too_large"
-	CodeDecodeFailed                    Code = "decode_failed"
-	CodeActionFailed                    Code = "action_failed"
-	CodeInputState                      Code = "input_state"
-	CodeUnsupportedInput                Code = "unsupported_input"
-	CodeInvalidInputValue               Code = "invalid_input_value"
-	CodeTargetUnavailable               Code = "target_unavailable"
-	CodeTargetStale                     Code = "target_stale"
-	CodeTargetCrashed                   Code = "target_crashed"
-	CodeAmbiguousTarget                 Code = "ambiguous_target"
-	CodeActionabilityChanged            Code = "actionability_changed"
-	CodeHistoryUnavailable              Code = "history_unavailable"
-	CodeExpectationRequired             Code = "expectation_required"
-	CodeExpectationAlreadySatisfied     Code = "expectation_already_satisfied"
-	CodeInvalidExpectation              Code = "invalid_expectation"
-	CodeInvalidTimeout                  Code = "invalid_timeout"
-	CodeInvalidArgument                 Code = "invalid_argument"
-	CodeAmbiguousDestination            Code = "ambiguous_destination"
-	CodeNavigationFailed                Code = "navigation_failed"
-	CodeNavigationAborted               Code = "navigation_aborted"
-	CodeValueMismatch                   Code = "value_mismatch"
-	CodeDownloadBusy                    Code = "download_busy"
-	CodeDownloadUnsupported             Code = "download_unsupported"
-	CodeUnsupported                     Code = "unsupported"
-	CodePreconditionFailed              Code = "precondition_failed"
-	CodeBusy                            Code = "busy"
-	CodeInvalidState                    Code = "invalid_state"
-	CodeCleanupUncertain                Code = "cleanup_uncertain"
-	CodeTransport                       Code = "transport"
-	CodeSerialization                   Code = "serialization"
-	CodeIo                              Code = "io"
-	CodePatching                        Code = "patching"
-	CodeNoBrowserOpen                   Code = "no_browser_open"
-	CodeNoActiveTab                     Code = "no_active_tab"
-	CodeSessionUnavailable              Code = "session_unavailable"
-	CodeInvalidInput                    Code = "invalid_input"
-	CodeUnknownCommand                  Code = "unknown_command"
-	CodeFeatureUnavailable              Code = "feature_unavailable"
-	CodeUnsupportedOperation            Code = "unsupported_operation"
-	CodeTransportError                  Code = "transport_error"
-	CodeEokaError                       Code = "eoka_error"
-	CodeDaemonBusy                      Code = "daemon_busy"
-	CodeDaemonUnresponsive              Code = "daemon_unresponsive"
-	CodeReplyTimeout                    Code = "reply_timeout"
-	CodeFrameTransportError             Code = "frame_transport_error"
-	CodeSessionModeConflict             Code = "session_mode_conflict"
-	CodeSessionConfigurationConflict    Code = "session_configuration_conflict"
-	CodeCallerLeft                      Code = "caller_left"
-	CodeBatchError                      Code = "batch_error"
-	CodeAgentError                      Code = "agent_error"
-	CodeObservationTransportError       Code = "observation_transport_error"
-	CodeOperationPending                Code = "operation_pending"
-	CodeNotDispatched                   Code = "not_dispatched"
-	CodeOutcomeUnknown                  Code = "outcome_unknown"
-	CodeOperationTransportError         Code = "operation_transport_error"
-	CodeOperationError                  Code = "operation_error"
-	CodeInvalidAction                   Code = "invalid_action"
-	CodeRuntimeInterrupted              Code = "runtime_interrupted"
-	CodeCleanupFailed                   Code = "cleanup_failed"
-	CodeNetworkRecorderFailed           Code = "network_recorder_failed"
-	CodeNetworkRecorderIdle             Code = "network_recorder_idle"
-	CodeNetworkEntryNotFound            Code = "network_entry_not_found"
-	CodeNetworkWaitTimeout              Code = "network_wait_timeout"
-	CodeInterceptRuleNotFound           Code = "intercept_rule_not_found"
-	CodeFileUrlBlocked                  Code = "file_url_blocked"
-	CodeStateFileUnreadable             Code = "state_file_unreadable"
-	CodeWasmMemoryUnavailable           Code = "wasm_memory_unavailable"
-	CodeFetchFailed                     Code = "fetch_failed"
-	CodeFetchBinaryBody                 Code = "fetch_binary_body"
-	CodeFetchBodyTruncated              Code = "fetch_body_truncated"
-	CodeFileStart                       Code = "file_start"
-	CodeFileStop                        Code = "file_stop"
-	CodeFileRead                        Code = "file_read"
-	CodeFileWrite                       Code = "file_write"
-	CodeFileFlush                       Code = "file_flush"
-	CodeFileClose                       Code = "file_close"
-	CodeFilePublish                     Code = "file_publish"
-	CodeFileCancel                      Code = "file_cancel"
-	CodeFileDisconnect                  Code = "file_disconnect"
-	CodeDownloadAdmissionFailed         Code = "download_admission_failed"
-	CodeDownloadCanceled                Code = "download_canceled"
-	CodeDownloadCleanupFailed           Code = "download_cleanup_failed"
-	CodeDownloadDestinationExists       Code = "download_destination_exists"
-	CodeDownloadEventLoss               Code = "download_event_loss"
-	CodeDownloadFailed                  Code = "download_failed"
-	CodeDownloadInterrupted             Code = "download_interrupted"
-	CodeDownloadInvalidEvent            Code = "download_invalid_event"
-	CodeDownloadInvalidFile             Code = "download_invalid_file"
-	CodeDownloadIoError                 Code = "download_io_error"
-	CodeDownloadMultipleFiles           Code = "download_multiple_files"
-	CodeDownloadNoSpace                 Code = "download_no_space"
-	CodeDownloadNotFound                Code = "download_not_found"
-	CodeDownloadNotStarted              Code = "download_not_started"
-	CodeDownloadOwnedElsewhere          Code = "download_owned_elsewhere"
-	CodeDownloadSetupCanceled           Code = "download_setup_canceled"
-	CodeDownloadSetupFailed             Code = "download_setup_failed"
-	CodeDownloadSizeMismatch            Code = "download_size_mismatch"
-	CodeDownloadStoreFailed             Code = "download_store_failed"
-	CodeDownloadTargetDisabled          Code = "download_target_disabled"
-	CodeDownloadTargetHidden            Code = "download_target_hidden"
-	CodeDownloadTargetNotFound          Code = "download_target_not_found"
-	CodeDownloadTargetResolutionFailed  Code = "download_target_resolution_failed"
-	CodeDownloadTargetStale             Code = "download_target_stale"
-	CodeDownloadTransportError          Code = "download_transport_error"
-	CodeDownloadTriggerFailed           Code = "download_trigger_failed"
-	CodeDownloadWaitBusy                Code = "download_wait_busy"
-	CodeDownloadWaitTimeout             Code = "download_wait_timeout"
-	CodeDatadomeBlocked                 Code = "datadome_blocked"
-	CodeDatadomeIpBanned                Code = "datadome_ip_banned"
-	CodeDatadomeFailed                  Code = "datadome_failed"
-	CodeDatadomeTimeout                 Code = "datadome_timeout"
-	CodeDatadomeBrowserError            Code = "datadome_browser_error"
-	CodeDatadomePuzzleError             Code = "datadome_puzzle_error"
-	CodeDatadomeCleanupFailed           Code = "datadome_cleanup_failed"
+	// CodeElementNotFound is the "element_not_found" reason, reported in class ElementNotFound. No element matched. Check the selector against a fresh observation of the page, or wait for the element before retrying.
+	CodeElementNotFound Code = "element_not_found"
+
+	// CodeElementNotVisible is the "element_not_visible" reason, reported in class ElementNotVisible. The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.
+	CodeElementNotVisible Code = "element_not_visible"
+
+	// CodeTimeout is the "timeout" reason, reported in class Timeout. The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.
+	CodeTimeout Code = "timeout"
+
+	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
+	CodeRetryExhausted Code = "retry_exhausted"
+
+	// CodeCdpError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	CodeCdpError Code = "cdp_error"
+
+	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
+	CodeInvalidPage Code = "invalid_page"
+
+	// CodeInvalidParams is the "invalid_params" reason, reported in class InvalidParams. Fix the parameter the message names; the same request fails again unchanged.
+	CodeInvalidParams Code = "invalid_params"
+
+	// CodeUnknownMethod is the "unknown_method" reason, reported in class UnknownMethod. Use a method the server lists in its hello reply or tool manifest.
+	CodeUnknownMethod Code = "unknown_method"
+
+	// CodeInternal is the "internal" reason, reported in class Internal. The server failed unexpectedly. Read the message, retry once, and report it if it repeats.
+	CodeInternal Code = "internal"
+
+	// CodeProtocolMismatch is the "protocol_mismatch" reason, reported in class ProtocolMismatch. Client and server speak different protocol versions. Upgrade one side so they match.
+	CodeProtocolMismatch Code = "protocol_mismatch"
+
+	// CodeMessageTooLarge is the "message_too_large" reason, reported in class MessageTooLarge. Ask for less data: narrow the selector, lower the size limit, or write the output to a file.
+	CodeMessageTooLarge Code = "message_too_large"
+
+	// CodeServerBusy is the "server_busy" reason, reported in class ServerBusy. Too many requests are in flight. Wait for one to finish, then send this one again.
+	CodeServerBusy Code = "server_busy"
+
+	// CodeShuttingDown is the "shutting_down" reason, reported in class ShuttingDown. The server is shutting down. Start a new session before sending more requests.
+	CodeShuttingDown Code = "shutting_down"
+
+	// CodeCancelled is the "cancelled" reason, reported in class Cancelled. The request was cancelled. Observe the page or inspect the operation before sending it again.
+	CodeCancelled Code = "cancelled"
+
+	// CodeAction is the "action" reason, reported in class Action. Inspect the action receipt to see whether input was dispatched before repeating the action.
+	CodeAction Code = "action"
+
+	// CodeOperation is the "operation" reason, reported in class Operation. Inspect the operation and the page before repeating the request.
+	CodeOperation Code = "operation"
+
+	// CodeScreenshotTooLarge is the "screenshot_too_large" reason, reported in class ScreenshotTooLarge. Write the screenshot to a file with output instead of returning it inline.
+	CodeScreenshotTooLarge Code = "screenshot_too_large"
+
+	// CodeFileOutput is the "file_output" reason, reported in class FileOutput. Choose an output path in a writable directory where no file exists yet.
+	CodeFileOutput Code = "file_output"
+
+	// CodeRecordingUnsupported is the "recording_unsupported" reason, reported in class RecordingUnsupported. This browser or page cannot record natively. Continue without a recording.
+	CodeRecordingUnsupported Code = "recording_unsupported"
+
+	// CodeRecordingNotFound is the "recording_not_found" reason, reported in class RecordingNotFound. Use the recording ID that starting the recording returned.
+	CodeRecordingNotFound Code = "recording_not_found"
+
+	// CodeRecordingConflict is the "recording_conflict" reason, reported in class RecordingConflict. Another recorder owns this page. Stop or cancel it before starting a new recording.
+	CodeRecordingConflict Code = "recording_conflict"
+
+	// CodeRecordingAlreadyActive is the "recording_already_active" reason, reported in class RecordingAlreadyActive. A recording is already running on this page. Stop or cancel it first.
+	CodeRecordingAlreadyActive Code = "recording_already_active"
+
+	// CodeRecordingInvalidState is the "recording_invalid_state" reason, reported in class RecordingInvalidState. The recording's state does not allow this. Get the recording to see its state.
+	CodeRecordingInvalidState Code = "recording_invalid_state"
+
+	// CodeRecordingFailed is the "recording_failed" reason, reported in class RecordingFailed. Read the failure stage and partial path in the recording, then start a new recording if you still need one.
+	CodeRecordingFailed Code = "recording_failed"
+
+	// CodeDialogOpen is the "dialog_open" reason, reported in class DialogOpen. Accept or dismiss the dialog, then observe the page.
+	CodeDialogOpen Code = "dialog_open"
+
+	// CodeNavigationPending is the "navigation_pending" reason, reported in class NavigationPending. Wait for the navigation to commit, or abandon it by reloading or opening another URL.
+	CodeNavigationPending Code = "navigation_pending"
+
+	// CodePageUnresponsive is the "page_unresponsive" reason, reported in class PageUnresponsive. Retry once the page settles. If it stays frozen, continue in a new tab.
+	CodePageUnresponsive Code = "page_unresponsive"
+
+	// CodeNavigationTimeout is the "navigation_timeout" reason, reported in class Timeout. The load was stopped and the tab kept its page. Observe the page, then open the URL again or wait longer.
+	CodeNavigationTimeout Code = "navigation_timeout"
+
+	// CodeNoDialog is the "no_dialog" reason, reported in class Cdp. No JavaScript dialog is open on this page, so there is nothing to accept or dismiss. Continue with the next command.
+	CodeNoDialog Code = "no_dialog"
+
+	// CodeActionTimeout is the "action_timeout" reason, reported in class Timeout. The action missed its deadline. Check the receipt for dispatch and observe the page before retrying with a longer timeout.
+	CodeActionTimeout Code = "action_timeout"
+
+	// CodeLaunchFailed is the "launch_failed" reason, reported in class Internal. Chrome did not start. Check the executable, sandbox and free disk space, then launch again.
+	CodeLaunchFailed Code = "launch_failed"
+
+	// CodeChromeNotFound is the "chrome_not_found" reason, reported in class Internal. Install Chrome or Chromium, or pass its executable path explicitly.
+	CodeChromeNotFound Code = "chrome_not_found"
+
+	// CodeInvalidUrl is the "invalid_url" reason, reported in class Internal. Pass an absolute URL with a scheme, such as https://example.com/.
+	CodeInvalidUrl Code = "invalid_url"
+
+	// CodeResultTooLarge is the "result_too_large" reason, reported in class MessageTooLarge. Return less data from the script, or raise its size limit.
+	CodeResultTooLarge Code = "result_too_large"
+
+	// CodeDecodeFailed is the "decode_failed" reason, reported in class Internal. Chrome returned data that could not be decoded. Retry the command.
+	CodeDecodeFailed Code = "decode_failed"
+
+	// CodeActionFailed is the "action_failed" reason, reported in class Action. Inspect the action receipt to see whether input landed before repeating the action.
+	CodeActionFailed Code = "action_failed"
+
+	// CodeInputState is the "input_state" reason, reported in class Internal. Release all held inputs, observe the page, then retry.
+	CodeInputState Code = "input_state"
+
+	// CodeUnsupportedInput is the "unsupported_input" reason, reported in class InvalidParams. The target does not accept this input. Choose a different element or action.
+	CodeUnsupportedInput Code = "unsupported_input"
+
+	// CodeInvalidInputValue is the "invalid_input_value" reason, reported in class InvalidParams. The control cannot hold this value. Pass a value in the control's own format.
+	CodeInvalidInputValue Code = "invalid_input_value"
+
+	// CodeTargetUnavailable is the "target_unavailable" reason, reported in class Operation. No element matched within 5 s, or it is not rendered. Observe the page and retry with a target that matches; for an element that appears later, raise the action timeout.
+	CodeTargetUnavailable Code = "target_unavailable"
+
+	// CodeTargetStale is the "target_stale" reason, reported in class Operation. The element was replaced. Find it again before acting on it.
+	CodeTargetStale Code = "target_stale"
+
+	// CodeTargetCrashed is the "target_crashed" reason, reported in class Operation. The page's renderer crashed. Reload the page or open a URL to continue.
+	CodeTargetCrashed Code = "target_crashed"
+
+	// CodeAmbiguousTarget is the "ambiguous_target" reason, reported in class InvalidParams. More than one element matched. Use a more specific selector or locator.
+	CodeAmbiguousTarget Code = "ambiguous_target"
+
+	// CodeActionabilityChanged is the "actionability_changed" reason, reported in class Operation. The target moved, changed or became covered. Observe the page and retry.
+	CodeActionabilityChanged Code = "actionability_changed"
+
+	// CodeHistoryUnavailable is the "history_unavailable" reason, reported in class Operation. There is no history entry in that direction. Open a URL instead.
+	CodeHistoryUnavailable Code = "history_unavailable"
+
+	// CodeExpectationRequired is the "expectation_required" reason, reported in class InvalidParams. Nothing was sent to the page. Add an expectation that is false now and true after the action, or use explore mode for deliberate unverified input.
+	CodeExpectationRequired Code = "expectation_required"
+
+	// CodeExpectationAlreadySatisfied is the "expectation_already_satisfied" reason, reported in class InvalidParams. Nothing was sent: the expectation already held, so it proves nothing. Use a condition that is false now, or omit it if the result is unknown.
+	CodeExpectationAlreadySatisfied Code = "expectation_already_satisfied"
+
+	// CodeInvalidExpectation is the "invalid_expectation" reason, reported in class InvalidParams. Fix the expectation's kind and fields.
+	CodeInvalidExpectation Code = "invalid_expectation"
+
+	// CodeInvalidTimeout is the "invalid_timeout" reason, reported in class InvalidParams. Pass a timeout between 1 millisecond and 24 hours.
+	CodeInvalidTimeout Code = "invalid_timeout"
+
+	// CodeInvalidArgument is the "invalid_argument" reason, reported in class InvalidParams. Fix the argument the message names; the same request fails again unchanged.
+	CodeInvalidArgument Code = "invalid_argument"
+
+	// CodeAmbiguousDestination is the "ambiguous_destination" reason, reported in class Operation. More than one tab satisfied the expectation. List the tabs and pick the one you meant.
+	CodeAmbiguousDestination Code = "ambiguous_destination"
+
+	// CodeNavigationFailed is the "navigation_failed" reason, reported in class Internal. Chrome could not load the URL. Check the address and the network, then retry.
+	CodeNavigationFailed Code = "navigation_failed"
+
+	// CodeNavigationAborted is the "navigation_aborted" reason, reported in class Operation. The navigation was replaced or became a download. Observe the page and retry if the load is still needed.
+	CodeNavigationAborted Code = "navigation_aborted"
+
+	// CodeValueMismatch is the "value_mismatch" reason, reported in class Internal. The control settled on a different value. Read it back, then fill it again or type instead.
+	CodeValueMismatch Code = "value_mismatch"
+
+	// CodeDownloadBusy is the "download_busy" reason, reported in class Operation. Another download owns this browser's downloads. Wait for it to finish, then start this one.
+	CodeDownloadBusy Code = "download_busy"
+
+	// CodeDownloadUnsupported is the "download_unsupported" reason, reported in class Operation. This browser connection cannot observe downloads. Use a browser this session launched.
+	CodeDownloadUnsupported Code = "download_unsupported"
+
+	// CodeUnsupported is the "unsupported" reason, reported in class Operation. The browser or connection does not support this operation. Use a launched browser or a different command.
+	CodeUnsupported Code = "unsupported"
+
+	// CodePreconditionFailed is the "precondition_failed" reason, reported in class Operation. The page or frame is not in a state that allows this. List the frames or observe the page, then retry with a current target.
+	CodePreconditionFailed Code = "precondition_failed"
+
+	// CodeBusy is the "busy" reason, reported in class Operation. Another owner holds this resource. Wait for it to finish, then retry.
+	CodeBusy Code = "busy"
+
+	// CodeInvalidState is the "invalid_state" reason, reported in class Operation. The handle's state does not allow this. Get a fresh handle or record first.
+	CodeInvalidState Code = "invalid_state"
+
+	// CodeCleanupUncertain is the "cleanup_uncertain" reason, reported in class Operation. Cleanup was not acknowledged. Release all held inputs and observe the page before more input.
+	CodeCleanupUncertain Code = "cleanup_uncertain"
+
+	// CodeTransport is the "transport" reason, reported in class Internal. The connection to Chrome failed. Retry, and relaunch the browser if it repeats.
+	CodeTransport Code = "transport"
+
+	// CodeSerialization is the "serialization" reason, reported in class Internal. A value could not be converted to or from JSON. Check the arguments and the page's result.
+	CodeSerialization Code = "serialization"
+
+	// CodeIo is the "io" reason, reported in class Internal. A file or process operation failed. Check the path and its permissions, then retry.
+	CodeIo Code = "io"
+
+	// CodePatching is the "patching" reason, reported in class Internal. Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
+	CodePatching Code = "patching"
+
+	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
+	CodeNoBrowserOpen Code = "no_browser_open"
+
+	// CodeNoActiveTab is the "no_active_tab" reason, reported in class Operation. Open a URL or switch to an existing tab before page commands.
+	CodeNoActiveTab Code = "no_active_tab"
+
+	// CodeSessionUnavailable is the "session_unavailable" reason, reported in class Operation. Start the session by opening a URL, then run this command.
+	CodeSessionUnavailable Code = "session_unavailable"
+
+	// CodeInvalidInput is the "invalid_input" reason, reported in class InvalidParams. Fix the input the message names; the same request fails again unchanged.
+	CodeInvalidInput Code = "invalid_input"
+
+	// CodeUnknownCommand is the "unknown_command" reason, reported in class UnknownMethod. Use a command from the tool manifest.
+	CodeUnknownCommand Code = "unknown_command"
+
+	// CodeFeatureUnavailable is the "feature_unavailable" reason, reported in class UnknownMethod. This build does not include the feature. Install a build that includes it.
+	CodeFeatureUnavailable Code = "feature_unavailable"
+
+	// CodeUnsupportedOperation is the "unsupported_operation" reason, reported in class Operation. This session cannot run the operation. Use a session that supports it.
+	CodeUnsupportedOperation Code = "unsupported_operation"
+
+	// CodeTransportError is the "transport_error" reason, reported in class Internal. The connection to the session failed. Retry, and restart the session if it repeats.
+	CodeTransportError Code = "transport_error"
+
+	// CodeEokaError is the "eoka_error" reason, reported in class Internal. Read the message and observe the page before retrying.
+	CodeEokaError Code = "eoka_error"
+
+	// CodeDaemonBusy is the "daemon_busy" reason, reported in class ServerBusy. Run it again once the running command returns.
+	CodeDaemonBusy Code = "daemon_busy"
+
+	// CodeDaemonUnresponsive is the "daemon_unresponsive" reason, reported in class Internal. The session did not answer. Retry, and restart the session if it repeats.
+	CodeDaemonUnresponsive Code = "daemon_unresponsive"
+
+	// CodeReplyTimeout is the "reply_timeout" reason, reported in class Operation. The session did not reply in time. Check the session's status before repeating the command.
+	CodeReplyTimeout Code = "reply_timeout"
+
+	// CodeFrameTransportError is the "frame_transport_error" reason, reported in class Operation. The session's reply could not be read. Check the session's status before repeating the command.
+	CodeFrameTransportError Code = "frame_transport_error"
+
+	// CodeSessionModeConflict is the "session_mode_conflict" reason, reported in class InvalidParams. The session already runs in another mode. Use a different session name or close this one first.
+	CodeSessionModeConflict Code = "session_mode_conflict"
+
+	// CodeSessionConfigurationConflict is the "session_configuration_conflict" reason, reported in class InvalidParams. The session already runs with other launch options. Use a different session name or close this one first.
+	CodeSessionConfigurationConflict Code = "session_configuration_conflict"
+
+	// CodeCallerLeft is the "caller_left" reason, reported in class Cancelled. The caller disconnected. Inspect the operation before repeating it.
+	CodeCallerLeft Code = "caller_left"
+
+	// CodeBatchError is the "batch_error" reason, reported in class Operation. Inspect each step's result and rerun only the steps that did not run.
+	CodeBatchError Code = "batch_error"
+
+	// CodeAgentError is the "agent_error" reason, reported in class Operation. Observe the page and choose the next step from the fresh observation.
+	CodeAgentError Code = "agent_error"
+
+	// CodeObservationTransportError is the "observation_transport_error" reason, reported in class Operation. The observation reply was lost. Observe the page again before acting.
+	CodeObservationTransportError Code = "observation_transport_error"
+
+	// CodeOperationPending is the "operation_pending" reason, reported in class Operation. Wait on the operation ID and inspect it; do not repeat the action.
+	CodeOperationPending Code = "operation_pending"
+
+	// CodeNotDispatched is the "not_dispatched" reason, reported in class Operation. Nothing was dispatched. Fix the cause in the message, then run the action again.
+	CodeNotDispatched Code = "not_dispatched"
+
+	// CodeOutcomeUnknown is the "outcome_unknown" reason, reported in class Operation. Inspect the operation ID and the page before further input; do not repeat the action.
+	CodeOutcomeUnknown Code = "outcome_unknown"
+
+	// CodeOperationTransportError is the "operation_transport_error" reason, reported in class Operation. The reply was lost after the operation may have started. Inspect the operation ID before repeating it.
+	CodeOperationTransportError Code = "operation_transport_error"
+
+	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
+	CodeOperationError Code = "operation_error"
+
+	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
+	CodeInvalidAction Code = "invalid_action"
+
+	// CodeRuntimeInterrupted is the "runtime_interrupted" reason, reported in class Operation. The runtime restarted while the operation ran. Inspect the page before repeating it.
+	CodeRuntimeInterrupted Code = "runtime_interrupted"
+
+	// CodeCleanupFailed is the "cleanup_failed" reason, reported in class Operation. Cleanup did not finish. Release all held inputs and observe the page before more input.
+	CodeCleanupFailed Code = "cleanup_failed"
+
+	// CodeNetworkRecorderFailed is the "network_recorder_failed" reason, reported in class Operation. The network recorder could not apply the request. Check its status, then start recording again.
+	CodeNetworkRecorderFailed Code = "network_recorder_failed"
+
+	// CodeNetworkRecorderIdle is the "network_recorder_idle" reason, reported in class Operation. No network recorder has been started. Start network recording first.
+	CodeNetworkRecorderIdle Code = "network_recorder_idle"
+
+	// CodeNetworkEntryNotFound is the "network_entry_not_found" reason, reported in class Operation. No recorded network entry has this ID. List the network log to find current IDs.
+	CodeNetworkEntryNotFound Code = "network_entry_not_found"
+
+	// CodeNetworkWaitTimeout is the "network_wait_timeout" reason, reported in class Timeout. No matching request was recorded before the deadline. Check the pattern against the network log, then wait again.
+	CodeNetworkWaitTimeout Code = "network_wait_timeout"
+
+	// CodeInterceptRuleNotFound is the "intercept_rule_not_found" reason, reported in class Operation. No intercept rule has this ID. List the intercept rules to find current IDs.
+	CodeInterceptRuleNotFound Code = "intercept_rule_not_found"
+
+	// CodeFileUrlBlocked is the "file_url_blocked" reason, reported in class InvalidParams. Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.
+	CodeFileUrlBlocked Code = "file_url_blocked"
+
+	// CodeStateFileUnreadable is the "state_file_unreadable" reason, reported in class InvalidParams. Pass the path of a state file that a save-state command wrote.
+	CodeStateFileUnreadable Code = "state_file_unreadable"
+
+	// CodeWasmMemoryUnavailable is the "wasm_memory_unavailable" reason, reported in class Operation. No WebAssembly memory was found, or the range is outside it. Inspect the page's modules with wasm info, or pass the memory expression explicitly.
+	CodeWasmMemoryUnavailable Code = "wasm_memory_unavailable"
+
+	// CodeFetchFailed is the "fetch_failed" reason, reported in class Operation. The request failed in the page. Check the URL and the page's network access, then retry.
+	CodeFetchFailed Code = "fetch_failed"
+
+	// CodeFetchBinaryBody is the "fetch_binary_body" reason, reported in class InvalidParams. The response body is binary. Request it as base64 or save it to a file.
+	CodeFetchBinaryBody Code = "fetch_binary_body"
+
+	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
+	CodeFetchBodyTruncated Code = "fetch_body_truncated"
+
+	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
+	CodeFileStart Code = "file_start"
+
+	// CodeFileStop is the "file_stop" reason, reported in class FileOutput. Writing stopped before the file was complete. Check the partial path and free disk space.
+	CodeFileStop Code = "file_stop"
+
+	// CodeFileRead is the "file_read" reason, reported in class FileOutput. The source data could not be read. Retry the capture.
+	CodeFileRead Code = "file_read"
+
+	// CodeFileWrite is the "file_write" reason, reported in class FileOutput. The output could not be written. Check free disk space and permissions, then retry with a new path.
+	CodeFileWrite Code = "file_write"
+
+	// CodeFileFlush is the "file_flush" reason, reported in class FileOutput. The output could not be flushed to disk. Check free disk space, then retry with a new path.
+	CodeFileFlush Code = "file_flush"
+
+	// CodeFileClose is the "file_close" reason, reported in class FileOutput. The output file could not be closed. Check free disk space, then retry with a new path.
+	CodeFileClose Code = "file_close"
+
+	// CodeFilePublish is the "file_publish" reason, reported in class FileOutput. The finished file could not be moved into place. Choose an output path where no file exists yet.
+	CodeFilePublish Code = "file_publish"
+
+	// CodeFileCancel is the "file_cancel" reason, reported in class FileOutput. The output was cancelled. Remove the partial file if one remains.
+	CodeFileCancel Code = "file_cancel"
+
+	// CodeFileDisconnect is the "file_disconnect" reason, reported in class FileOutput. The browser disconnected while writing. Remove the partial file and capture again.
+	CodeFileDisconnect Code = "file_disconnect"
+
+	// CodeDownloadAdmissionFailed is the "download_admission_failed" reason, reported in class Operation. The download was not admitted. Inspect the page before choosing a target again.
+	CodeDownloadAdmissionFailed Code = "download_admission_failed"
+
+	// CodeDownloadCanceled is the "download_canceled" reason, reported in class Cancelled. The download was canceled. Start a new download if you still need the file.
+	CodeDownloadCanceled Code = "download_canceled"
+
+	// CodeDownloadCleanupFailed is the "download_cleanup_failed" reason, reported in class Operation. Staged files could not be cleaned up. Inspect the job and remove leftover files.
+	CodeDownloadCleanupFailed Code = "download_cleanup_failed"
+
+	// CodeDownloadDestinationExists is the "download_destination_exists" reason, reported in class Operation. A file already exists at the output path. Choose a new path or remove the file.
+	CodeDownloadDestinationExists Code = "download_destination_exists"
+
+	// CodeDownloadEventLoss is the "download_event_loss" reason, reported in class Operation. Download events were lost, so completion cannot be proven. Inspect the job and its files.
+	CodeDownloadEventLoss Code = "download_event_loss"
+
+	// CodeDownloadFailed is the "download_failed" reason, reported in class Operation. Chrome reported the download failed. Inspect the page and the job before starting it again.
+	CodeDownloadFailed Code = "download_failed"
+
+	// CodeDownloadInterrupted is the "download_interrupted" reason, reported in class Operation. The download was interrupted. Inspect the job and its retained files before starting again.
+	CodeDownloadInterrupted Code = "download_interrupted"
+
+	// CodeDownloadInvalidEvent is the "download_invalid_event" reason, reported in class Operation. Chrome sent an unexpected download event. Inspect the job before starting again.
+	CodeDownloadInvalidEvent Code = "download_invalid_event"
+
+	// CodeDownloadInvalidFile is the "download_invalid_file" reason, reported in class Operation. The downloaded file failed verification. Inspect the job and the file before using it.
+	CodeDownloadInvalidFile Code = "download_invalid_file"
+
+	// CodeDownloadIoError is the "download_io_error" reason, reported in class Operation. A file operation failed. Check the output directory, permissions and free disk space.
+	CodeDownloadIoError Code = "download_io_error"
+
+	// CodeDownloadMultipleFiles is the "download_multiple_files" reason, reported in class Operation. The trigger started several downloads. Choose a trigger that downloads one file.
+	CodeDownloadMultipleFiles Code = "download_multiple_files"
+
+	// CodeDownloadNoSpace is the "download_no_space" reason, reported in class Operation. There is not enough free disk space. Free space or choose another output directory.
+	CodeDownloadNoSpace Code = "download_no_space"
+
+	// CodeDownloadNotFound is the "download_not_found" reason, reported in class Operation. No download job has this ID in this session. List the downloads to find it.
+	CodeDownloadNotFound Code = "download_not_found"
+
+	// CodeDownloadNotStarted is the "download_not_started" reason, reported in class Operation. No download started before the deadline. Inspect the page before choosing a trigger again.
+	CodeDownloadNotStarted Code = "download_not_started"
+
+	// CodeDownloadOwnedElsewhere is the "download_owned_elsewhere" reason, reported in class Operation. Another session owns this download. Inspect it from that session.
+	CodeDownloadOwnedElsewhere Code = "download_owned_elsewhere"
+
+	// CodeDownloadSetupCanceled is the "download_setup_canceled" reason, reported in class Cancelled. Download setup was canceled. Start the download again if you still need it.
+	CodeDownloadSetupCanceled Code = "download_setup_canceled"
+
+	// CodeDownloadSetupFailed is the "download_setup_failed" reason, reported in class Operation. Download setup failed. Check the output directory, then start again.
+	CodeDownloadSetupFailed Code = "download_setup_failed"
+
+	// CodeDownloadSizeMismatch is the "download_size_mismatch" reason, reported in class Operation. The file size differs from what Chrome reported. Inspect the job before using the file.
+	CodeDownloadSizeMismatch Code = "download_size_mismatch"
+
+	// CodeDownloadStoreFailed is the "download_store_failed" reason, reported in class Operation. The download journal could not be written. Check the session's state directory.
+	CodeDownloadStoreFailed Code = "download_store_failed"
+
+	// CodeDownloadTargetDisabled is the "download_target_disabled" reason, reported in class Operation. The download target is disabled. Observe the page and choose an enabled target.
+	CodeDownloadTargetDisabled Code = "download_target_disabled"
+
+	// CodeDownloadTargetHidden is the "download_target_hidden" reason, reported in class Operation. The download target is hidden. Observe the page and choose a visible target.
+	CodeDownloadTargetHidden Code = "download_target_hidden"
+
+	// CodeDownloadTargetNotFound is the "download_target_not_found" reason, reported in class Operation. No element matched the download target. Observe the page and choose a target that exists.
+	CodeDownloadTargetNotFound Code = "download_target_not_found"
+
+	// CodeDownloadTargetResolutionFailed is the "download_target_resolution_failed" reason, reported in class Operation. The download target could not be inspected. Observe the page before choosing it again.
+	CodeDownloadTargetResolutionFailed Code = "download_target_resolution_failed"
+
+	// CodeDownloadTargetStale is the "download_target_stale" reason, reported in class Operation. The download target was replaced. Observe the page and choose it again.
+	CodeDownloadTargetStale Code = "download_target_stale"
+
+	// CodeDownloadTransportError is the "download_transport_error" reason, reported in class Operation. The reply was lost. Inspect the download job before starting another.
+	CodeDownloadTransportError Code = "download_transport_error"
+
+	// CodeDownloadTriggerFailed is the "download_trigger_failed" reason, reported in class Operation. The trigger failed before a download started. Inspect the page before choosing a target again.
+	CodeDownloadTriggerFailed Code = "download_trigger_failed"
+
+	// CodeDownloadWaitBusy is the "download_wait_busy" reason, reported in class Operation. Another wait is already watching this job. Get the job instead of waiting again.
+	CodeDownloadWaitBusy Code = "download_wait_busy"
+
+	// CodeDownloadWaitTimeout is the "download_wait_timeout" reason, reported in class Timeout. The download is still running. Wait on the job again or get its state.
+	CodeDownloadWaitTimeout Code = "download_wait_timeout"
+
+	// CodeDatadomeBlocked is the "datadome_blocked" reason, reported in class Operation. DataDome still blocks the page. Change the session's network identity before trying again.
+	CodeDatadomeBlocked Code = "datadome_blocked"
+
+	// CodeDatadomeIpBanned is the "datadome_ip_banned" reason, reported in class Operation. DataDome banned this IP address. Use a different proxy before trying again.
+	CodeDatadomeIpBanned Code = "datadome_ip_banned"
+
+	// CodeDatadomeFailed is the "datadome_failed" reason, reported in class Operation. The DataDome challenge was not solved. Inspect the page before trying again.
+	CodeDatadomeFailed Code = "datadome_failed"
+
+	// CodeDatadomeTimeout is the "datadome_timeout" reason, reported in class Timeout. The DataDome challenge was not solved before the deadline. Inspect the page before trying again.
+	CodeDatadomeTimeout Code = "datadome_timeout"
+
+	// CodeDatadomeBrowserError is the "datadome_browser_error" reason, reported in class Operation. The browser failed while solving DataDome. Observe the page before trying again.
+	CodeDatadomeBrowserError Code = "datadome_browser_error"
+
+	// CodeDatadomePuzzleError is the "datadome_puzzle_error" reason, reported in class Operation. The DataDome puzzle could not be read. Observe the page before trying again.
+	CodeDatadomePuzzleError Code = "datadome_puzzle_error"
+
+	// CodeDatadomeCleanupFailed is the "datadome_cleanup_failed" reason, reported in class Operation. Interception cleanup did not finish. Restart the session before more DataDome work.
+	CodeDatadomeCleanupFailed Code = "datadome_cleanup_failed"
+
+	// CodeDatadomeInterceptionUnavailable is the "datadome_interception_unavailable" reason, reported in class Operation. Request interception is in use or unavailable. Remove other interception before solving DataDome.
 	CodeDatadomeInterceptionUnavailable Code = "datadome_interception_unavailable"
-	CodeDatadomeTransportError          Code = "datadome_transport_error"
+
+	// CodeDatadomeTransportError is the "datadome_transport_error" reason, reported in class Operation. The reply was lost. Observe the page before trying again.
+	CodeDatadomeTransportError Code = "datadome_transport_error"
 )
 const (
 	ErrCodeCapabilityUnavailable Code = "CapabilityUnavailable"
 	ErrCodeEvaluation            Code = "Evaluation"
 	ErrCodeProtocol              Code = "Protocol"
 	ErrCodeOperationRunning      Code = "OperationRunning"
-	ErrCodeExpectationRequired        = CodeExpectationRequired
 )
+    Codes the SDK raises itself, without a server reply.
+
 const ErrCodeScriptStepFailed Code = "script_step_failed"
 func (c Code) Error() string
+
+func (c Code) Hint() string
+    Hint returns the recovery advice the protocol gives for a detail code,
+    or "" for a class or an unknown code.
 
 type ConnectOption interface {
 	LaunchOption
 	// Has unexported methods.
 }
+    ConnectOption configures Connect or Launch. Options that only make sense for
+    a Chrome eoka starts are LaunchOption only, so passing them to Connect does
+    not compile.
 
 func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption
+    WithAutoSolveCloudflare watches every page for a Cloudflare Turnstile
+    challenge and solves it, polling every interval for up to timeout. Zero
+    values keep the defaults.
 
 func WithDefaultTimeout(timeout time.Duration) ConnectOption
+    WithDefaultTimeout bounds calls whose context has no deadline. The default
+    is 120s.
 
 func WithNoAutoDownload() ConnectOption
+    WithNoAutoDownload never downloads eoka-server; without a configured or PATH
+    binary, Launch fails with ErrServerBinaryNotFound.
 
 func WithServerPath(path string) ConnectOption
+    WithServerPath uses this eoka-server binary instead of EOKA_SERVER_BIN,
+    PATH or a download.
 
 func WithStderr(w io.Writer) ConnectOption
+    WithStderr receives eoka-server's log output. It is discarded by default.
 
 type CookiePartitionKey struct {
 	TopLevelSite         string `json:"top_level_site"`
 	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
 }
+    CookiePartitionKey is a partitioned (CHIPS) cookie's partition.
 
 type DispatchState string
+    DispatchState says whether the action's input was sent to Chrome.
 
 const (
-	DispatchNotSent         DispatchState = "not_sent"
+	// DispatchNotSent means nothing was sent.
+	DispatchNotSent DispatchState = "not_sent"
+	// DispatchMayHaveBeenSent means the send was interrupted and may have landed.
 	DispatchMayHaveBeenSent DispatchState = "may_have_been_sent"
-	DispatchAcknowledged    DispatchState = "acknowledged"
+	// DispatchAcknowledged means Chrome acknowledged the input.
+	DispatchAcknowledged DispatchState = "acknowledged"
 )
 type Drag struct {
 	Target Locator
 	DX, DY float64
 }
+    Drag presses on Target and moves the pointer by DX, DY pixels before
+    releasing.
 
 func (Drag) Kind() string
 
 func (a Drag) MarshalJSON() ([]byte, error)
 
 type Error struct {
+	// Code is the protocol error class, such as ErrCodeDialogOpen.
 	Code    Code
 	Message string
-	Data    json.RawMessage
+	// Detail carries the precise reason, its hint and context, when the server sent one.
+	Detail *ErrorDetail
+	// Data is the raw error data: detail, receipt, operation ID, blocker or CDP error.
+	Data json.RawMessage
 }
+    Error is a failure reported by eoka-server or by an argument check in this
+    package. It matches both its class and its detail code with errors.Is.
 
 func (e *Error) Error() string
 
 func (e *Error) Is(target error) bool
+    Is reports whether target is a Code equal to the error's class or its detail
+    code.
 
 type ErrorDetail struct {
 	Code      Code            `json:"code"`
@@ -624,40 +1330,58 @@ type ErrorDetail struct {
 	Hint      *string         `json:"hint"`
 	Context   json.RawMessage `json:"context"`
 }
+    ErrorDetail is the precise reason for a failure, with recovery advice.
 
 type Expectation struct {
 	// Has unexported fields.
 }
+    Expectation is an observable condition that proves an action worked.
+    Build one with the Expect* functions.
 
 func ExpectAll(conditions ...*Expectation) *Expectation
+    ExpectAll holds when every condition holds in the same observation.
 
 func ExpectChecked(target Locator, checked bool) *Expectation
+    ExpectChecked holds when target's checked state equals checked.
 
 func ExpectDocumentReady() *Expectation
+    ExpectDocumentReady holds when the document is interactive or complete.
 
 func ExpectDownloadStarted() *Expectation
+    ExpectDownloadStarted holds when the action started a download.
 
 func ExpectEnabled(target Locator, enabled bool) *Expectation
+    ExpectEnabled holds when target's enabled state equals enabled.
 
 func ExpectFocused(target Locator) *Expectation
+    ExpectFocused holds when target has focus.
 
 func ExpectHidden(target Locator) *Expectation
+    ExpectHidden holds when target is hidden or absent.
 
 func ExpectSelected(target Locator, values ...string) *Expectation
+    ExpectSelected holds when exactly values are selected in target.
 
 func ExpectText(target Locator, value string) *Expectation
+    ExpectText holds when target's text equals value.
 
 func ExpectTextContains(target Locator, value string) *Expectation
+    ExpectTextContains holds when target's text contains value.
 
 func ExpectURL(url string) *Expectation
+    ExpectURL holds when the page URL equals url.
 
 func ExpectURLContains(fragment string) *Expectation
+    ExpectURLContains holds when the page URL contains fragment.
 
 func ExpectValue(target Locator, value string) *Expectation
+    ExpectValue holds when target's value equals value.
 
 func ExpectVisible(target Locator) *Expectation
+    ExpectVisible holds when target is visible.
 
 func (e *Expectation) Kind() string
+    Kind returns the expectation's kind, such as "text", or "" for nil.
 
 func (e *Expectation) MarshalJSON() ([]byte, error)
 
@@ -669,6 +1393,8 @@ type FetchOptions struct {
 	Body     string
 	Redirect string
 }
+    FetchOptions configures Fetch and FetchBounded, which run fetch in the page
+    with its cookies and origin.
 
 type FetchResponse struct {
 	URL     string            `json:"url"`
@@ -677,24 +1403,28 @@ type FetchResponse struct {
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
 }
+    FetchResponse is a complete text response from Fetch.
 
 type Fill struct {
 	Target Locator
 	Value  string
 	Mode   InputMode
 }
+    Fill replaces the value of an input, textarea or editable element.
 
 func (Fill) Kind() string
 
 func (a Fill) MarshalJSON() ([]byte, error)
 
 type Focus struct{ Target Locator }
+    Focus focuses Target.
 
 func (Focus) Kind() string
 
 func (a Focus) MarshalJSON() ([]byte, error)
 
 type History struct{ Delta int }
+    History moves through session history: -1 is back, 1 is forward, 0 reloads.
 
 func (History) Kind() string
 
@@ -704,61 +1434,99 @@ type Hover struct {
 	Target Locator
 	Human  bool
 }
+    Hover moves the pointer over Target.
 
 func (Hover) Kind() string
 
 func (a Hover) MarshalJSON() ([]byte, error)
 
 type InputMode string
+    InputMode chooses how Fill and Type enter text.
 
 const (
+	// InputSequential types character by character, checking the field between characters. It is the default.
 	InputSequential InputMode = "sequential"
-	InputBulk       InputMode = "bulk"
-	InputHuman      InputMode = "human"
+	// InputBulk inserts the whole value at once.
+	InputBulk InputMode = "bulk"
+	// InputHuman sends trusted key events at irregular, human intervals.
+	InputHuman InputMode = "human"
 )
 type LaunchOption interface {
 	// Has unexported methods.
 }
+    LaunchOption configures Launch. Every ConnectOption is also a LaunchOption.
 
 func WithDeviceScaleFactor(scale float64) LaunchOption
+    WithDeviceScaleFactor sets the device pixel ratio.
 
 func WithExecutablePath(path string) LaunchOption
+    WithExecutablePath uses this Chrome binary instead of discovering one.
 
 func WithHeadless(headless bool) LaunchOption
+    WithHeadless runs Chrome without a window. It is the default.
 
 func WithProxy(proxyURL string) LaunchOption
+    WithProxy routes traffic through a proxy URL, with optional credentials.
 
 func WithRuntimeDir(path string) LaunchOption
+    WithRuntimeDir sets where eoka keeps temporary profiles and runtime files.
 
 func WithSandbox(enabled bool) LaunchOption
+    WithSandbox turns Chrome's sandbox on (default) or off. Turn it off only
+    where the container cannot provide it.
 
 func WithTimezone(timezone string) LaunchOption
+    WithTimezone sets the IANA timezone, such as "Europe/Paris".
 
 func WithUserAgent(userAgent string) LaunchOption
+    WithUserAgent overrides the user agent.
 
 func WithUserDataDir(path string) LaunchOption
+    WithUserDataDir uses a durable Chrome profile directory, keeping cookies and
+    identity.
 
 func WithViewport(width, height int) LaunchOption
+    WithViewport sets the window's content size in CSS pixels.
 
 func WithVisible() LaunchOption
+    WithVisible shows the Chrome window; it is WithHeadless(false).
 
 type Locator string
+    Locator names the element an action or expectation targets. A plain string
+    is a CSS selector; Text, Role, Label, Placeholder and ID build the other
+    kinds, and ParseLocator reads the one-line "kind:value" form.
 
 func CSS(selector string) Locator
+    CSS targets the first element matching a CSS selector.
 
 func ID(id string) Locator
+    ID targets the element with this id attribute.
 
 func Label(text string) Locator
+    Label targets the form control labelled with text.
+
+func ParseLocator(line string) Locator
+    ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+    "text:", "role:", "label:", "placeholder:" or "id:" followed by the value.
+    A line without a known prefix is a CSS selector.
 
 func Placeholder(text string) Locator
+    Placeholder targets the input whose placeholder matches.
 
 func Role(role string, name ...string) Locator
+    Role targets an element by ARIA role and, optionally, accessible name.
 
 func Text(text string) Locator
+    Text targets the element whose visible text matches, preferring interactive
+    elements.
 
 func (l Locator) MarshalJSON() ([]byte, error)
 
+func (l Locator) String() string
+    String returns the one-line form, such as "css:#save" or "text:Sign in".
+
 type MouseButton string
+    MouseButton names a mouse button for MouseDown and MouseUp.
 
 const (
 	MouseButtonLeft    MouseButton = "left"
@@ -772,6 +1540,8 @@ type Navigate struct {
 	Referrer string
 	Headers  map[string]string
 }
+    Navigate loads URL in the page, optionally with a referrer and extra request
+    headers.
 
 func (a Navigate) Kind() string
 
@@ -784,6 +1554,9 @@ type OperationError struct {
 	Err         error
 	Receipt     *Receipt
 }
+    OperationError wraps an action failure with its operation ID and record.
+    Uncertain is true when input may have reached the page: recover with
+    Browser.WaitOperation before retrying.
 
 func (e *OperationError) Error() string
 
@@ -800,148 +1573,253 @@ type OperationRecord struct {
 	PreparationIntent bool           `json:"preparation_intent"`
 	Receipt           *Receipt       `json:"receipt"`
 	ErrorCode         Code           `json:"error_code"`
+	Action            string         `json:"action"`
+	StartedAtMS       uint64         `json:"started_at_ms"`
+	FinishedAtMS      *uint64        `json:"finished_at_ms"`
 }
+    OperationRecord is the server's durable record of one action, kept so a
+    caller can learn what happened after a lost reply.
+
+func (r OperationRecord) FinishedAt() (time.Time, bool)
+    FinishedAt is when the action ended, if it has.
+
+func (r OperationRecord) StartedAt() time.Time
+    StartedAt is when the action started.
 
 type OperationState string
+    OperationState is the lifecycle state of a durable operation record.
 
 const (
-	OperationRunningState  OperationState = "running"
+	// OperationRunningState means the action is still running.
+	OperationRunningState OperationState = "running"
+	// OperationFinishedState means the action ended; see Outcome and ErrorCode.
 	OperationFinishedState OperationState = "finished"
+	// OperationInterruptedState means the server stopped before the action ended.
+	OperationInterruptedState OperationState = "interrupted"
+	// OperationExpiredState means the record outlived its retention and its result is gone.
+	OperationExpiredState OperationState = "expired"
 )
 type Option = LaunchOption
+    Option is LaunchOption, kept for older code.
 
 type Outcome string
+    Outcome says whether an action's completion was proven.
 
 const (
-	OutcomeNotDispatched    Outcome = "not_dispatched"
-	OutcomeUnknown          Outcome = "outcome_unknown"
+	// OutcomeNotDispatched means no input reached the page; the action can be retried.
+	OutcomeNotDispatched Outcome = "not_dispatched"
+	// OutcomeUnknown means input may have reached the page but completion was not proven.
+	OutcomeUnknown Outcome = "outcome_unknown"
+	// OutcomeVerifiedComplete means the expectation or the action's own check held.
 	OutcomeVerifiedComplete Outcome = "verified_complete"
 )
 type Page struct {
 	// Has unexported fields.
 }
+    Page is one browser tab. Its methods are safe for concurrent use; actions on
+    the same tab run one at a time.
 
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error)
+    AgentObserve returns the page's interactive controls, for agents choosing
+    the next action.
 
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
+    AgentStep performs request.Action and observes the page afterwards in one
+    call.
 
 func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
+    Back goes back one history entry and verifies the navigation.
 
 func (p *Page) CaptureState(ctx context.Context) (BrowserState, error)
+    CaptureState captures cookies, storage, user agent and URL, for
+    RestoreState.
 
 func (p *Page) ClearScript(ctx context.Context) (int, error)
+    ClearScript clears the page's recorded actions and returns how many it
+    dropped.
 
 func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    Click clicks target. It requires Expect, the condition that proves the click
+    worked; without one it fails with CodeExpectationRequired before sending
+    anything.
 
 func (p *Page) Close(ctx context.Context) error
+    Close closes the tab.
 
 func (p *Page) Content(ctx context.Context) (string, error)
+    Content returns the page's HTML.
 
 func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error)
+    Do runs action and returns its receipt once completion is verified. Failures
+    are *OperationError; check Uncertain before retrying.
 
 func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    DoubleClick double-clicks target. It requires Expect.
 
 func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error)
+    Drag drags target by dx, dy pixels. It requires Expect.
 
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error)
+    Evaluate calls a JavaScript function source, such as "(a, b) => a + b",
+    with JSON-encoded arguments, awaits it, and returns its JSON result.
 
 func (p *Page) EvaluateRaw(ctx context.Context, js string) (json.RawMessage, error)
+    EvaluateRaw evaluates a JavaScript expression given as source text and
+    returns its JSON result. Prefer Evaluate, which passes arguments as JSON.
 
 func (p *Page) Execute(ctx context.Context, function string, arguments ...any) error
+    Execute is Evaluate without a result.
 
 func (p *Page) ExecuteRaw(ctx context.Context, js string) error
+    ExecuteRaw is EvaluateRaw without a result.
 
 func (p *Page) Exists(ctx context.Context, selector string) (bool, error)
+    Exists reports whether a CSS selector matches an element.
 
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error)
+    Fetch runs fetch(url) inside the page and returns the whole text response,
+    up to 16 MiB. Use FetchBounded for large or untrusted responses.
 
 func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error)
+    FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB).
 
 func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
+    Fill replaces target's value and verifies the field holds it.
 
 func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    Focus focuses target and verifies it has focus.
 
 func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error)
+    Forward goes forward one history entry and verifies the navigation.
 
 func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value string, ok bool, err error)
+    GetAttribute returns an attribute of the first element matching a CSS
+    selector; ok is false when the attribute is absent.
 
 func (p *Page) GetText(ctx context.Context, selector string) (string, error)
+    GetText returns the text of the first element matching a CSS selector.
 
 func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error)
+    Goto navigates to url and verifies that the navigation committed.
 
 func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    Hover moves the pointer over target and verifies it is hovered.
 
 func (p *Page) ID() string
+    ID returns the tab's ID.
 
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error
+    Invoke calls any catalog method (the Op* constants) on this page with raw
+    parameters, decoding the result into result when it is not nil. Prefer the
+    typed methods where one exists.
 
 func (p *Page) KeyDown(ctx context.Context, key string) error
+    KeyDown presses key without releasing it.
 
 func (p *Page) KeyUp(ctx context.Context, key string) error
+    KeyUp releases key.
 
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error
+    MouseDown presses button at x, y. It is a raw input primitive with no
+    verification.
 
 func (p *Page) MouseMove(ctx context.Context, x, y float64) error
+    MouseMove moves the pointer to x, y.
 
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error
+    MouseUp releases button at x, y.
 
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
+    Perform starts action and returns its record without waiting for completion
+    proof. Most callers want Do.
 
 func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error)
+    PressKey presses key in the focused element. It requires Expect.
 
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
+    Record starts recording the page to a video file at path.
 
 func (p *Page) ReleaseAllInputs(ctx context.Context) error
+    ReleaseAllInputs releases every key and button this page holds down.
 
 func (p *Page) Reload(ctx context.Context, options ...ActionOption) (Receipt, error)
+    Reload reloads the page and verifies the navigation.
 
 func (p *Page) ResetViewport(ctx context.Context) error
+    ResetViewport clears viewport emulation.
 
 func (p *Page) RestoreState(ctx context.Context, state BrowserState) error
+    RestoreState restores a state from CaptureState.
 
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error)
+    RunScript runs a YAML script on this page. A failed step returns
+    *ScriptRunError along with the partial result.
 
 func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (ScriptSaveResult, error)
+    SaveScript turns the page's recorded actions into a replayable YAML script.
 
 func (p *Page) Screenshot(ctx context.Context) ([]byte, error)
+    Screenshot captures the viewport as PNG.
 
 func (p *Page) ScreenshotToFile(ctx context.Context, path string, options ScreenshotOptions) (Artifact, error)
+    ScreenshotToFile has eoka-server write the screenshot to path.
 
 func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error)
+    ScreenshotWith captures the page with options and returns the encoded image.
 
 func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    ScrollIntoView scrolls target into the viewport.
 
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
+    Select chooses one option of a select element by value.
 
 func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
+    SelectValues chooses options of a multiple select by value.
 
 func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64) error
+    SetViewport emulates a viewport size and device scale factor.
 
 func (p *Page) ShowScript(ctx context.Context) (ScriptTrace, error)
+    ShowScript returns the page's recorded actions.
 
 func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error)
+    SolveCaptcha solves a captcha with a third-party service and injects the
+    token.
 
 func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error)
+    SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
+    waiting up to timeout (1ms-120s; zero keeps the default).
 
 func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+    Submit submits target's form. It requires Expect.
 
 func (p *Page) Text(ctx context.Context) (string, error)
+    Text returns the page's visible text.
 
 func (p *Page) Title(ctx context.Context) (string, error)
+    Title returns the document title.
 
 func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error)
+    Type types text into the focused editable target. It requires Expect.
 
 func (p *Page) URL(ctx context.Context) (string, error)
+    URL returns the page's current URL.
 
 func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error)
+    Upload sets the files of a file input.
 
 func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error
+    WaitFor waits until a CSS selector matches an element, up to timeout (zero
+    means 30s).
 
 func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Duration) error
+    WaitForText waits until the page shows text.
 
 func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error
+    WaitForVisible waits until a CSS selector matches a visible element.
 
 type PressKey struct{ Key string }
+    PressKey presses one key, such as "Enter" or "Control+A".
 
 func (PressKey) Kind() string
 
@@ -951,45 +1829,66 @@ type ProtocolVersion struct {
 	Major uint32 `json:"major"`
 	Minor uint32 `json:"minor"`
 }
+    ProtocolVersion is the sidecar protocol version.
 
 type Receipt struct {
-	Action                     string        `json:"action"`
-	Outcome                    Outcome       `json:"outcome"`
-	Dispatch                   DispatchState `json:"dispatch"`
-	Verification               string        `json:"verification,omitempty"`
-	Effect                     string        `json:"effect,omitempty"`
-	AlreadySatisfied           bool          `json:"already_satisfied"`
-	PreparationMayHaveExecuted bool          `json:"preparation_may_have_executed"`
-	CleanupPending             bool          `json:"cleanup_pending"`
-	TargetID                   string        `json:"target_id"`
-	DestinationTargetID        string        `json:"destination_target_id,omitempty"`
-	DownloadGUID               string        `json:"download_guid,omitempty"`
-	StartedAtMS                uint64        `json:"started_at_ms"`
-	FinishedAtMS               uint64        `json:"finished_at_ms"`
-	ElapsedMS                  uint64        `json:"elapsed_ms"`
+	// Action is the action kind, such as "click".
+	Action   string        `json:"action"`
+	Outcome  Outcome       `json:"outcome"`
+	Dispatch DispatchState `json:"dispatch"`
+	// Verification names the check that proved completion, when one did.
+	Verification string `json:"verification,omitempty"`
+	// Effect names what a click without an expectation was seen to do.
+	Effect string `json:"effect,omitempty"`
+	// AlreadySatisfied is true when the expectation held before dispatch.
+	AlreadySatisfied bool `json:"already_satisfied"`
+	// PreparationMayHaveExecuted is true when scrolling or focusing may have run.
+	PreparationMayHaveExecuted bool `json:"preparation_may_have_executed"`
+	// CleanupPending is true when held keys or buttons were not yet released.
+	CleanupPending bool `json:"cleanup_pending"`
+	// TargetID is the tab the action ran in.
+	TargetID string `json:"target_id"`
+	// DestinationTargetID is the tab the action opened, with InNewTab.
+	DestinationTargetID string `json:"destination_target_id,omitempty"`
+	// DownloadGUID identifies a download the action started.
+	DownloadGUID string `json:"download_guid,omitempty"`
+	StartedAtMS  uint64 `json:"started_at_ms"`
+	FinishedAtMS uint64 `json:"finished_at_ms"`
+	ElapsedMS    uint64 `json:"elapsed_ms"`
 }
+    Receipt is the evidence for one action. It never contains input values or
+    page text.
 
 func (r Receipt) Elapsed() time.Duration
+    Elapsed is how long the action took.
 
 func (r Receipt) StartedAt() time.Time
+    StartedAt is when the action started.
 
 type RecordOptions struct {
 	FPS       int
 	MaxWidth  int
 	MaxHeight int
 }
+    RecordOptions configures a recording; zero fields keep the server defaults.
 
 type Recording struct {
 	// Has unexported fields.
 }
+    Recording is a running video recording of a page. End it with Stop or
+    Cancel.
 
 func (r *Recording) Cancel(ctx context.Context) (RecordingRecord, error)
+    Cancel stops the recording and discards the video.
 
 func (r *Recording) ID() string
+    ID returns the recording's ID.
 
 func (r *Recording) Status(ctx context.Context) (RecordingRecord, error)
+    Status returns the recording's current record.
 
 func (r *Recording) Stop(ctx context.Context) (Artifact, error)
+    Stop finishes the recording and returns the video file.
 
 type RecordingFailure struct {
 	Stage            string  `json:"stage"`
@@ -998,6 +1897,7 @@ type RecordingFailure struct {
 	PartialPath      *string `json:"partialPath"`
 	CleanupUncertain *bool   `json:"cleanupUncertain"`
 }
+    RecordingFailure explains why a recording failed and what it left behind.
 
 type RecordingRecord struct {
 	RecordingID string            `json:"recordingId"`
@@ -1007,8 +1907,10 @@ type RecordingRecord struct {
 	Artifact    *Artifact         `json:"artifact"`
 	Failure     *RecordingFailure `json:"failure"`
 }
+    RecordingRecord is the server's record of a recording.
 
 type RecordingState string
+    RecordingState is the lifecycle state of a recording.
 
 const (
 	RecordingRunning    RecordingState = "running"
@@ -1023,8 +1925,10 @@ type ScreenshotClip struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 }
+    ScreenshotClip is a page region in CSS pixels.
 
 type ScreenshotFormat string
+    ScreenshotFormat is a screenshot image format.
 
 const (
 	ScreenshotPNG  ScreenshotFormat = "png"
@@ -1037,6 +1941,8 @@ type ScreenshotOptions struct {
 	Clip     *ScreenshotClip
 	FullPage bool
 }
+    ScreenshotOptions configures ScreenshotWith and ScreenshotToFile. Quality
+    applies to JPEG and WebP (1-100); Clip and FullPage are exclusive.
 
 type ScriptFailedStep struct {
 	ScriptStepSummary
@@ -1044,29 +1950,37 @@ type ScriptFailedStep struct {
 	Status      string       `json:"status"`
 	Error       *ErrorDetail `json:"error"`
 }
+    ScriptFailedStep is the step that stopped a script run, and why.
 
 type ScriptFrame struct {
 	URL   *string `json:"url"`
 	Name  *string `json:"name"`
 	Index *int    `json:"index"`
 }
+    ScriptFrame identifies the frame a traced step ran in.
 
 type ScriptRunError struct {
 	Result ScriptRunResult
 }
+    ScriptRunError is returned when a script run does not complete. It matches
+    ErrCodeScriptStepFailed and the failed step's own code with errors.Is.
 
 func (e *ScriptRunError) Code() Code
+    Code returns the failed step's code, or ErrCodeScriptStepFailed.
 
 func (e *ScriptRunError) Error() string
 
 func (e *ScriptRunError) Is(target error) bool
+    Is matches ErrCodeScriptStepFailed and the failed step's own code.
 
 func (e *ScriptRunError) OperationID() string
+    OperationID returns the failed step's operation ID, if it had one.
 
 type ScriptRunOptions struct {
 	Params  map[string]string
 	Timeout time.Duration
 }
+    ScriptRunOptions supplies parameter values and a deadline to RunScript.
 
 type ScriptRunResult struct {
 	Status           string              `json:"status"`
@@ -1080,6 +1994,7 @@ type ScriptRunResult struct {
 	ObservationError *string             `json:"observation_error"`
 	Next             *string             `json:"next"`
 }
+    ScriptRunResult reports a script run step by step.
 
 type ScriptSaveOptions struct {
 	Name          string `json:"name,omitempty"`
@@ -1087,6 +2002,7 @@ type ScriptSaveOptions struct {
 	InlineValues  bool   `json:"inline_values,omitempty"`
 	AllowUnstable bool   `json:"allow_unstable,omitempty"`
 }
+    ScriptSaveOptions configures SaveScript.
 
 type ScriptSaveResult struct {
 	YAML     string   `json:"yaml"`
@@ -1096,6 +2012,7 @@ type ScriptSaveResult struct {
 	Params   []string `json:"params"`
 	Warnings []string `json:"warnings"`
 }
+    ScriptSaveResult is a YAML script built from this page's recorded actions.
 
 type ScriptStepSummary struct {
 	Index   int     `json:"index"`
@@ -1105,11 +2022,14 @@ type ScriptStepSummary struct {
 	Detail  *string `json:"detail"`
 	Frame   *string `json:"frame"`
 }
+    ScriptStepSummary describes one script step, without its input values.
 
 type ScriptTrace struct {
 	Steps   []ScriptTraceStep `json:"steps"`
 	Dropped int               `json:"dropped"`
 }
+    ScriptTrace is the page's recorded actions; Dropped counts steps that fell
+    off the end.
 
 type ScriptTraceStep struct {
 	Index    int            `json:"index"`
@@ -1122,8 +2042,10 @@ type ScriptTraceStep struct {
 	Frame    *ScriptFrame   `json:"frame"`
 	Unstable *string        `json:"unstable"`
 }
+    ScriptTraceStep is one recorded action in the page's trace.
 
 type ScrollIntoView struct{ Target Locator }
+    ScrollIntoView scrolls Target into the viewport.
 
 func (ScrollIntoView) Kind() string
 
@@ -1133,6 +2055,7 @@ type Select struct {
 	Target Locator
 	Values []string
 }
+    Select chooses options of a select element by value.
 
 func (Select) Kind() string
 
@@ -1142,6 +2065,7 @@ type SelectOption struct {
 	Target Locator
 	Value  string
 }
+    SelectOption chooses one option of a select element by value.
 
 func (SelectOption) Kind() string
 
@@ -1155,6 +2079,7 @@ type ServerInfo struct {
 	Capabilities  []string        `json:"capabilities"`
 	Limits        TransportLimits `json:"limits"`
 }
+    ServerInfo is what eoka-server reported when the session started.
 
 type SessionCookie struct {
 	Name         string              `json:"name"`
@@ -1167,8 +2092,10 @@ type SessionCookie struct {
 	Expires      *float64            `json:"expires"`
 	PartitionKey *CookiePartitionKey `json:"partition_key,omitempty"`
 }
+    SessionCookie is a cookie in a captured BrowserState.
 
 type Submit struct{ Target Locator }
+    Submit submits the form that contains Target.
 
 func (Submit) Kind() string
 
@@ -1179,22 +2106,26 @@ type TabInfo struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
 }
+    TabInfo describes one open tab.
 
 type TransportLimits struct {
 	MaxMessageBytes int `json:"maxMessageBytes"`
 	MaxInFlight     int `json:"maxInFlight"`
 }
+    TransportLimits are the server's message size and concurrency limits.
 
 type TurnstileResult struct {
 	Clicks    int   `json:"clicks"`
 	ElapsedMs int64 `json:"elapsedMs"`
 }
+    TurnstileResult reports how a Turnstile challenge was solved.
 
 type Type struct {
 	Target Locator
 	Text   string
 	Mode   InputMode
 }
+    Type types Text into the focused editable Target without clearing it first.
 
 func (a Type) Kind() string
 
@@ -1204,6 +2135,7 @@ type Upload struct {
 	Target Locator
 	Files  []string
 }
+    Upload sets the files of a file input. Paths are read by eoka-server.
 
 func (Upload) Kind() string
 

@@ -3,9 +3,14 @@
 ## No comments
 
 Do not write comments in code in this repo. No `//`, `///`, `//!` in Rust;
-no `//` in Go, including exported-identifier doc comments. Code must be
-self-explanatory through naming and structure. If you think a comment is
-needed, restructure or rename instead.
+no `//` in Go. Code must be self-explanatory through naming and structure. If
+you think a comment is needed, restructure or rename instead.
+
+One exception: the Go SDK (`clients/go`) gives every exported identifier a
+doc comment, in Go's convention (a sentence starting with the identifier's
+name), plus a package comment in `doc.go`, so pkg.go.dev and editor hover
+document the API. Example functions there may end with Go's `// Output:`
+directive so `go test` runs them. Nothing else in Go gets a comment.
 
 This applies to all crates and modules in this repo, not just new code —
 when you touch a file, strip comments you find in the code you're editing.

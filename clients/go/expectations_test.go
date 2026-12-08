@@ -10,21 +10,21 @@ func TestExpectationsMarshalToTheServerShape(t *testing.T) {
 		got  *Expectation
 		want string
 	}{
-		"text":             {ExpectText("css:#status", "Saved"), `{"kind":"text","target":"css:#status","value":"Saved"}`},
-		"text contains":    {ExpectTextContains("text:Order", "#"), `{"contains":true,"kind":"text","target":"text:Order","value":"#"}`},
+		"text":             {ExpectText(ParseLocator("css:#status"), "Saved"), `{"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}`},
+		"text contains":    {ExpectTextContains(ParseLocator("text:Order"), "#"), `{"contains":true,"kind":"text","target":"text:Order","value":"#"}`},
 		"url":              {ExpectURL("https://a.test/done"), `{"kind":"url","value":"https://a.test/done"}`},
 		"url contains":     {ExpectURLContains("/done"), `{"contains":true,"kind":"url","value":"/done"}`},
-		"empty value":      {ExpectValue("label:Email", ""), `{"kind":"value","target":"label:Email","value":""}`},
-		"visible":          {ExpectVisible("role:dialog"), `{"kind":"visible","target":"role:dialog"}`},
-		"hidden":           {ExpectHidden("css:.spinner"), `{"kind":"hidden","target":"css:.spinner"}`},
-		"focused":          {ExpectFocused("id:q"), `{"kind":"focused","target":"id:q"}`},
-		"disabled":         {ExpectEnabled("role:button:Pay", false), `{"enabled":false,"kind":"enabled","target":"role:button:Pay"}`},
-		"checked":          {ExpectChecked("label:Agree", true), `{"checked":true,"kind":"checked","target":"label:Agree"}`},
-		"no options":       {ExpectSelected("css:select"), `{"kind":"selected","target":"css:select","values":[]}`},
-		"selected":         {ExpectSelected("css:select", "a", "b"), `{"kind":"selected","target":"css:select","values":["a","b"]}`},
+		"empty value":      {ExpectValue(ParseLocator("label:Email"), ""), `{"kind":"value","target":"label:Email","value":""}`},
+		"visible":          {ExpectVisible(ParseLocator("role:dialog")), `{"kind":"visible","target":"role:dialog"}`},
+		"hidden":           {ExpectHidden(ParseLocator("css:.spinner")), `{"kind":"hidden","target":{"query":{"kind":"css","selector":".spinner"}}}`},
+		"focused":          {ExpectFocused(ParseLocator("id:q")), `{"kind":"focused","target":"id:q"}`},
+		"disabled":         {ExpectEnabled(ParseLocator("role:button:Pay"), false), `{"enabled":false,"kind":"enabled","target":"role:button:Pay"}`},
+		"checked":          {ExpectChecked(ParseLocator("label:Agree"), true), `{"checked":true,"kind":"checked","target":"label:Agree"}`},
+		"no options":       {ExpectSelected(ParseLocator("css:select")), `{"kind":"selected","target":{"query":{"kind":"css","selector":"select"}},"values":[]}`},
+		"selected":         {ExpectSelected(ParseLocator("css:select"), "a", "b"), `{"kind":"selected","target":{"query":{"kind":"css","selector":"select"}},"values":["a","b"]}`},
 		"document ready":   {ExpectDocumentReady(), `{"kind":"document_ready"}`},
 		"download started": {ExpectDownloadStarted(), `{"kind":"download_started"}`},
-		"all":              {ExpectAll(ExpectURLContains("/done"), ExpectVisible("css:h1")), `{"conditions":[{"contains":true,"kind":"url","value":"/done"},{"kind":"visible","target":"css:h1"}],"kind":"all"}`},
+		"all":              {ExpectAll(ExpectURLContains("/done"), ExpectVisible(ParseLocator("css:h1"))), `{"conditions":[{"contains":true,"kind":"url","value":"/done"},{"kind":"visible","target":{"query":{"kind":"css","selector":"h1"}}}],"kind":"all"}`},
 	}
 	for name, c := range cases {
 		got, err := json.Marshal(c.got)
@@ -41,7 +41,7 @@ func TestExpectationsMarshalToTheServerShape(t *testing.T) {
 		t.Fatalf("an absent expectation must be omitted: %s", empty)
 	}
 	var decoded Expectation
-	if err := json.Unmarshal([]byte(`{"kind":"visible","target":"css:h1"}`), &decoded); err != nil || decoded.Kind() != "visible" {
+	if err := json.Unmarshal([]byte(`{"kind":"visible","target":{"query":{"kind":"css","selector":"h1"}}}`), &decoded); err != nil || decoded.Kind() != "visible" {
 		t.Fatalf("decoded expectation lost its kind: %q (%v)", decoded.Kind(), err)
 	}
 }

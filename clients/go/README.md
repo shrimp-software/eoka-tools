@@ -146,7 +146,7 @@ have landed, and `Operation`/`WaitOperation` recover the record. Actions are
 never replayed automatically.
 
 A click, typing, key press, submit or drag without `Expect` fails before
-dispatch with `ErrCodeExpectationRequired`, with `Uncertain` false.
+dispatch with `CodeExpectationRequired`, with `Uncertain` false.
 
 `NewPage(ctx, url, options...)` opens an empty tab and, when `url` is not empty,
 navigates it with a verified `Goto` using `options`. If that navigation fails the
@@ -278,20 +278,23 @@ and DPR, not the configured launch override.
 
 ## Errors
 
-Protocol errors from `eoka-server` are `*eoka.Error`, with `Code`, `Message`
-and optional `Data` (`json.RawMessage`). `Data` retains canonical error details,
+Protocol errors from `eoka-server` are `*eoka.Error`, with `Code` (the protocol
+class, such as `DialogOpen`), `Detail` (the precise reason, such as
+`dialog_open`, with its hint and context) and optional `Data` (`json.RawMessage`). `Data` retains canonical error details,
 operation IDs, action receipts and nested CDP errors without flattening them.
 Codes include `ProtocolMismatch`, `MessageTooLarge`, `ServerBusy`, `ShuttingDown`,
 `Cancelled`, `Action`, `Operation` and `Evaluation` in addition to the existing
 page errors. Local capability rejection uses `CapabilityUnavailable`:
 
 Codes are typed `eoka.Code` values and every code is itself an `error`, so
-`errors.Is` matches a code through any wrapping, including `*OperationError`:
+`errors.Is` matches a code through any wrapping, including `*OperationError`.
+An error matches both its class and its detail code, so one check covers a
+condition whether a page read or an action reported it:
 
 ```go
 _, err := page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
 switch {
-case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
+case errors.Is(err, eoka.CodeDialogOpen):
     // a dialog is in the way
 case errors.Is(err, eoka.CodeActionTimeout):
     // the action ran out of time; check OperationError.Uncertain

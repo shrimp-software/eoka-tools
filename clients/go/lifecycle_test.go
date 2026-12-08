@@ -353,7 +353,7 @@ func TestCloseInterruptsInFlightOperationWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { _, err := b.WaitOperation(ctx, "op1", 30000); done <- err }()
+	go func() { _, err := b.WaitOperation(ctx, "op1", 30*time.Second); done <- err }()
 	<-waitStarted
 	if err := b.Close(ctx); err != nil {
 		t.Fatal(err)

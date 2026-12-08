@@ -326,7 +326,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 			return t.closed()
 		}
 		if resp.Error != nil {
-			return &Error{Code: resp.Error.Code, Message: resp.Error.Message, Data: resp.Error.Data}
+			return serverError(resp.Error.Code, resp.Error.Message, resp.Error.Data)
 		}
 		if result != nil {
 			if err := json.Unmarshal(resp.Result, result); err != nil {
@@ -362,7 +362,7 @@ func requestedServerWait(params any) time.Duration {
 	}
 	switch options := fields["options"].(type) {
 	case ActionOptions:
-		total += time.Duration(options.TimeoutMS) * time.Millisecond
+		total += options.Timeout
 	case map[string]any:
 		total += milliseconds(options["timeout_ms"])
 	}

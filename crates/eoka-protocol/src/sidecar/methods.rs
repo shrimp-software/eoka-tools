@@ -327,5 +327,14 @@ pub fn schema_bundle() -> Value {
         "type": "string",
         "enum": crate::DetailCode::ALL.iter().map(|code| code.as_str()).collect::<Vec<_>>(),
     });
+    bundle["detailCodes"] = json!(crate::DetailCode::ALL
+        .iter()
+        .map(|code| json!({
+            "code": code.as_str(),
+            "class": code.wire(),
+            "retryable": code.retryable(),
+            "hint": code.hint(),
+        }))
+        .collect::<Vec<_>>());
     bundle
 }

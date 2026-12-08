@@ -6,103 +6,155 @@ import (
 	"time"
 )
 
+// Locator names the element an action or expectation targets. A plain string
+// is a CSS selector; Text, Role, Label, Placeholder and ID build the other kinds,
+// and ParseLocator reads the one-line "kind:value" form.
 type Locator string
 
-func CSS(selector string) Locator { return Locator("css:" + selector) }
+const locatorMark = "\x00"
 
-func Text(text string) Locator { return Locator("text:" + text) }
+// CSS targets the first element matching a CSS selector.
+func CSS(selector string) Locator { return Locator(selector) }
 
-func Label(text string) Locator { return Locator("label:" + text) }
+// Text targets the element whose visible text matches, preferring interactive elements.
+func Text(text string) Locator { return marked("text:" + text) }
 
-func Placeholder(text string) Locator { return Locator("placeholder:" + text) }
+// Label targets the form control labelled with text.
+func Label(text string) Locator { return marked("label:" + text) }
 
-func ID(id string) Locator { return Locator("id:" + id) }
+// Placeholder targets the input whose placeholder matches.
+func Placeholder(text string) Locator { return marked("placeholder:" + text) }
 
+// ID targets the element with this id attribute.
+func ID(id string) Locator { return marked("id:" + id) }
+
+// Role targets an element by ARIA role and, optionally, accessible name.
 func Role(role string, name ...string) Locator {
 	if len(name) == 0 || name[0] == "" {
-		return Locator("role:" + role)
+		return marked("role:" + role)
 	}
-	return Locator("role:" + role + ":" + strings.Join(name, " "))
+	return marked("role:" + role + ":" + strings.Join(name, " "))
 }
 
-var locatorPrefixes = []string{"css:", "text:", "role:", "label:", "placeholder:", "id:"}
+// ParseLocator reads the one-line form used by the CLI and scripts:
+// "css:", "text:", "role:", "label:", "placeholder:" or "id:" followed by the
+// value. A line without a known prefix is a CSS selector.
+func ParseLocator(line string) Locator {
+	if selector, ok := strings.CutPrefix(line, "css:"); ok {
+		return CSS(selector)
+	}
+	for _, prefix := range []string{"text:", "role:", "label:", "placeholder:", "id:"} {
+		if strings.HasPrefix(line, prefix) {
+			return marked(line)
+		}
+	}
+	return CSS(line)
+}
+
+func marked(line string) Locator { return Locator(locatorMark + line) }
+
+// String returns the one-line form, such as "css:#save" or "text:Sign in".
+func (l Locator) String() string {
+	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
+		return line
+	}
+	return "css:" + string(l)
+}
 
 func (l Locator) MarshalJSON() ([]byte, error) {
-	for _, prefix := range locatorPrefixes {
-		if strings.HasPrefix(string(l), prefix) {
-			return json.Marshal(string(l))
-		}
+	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
+		return json.Marshal(line)
 	}
 	return json.Marshal(map[string]any{"query": map[string]any{"kind": "css", "selector": string(l)}})
 }
 
+// InputMode chooses how Fill and Type enter text.
 type InputMode string
 
 const (
+	// InputSequential types character by character, checking the field between characters. It is the default.
 	InputSequential InputMode = "sequential"
-	InputBulk       InputMode = "bulk"
-	InputHuman      InputMode = "human"
+	// InputBulk inserts the whole value at once.
+	InputBulk InputMode = "bulk"
+	// InputHuman sends trusted key events at irregular, human intervals.
+	InputHuman InputMode = "human"
 )
 
+// Action is one browser action for Page.Do or Page.Perform. The structs in this
+// package are the only implementations.
 type Action interface {
 	Kind() string
 	isAction()
 }
 
+// Navigate loads URL in the page, optionally with a referrer and extra request headers.
 type Navigate struct {
 	URL      string
 	Referrer string
 	Headers  map[string]string
 }
 
+// History moves through session history: -1 is back, 1 is forward, 0 reloads.
 type History struct{ Delta int }
 
+// Click clicks Target. Human moves the pointer along a human path first; Double double-clicks.
 type Click struct {
 	Target Locator
 	Human  bool
 	Double bool
 }
 
+// Hover moves the pointer over Target.
 type Hover struct {
 	Target Locator
 	Human  bool
 }
 
+// Fill replaces the value of an input, textarea or editable element.
 type Fill struct {
 	Target Locator
 	Value  string
 	Mode   InputMode
 }
 
+// Type types Text into the focused editable Target without clearing it first.
 type Type struct {
 	Target Locator
 	Text   string
 	Mode   InputMode
 }
 
+// Select chooses options of a select element by value.
 type Select struct {
 	Target Locator
 	Values []string
 }
 
+// SelectOption chooses one option of a select element by value.
 type SelectOption struct {
 	Target Locator
 	Value  string
 }
 
+// Upload sets the files of a file input. Paths are read by eoka-server.
 type Upload struct {
 	Target Locator
 	Files  []string
 }
 
+// PressKey presses one key, such as "Enter" or "Control+A".
 type PressKey struct{ Key string }
 
+// Submit submits the form that contains Target.
 type Submit struct{ Target Locator }
 
+// Focus focuses Target.
 type Focus struct{ Target Locator }
 
+// ScrollIntoView scrolls Target into the viewport.
 type ScrollIntoView struct{ Target Locator }
 
+// Drag presses on Target and moves the pointer by DX, DY pixels before releasing.
 type Drag struct {
 	Target Locator
 	DX, DY float64
@@ -237,6 +289,8 @@ func nonNil(values []string) []string {
 	return values
 }
 
+// ActionOption configures one action call. Use the option functions in this
+// package, or an ActionOptions value for several at once.
 type ActionOption interface {
 	applyAction(*actionConfig)
 }
@@ -256,8 +310,8 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	if o.Destination != "" {
 		c.options.Destination = o.Destination
 	}
-	if o.TimeoutMS != 0 {
-		c.options.TimeoutMS = o.TimeoutMS
+	if o.Timeout > 0 {
+		c.options.Timeout = o.Timeout
 	}
 	if o.Expect != nil {
 		c.options.Expect = o.Expect
@@ -267,22 +321,33 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	}
 }
 
+// Expect sets the condition that proves the action worked. Click, Type, PressKey,
+// Submit and Drag require one; other actions verify their own result.
 func Expect(expectation *Expectation) ActionOption {
 	return actionOption(func(c *actionConfig) { c.options.Expect = expectation })
 }
 
+// Timeout bounds the whole action, from locating the target to verification.
+// Zero or a negative duration keeps the default of 30s or the context deadline.
 func Timeout(timeout time.Duration) ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.TimeoutMS = uint64(max(time.Millisecond, timeout).Milliseconds()) })
+	return actionOption(func(c *actionConfig) {
+		if timeout > 0 {
+			c.options.Timeout = timeout
+		}
+	})
 }
 
+// InNewTab expects the action to open a new tab and verifies the expectation there.
 func InNewTab() ActionOption {
 	return actionOption(func(c *actionConfig) { c.options.Destination = "new_tab" })
 }
 
+// InCurrentOrNewTab verifies the expectation in this tab or a tab the action opened.
 func InCurrentOrNewTab() ActionOption {
 	return actionOption(func(c *actionConfig) { c.options.Destination = "current_or_new" })
 }
 
+// NoWaitForTarget fails at once when the target is missing instead of waiting for it.
 func NoWaitForTarget() ActionOption {
 	return actionOption(func(c *actionConfig) {
 		wait := false
@@ -290,14 +355,19 @@ func NoWaitForTarget() ActionOption {
 	})
 }
 
+// Human makes clicks and hovers follow a human pointer path and makes Fill and
+// Type use InputHuman, unless WithInputMode says otherwise.
 func Human() ActionOption {
 	return actionOption(func(c *actionConfig) { c.human = true })
 }
 
+// WithInputMode sets how Fill and Type enter text.
 func WithInputMode(mode InputMode) ActionOption {
 	return actionOption(func(c *actionConfig) { c.mode = mode })
 }
 
+// WithOperationID sets the operation ID, so a caller can recover the action's
+// record with Browser.Operation after a lost reply. IDs come from NewOperationID.
 func WithOperationID(id string) ActionOption {
 	return actionOption(func(c *actionConfig) { c.operationID = id })
 }
@@ -322,50 +392,77 @@ func configure(options []ActionOption) actionConfig {
 	return config
 }
 
+// Outcome says whether an action's completion was proven.
 type Outcome string
 
 const (
-	OutcomeNotDispatched    Outcome = "not_dispatched"
-	OutcomeUnknown          Outcome = "outcome_unknown"
+	// OutcomeNotDispatched means no input reached the page; the action can be retried.
+	OutcomeNotDispatched Outcome = "not_dispatched"
+	// OutcomeUnknown means input may have reached the page but completion was not proven.
+	OutcomeUnknown Outcome = "outcome_unknown"
+	// OutcomeVerifiedComplete means the expectation or the action's own check held.
 	OutcomeVerifiedComplete Outcome = "verified_complete"
 )
 
+// DispatchState says whether the action's input was sent to Chrome.
 type DispatchState string
 
 const (
-	DispatchNotSent         DispatchState = "not_sent"
+	// DispatchNotSent means nothing was sent.
+	DispatchNotSent DispatchState = "not_sent"
+	// DispatchMayHaveBeenSent means the send was interrupted and may have landed.
 	DispatchMayHaveBeenSent DispatchState = "may_have_been_sent"
-	DispatchAcknowledged    DispatchState = "acknowledged"
+	// DispatchAcknowledged means Chrome acknowledged the input.
+	DispatchAcknowledged DispatchState = "acknowledged"
 )
 
+// OperationState is the lifecycle state of a durable operation record.
 type OperationState string
 
 const (
-	OperationRunningState  OperationState = "running"
+	// OperationRunningState means the action is still running.
+	OperationRunningState OperationState = "running"
+	// OperationFinishedState means the action ended; see Outcome and ErrorCode.
 	OperationFinishedState OperationState = "finished"
+	// OperationInterruptedState means the server stopped before the action ended.
+	OperationInterruptedState OperationState = "interrupted"
+	// OperationExpiredState means the record outlived its retention and its result is gone.
+	OperationExpiredState OperationState = "expired"
 )
 
+// Receipt is the evidence for one action. It never contains input values or page text.
 type Receipt struct {
-	Action                     string        `json:"action"`
-	Outcome                    Outcome       `json:"outcome"`
-	Dispatch                   DispatchState `json:"dispatch"`
-	Verification               string        `json:"verification,omitempty"`
-	Effect                     string        `json:"effect,omitempty"`
-	AlreadySatisfied           bool          `json:"already_satisfied"`
-	PreparationMayHaveExecuted bool          `json:"preparation_may_have_executed"`
-	CleanupPending             bool          `json:"cleanup_pending"`
-	TargetID                   string        `json:"target_id"`
-	DestinationTargetID        string        `json:"destination_target_id,omitempty"`
-	DownloadGUID               string        `json:"download_guid,omitempty"`
-	StartedAtMS                uint64        `json:"started_at_ms"`
-	FinishedAtMS               uint64        `json:"finished_at_ms"`
-	ElapsedMS                  uint64        `json:"elapsed_ms"`
+	// Action is the action kind, such as "click".
+	Action   string        `json:"action"`
+	Outcome  Outcome       `json:"outcome"`
+	Dispatch DispatchState `json:"dispatch"`
+	// Verification names the check that proved completion, when one did.
+	Verification string `json:"verification,omitempty"`
+	// Effect names what a click without an expectation was seen to do.
+	Effect string `json:"effect,omitempty"`
+	// AlreadySatisfied is true when the expectation held before dispatch.
+	AlreadySatisfied bool `json:"already_satisfied"`
+	// PreparationMayHaveExecuted is true when scrolling or focusing may have run.
+	PreparationMayHaveExecuted bool `json:"preparation_may_have_executed"`
+	// CleanupPending is true when held keys or buttons were not yet released.
+	CleanupPending bool `json:"cleanup_pending"`
+	// TargetID is the tab the action ran in.
+	TargetID string `json:"target_id"`
+	// DestinationTargetID is the tab the action opened, with InNewTab.
+	DestinationTargetID string `json:"destination_target_id,omitempty"`
+	// DownloadGUID identifies a download the action started.
+	DownloadGUID string `json:"download_guid,omitempty"`
+	StartedAtMS  uint64 `json:"started_at_ms"`
+	FinishedAtMS uint64 `json:"finished_at_ms"`
+	ElapsedMS    uint64 `json:"elapsed_ms"`
 }
 
+// Elapsed is how long the action took.
 func (r Receipt) Elapsed() time.Duration {
 	return time.Duration(r.ElapsedMS) * time.Millisecond
 }
 
+// StartedAt is when the action started.
 func (r Receipt) StartedAt() time.Time {
 	return time.UnixMilli(int64(r.StartedAtMS))
 }

@@ -75,7 +75,7 @@ func ExampleOperationError() {
 	case errors.As(err, &opErr) && opErr.Uncertain:
 		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID, 0)
 		fmt.Println("the click may have landed:", record.Outcome, recoverErr)
-	case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
+	case errors.Is(err, eoka.CodeDialogOpen):
 		fmt.Println("a dialog is open; accept or dismiss it first")
 	default:
 		log.Fatal(err)

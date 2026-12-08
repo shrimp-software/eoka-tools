@@ -7,6 +7,7 @@ import (
 	"fmt"
 )
 
+// ProtocolVersion is the sidecar protocol version.
 type ProtocolVersion struct {
 	Major uint32 `json:"major"`
 	Minor uint32 `json:"minor"`
@@ -14,11 +15,13 @@ type ProtocolVersion struct {
 
 var clientProtocol = ProtocolVersion{Major: 4, Minor: 0}
 
+// TransportLimits are the server's message size and concurrency limits.
 type TransportLimits struct {
 	MaxMessageBytes int `json:"maxMessageBytes"`
 	MaxInFlight     int `json:"maxInFlight"`
 }
 
+// ServerInfo is what eoka-server reported when the session started.
 type ServerInfo struct {
 	Protocol      ProtocolVersion `json:"protocol"`
 	ServerVersion string          `json:"serverVersion"`
@@ -28,6 +31,7 @@ type ServerInfo struct {
 	Limits        TransportLimits `json:"limits"`
 }
 
+// ServerInfo returns a copy of the server's hello reply.
 func (b *Browser) ServerInfo() ServerInfo {
 	info := b.info
 	info.Methods = append([]string(nil), info.Methods...)

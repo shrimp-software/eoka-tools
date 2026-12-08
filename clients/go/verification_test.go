@@ -88,7 +88,7 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 	for name, call := range calls {
 		err := call()
 		var operationErr *OperationError
-		if !HasCode(err, ErrCodeExpectationRequired) || !errors.As(err, &operationErr) || operationErr.Uncertain || len(operationErr.OperationID) != 36 {
+		if !HasCode(err, CodeExpectationRequired) || !errors.As(err, &operationErr) || operationErr.Uncertain || len(operationErr.OperationID) != 36 {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestConvenienceActionBudget(t *testing.T) {
 	if _, err := page.Hover(context.Background(), "#a"); err != nil || <-timeouts != 30000 {
 		t.Fatalf("unbounded action must send the 30s default: %v", err)
 	}
-	if _, err := page.Hover(context.Background(), "#a", ActionOptions{TimeoutMS: 1234}); err != nil || <-timeouts != 1234 {
+	if _, err := page.Hover(context.Background(), "#a", ActionOptions{Timeout: 1234 * time.Millisecond}); err != nil || <-timeouts != 1234 {
 		t.Fatalf("explicit action timeout must be sent unchanged: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -349,7 +349,7 @@ func TestDefaultDeadlineCoversRequestedServerWaits(t *testing.T) {
 	}{
 		{map[string]any{"pageId": "P1"}, 0},
 		{map[string]any{"timeout": int64(200000)}, 200 * time.Second},
-		{map[string]any{"options": ActionOptions{TimeoutMS: 300000}}, 300 * time.Second},
+		{map[string]any{"options": ActionOptions{Timeout: 300 * time.Second}}, 300 * time.Second},
 		{map[string]any{"action_timeout_ms": float64(1000), "timeout_ms": uint64(2000)}, 3 * time.Second},
 		{map[string]any{"autoSolveCloudflare": map[string]any{"timeoutMs": int64(5000)}}, 5 * time.Second},
 		{map[string]any{"timeout_ms": uint64(1 << 62)}, maxOperationWait},

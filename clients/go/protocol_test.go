@@ -243,7 +243,7 @@ func TestPerformOversizedLostResponseRemainsUncertain(t *testing.T) {
 		return map[string]any{"receipt": strings.Repeat("x", 1024)}, nil
 	})
 	b.t.mu.Lock()
-	b.t.messageLimit = 256
+	b.t.messageLimit = 512
 	b.t.mu.Unlock()
 	page := &Page{id: "P1", b: b}
 	_, err := page.Perform(callContext(t), Click{Target: "#x"}, WithOperationID("op1"), expectText)
@@ -274,7 +274,7 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 		}
 	})
 	page := &Page{id: "P1", b: browser}
-	_, err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("css:#status", "Saved")})
+	_, err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("#status", "Saved")})
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !HasCode(err, ErrCodeServerBusy) {
 		t.Fatalf("expected recoverable operation error, got %v", err)

@@ -63,15 +63,15 @@ ${catalog.map(method => `    ${camel(method)}: (input: CatalogInput<${JSON.strin
 export type CatalogOperations = ReturnType<typeof catalogOperations>;
 `;
 
-const goWidth = Math.max(...catalog.map(method => pascal(method).length)) + 2;
 const goCatalog = `${header}
 
 package eoka
 
 const (
-${catalog.map(method => `\t${`Op${pascal(method)}`.padEnd(goWidth)} = ${JSON.stringify(method)}`).join("\n")}
+${catalog.map(method => `\t// Op${pascal(method)} is the catalog method ${JSON.stringify(method)}, for Page.Invoke.\n\tOp${pascal(method)} = ${JSON.stringify(method)}`).join("\n\n")}
 )
 
+// CatalogMethods lists every catalog method this SDK was generated against.
 var CatalogMethods = []string{
 ${catalog.map(method => `\tOp${pascal(method)},`).join("\n")}
 }
@@ -83,17 +83,26 @@ const detailName = code => `Code${code.split("_").map(part => part[0].toUpperCas
 const goCodeColumn = (names) => Math.max(...names.map(name => name.length)) + 1;
 const wireWidth = goCodeColumn(wireCodes.map(code => `ErrCode${code}`));
 const detailWidth = goCodeColumn(detailCodes.map(detailName));
+const detailInfo = new Map(bundle.detailCodes.map(entry => [entry.code, entry]));
+const goSentence = text => text.replace(/\s+/g, " ").trim();
 const goCodes = `${header.replace("operation catalog", "schema bundle")}
 
 package eoka
 
 const (
-${wireCodes.map(code => `\t${`ErrCode${code}`.padEnd(wireWidth)}Code = ${JSON.stringify(code)}`).join("\n")}
+${wireCodes.map(code => `\t// ErrCode${code} is the protocol error class ${JSON.stringify(code)}. Error.Code holds a class;\n\t// Error.Detail.Code holds the precise Code* reason.\n\t${`ErrCode${code}`} Code = ${JSON.stringify(code)}`).join("\n\n")}
 )
 
 const (
-${detailCodes.map(code => `\t${detailName(code).padEnd(detailWidth)}Code = ${JSON.stringify(code)}`).join("\n")}
+${detailCodes.map(code => {
+  const info = detailInfo.get(code);
+  return `\t// ${detailName(code)} is the ${JSON.stringify(code)} reason, reported in class ${info.class}. ${goSentence(info.hint)}\n\t${detailName(code)} Code = ${JSON.stringify(code)}`;
+}).join("\n\n")}
 )
+
+var codeHints = map[Code]string{
+${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}${JSON.stringify(goSentence(detailInfo.get(code).hint))},`).join("\n")}
+}
 `;
 
 const waitName = /^(?:ms|timeout|settle_ms|\w*timeout_?ms)$/i;

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var expectText = ActionOptions{Expect: ExpectText("css:#status", "Saved")}
+var expectText = ActionOptions{Expect: ExpectText("#status", "Saved")}
 
 func discard(_ Receipt, err error) error { return err }
 
