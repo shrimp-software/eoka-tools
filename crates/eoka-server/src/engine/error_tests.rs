@@ -107,3 +107,37 @@ fn an_unanswered_dialog_command_says_no_dialog_is_open() {
     let other = blockers::unanswered(eoka::Error::cdp("Page.handleJavaScriptDialog", -32000, "x"));
     assert_eq!(other.data.unwrap().detail.unwrap().code, "cdp_error");
 }
+
+#[test]
+fn a_missing_browser_or_tab_after_chrome_died_is_named_browser_lost() {
+    for missing in [no_browser(), no_tab()] {
+        let explained = explain_lost_browser(missing);
+        assert_eq!(explained.detail().code, "browser_lost");
+        assert!(
+            explained.message.contains("Chrome exited"),
+            "{}",
+            explained.message
+        );
+    }
+    let unrelated = ServerError::invalid_params("quality must be between 0 and 100");
+    assert_eq!(
+        explain_lost_browser(unrelated).detail().code,
+        "invalid_params"
+    );
+}
+
+#[test]
+fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
+    let cut = ServerError::from(eoka::Error::transport("CDP transport is closed"))
+        .with_result(serde_json::json!({"operation_id": "op"}));
+    let lost = lost_mid_command(cut);
+    let detail = lost.detail();
+    assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.message, detail.message);
+    assert!(
+        lost.message.contains("CDP transport is closed"),
+        "{}",
+        lost.message
+    );
+    assert_eq!(lost.data.unwrap().result.unwrap()["operation_id"], "op");
+}

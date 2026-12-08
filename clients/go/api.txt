@@ -477,6 +477,7 @@ const (
 	CodeIo                              Code = "io"
 	CodePatching                        Code = "patching"
 	CodeNoBrowserOpen                   Code = "no_browser_open"
+	CodeBrowserLost                     Code = "browser_lost"
 	CodeNoActiveTab                     Code = "no_active_tab"
 	CodeSessionUnavailable              Code = "session_unavailable"
 	CodeInvalidInput                    Code = "invalid_input"

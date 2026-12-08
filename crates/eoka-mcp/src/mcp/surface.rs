@@ -735,8 +735,9 @@ async fn a_lost_browser_is_noticed_by_an_engine_tool_and_relaunched() {
     page.session().transport().close().await.unwrap();
     let lost = call(&client, "page_text", json!({})).await.unwrap();
     assert_eq!(lost.is_error, Some(true), "{}", text(&lost));
-    assert!(text(&lost).contains("connection lost"), "{}", text(&lost));
-    assert!(server.unhealthy.load(std::sync::atomic::Ordering::Acquire));
+    assert!(text(&lost).contains("browser_lost"), "{}", text(&lost));
+    assert!(text(&lost).contains("Chrome exited"), "{}", text(&lost));
+    assert!(!server.engine.lock().await.is_open());
     let relaunched = call(
         &client,
         "navigate",

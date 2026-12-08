@@ -27349,6 +27349,7 @@
         "io",
         "patching",
         "no_browser_open",
+        "browser_lost",
         "no_active_tab",
         "session_unavailable",
         "invalid_input",
