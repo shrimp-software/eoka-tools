@@ -73,7 +73,7 @@ func ExampleOperationError() {
 	case err == nil:
 		fmt.Println("saved")
 	case errors.As(err, &opErr) && opErr.Uncertain:
-		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID, 0)
+		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID)
 		fmt.Println("the click may have landed:", record.Outcome, recoverErr)
 	case errors.Is(err, eoka.CodeDialogOpen):
 		fmt.Println("a dialog is open; accept or dismiss it first")

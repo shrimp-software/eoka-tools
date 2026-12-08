@@ -19,7 +19,7 @@ func TestClientCallsCatalogOperationsWithTypedInputAndResult(t *testing.T) {
 		_ = json.Unmarshal(params, &request)
 		request["method"] = method
 		requests <- request
-		if method == eoka.OpCookies {
+		if method == ops.MethodCookies {
 			return []map[string]any{{"name": "sid", "value": "1", "domain": "a.test", "path": "/", "httpOnly": true, "secure": true}}
 		}
 		return "accepted"
@@ -36,7 +36,7 @@ func TestClientCallsCatalogOperationsWithTypedInputAndResult(t *testing.T) {
 	if _, err := client.DialogAccept(ctx, ops.DialogAcceptInput{PromptText: &answer}); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-requests; got["method"] != eoka.OpDialogAccept || got["prompt_text"] != "Ada" || got["pageId"] != "P1" {
+	if got := <-requests; got["method"] != ops.MethodDialogAccept || got["prompt_text"] != "Ada" || got["pageId"] != "P1" {
 		t.Fatalf("dialog.accept request %v", got)
 	}
 }

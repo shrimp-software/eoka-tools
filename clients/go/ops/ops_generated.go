@@ -21,6 +21,362 @@ type Client struct {
 // New returns a Client for page.
 func New(page *eoka.Page) Client { return Client{page: page} }
 
+const (
+	// MethodBack is the catalog method "back", for eoka.Page.Invoke.
+	MethodBack = "back"
+
+	// MethodCaptchaDatadome is the catalog method "captcha.datadome", for eoka.Page.Invoke.
+	MethodCaptchaDatadome = "captcha.datadome"
+
+	// MethodCaptchaDetect is the catalog method "captcha.detect", for eoka.Page.Invoke.
+	MethodCaptchaDetect = "captcha.detect"
+
+	// MethodCaptchaInject is the catalog method "captcha.inject", for eoka.Page.Invoke.
+	MethodCaptchaInject = "captcha.inject"
+
+	// MethodCaptchaTurnstile is the catalog method "captcha.turnstile", for eoka.Page.Invoke.
+	MethodCaptchaTurnstile = "captcha.turnstile"
+
+	// MethodClearCookies is the catalog method "clear_cookies", for eoka.Page.Invoke.
+	MethodClearCookies = "clear_cookies"
+
+	// MethodClick is the catalog method "click", for eoka.Page.Invoke.
+	MethodClick = "click"
+
+	// MethodClickShadow is the catalog method "click_shadow", for eoka.Page.Invoke.
+	MethodClickShadow = "click_shadow"
+
+	// MethodCloneFrom is the catalog method "clone_from", for eoka.Page.Invoke.
+	MethodCloneFrom = "clone_from"
+
+	// MethodConsole is the catalog method "console", for eoka.Page.Invoke.
+	MethodConsole = "console"
+
+	// MethodContent is the catalog method "content", for eoka.Page.Invoke.
+	MethodContent = "content"
+
+	// MethodCookies is the catalog method "cookies", for eoka.Page.Invoke.
+	MethodCookies = "cookies"
+
+	// MethodDeleteCookie is the catalog method "delete_cookie", for eoka.Page.Invoke.
+	MethodDeleteCookie = "delete_cookie"
+
+	// MethodDialogAccept is the catalog method "dialog.accept", for eoka.Page.Invoke.
+	MethodDialogAccept = "dialog.accept"
+
+	// MethodDialogDismiss is the catalog method "dialog.dismiss", for eoka.Page.Invoke.
+	MethodDialogDismiss = "dialog.dismiss"
+
+	// MethodDoubleClick is the catalog method "double_click", for eoka.Page.Invoke.
+	MethodDoubleClick = "double_click"
+
+	// MethodDownloadCancel is the catalog method "download.cancel", for eoka.Page.Invoke.
+	MethodDownloadCancel = "download.cancel"
+
+	// MethodDownloadGet is the catalog method "download.get", for eoka.Page.Invoke.
+	MethodDownloadGet = "download.get"
+
+	// MethodDownloadList is the catalog method "download.list", for eoka.Page.Invoke.
+	MethodDownloadList = "download.list"
+
+	// MethodDownloadStart is the catalog method "download.start", for eoka.Page.Invoke.
+	MethodDownloadStart = "download.start"
+
+	// MethodDownloadWait is the catalog method "download.wait", for eoka.Page.Invoke.
+	MethodDownloadWait = "download.wait"
+
+	// MethodDumpStorage is the catalog method "dump_storage", for eoka.Page.Invoke.
+	MethodDumpStorage = "dump_storage"
+
+	// MethodEmulate is the catalog method "emulate", for eoka.Page.Invoke.
+	MethodEmulate = "emulate"
+
+	// MethodErrors is the catalog method "errors", for eoka.Page.Invoke.
+	MethodErrors = "errors"
+
+	// MethodEval is the catalog method "eval", for eoka.Page.Invoke.
+	MethodEval = "eval"
+
+	// MethodExec is the catalog method "exec", for eoka.Page.Invoke.
+	MethodExec = "exec"
+
+	// MethodExists is the catalog method "exists", for eoka.Page.Invoke.
+	MethodExists = "exists"
+
+	// MethodFakeCamera is the catalog method "fake_camera", for eoka.Page.Invoke.
+	MethodFakeCamera = "fake_camera"
+
+	// MethodFetch is the catalog method "fetch", for eoka.Page.Invoke.
+	MethodFetch = "fetch"
+
+	// MethodFill is the catalog method "fill", for eoka.Page.Invoke.
+	MethodFill = "fill"
+
+	// MethodFind is the catalog method "find", for eoka.Page.Invoke.
+	MethodFind = "find"
+
+	// MethodForward is the catalog method "forward", for eoka.Page.Invoke.
+	MethodForward = "forward"
+
+	// MethodFrameEval is the catalog method "frame_eval", for eoka.Page.Invoke.
+	MethodFrameEval = "frame_eval"
+
+	// MethodFrames is the catalog method "frames", for eoka.Page.Invoke.
+	MethodFrames = "frames"
+
+	// MethodGetAttribute is the catalog method "get_attribute", for eoka.Page.Invoke.
+	MethodGetAttribute = "get_attribute"
+
+	// MethodGetText is the catalog method "get_text", for eoka.Page.Invoke.
+	MethodGetText = "get_text"
+
+	// MethodHeaders is the catalog method "headers", for eoka.Page.Invoke.
+	MethodHeaders = "headers"
+
+	// MethodHover is the catalog method "hover", for eoka.Page.Invoke.
+	MethodHover = "hover"
+
+	// MethodInfo is the catalog method "info", for eoka.Page.Invoke.
+	MethodInfo = "info"
+
+	// MethodInterceptAdd is the catalog method "intercept.add", for eoka.Page.Invoke.
+	MethodInterceptAdd = "intercept.add"
+
+	// MethodInterceptList is the catalog method "intercept.list", for eoka.Page.Invoke.
+	MethodInterceptList = "intercept.list"
+
+	// MethodInterceptLog is the catalog method "intercept.log", for eoka.Page.Invoke.
+	MethodInterceptLog = "intercept.log"
+
+	// MethodInterceptRemove is the catalog method "intercept.remove", for eoka.Page.Invoke.
+	MethodInterceptRemove = "intercept.remove"
+
+	// MethodJSAllow is the catalog method "js.allow", for eoka.Page.Invoke.
+	MethodJSAllow = "js.allow"
+
+	// MethodJSBlock is the catalog method "js.block", for eoka.Page.Invoke.
+	MethodJSBlock = "js.block"
+
+	// MethodJSList is the catalog method "js.list", for eoka.Page.Invoke.
+	MethodJSList = "js.list"
+
+	// MethodJSMode is the catalog method "js.mode", for eoka.Page.Invoke.
+	MethodJSMode = "js.mode"
+
+	// MethodJSRemove is the catalog method "js.remove", for eoka.Page.Invoke.
+	MethodJSRemove = "js.remove"
+
+	// MethodKey is the catalog method "key", for eoka.Page.Invoke.
+	MethodKey = "key"
+
+	// MethodKeyDown is the catalog method "key.down", for eoka.Page.Invoke.
+	MethodKeyDown = "key.down"
+
+	// MethodKeyUp is the catalog method "key.up", for eoka.Page.Invoke.
+	MethodKeyUp = "key.up"
+
+	// MethodLoadState is the catalog method "load_state", for eoka.Page.Invoke.
+	MethodLoadState = "load_state"
+
+	// MethodMouseDown is the catalog method "mouse.down", for eoka.Page.Invoke.
+	MethodMouseDown = "mouse.down"
+
+	// MethodMouseMove is the catalog method "mouse.move", for eoka.Page.Invoke.
+	MethodMouseMove = "mouse.move"
+
+	// MethodMouseUp is the catalog method "mouse.up", for eoka.Page.Invoke.
+	MethodMouseUp = "mouse.up"
+
+	// MethodNetworkClear is the catalog method "network.clear", for eoka.Page.Invoke.
+	MethodNetworkClear = "network.clear"
+
+	// MethodNetworkExport is the catalog method "network.export", for eoka.Page.Invoke.
+	MethodNetworkExport = "network.export"
+
+	// MethodNetworkLog is the catalog method "network.log", for eoka.Page.Invoke.
+	MethodNetworkLog = "network.log"
+
+	// MethodNetworkRecordStart is the catalog method "network.record.start", for eoka.Page.Invoke.
+	MethodNetworkRecordStart = "network.record.start"
+
+	// MethodNetworkRecordStatus is the catalog method "network.record.status", for eoka.Page.Invoke.
+	MethodNetworkRecordStatus = "network.record.status"
+
+	// MethodNetworkRecordStop is the catalog method "network.record.stop", for eoka.Page.Invoke.
+	MethodNetworkRecordStop = "network.record.stop"
+
+	// MethodNetworkShow is the catalog method "network.show", for eoka.Page.Invoke.
+	MethodNetworkShow = "network.show"
+
+	// MethodNetworkWait is the catalog method "network.wait", for eoka.Page.Invoke.
+	MethodNetworkWait = "network.wait"
+
+	// MethodObserve is the catalog method "observe", for eoka.Page.Invoke.
+	MethodObserve = "observe"
+
+	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
+	MethodOpen = "open"
+
+	// MethodReleaseAllInputs is the catalog method "release_all_inputs", for eoka.Page.Invoke.
+	MethodReleaseAllInputs = "release_all_inputs"
+
+	// MethodReload is the catalog method "reload", for eoka.Page.Invoke.
+	MethodReload = "reload"
+
+	// MethodSaveState is the catalog method "save_state", for eoka.Page.Invoke.
+	MethodSaveState = "save_state"
+
+	// MethodScreenshot is the catalog method "screenshot", for eoka.Page.Invoke.
+	MethodScreenshot = "screenshot"
+
+	// MethodScriptClear is the catalog method "script.clear", for eoka.Page.Invoke.
+	MethodScriptClear = "script.clear"
+
+	// MethodScriptRun is the catalog method "script.run", for eoka.Page.Invoke.
+	MethodScriptRun = "script.run"
+
+	// MethodScriptSave is the catalog method "script.save", for eoka.Page.Invoke.
+	MethodScriptSave = "script.save"
+
+	// MethodScriptShow is the catalog method "script.show", for eoka.Page.Invoke.
+	MethodScriptShow = "script.show"
+
+	// MethodScroll is the catalog method "scroll", for eoka.Page.Invoke.
+	MethodScroll = "scroll"
+
+	// MethodSelect is the catalog method "select", for eoka.Page.Invoke.
+	MethodSelect = "select"
+
+	// MethodSetCookie is the catalog method "set_cookie", for eoka.Page.Invoke.
+	MethodSetCookie = "set_cookie"
+
+	// MethodSetStorage is the catalog method "set_storage", for eoka.Page.Invoke.
+	MethodSetStorage = "set_storage"
+
+	// MethodSnapshot is the catalog method "snapshot", for eoka.Page.Invoke.
+	MethodSnapshot = "snapshot"
+
+	// MethodSpaInfo is the catalog method "spa.info", for eoka.Page.Invoke.
+	MethodSpaInfo = "spa.info"
+
+	// MethodSpaNavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
+	MethodSpaNavigate = "spa.navigate"
+
+	// MethodStorage is the catalog method "storage", for eoka.Page.Invoke.
+	MethodStorage = "storage"
+
+	// MethodText is the catalog method "text", for eoka.Page.Invoke.
+	MethodText = "text"
+
+	// MethodWait is the catalog method "wait", for eoka.Page.Invoke.
+	MethodWait = "wait"
+
+	// MethodWasmFind is the catalog method "wasm.find", for eoka.Page.Invoke.
+	MethodWasmFind = "wasm.find"
+
+	// MethodWasmInfo is the catalog method "wasm.info", for eoka.Page.Invoke.
+	MethodWasmInfo = "wasm.info"
+
+	// MethodWasmRead is the catalog method "wasm.read", for eoka.Page.Invoke.
+	MethodWasmRead = "wasm.read"
+
+	// MethodWasmWrite is the catalog method "wasm.write", for eoka.Page.Invoke.
+	MethodWasmWrite = "wasm.write"
+)
+
+// Methods lists every catalog method this package was generated against.
+func Methods() []string {
+	return []string{
+		MethodBack,
+		MethodCaptchaDatadome,
+		MethodCaptchaDetect,
+		MethodCaptchaInject,
+		MethodCaptchaTurnstile,
+		MethodClearCookies,
+		MethodClick,
+		MethodClickShadow,
+		MethodCloneFrom,
+		MethodConsole,
+		MethodContent,
+		MethodCookies,
+		MethodDeleteCookie,
+		MethodDialogAccept,
+		MethodDialogDismiss,
+		MethodDoubleClick,
+		MethodDownloadCancel,
+		MethodDownloadGet,
+		MethodDownloadList,
+		MethodDownloadStart,
+		MethodDownloadWait,
+		MethodDumpStorage,
+		MethodEmulate,
+		MethodErrors,
+		MethodEval,
+		MethodExec,
+		MethodExists,
+		MethodFakeCamera,
+		MethodFetch,
+		MethodFill,
+		MethodFind,
+		MethodForward,
+		MethodFrameEval,
+		MethodFrames,
+		MethodGetAttribute,
+		MethodGetText,
+		MethodHeaders,
+		MethodHover,
+		MethodInfo,
+		MethodInterceptAdd,
+		MethodInterceptList,
+		MethodInterceptLog,
+		MethodInterceptRemove,
+		MethodJSAllow,
+		MethodJSBlock,
+		MethodJSList,
+		MethodJSMode,
+		MethodJSRemove,
+		MethodKey,
+		MethodKeyDown,
+		MethodKeyUp,
+		MethodLoadState,
+		MethodMouseDown,
+		MethodMouseMove,
+		MethodMouseUp,
+		MethodNetworkClear,
+		MethodNetworkExport,
+		MethodNetworkLog,
+		MethodNetworkRecordStart,
+		MethodNetworkRecordStatus,
+		MethodNetworkRecordStop,
+		MethodNetworkShow,
+		MethodNetworkWait,
+		MethodObserve,
+		MethodOpen,
+		MethodReleaseAllInputs,
+		MethodReload,
+		MethodSaveState,
+		MethodScreenshot,
+		MethodScriptClear,
+		MethodScriptRun,
+		MethodScriptSave,
+		MethodScriptShow,
+		MethodScroll,
+		MethodSelect,
+		MethodSetCookie,
+		MethodSetStorage,
+		MethodSnapshot,
+		MethodSpaInfo,
+		MethodSpaNavigate,
+		MethodStorage,
+		MethodText,
+		MethodWait,
+		MethodWasmFind,
+		MethodWasmInfo,
+		MethodWasmRead,
+		MethodWasmWrite,
+	}
+}
+
 func encode(input any) (map[string]any, error) {
 	data, err := json.Marshal(input)
 	if err != nil {
@@ -38,7 +394,7 @@ func (c Client) Back(ctx context.Context, input BackInput) (eoka.OperationRecord
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpBack, params, &result)
+	err = c.page.Invoke(ctx, MethodBack, params, &result)
 	return result, err
 }
 
@@ -49,14 +405,14 @@ func (c Client) CaptchaDatadome(ctx context.Context, input CaptchaDatadomeInput)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpCaptchaDatadome, params, &result)
+	err = c.page.Invoke(ctx, MethodCaptchaDatadome, params, &result)
 	return result, err
 }
 
 // CaptchaDetect calls the catalog operation "captcha.detect" on the page.
 func (c Client) CaptchaDetect(ctx context.Context) (CaptchaDetection, error) {
 	var result CaptchaDetection
-	err := c.page.Invoke(ctx, eoka.OpCaptchaDetect, nil, &result)
+	err := c.page.Invoke(ctx, MethodCaptchaDetect, nil, &result)
 	return result, err
 }
 
@@ -67,7 +423,7 @@ func (c Client) CaptchaInject(ctx context.Context, input CaptchaInjectInput) (Ca
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpCaptchaInject, params, &result)
+	err = c.page.Invoke(ctx, MethodCaptchaInject, params, &result)
 	return result, err
 }
 
@@ -78,14 +434,14 @@ func (c Client) CaptchaTurnstile(ctx context.Context, input CaptchaTurnstileInpu
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpCaptchaTurnstile, params, &result)
+	err = c.page.Invoke(ctx, MethodCaptchaTurnstile, params, &result)
 	return result, err
 }
 
 // ClearCookies calls the catalog operation "clear_cookies" on the page.
 func (c Client) ClearCookies(ctx context.Context) (string, error) {
 	var result string
-	err := c.page.Invoke(ctx, eoka.OpClearCookies, nil, &result)
+	err := c.page.Invoke(ctx, MethodClearCookies, nil, &result)
 	return result, err
 }
 
@@ -96,7 +452,7 @@ func (c Client) Click(ctx context.Context, input ClickInput) (eoka.OperationReco
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpClick, params, &result)
+	err = c.page.Invoke(ctx, MethodClick, params, &result)
 	return result, err
 }
 
@@ -107,7 +463,7 @@ func (c Client) ClickShadow(ctx context.Context, input ClickShadowInput) (Shadow
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpClickShadow, params, &result)
+	err = c.page.Invoke(ctx, MethodClickShadow, params, &result)
 	return result, err
 }
 
@@ -118,7 +474,7 @@ func (c Client) CloneFrom(ctx context.Context, input CloneFromInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpCloneFrom, params, &result)
+	err = c.page.Invoke(ctx, MethodCloneFrom, params, &result)
 	return result, err
 }
 
@@ -129,21 +485,21 @@ func (c Client) Console(ctx context.Context, input ConsoleInput) ([]ConsoleEntry
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpConsole, params, &result)
+	err = c.page.Invoke(ctx, MethodConsole, params, &result)
 	return result, err
 }
 
 // Content calls the catalog operation "content" on the page.
 func (c Client) Content(ctx context.Context) (string, error) {
 	var result string
-	err := c.page.Invoke(ctx, eoka.OpContent, nil, &result)
+	err := c.page.Invoke(ctx, MethodContent, nil, &result)
 	return result, err
 }
 
 // Cookies calls the catalog operation "cookies" on the page.
 func (c Client) Cookies(ctx context.Context) ([]Cookie, error) {
 	var result []Cookie
-	err := c.page.Invoke(ctx, eoka.OpCookies, nil, &result)
+	err := c.page.Invoke(ctx, MethodCookies, nil, &result)
 	return result, err
 }
 
@@ -154,7 +510,7 @@ func (c Client) DeleteCookie(ctx context.Context, input DeleteCookieInput) (stri
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDeleteCookie, params, &result)
+	err = c.page.Invoke(ctx, MethodDeleteCookie, params, &result)
 	return result, err
 }
 
@@ -165,14 +521,14 @@ func (c Client) DialogAccept(ctx context.Context, input DialogAcceptInput) (stri
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDialogAccept, params, &result)
+	err = c.page.Invoke(ctx, MethodDialogAccept, params, &result)
 	return result, err
 }
 
 // DialogDismiss calls the catalog operation "dialog.dismiss" on the page.
 func (c Client) DialogDismiss(ctx context.Context) (string, error) {
 	var result string
-	err := c.page.Invoke(ctx, eoka.OpDialogDismiss, nil, &result)
+	err := c.page.Invoke(ctx, MethodDialogDismiss, nil, &result)
 	return result, err
 }
 
@@ -183,7 +539,7 @@ func (c Client) DoubleClick(ctx context.Context, input DoubleClickInput) (eoka.O
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDoubleClick, params, &result)
+	err = c.page.Invoke(ctx, MethodDoubleClick, params, &result)
 	return result, err
 }
 
@@ -194,7 +550,7 @@ func (c Client) DownloadCancel(ctx context.Context, input DownloadCancelInput) (
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDownloadCancel, params, &result)
+	err = c.page.Invoke(ctx, MethodDownloadCancel, params, &result)
 	return result, err
 }
 
@@ -205,14 +561,14 @@ func (c Client) DownloadGet(ctx context.Context, input DownloadGetInput) (Downlo
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDownloadGet, params, &result)
+	err = c.page.Invoke(ctx, MethodDownloadGet, params, &result)
 	return result, err
 }
 
 // DownloadList calls the catalog operation "download.list" on the page.
 func (c Client) DownloadList(ctx context.Context) ([]DownloadRecord, error) {
 	var result []DownloadRecord
-	err := c.page.Invoke(ctx, eoka.OpDownloadList, nil, &result)
+	err := c.page.Invoke(ctx, MethodDownloadList, nil, &result)
 	return result, err
 }
 
@@ -223,7 +579,7 @@ func (c Client) DownloadStart(ctx context.Context, input DownloadStartInput) (Do
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDownloadStart, params, &result)
+	err = c.page.Invoke(ctx, MethodDownloadStart, params, &result)
 	return result, err
 }
 
@@ -234,14 +590,14 @@ func (c Client) DownloadWait(ctx context.Context, input DownloadWaitInput) (Down
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpDownloadWait, params, &result)
+	err = c.page.Invoke(ctx, MethodDownloadWait, params, &result)
 	return result, err
 }
 
 // DumpStorage calls the catalog operation "dump_storage" on the page.
 func (c Client) DumpStorage(ctx context.Context) (StorageDump, error) {
 	var result StorageDump
-	err := c.page.Invoke(ctx, eoka.OpDumpStorage, nil, &result)
+	err := c.page.Invoke(ctx, MethodDumpStorage, nil, &result)
 	return result, err
 }
 
@@ -252,7 +608,7 @@ func (c Client) Emulate(ctx context.Context, input EmulateInput) (json.RawMessag
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpEmulate, params, &result)
+	err = c.page.Invoke(ctx, MethodEmulate, params, &result)
 	return result, err
 }
 
@@ -263,7 +619,7 @@ func (c Client) Errors(ctx context.Context, input ErrorsInput) ([]PageError, err
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpErrors, params, &result)
+	err = c.page.Invoke(ctx, MethodErrors, params, &result)
 	return result, err
 }
 
@@ -274,7 +630,7 @@ func (c Client) Eval(ctx context.Context, input EvalInput) (json.RawMessage, err
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpEval, params, &result)
+	err = c.page.Invoke(ctx, MethodEval, params, &result)
 	return result, err
 }
 
@@ -285,7 +641,7 @@ func (c Client) Exec(ctx context.Context, input ExecInput) (string, error) {
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpExec, params, &result)
+	err = c.page.Invoke(ctx, MethodExec, params, &result)
 	return result, err
 }
 
@@ -296,7 +652,7 @@ func (c Client) Exists(ctx context.Context, input ExistsInput) (Existence, error
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpExists, params, &result)
+	err = c.page.Invoke(ctx, MethodExists, params, &result)
 	return result, err
 }
 
@@ -307,7 +663,7 @@ func (c Client) FakeCamera(ctx context.Context, input FakeCameraInput) (string, 
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpFakeCamera, params, &result)
+	err = c.page.Invoke(ctx, MethodFakeCamera, params, &result)
 	return result, err
 }
 
@@ -318,7 +674,7 @@ func (c Client) Fetch(ctx context.Context, input FetchInput) (json.RawMessage, e
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpFetch, params, &result)
+	err = c.page.Invoke(ctx, MethodFetch, params, &result)
 	return result, err
 }
 
@@ -329,7 +685,7 @@ func (c Client) Fill(ctx context.Context, input FillInput) (eoka.OperationRecord
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpFill, params, &result)
+	err = c.page.Invoke(ctx, MethodFill, params, &result)
 	return result, err
 }
 
@@ -340,7 +696,7 @@ func (c Client) Find(ctx context.Context, input FindInput) (string, error) {
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpFind, params, &result)
+	err = c.page.Invoke(ctx, MethodFind, params, &result)
 	return result, err
 }
 
@@ -351,7 +707,7 @@ func (c Client) Forward(ctx context.Context, input ForwardInput) (eoka.Operation
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpForward, params, &result)
+	err = c.page.Invoke(ctx, MethodForward, params, &result)
 	return result, err
 }
 
@@ -362,14 +718,14 @@ func (c Client) FrameEval(ctx context.Context, input FrameEvalInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpFrameEval, params, &result)
+	err = c.page.Invoke(ctx, MethodFrameEval, params, &result)
 	return result, err
 }
 
 // Frames calls the catalog operation "frames" on the page.
 func (c Client) Frames(ctx context.Context) ([]FrameSummary, error) {
 	var result []FrameSummary
-	err := c.page.Invoke(ctx, eoka.OpFrames, nil, &result)
+	err := c.page.Invoke(ctx, MethodFrames, nil, &result)
 	return result, err
 }
 
@@ -380,7 +736,7 @@ func (c Client) GetAttribute(ctx context.Context, input GetAttributeInput) (Attr
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpGetAttribute, params, &result)
+	err = c.page.Invoke(ctx, MethodGetAttribute, params, &result)
 	return result, err
 }
 
@@ -391,7 +747,7 @@ func (c Client) GetText(ctx context.Context, input GetTextInput) (string, error)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpGetText, params, &result)
+	err = c.page.Invoke(ctx, MethodGetText, params, &result)
 	return result, err
 }
 
@@ -402,7 +758,7 @@ func (c Client) Headers(ctx context.Context, input HeadersInput) (string, error)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpHeaders, params, &result)
+	err = c.page.Invoke(ctx, MethodHeaders, params, &result)
 	return result, err
 }
 
@@ -413,14 +769,14 @@ func (c Client) Hover(ctx context.Context, input HoverInput) (eoka.OperationReco
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpHover, params, &result)
+	err = c.page.Invoke(ctx, MethodHover, params, &result)
 	return result, err
 }
 
 // Info calls the catalog operation "info" on the page.
 func (c Client) Info(ctx context.Context) (PageInfo, error) {
 	var result PageInfo
-	err := c.page.Invoke(ctx, eoka.OpInfo, nil, &result)
+	err := c.page.Invoke(ctx, MethodInfo, nil, &result)
 	return result, err
 }
 
@@ -431,14 +787,14 @@ func (c Client) InterceptAdd(ctx context.Context, input InterceptAddInput) (stri
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpInterceptAdd, params, &result)
+	err = c.page.Invoke(ctx, MethodInterceptAdd, params, &result)
 	return result, err
 }
 
 // InterceptList calls the catalog operation "intercept.list" on the page.
 func (c Client) InterceptList(ctx context.Context) ([]InterceptRuleSummary, error) {
 	var result []InterceptRuleSummary
-	err := c.page.Invoke(ctx, eoka.OpInterceptList, nil, &result)
+	err := c.page.Invoke(ctx, MethodInterceptList, nil, &result)
 	return result, err
 }
 
@@ -449,7 +805,7 @@ func (c Client) InterceptLog(ctx context.Context, input InterceptLogInput) ([]In
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpInterceptLog, params, &result)
+	err = c.page.Invoke(ctx, MethodInterceptLog, params, &result)
 	return result, err
 }
 
@@ -460,7 +816,7 @@ func (c Client) InterceptRemove(ctx context.Context, input InterceptRemoveInput)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpInterceptRemove, params, &result)
+	err = c.page.Invoke(ctx, MethodInterceptRemove, params, &result)
 	return result, err
 }
 
@@ -471,7 +827,7 @@ func (c Client) JSAllow(ctx context.Context, input JSAllowInput) (ScriptPolicy, 
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpJSAllow, params, &result)
+	err = c.page.Invoke(ctx, MethodJSAllow, params, &result)
 	return result, err
 }
 
@@ -482,14 +838,14 @@ func (c Client) JSBlock(ctx context.Context, input JSBlockInput) (ScriptPolicy, 
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpJSBlock, params, &result)
+	err = c.page.Invoke(ctx, MethodJSBlock, params, &result)
 	return result, err
 }
 
 // JSList calls the catalog operation "js.list" on the page.
 func (c Client) JSList(ctx context.Context) (ScriptPolicy, error) {
 	var result ScriptPolicy
-	err := c.page.Invoke(ctx, eoka.OpJSList, nil, &result)
+	err := c.page.Invoke(ctx, MethodJSList, nil, &result)
 	return result, err
 }
 
@@ -500,7 +856,7 @@ func (c Client) JSMode(ctx context.Context, input JSModeInput) (ScriptPolicy, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpJSMode, params, &result)
+	err = c.page.Invoke(ctx, MethodJSMode, params, &result)
 	return result, err
 }
 
@@ -511,7 +867,7 @@ func (c Client) JSRemove(ctx context.Context, input JSRemoveInput) (ScriptPolicy
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpJSRemove, params, &result)
+	err = c.page.Invoke(ctx, MethodJSRemove, params, &result)
 	return result, err
 }
 
@@ -522,7 +878,7 @@ func (c Client) Key(ctx context.Context, input KeyInput) (eoka.OperationRecord, 
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpKey, params, &result)
+	err = c.page.Invoke(ctx, MethodKey, params, &result)
 	return result, err
 }
 
@@ -533,7 +889,7 @@ func (c Client) KeyDown(ctx context.Context, input KeyDownInput) (string, error)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpKeyDown, params, &result)
+	err = c.page.Invoke(ctx, MethodKeyDown, params, &result)
 	return result, err
 }
 
@@ -544,7 +900,7 @@ func (c Client) KeyUp(ctx context.Context, input KeyUpInput) (string, error) {
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpKeyUp, params, &result)
+	err = c.page.Invoke(ctx, MethodKeyUp, params, &result)
 	return result, err
 }
 
@@ -555,7 +911,7 @@ func (c Client) LoadState(ctx context.Context, input LoadStateInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpLoadState, params, &result)
+	err = c.page.Invoke(ctx, MethodLoadState, params, &result)
 	return result, err
 }
 
@@ -566,7 +922,7 @@ func (c Client) MouseDown(ctx context.Context, input MouseDownInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpMouseDown, params, &result)
+	err = c.page.Invoke(ctx, MethodMouseDown, params, &result)
 	return result, err
 }
 
@@ -577,7 +933,7 @@ func (c Client) MouseMove(ctx context.Context, input MouseMoveInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpMouseMove, params, &result)
+	err = c.page.Invoke(ctx, MethodMouseMove, params, &result)
 	return result, err
 }
 
@@ -588,14 +944,14 @@ func (c Client) MouseUp(ctx context.Context, input MouseUpInput) (string, error)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpMouseUp, params, &result)
+	err = c.page.Invoke(ctx, MethodMouseUp, params, &result)
 	return result, err
 }
 
 // NetworkClear calls the catalog operation "network.clear" on the page.
 func (c Client) NetworkClear(ctx context.Context) (NetworkCleared, error) {
 	var result NetworkCleared
-	err := c.page.Invoke(ctx, eoka.OpNetworkClear, nil, &result)
+	err := c.page.Invoke(ctx, MethodNetworkClear, nil, &result)
 	return result, err
 }
 
@@ -606,7 +962,7 @@ func (c Client) NetworkExport(ctx context.Context, input NetworkExportInput) (Ne
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpNetworkExport, params, &result)
+	err = c.page.Invoke(ctx, MethodNetworkExport, params, &result)
 	return result, err
 }
 
@@ -617,7 +973,7 @@ func (c Client) NetworkLog(ctx context.Context, input NetworkLogInput) (NetworkL
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpNetworkLog, params, &result)
+	err = c.page.Invoke(ctx, MethodNetworkLog, params, &result)
 	return result, err
 }
 
@@ -628,21 +984,21 @@ func (c Client) NetworkRecordStart(ctx context.Context, input NetworkRecordStart
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpNetworkRecordStart, params, &result)
+	err = c.page.Invoke(ctx, MethodNetworkRecordStart, params, &result)
 	return result, err
 }
 
 // NetworkRecordStatus calls the catalog operation "network.record.status" on the page.
 func (c Client) NetworkRecordStatus(ctx context.Context) (NetworkRecording, error) {
 	var result NetworkRecording
-	err := c.page.Invoke(ctx, eoka.OpNetworkRecordStatus, nil, &result)
+	err := c.page.Invoke(ctx, MethodNetworkRecordStatus, nil, &result)
 	return result, err
 }
 
 // NetworkRecordStop calls the catalog operation "network.record.stop" on the page.
 func (c Client) NetworkRecordStop(ctx context.Context) (NetworkRecording, error) {
 	var result NetworkRecording
-	err := c.page.Invoke(ctx, eoka.OpNetworkRecordStop, nil, &result)
+	err := c.page.Invoke(ctx, MethodNetworkRecordStop, nil, &result)
 	return result, err
 }
 
@@ -653,7 +1009,7 @@ func (c Client) NetworkShow(ctx context.Context, input NetworkShowInput) (Networ
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpNetworkShow, params, &result)
+	err = c.page.Invoke(ctx, MethodNetworkShow, params, &result)
 	return result, err
 }
 
@@ -664,7 +1020,7 @@ func (c Client) NetworkWait(ctx context.Context, input NetworkWaitInput) (Networ
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpNetworkWait, params, &result)
+	err = c.page.Invoke(ctx, MethodNetworkWait, params, &result)
 	return result, err
 }
 
@@ -675,7 +1031,7 @@ func (c Client) Observe(ctx context.Context, input ObserveInput) (json.RawMessag
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpObserve, params, &result)
+	err = c.page.Invoke(ctx, MethodObserve, params, &result)
 	return result, err
 }
 
@@ -686,21 +1042,21 @@ func (c Client) Open(ctx context.Context, input OpenInput) (eoka.OperationRecord
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpOpen, params, &result)
+	err = c.page.Invoke(ctx, MethodOpen, params, &result)
 	return result, err
 }
 
 // ReleaseAllInputs calls the catalog operation "release_all_inputs" on the page.
 func (c Client) ReleaseAllInputs(ctx context.Context) (string, error) {
 	var result string
-	err := c.page.Invoke(ctx, eoka.OpReleaseAllInputs, nil, &result)
+	err := c.page.Invoke(ctx, MethodReleaseAllInputs, nil, &result)
 	return result, err
 }
 
 // Reload calls the catalog operation "reload" on the page.
 func (c Client) Reload(ctx context.Context) (eoka.OperationRecord, error) {
 	var result eoka.OperationRecord
-	err := c.page.Invoke(ctx, eoka.OpReload, nil, &result)
+	err := c.page.Invoke(ctx, MethodReload, nil, &result)
 	return result, err
 }
 
@@ -711,7 +1067,7 @@ func (c Client) SaveState(ctx context.Context, input SaveStateInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSaveState, params, &result)
+	err = c.page.Invoke(ctx, MethodSaveState, params, &result)
 	return result, err
 }
 
@@ -722,43 +1078,43 @@ func (c Client) Screenshot(ctx context.Context, input ScreenshotInput) (json.Raw
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpScreenshot, params, &result)
+	err = c.page.Invoke(ctx, MethodScreenshot, params, &result)
 	return result, err
 }
 
 // ScriptClear calls the catalog operation "script.clear" on the page.
 func (c Client) ScriptClear(ctx context.Context) (ScriptClearResult, error) {
 	var result ScriptClearResult
-	err := c.page.Invoke(ctx, eoka.OpScriptClear, nil, &result)
+	err := c.page.Invoke(ctx, MethodScriptClear, nil, &result)
 	return result, err
 }
 
 // ScriptRun calls the catalog operation "script.run" on the page.
-func (c Client) ScriptRun(ctx context.Context, input ScriptRunInput) (ScriptRunResult, error) {
-	var result ScriptRunResult
+func (c Client) ScriptRun(ctx context.Context, input ScriptRunInput) (eoka.ScriptRunResult, error) {
+	var result eoka.ScriptRunResult
 	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpScriptRun, params, &result)
+	err = c.page.Invoke(ctx, MethodScriptRun, params, &result)
 	return result, err
 }
 
 // ScriptSave calls the catalog operation "script.save" on the page.
-func (c Client) ScriptSave(ctx context.Context, input ScriptSaveInput) (ScriptSaveResult, error) {
-	var result ScriptSaveResult
+func (c Client) ScriptSave(ctx context.Context, input ScriptSaveInput) (eoka.ScriptSaveResult, error) {
+	var result eoka.ScriptSaveResult
 	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpScriptSave, params, &result)
+	err = c.page.Invoke(ctx, MethodScriptSave, params, &result)
 	return result, err
 }
 
 // ScriptShow calls the catalog operation "script.show" on the page.
-func (c Client) ScriptShow(ctx context.Context) (ScriptTrace, error) {
-	var result ScriptTrace
-	err := c.page.Invoke(ctx, eoka.OpScriptShow, nil, &result)
+func (c Client) ScriptShow(ctx context.Context) (eoka.ScriptTrace, error) {
+	var result eoka.ScriptTrace
+	err := c.page.Invoke(ctx, MethodScriptShow, nil, &result)
 	return result, err
 }
 
@@ -769,7 +1125,7 @@ func (c Client) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage,
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpScroll, params, &result)
+	err = c.page.Invoke(ctx, MethodScroll, params, &result)
 	return result, err
 }
 
@@ -780,7 +1136,7 @@ func (c Client) Select(ctx context.Context, input SelectInput) (eoka.OperationRe
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSelect, params, &result)
+	err = c.page.Invoke(ctx, MethodSelect, params, &result)
 	return result, err
 }
 
@@ -791,7 +1147,7 @@ func (c Client) SetCookie(ctx context.Context, input SetCookieInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSetCookie, params, &result)
+	err = c.page.Invoke(ctx, MethodSetCookie, params, &result)
 	return result, err
 }
 
@@ -802,7 +1158,7 @@ func (c Client) SetStorage(ctx context.Context, input SetStorageInput) (string, 
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSetStorage, params, &result)
+	err = c.page.Invoke(ctx, MethodSetStorage, params, &result)
 	return result, err
 }
 
@@ -813,14 +1169,14 @@ func (c Client) Snapshot(ctx context.Context, input SnapshotInput) (string, erro
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSnapshot, params, &result)
+	err = c.page.Invoke(ctx, MethodSnapshot, params, &result)
 	return result, err
 }
 
 // SpaInfo calls the catalog operation "spa.info" on the page.
 func (c Client) SpaInfo(ctx context.Context) (SPAInfo, error) {
 	var result SPAInfo
-	err := c.page.Invoke(ctx, eoka.OpSpaInfo, nil, &result)
+	err := c.page.Invoke(ctx, MethodSpaInfo, nil, &result)
 	return result, err
 }
 
@@ -831,7 +1187,7 @@ func (c Client) SpaNavigate(ctx context.Context, input SPANavigateInput) (string
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpSpaNavigate, params, &result)
+	err = c.page.Invoke(ctx, MethodSpaNavigate, params, &result)
 	return result, err
 }
 
@@ -842,14 +1198,14 @@ func (c Client) Storage(ctx context.Context, input StorageInput) (json.RawMessag
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpStorage, params, &result)
+	err = c.page.Invoke(ctx, MethodStorage, params, &result)
 	return result, err
 }
 
 // Text calls the catalog operation "text" on the page.
 func (c Client) Text(ctx context.Context) (string, error) {
 	var result string
-	err := c.page.Invoke(ctx, eoka.OpText, nil, &result)
+	err := c.page.Invoke(ctx, MethodText, nil, &result)
 	return result, err
 }
 
@@ -860,7 +1216,7 @@ func (c Client) Wait(ctx context.Context, input WaitInput) (string, error) {
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpWait, params, &result)
+	err = c.page.Invoke(ctx, MethodWait, params, &result)
 	return result, err
 }
 
@@ -871,14 +1227,14 @@ func (c Client) WasmFind(ctx context.Context, input WasmFindInput) (string, erro
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpWasmFind, params, &result)
+	err = c.page.Invoke(ctx, MethodWasmFind, params, &result)
 	return result, err
 }
 
 // WasmInfo calls the catalog operation "wasm.info" on the page.
 func (c Client) WasmInfo(ctx context.Context) ([]WasmMemory, error) {
 	var result []WasmMemory
-	err := c.page.Invoke(ctx, eoka.OpWasmInfo, nil, &result)
+	err := c.page.Invoke(ctx, MethodWasmInfo, nil, &result)
 	return result, err
 }
 
@@ -889,7 +1245,7 @@ func (c Client) WasmRead(ctx context.Context, input WasmReadInput) (string, erro
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpWasmRead, params, &result)
+	err = c.page.Invoke(ctx, MethodWasmRead, params, &result)
 	return result, err
 }
 
@@ -900,7 +1256,7 @@ func (c Client) WasmWrite(ctx context.Context, input WasmWriteInput) (string, er
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, eoka.OpWasmWrite, params, &result)
+	err = c.page.Invoke(ctx, MethodWasmWrite, params, &result)
 	return result, err
 }
 
@@ -1652,19 +2008,11 @@ type SaveStateInput struct {
 	Path string `json:"path"`
 }
 
-// ScreenshotClip is part of the screenshot operation's input.
-type ScreenshotClip struct {
-	Height float64 `json:"height"`
-	Width  float64 `json:"width"`
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-}
-
 // ScreenshotInput is part of the screenshot operation's input.
 type ScreenshotInput struct {
 	Annotate *bool `json:"annotate,omitempty"`
 	// Clip is document-relative CSS pixel region; conflicts with full_page.
-	Clip *ScreenshotClip `json:"clip,omitempty"`
+	Clip *eoka.ScreenshotClip `json:"clip,omitempty"`
 	// Format is image format; PNG when omitted.
 	Format *string `json:"format,omitempty"`
 	// FullPage is capture the whole scrollable page instead of the viewport.
@@ -1699,117 +2047,6 @@ type ScriptRunInput struct {
 	Yaml string `json:"yaml"`
 }
 
-// ScriptFailedStep is part of an operation's result.
-type ScriptFailedStep struct {
-	Action string            `json:"action"`
-	Detail *string           `json:"detail,omitempty"`
-	Error  *eoka.ErrorDetail `json:"error,omitempty"`
-	// Frame is the iframe the step acts in, as its saved address describes it.
-	Frame       *string `json:"frame,omitempty"`
-	Index       uint64  `json:"index"`
-	Locator     *string `json:"locator,omitempty"`
-	OperationID *string `json:"operation_id,omitempty"`
-	// Result is the step's own reply data, such as its operation record.
-	Result json.RawMessage `json:"result,omitempty"`
-	Status string          `json:"status"`
-	URL    *string         `json:"url,omitempty"`
-}
-
-// AgentControl is part of an operation's result.
-type AgentControl struct {
-	Checked           *bool   `json:"checked,omitempty"`
-	Disabled          bool    `json:"disabled"`
-	Editable          bool    `json:"editable"`
-	Expanded          *bool   `json:"expanded,omitempty"`
-	Focused           bool    `json:"focused"`
-	Frame             *string `json:"frame,omitempty"`
-	Invalid           bool    `json:"invalid"`
-	Name              string  `json:"name"`
-	Readonly          bool    `json:"readonly"`
-	Required          bool    `json:"required"`
-	Role              string  `json:"role"`
-	Target            string  `json:"target"`
-	ValidationMessage *string `json:"validation_message,omitempty"`
-}
-
-// FrameContext is part of an operation's result.
-type FrameContext struct {
-	Headings    []string `json:"headings"`
-	Messages    []string `json:"messages"`
-	TextExcerpt string   `json:"text_excerpt"`
-	Title       string   `json:"title"`
-	Truncated   bool     `json:"truncated"`
-	URL         string   `json:"url"`
-}
-
-// PageContext is part of an operation's result.
-type PageContext struct {
-	Frames      []FrameContext `json:"frames,omitempty"`
-	Headings    []string       `json:"headings"`
-	Messages    []string       `json:"messages"`
-	ReadyState  string         `json:"ready_state"`
-	TabID       string         `json:"tab_id"`
-	TextExcerpt string         `json:"text_excerpt"`
-	Title       string         `json:"title"`
-	Truncated   bool           `json:"truncated"`
-	URL         string         `json:"url"`
-}
-
-// AgentTab is part of an operation's result.
-type AgentTab struct {
-	ID       string `json:"id"`
-	Selected bool   `json:"selected"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-}
-
-// AgentObservation is part of an operation's result.
-type AgentObservation struct {
-	Controls      []AgentControl `json:"controls"`
-	NextCursor    *string        `json:"next_cursor,omitempty"`
-	ObservationID string         `json:"observation_id"`
-	Page          *PageContext   `json:"page,omitempty"`
-	TabID         string         `json:"tab_id"`
-	Tabs          []AgentTab     `json:"tabs"`
-	TotalControls uint64         `json:"total_controls"`
-	Truncated     bool           `json:"truncated"`
-	Warnings      []string       `json:"warnings"`
-}
-
-// ScriptStepSummary is part of an operation's result.
-type ScriptStepSummary struct {
-	Action string  `json:"action"`
-	Detail *string `json:"detail,omitempty"`
-	// Frame is the iframe the step acts in, as its saved address describes it.
-	Frame   *string `json:"frame,omitempty"`
-	Index   uint64  `json:"index"`
-	Locator *string `json:"locator,omitempty"`
-	URL     *string `json:"url,omitempty"`
-}
-
-// ScriptRunResult is part of an operation's result.
-type ScriptRunResult struct {
-	// Completed is steps replayed and verified before the run stopped.
-	Completed uint64 `json:"completed"`
-	// FailedStep is the first step that was not verified. Do not repeat it
-	// blindly: read observation first.
-	FailedStep *ScriptFailedStep `json:"failed_step,omitempty"`
-	Name       string            `json:"name"`
-	// Next is what to do next after a failure.
-	Next *string `json:"next,omitempty"`
-	// Observation is fresh page observation taken after the failure, with targets
-	// to continue by hand.
-	Observation      *AgentObservation `json:"observation,omitempty"`
-	ObservationError *string           `json:"observation_error,omitempty"`
-	// Remaining is steps after the failed one, not run.
-	Remaining []ScriptStepSummary `json:"remaining"`
-	// Status is verified_complete when every step was verified; otherwise the
-	// failed step's status.
-	Status string              `json:"status"`
-	Steps  []ScriptStepSummary `json:"steps"`
-	Total  uint64              `json:"total"`
-}
-
 // ScriptSaveInput is part of the script.save operation's input.
 type ScriptSaveInput struct {
 	// AllowUnstable is save steps whose target has no replayable locator. Off by
@@ -1825,32 +2062,6 @@ type ScriptSaveInput struct {
 	InlineValues *bool `json:"inline_values,omitempty"`
 	// Name is script name written to the YAML. Defaults to "Recorded flow".
 	Name *string `json:"name,omitempty"`
-}
-
-// ScriptSaveResult is part of an operation's result.
-type ScriptSaveResult struct {
-	Name string `json:"name"`
-	// Params is required params script_run needs values for.
-	Params []string `json:"params"`
-	// Steps is steps in the script, the starting navigation included.
-	Steps uint64 `json:"steps"`
-	// URL is uRL the script starts at.
-	URL string `json:"url"`
-	// Warnings is unstable steps saved because allow_unstable was set, and steps
-	// recorded without an expectation whose saved expectation was inferred.
-	Warnings []string `json:"warnings"`
-	// Yaml is eoka-runner YAML. Pass it to script_run, or store it; it holds no
-	// typed values unless inline_values was set.
-	Yaml string `json:"yaml"`
-}
-
-// ScriptTrace is part of an operation's result.
-type ScriptTrace struct {
-	// Dropped is older steps dropped because the session keeps at most 500.
-	Dropped uint64 `json:"dropped"`
-	// Steps is recorded steps, oldest first. Filled and typed text is shown as a
-	// character count.
-	Steps []json.RawMessage `json:"steps"`
 }
 
 // ScrollInput is part of the scroll operation's input.

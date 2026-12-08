@@ -149,7 +149,7 @@ func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (Scrip
 	if err != nil {
 		return result, err
 	}
-	err = p.call(ctx, OpScriptSave, params, &result)
+	err = p.call(ctx, opScriptSave, params, &result)
 	return result, err
 }
 
@@ -168,7 +168,7 @@ func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOpti
 	if len(options.Params) > 0 {
 		params["params"] = options.Params
 	}
-	if err := p.call(ctx, OpScriptRun, params, &result); err != nil {
+	if err := p.call(ctx, opScriptRun, params, &result); err != nil {
 		return result, err
 	}
 	if result.Status != "verified_complete" {
@@ -180,7 +180,7 @@ func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOpti
 // ShowScript returns the page's recorded actions.
 func (p *Page) ShowScript(ctx context.Context) (ScriptTrace, error) {
 	var result ScriptTrace
-	err := p.call(ctx, OpScriptShow, nil, &result)
+	err := p.call(ctx, opScriptShow, nil, &result)
 	return result, err
 }
 
@@ -189,6 +189,6 @@ func (p *Page) ClearScript(ctx context.Context) (int, error) {
 	var result struct {
 		Cleared int `json:"cleared"`
 	}
-	err := p.call(ctx, OpScriptClear, nil, &result)
+	err := p.call(ctx, opScriptClear, nil, &result)
 	return result.Cleared, err
 }

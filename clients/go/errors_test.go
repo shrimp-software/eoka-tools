@@ -46,7 +46,7 @@ func TestLocalValidationErrorsCarryInvalidParams(t *testing.T) {
 
 func TestErrorMessagesNameTheCodeOnce(t *testing.T) {
 	err := &OperationError{OperationID: "op", Err: &Error{Class: ClassInvalidParams, Message: "bad locator"}}
-	if got := err.Error(); got != "operation op: eoka: InvalidParams: bad locator" {
+	if got := err.Error(); got != "eoka: operation op: InvalidParams: bad locator" {
 		t.Fatalf("Error() = %q", got)
 	}
 	if got := CodeActionTimeout.Error(); got != "eoka: action_timeout" {
@@ -93,7 +93,7 @@ func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
 	for _, locator := range []Locator{
 		CSS("#a"), CSS("a:hover"), Text("Go"), Text("Go").Exact(), Label("Email").Exact(),
 		Role("button"), Role("button").Named("Save"), Role("button").Named("OK").Exact(),
-		Placeholder("Search"), ID("q"),
+		Placeholder("Search"), ID("q"), Text("x (exact)"), Text("a=b"), Label("k:v"), Role("button").Named("a:b").Exact(),
 	} {
 		parsed := ParseLocator(locator.String())
 		want, _ := json.Marshal(locator)

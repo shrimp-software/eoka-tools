@@ -278,17 +278,12 @@ for (const [name, options, actionMs, localMs] of [
 
 test('a zero or invalid timeoutMs never reaches the sidecar', async () => {
   let sent = 0;
-  const page = new Page({ invoke: async (method, params, options) => {
-    sent++;
-    assert.equal(options.timeoutMs, 0);
-    throw new TransportError('DeadlineExceeded', 'expired before dispatch', { requestState: 'not_sent' });
-  } }, 'tab');
-  await assert.rejects(page.fill('#input', 'value', { timeoutMs: 0 }), error => error.code === 'DeadlineExceeded' && error.requestState === 'not_sent');
-  assert.equal(sent, 1);
-  for (const timeoutMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+  const page = new Page({ invoke: async () => { sent++; return record(); } }, 'tab');
+  for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
     await assert.rejects(page.fill('#input', 'value', { timeoutMs }), error => error instanceof ConfigurationError && error.requestState === 'not_sent' && /timeoutMs/.test(error.message));
+    await assert.rejects(page.waitFor('#input', { timeoutMs }), error => error instanceof ConfigurationError && /timeoutMs/.test(error.message));
   }
-  assert.equal(sent, 1);
+  assert.equal(sent, 0);
 });
 
 test('an exhausted admission deadline does not start a fresh wait deadline', async (t) => {
@@ -783,4 +778,11 @@ test('legitimate already-satisfied verified receipts need no dispatched mutation
   const page = new Page({ invoke: async () => latest }, 'tab');
   assert.deepEqual(await page.fill('#input', 'value', { operationId: id }), camel(latest.receipt));
   assert.equal((await new Operation({ invoke: async () => latest }, id).get()).receipt.dispatch, 'not_sent');
+});
+
+test('OperationError.uncertain is false only when input surely never landed or the outcome is known', () => {
+  assert.equal(new OperationError('Aborted', 'x', id, undefined, { requestState: 'not_sent' }).uncertain, false);
+  assert.equal(new OperationError('DeadlineExceeded', 'x', id, undefined, { requestState: 'acknowledged' }).uncertain, true);
+  assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'not_dispatched' })), { requestState: 'acknowledged' }).uncertain, false);
+  assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'outcome_unknown' })), { requestState: 'acknowledged' }).uncertain, true);
 });

@@ -61,10 +61,10 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil || receipt.Outcome != OutcomeVerifiedComplete || receipt.Dispatch != DispatchAcknowledged {
 		t.Fatalf("click by role: %+v %v", receipt, err)
 	}
-	if err := page.WaitUntil(ctx, ExpectText(CSS("#status"), "Saved Ada"), 5*time.Second); err != nil {
+	if err := page.WaitUntil(ctx, ExpectText(CSS("#status"), "Saved Ada")); err != nil {
 		t.Fatalf("WaitUntil: %v", err)
 	}
-	if err := page.WaitForVisible(ctx, Role("button").Named("Save"), 5*time.Second); err != nil {
+	if err := page.WaitForVisible(ctx, Role("button").Named("Save")); err != nil {
 		t.Fatalf("WaitForVisible by role: %v", err)
 	}
 	sum, err := EvaluateAs[int](ctx, page, "(a, b) => a + b", 2, 3)

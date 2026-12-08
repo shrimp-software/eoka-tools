@@ -302,29 +302,27 @@ func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
 	})
 	ctx := context.Background()
 	for _, call := range []func() error{
-		func() error { return page.WaitFor(ctx, "#a", 0) },
-		func() error { return page.WaitForVisible(ctx, Text("a"), 0) },
-		func() error { return page.WaitForText(ctx, "a", 0) },
+		func() error { return page.WaitFor(ctx, "#a") },
+		func() error { return page.WaitForVisible(ctx, Text("a")) },
+		func() error { return page.WaitForText(ctx, "a") },
 	} {
 		if err := call(); err != nil || <-timeouts != 30000 {
-			t.Fatalf("zero wait timeout must send 30000: %v", err)
+			t.Fatalf("wait without a ctx deadline must send 30000: %v", err)
 		}
-	}
-	if err := page.WaitFor(ctx, "#a", 1500*time.Millisecond); err != nil || <-timeouts != 1500 {
-		t.Fatalf("explicit wait timeout: %v", err)
 	}
 	bounded, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	if err := page.WaitFor(bounded, "#a", 0); err != nil {
+	if err := page.WaitFor(bounded, "#a"); err != nil {
 		t.Fatal(err)
 	} else if got := <-timeouts; got < 58000 || got > 59000 {
-		t.Fatalf("zero wait timeout under a 60s ctx sent %v, want about 59000", got)
+		t.Fatalf("wait under a 60s ctx sent %v, want about 59000", got)
 	}
-	if err := page.WaitFor(ctx, "#a", -time.Second); err == nil {
-		t.Fatal("negative wait timeout accepted")
-	}
-	if len(timeouts) != 0 {
-		t.Fatal("negative wait timeout was dispatched")
+	short, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
+	if err := page.WaitFor(short, "#a"); err != nil {
+		t.Fatal(err)
+	} else if got := <-timeouts; got < 1700 || got > 1800 {
+		t.Fatalf("wait under a 2s ctx sent %v, want about 1800", got)
 	}
 }
 

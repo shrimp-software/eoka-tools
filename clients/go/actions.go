@@ -73,13 +73,14 @@ func (l Locator) Exact() Locator {
 // ParseLocator reads the one-line form used by the CLI, scripts and
 // AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
 // "id:" followed by the value, where "role:button:Save" names the role and
-// accessible name. A line without a known prefix is a CSS selector. A text,
-// label or role line ending in " (exact)" is an exact match, so ParseLocator
-// reads back what Locator.String writes.
+// accessible name. A line without a known prefix is a CSS selector.
+// "text=", "label=" and "role=" are the exact forms ("role=button:Save"
+// matches the whole name), so ParseLocator reads back what Locator.String
+// writes.
 func ParseLocator(line string) Locator {
-	if trimmed, exact := strings.CutSuffix(line, exactSuffix); exact {
-		if parsed := ParseLocator(trimmed); parsed.query.Kind == "text" || parsed.query.Kind == "label" || parsed.query.Kind == "role" {
-			return parsed.Exact()
+	for _, kind := range []string{"text", "label", "role"} {
+		if value, exact := strings.CutPrefix(line, kind+"="); exact {
+			return ParseLocator(kind + ":" + value).Exact()
 		}
 	}
 	kind, value, found := strings.Cut(line, ":")
@@ -107,16 +108,14 @@ func ParseLocator(line string) Locator {
 	return CSS(line)
 }
 
-const exactSuffix = " (exact)"
-
 func queried(query locatorQuery) Locator { return Locator{query: query, hasValue: true} }
 
 // IsZero reports whether l was never built.
 func (l Locator) IsZero() bool { return !l.hasValue }
 
 // String returns the one-line form, such as "css:#save", "text:Sign in" or
-// "role:button:Save", with " (exact)" appended for an exact match.
-// ParseLocator reads it back.
+// "role:button:Save", with "=" in place of the first ":" for an exact match
+// ("text=Sign in"). ParseLocator reads it back.
 func (l Locator) String() string {
 	var line string
 	switch {
@@ -134,7 +133,7 @@ func (l Locator) String() string {
 		line = "css:" + l.css
 	}
 	if l.query.Exact {
-		line += exactSuffix
+		line = strings.Replace(line, ":", "=", 1)
 	}
 	return line
 }

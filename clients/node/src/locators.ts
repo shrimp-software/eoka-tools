@@ -34,8 +34,8 @@ export function placeholder(value: string): LocatorObject {
 }
 
 /** A locator for an element by ARIA role and, optionally, accessible name. */
-export function role(name: string, options: RoleOptions = {}): LocatorObject {
-  const spec: LocatorQuery = { kind: 'role', role: name };
+export function role(role: string, options: RoleOptions = {}): LocatorObject {
+  const spec: LocatorQuery = { kind: 'role', role };
   if (options.name !== undefined) spec.name = options.name;
   if (options.exact !== undefined) spec.exact = options.exact;
   return query(spec);

@@ -80,7 +80,7 @@ func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([
 	var res struct {
 		DataBase64 string `json:"dataBase64"`
 	}
-	if err := p.call(ctx, OpScreenshot, params, &res); err != nil {
+	if err := p.call(ctx, opScreenshot, params, &res); err != nil {
 		return nil, err
 	}
 	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
@@ -105,7 +105,7 @@ func (p *Page) ScreenshotToFile(ctx context.Context, path string, options Screen
 		return artifact, err
 	}
 	params["output"] = absolute
-	err = p.call(ctx, OpScreenshot, params, &artifact)
+	err = p.call(ctx, opScreenshot, params, &artifact)
 	return artifact, err
 }
 

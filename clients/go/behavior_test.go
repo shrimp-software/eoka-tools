@@ -44,7 +44,7 @@ func TestInvokeLeavesTheCallersParamsAlone(t *testing.T) {
 		return map[string]any{}, nil
 	})
 	params := map[string]any{"selector": "#a"}
-	if err := page.Invoke(callContext(t), OpExists, params, nil); err != nil {
+	if err := page.Invoke(callContext(t), opExists, params, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(params) != 1 {
@@ -57,7 +57,7 @@ func TestEndedSessionsMatchErrClosedAndCancelledSendsAreCertain(t *testing.T) {
 		return map[string]any{}, nil
 	})
 	page.b.t.shutdown()
-	err := page.Invoke(callContext(t), OpExists, nil, nil)
+	err := page.Invoke(callContext(t), opExists, nil, nil)
 	if !errors.Is(err, ErrClosed) {
 		t.Fatalf("a call after shutdown returned %v, want ErrClosed", err)
 	}
