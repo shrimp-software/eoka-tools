@@ -115,8 +115,11 @@ A target is an `eoka.Locator`, built by `CSS("#email")`, `Text("Sign in")`,
 text, label and role names. A zero `Locator`, `Named` on a non-role locator or
 `Exact` on CSS, placeholder or ID fails with `CodeInvalidParams` before anything
 is sent. `ParseLocator("role:button:Save")` reads the one-line form the CLI and
-`AgentControl.Target` use, and `Locator.String` writes it. Expectation targets
-take the same `Locator`.
+`AgentControl.Target` use (a line without a prefix fails with
+`CodeInvalidParams`), and `Locator.String` writes it. `Nth(i)` picks the
+i-th match when a locator matches several elements, and `InFrame(frameID)`
+searches one frame by the ID `ops.New(page).Frames` reports; the one-line form has no place for them.
+Expectation targets take the same `Locator`.
 
 `Click`, `DoubleClick`, `Type`, `PressKey`, `Submit` and `Drag` take the
 expectation that proves them as a required argument, so it can't be forgotten:
@@ -355,15 +358,17 @@ Messages are bounded to the smaller of the server's limit and 32 MiB, excluding 
 newline. Outstanding requests are bounded to the smaller of the server's limit and
 128; cancelling a sent request does not free its remote slot until its reply arrives.
 
-Every method takes a `context.Context`. Cancellation abandons the local waiter;
-it does **not** send `operations.cancel` or stop a remote action. A late reply for
+Every method takes a `context.Context`. Cancellation abandons the local waiter.
+When `ctx` is cancelled (not timed out) while an action from `Do` or its
+shorthand may be running, the SDK also sends `operations.cancel` for it; other
+calls are not cancelled remotely. A late reply for
 that abandoned request is discarded without poisoning unrelated calls.
 `*eoka.OperationError` retains `OperationID`, `Record`, `Receipt` when available and
 an `Uncertain` flag, and unwraps the original context/protocol/transport error.
 Inspect the operation/receipt before another action; a lost response is not proof
-that nothing happened. Use `CancelOperation` explicitly for remote cancellation.
-`Browser.CloseTab` returns an error when held-input cleanup fails after the tab has
-already closed; treat the tab as closed in that case.
+that nothing happened. Use `CancelOperation` to cancel an operation by ID.
+`Browser.CloseTab` returns an error matching `CodeCleanupFailed` when held-input
+cleanup fails after the tab has already closed; treat the tab as closed in that case.
 
 ## Protocol and capabilities
 

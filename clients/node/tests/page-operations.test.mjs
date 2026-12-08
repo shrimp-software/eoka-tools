@@ -433,7 +433,9 @@ test('unknown action options are refused before any request and name the valid o
   let sent = 0;
   const page = new Page({ invoke: async () => { sent++; return completed(); } }, 'tab');
   for (const [run, pattern] of [
-    [() => page.fill('#input', 'value', { operationId: id, timeout_ms: 2_000 }), /Unknown action option "timeout_ms"; did you mean "timeoutMs"\? Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget, inputMode, exact\./],
+    [() => page.fill('#input', 'value', { operationId: id, timeout_ms: 2_000 }), /Unknown action option "timeout_ms"; did you mean "timeoutMs"\? Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget, inputMode\./],
+    [() => page.click('#button', { operationId: id, expect, inputMode: 'human' }), /Unknown action option "inputMode"\. Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget\./],
+    [() => page.goto('https://example.com', { operationId: id, exact: true }), /Unknown action option "exact"/],
     [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
     [() => page.perform({ kind: 'reload' }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
     [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.31\.0/],
@@ -785,4 +787,38 @@ test('OperationError.uncertain is false only when input surely never landed or t
   assert.equal(new OperationError('DeadlineExceeded', 'x', id, undefined, { requestState: 'acknowledged' }).uncertain, true);
   assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'not_dispatched' })), { requestState: 'acknowledged' }).uncertain, false);
   assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'outcome_unknown' })), { requestState: 'acknowledged' }).uncertain, true);
+});
+
+test('nth and inFrame add index and frame_id to any locator', async () => {
+  const { nth, inFrame, css, role } = await import('../dist/index.js');
+  assert.deepEqual(nth('li', 2), { query: { kind: 'css', selector: 'li' }, index: 2 });
+  assert.deepEqual(inFrame(nth(role('button', { name: 'Save' }), 0), 'F1'), { query: { kind: 'role', role: 'button', name: 'Save' }, index: 0, frame_id: 'F1' });
+  assert.deepEqual(inFrame(css('#a'), 'F2'), { query: { kind: 'css', selector: '#a' }, frame_id: 'F2' });
+  assert.throws(() => nth('li', -1), ConfigurationError);
+});
+
+test('observe, step, frames and tabs return camelCase records', async () => {
+  const wireObservation = {
+    observation_id: 'o1', tab_id: 'tab', total_controls: 1, next_cursor: 'c2', truncated: false, warnings: [],
+    tabs: [{ id: 'tab', selected: true, title: 'T', url: 'https://a.test/' }],
+    page: { tab_id: 'tab', ready_state: 'complete', url: 'https://a.test/', title: 'T', headings: [], messages: [], text_excerpt: 'hi', truncated: false },
+    controls: [{ target: 'role:button:Go', role: 'button', name: 'Go', focused: false, editable: false, readonly: false, required: false, invalid: false, disabled: false, validation_message: null }],
+  };
+  const page = new Page({ invoke: async (method) => {
+    if (method === 'agent.observe') return wireObservation;
+    if (method === 'agent.step') return { operation_id: id, status: 'verified_complete', operation: record({ state: 'finished', outcome: 'verified_complete' }), observation: wireObservation };
+    if (method === 'frames') return [{ id: 'F1', url: 'https://a.test/', name: null }];
+    throw new Error(method);
+  } }, 'tab');
+  const observation = await page.observe();
+  assert.equal(observation.nextCursor, 'c2');
+  assert.equal(observation.totalControls, 1);
+  assert.equal(observation.page.textExcerpt, 'hi');
+  assert.equal(observation.page.readyState, 'complete');
+  assert.equal('validationMessage' in observation.controls[0], false);
+  const step = await page.step({ kind: 'click', target: 'role:button:Go' }, { operationId: id, mode: 'explore' });
+  assert.equal(step.operationId, id);
+  assert.equal(step.operation.startedAtMs, 10);
+  assert.equal(step.observation.tabId, 'tab');
+  assert.deepEqual(await page.frames(), [{ id: 'F1', url: 'https://a.test/' }]);
 });

@@ -502,3 +502,37 @@ func TestPageViewportRequiresAdvertisedMethods(t *testing.T) {
 		t.Fatalf("unadvertised viewport dispatched %d requests", dispatched.Load())
 	}
 }
+
+func TestAgentCallsTakeTheirWaitFromContext(t *testing.T) {
+	waits := make(chan any, 4)
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		var request map[string]any
+		_ = json.Unmarshal(params, &request)
+		waits <- request["timeout_ms"]
+		return map[string]any{"status": "ok", "operation_id": "op"}, nil
+	})
+	if _, err := page.AgentObserve(context.Background(), AgentObserveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-waits; got != nil {
+		t.Fatalf("an unbounded observation must keep the server default, sent %v", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := page.AgentStep(ctx, AgentStepRequest{Action: History{Delta: 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := (<-waits).(float64); !ok || got < 4000 || got >= 5000 {
+		t.Fatalf("a 5s context must leave the step under 5s, sent %v", got)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancelShort()
+	_, _ = page.AgentObserve(short, AgentObserveOptions{})
+	select {
+	case got := <-waits:
+		if got != float64(50) {
+			t.Fatalf("a short context must still send the 50ms minimum, sent %v", got)
+		}
+	case <-time.After(time.Second):
+	}
+}

@@ -24,7 +24,6 @@ import {
 import { SidecarTransport, releaseManifest, selectPlatform, type ReleaseManifest } from "@cbxss/eoka/internal";
 import type {
   Action,
-  ActionOptions,
   Receipt,
   CallOptions,
   ConnectOptions,
@@ -94,7 +93,7 @@ export const connectOptions: ConnectOptions = {
 export const locator: LocatorSpec = { query: { kind: "css", selector: "#name" } };
 export const expectation: Expectation = { kind: "value", target: locator, value: "Ada" };
 export const action: Action = { kind: "fill", target: locator, value: "Ada" };
-export const actionOptions: ActionOptions = { expect: expectation, timeout_ms: 5000, destination: "current", wait_for_target: true };
+export const actionOptions: PerformOptions = { expect: expectation, timeoutMs: 5000, destination: "current", waitForTarget: true };
 export const wireActionOptions: WireActionOptions = { expect: expectation };
 export const performOptions: PerformOptions = {
   operationId: "7f2e1450-f1bd-4a5e-b111-215a5d873e26",

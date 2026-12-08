@@ -9,13 +9,12 @@ import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { positiveTimeout, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
-  Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, AgentObservation,
-  AgentStepResult, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
+  Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
   MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure } from './operations.js';
 import { expectation, locator, type LocatorInput } from './locators.js';
-import { toOperationRecord, type OperationRecord, type Receipt } from './records.js';
+import { toObservation, toOperationRecord, toStepResult, type AgentObservation, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
 
@@ -145,7 +144,8 @@ export type ScriptTrace = MethodResults['script.show'];
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
 
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget', 'inputMode', 'exact'];
+const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget'];
+const inputOptionKeys = ['inputMode'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
 const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
@@ -175,15 +175,16 @@ function comparable(name: string): string {
   return name.replace(/[^a-z0-9]/gi, '').toLowerCase();
 }
 
-function rejectUnknownActionOptions(options: object, operationId: string): void {
+function rejectUnknownActionOptions(options: object, operationId: string, extra: readonly string[] = []): void {
+  const valid = [...actionOptionKeys, ...extra];
   for (const key of Object.keys(options)) {
-    if (actionOptionKeys.includes(key)) continue;
+    if (valid.includes(key)) continue;
     if (key === 'actionOptions') {
       throw new ConfigurationError('actionOptions was removed in 0.31.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
     }
-    const intended = actionOptionKeys.find(name => comparable(name) === comparable(key));
+    const intended = valid.find(name => comparable(name) === comparable(key));
     throw new ConfigurationError(
-      `Unknown action option "${key}"${intended === undefined ? '.' : `; did you mean "${intended}"?`} Valid options: ${actionOptionKeys.join(', ')}.`,
+      `Unknown action option "${key}"${intended === undefined ? '.' : `; did you mean "${intended}"?`} Valid options: ${valid.join(', ')}.`,
       { operationId, requestState: 'not_sent' },
     );
   }
@@ -290,9 +291,9 @@ export class Page implements InvokeClient {
     }
   }
 
-  private async verified(action: Action, options: PerformOptions = {}): Promise<Receipt> {
+  private async verified(action: Action, options: PerformOptions = {}, extra: readonly string[] = []): Promise<Receipt> {
     const id = options.operationId ?? randomUUID();
-    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
+    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id, extra);
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
     const operation = await this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, budget.actionMs, options.missingTargetMs, budget.localMs));
@@ -339,10 +340,10 @@ export class Page implements InvokeClient {
 
   /** Replaces the value of an input, textarea or editable element and checks the value took. */
   fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options);
+    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
   }
 
-  /** Selects an option by value or label (several for a multiple select) and checks the selection. */
+  /** Selects options by their `value` attribute (several for a multiple select) and checks the selection. */
   select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }
@@ -381,7 +382,7 @@ export class Page implements InvokeClient {
 
   /** Types text into the target without clearing it first. `expect` is required. */
   type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
-    return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
+    return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
   }
 
   /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */
@@ -553,8 +554,11 @@ export class Page implements InvokeClient {
   }
 
   /** Every frame of the page, cross-origin iframes included. */
-  async frames(options?: CallOptions): Promise<MethodResults['frames']> {
-    return this.invoke('frames', { pageId: this.id }, options);
+  async frames(options?: CallOptions): Promise<FrameInfo[]> {
+    return (await this.invoke('frames', { pageId: this.id }, options)).map((frame) => {
+      const info = { id: frame.id, url: frame.url };
+      return frame.name == null ? info : { ...info, name: frame.name };
+    });
   }
 
   /** Clicks the first match of a selector searched through every shadow root, closed ones included, with human movement. */
@@ -673,7 +677,7 @@ export class Page implements InvokeClient {
   }
 
   /** An agent view of the page: its controls with stable refs, for `step`. */
-  observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
+  async observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
     const { maxControls, cursor, role, name } = options;
     const { serverMs, call: localOptions } = serverWait(options, 'observationTimeoutMs');
     const params: MethodParams['agent.observe'] = { pageId: this.id };
@@ -682,7 +686,7 @@ export class Page implements InvokeClient {
     if (name !== undefined) params.name = name;
     if (serverMs !== undefined) params.timeout_ms = serverMs;
     if (maxControls !== undefined) params.max_controls = maxControls;
-    return this.invoke('agent.observe', params, localOptions);
+    return toObservation(await this.invoke('agent.observe', params, localOptions));
   }
 
   /** Runs one agent action and returns its result with a fresh observation. */
@@ -697,7 +701,7 @@ export class Page implements InvokeClient {
       if (actionTimeoutMs !== undefined) params.action_timeout_ms = actionTimeoutMs;
       if (serverMs !== undefined) params.timeout_ms = serverMs;
       if (maxControls !== undefined) params.max_controls = maxControls;
-      return await this.invoke('agent.step', params, { ...call, operationId });
+      return toStepResult(await this.invoke('agent.step', params, { ...call, operationId }));
     } catch (error) {
       throw operationFailure(error, operationId);
     }

@@ -6,7 +6,7 @@ export type { InstallBrowserOptions, InstallProgress, BrowserInstallation } from
 export { InstallationError } from "./install-errors.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
-export { css, text, label, placeholder, role, locator, expectation } from "./locators.js";
+export { css, text, label, placeholder, role, locator, nth, inFrame, expectation } from "./locators.js";
 export {
   expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
   expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
@@ -14,7 +14,6 @@ export {
 export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions } from "./locators.js";
 export type { CatalogOperations, CatalogMethod, CatalogInput } from "./generated/catalog.js";
 export type {
-  ActionOptions,
   PageFunction,
   JsonValue,
   Jsonified,
@@ -48,7 +47,9 @@ export type {
   ScriptTrace,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
-export type { Receipt, OperationRecord, ErrorDetail, ErrorContext } from "./records.js";
+export type {
+  Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
+} from "./records.js";
 export type { WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
 export {
@@ -69,8 +70,6 @@ export type {
   ActionOutcome,
   AgentAction,
   AgentMode,
-  AgentObservation,
-  AgentStepResult,
   BrowserState,
   Artifact,
   ArtifactContainer,

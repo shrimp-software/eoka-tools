@@ -81,12 +81,6 @@ export type Action = ({
     "kind": "forward";
 });
 
-// Warning: (ae-forgotten-export) The symbol "Declared_2" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "ActionOptions_2" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type ActionOptions = Declared_2<ActionOptions_2>;
-
 // @public (undocumented)
 export type ActionOutcome = ("not_dispatched" | "outcome_unknown" | "verified_complete");
 
@@ -129,21 +123,48 @@ export type AgentAction = ({
     "kind": "forward";
 });
 
+// @public
+export interface AgentControl {
+    readonly checked?: boolean;
+    readonly disabled: boolean;
+    readonly editable: boolean;
+    readonly expanded?: boolean;
+    readonly focused: boolean;
+    readonly frame?: string;
+    readonly invalid: boolean;
+    readonly name: string;
+    readonly readonly: boolean;
+    readonly required: boolean;
+    readonly role: string;
+    readonly target: string;
+    readonly validationMessage?: string;
+}
+
+// @public
+export interface AgentFrame {
+    readonly headings: readonly string[];
+    readonly messages: readonly string[];
+    readonly textExcerpt: string;
+    readonly title: string;
+    readonly truncated: boolean;
+    readonly url: string;
+}
+
 // @public (undocumented)
 export type AgentMode = ("explore" | "verify");
 
-// @public (undocumented)
-export type AgentObservation = {
-    "controls": Array<AgentObservation__AgentControl>;
-    "next_cursor"?: (string | null);
-    "observation_id": string;
-    "page"?: (AgentObservation__PageContext | null);
-    "tab_id": string;
-    "tabs": Array<AgentObservation__AgentTab>;
-    "total_controls": number;
-    "truncated": boolean;
-    "warnings": Array<string>;
-};
+// @public
+export interface AgentObservation {
+    readonly controls: readonly AgentControl[];
+    readonly nextCursor?: string;
+    readonly observationId: string;
+    readonly page?: AgentPage;
+    readonly tabId: string;
+    readonly tabs: readonly AgentTab[];
+    readonly totalControls: number;
+    readonly truncated: boolean;
+    readonly warnings: readonly string[];
+}
 
 // @public
 export interface AgentObserveOptions extends CallOptions {
@@ -151,6 +172,13 @@ export interface AgentObserveOptions extends CallOptions {
     maxControls?: number;
     name?: string;
     role?: string;
+}
+
+// @public
+export interface AgentPage extends AgentFrame {
+    readonly frames?: readonly AgentFrame[];
+    readonly readyState: string;
+    readonly tabId: string;
 }
 
 // @public
@@ -162,15 +190,24 @@ export interface AgentStepOptions extends CallOptions {
     mode?: AgentMode;
 }
 
-// @public (undocumented)
-export type AgentStepResult = {
-    "observation"?: (AgentStepResult__AgentObservation | null);
-    "observation_error"?: (string | null);
-    "operation"?: (AgentStepResult__OperationRecord | null);
-    "operation_error"?: (AgentStepResult__ErrorDetail | null);
-    "operation_id": string;
-    "status": AgentStepResult__OperationStatus;
-};
+// @public
+export interface AgentStepResult {
+    readonly observation?: AgentObservation;
+    readonly observationError?: string;
+    readonly operation?: OperationRecord;
+    readonly operationError?: ErrorDetail;
+    readonly operationId: string;
+    // Warning: (ae-forgotten-export) The symbol "AgentStepResult_2" needs to be exported by the entry point index.d.ts
+    readonly status: AgentStepResult_2['status'];
+}
+
+// @public
+export interface AgentTab {
+    readonly id: string;
+    readonly selected: boolean;
+    readonly title: string;
+    readonly url: string;
+}
 
 // @public (undocumented)
 export type Artifact = {
@@ -232,7 +269,7 @@ export class Browser implements InvokeClient {
     recording(id: string): Recording;
     get sessionInfo(): MethodResults['browser.launch'];
     supports(method: string): boolean;
-    tabs(options?: CallOptions): Promise<MethodResults['browser.tabs']['tabs']>;
+    tabs(options?: CallOptions): Promise<TabInfo[]>;
 }
 
 // @public
@@ -549,6 +586,13 @@ export interface FetchResult {
     url: string;
 }
 
+// @public
+export interface FrameInfo {
+    readonly id: string;
+    readonly name?: string;
+    readonly url: string;
+}
+
 // @public (undocumented)
 export type HelloParams = {
     "protocol": HelloParams__ProtocolVersion;
@@ -563,6 +607,9 @@ export type HelloResult = {
     "protocol": HelloResult__ProtocolVersion;
     "serverVersion": string;
 };
+
+// @public
+export function inFrame(target: LocatorInput, frameId: string): LocatorObject;
 
 // @public (undocumented)
 export type InputMode = ("sequential" | "bulk" | "human");
@@ -937,6 +984,9 @@ export interface MouseButtonOptions extends CallOptions {
 }
 
 // @public
+export function nth(target: LocatorInput, index: number): LocatorObject;
+
+// @public
 export class Operation {
     constructor(client: InvokeClient, id: string, record?: OperationRecord);
     cancel(options?: CallOptions): Promise<OperationRecord>;
@@ -1004,7 +1054,7 @@ export class Page implements InvokeClient {
     fill(target: LocatorInput, value: string, options?: InputOptions): Promise<Receipt>;
     focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     forward(options?: PerformOptions): Promise<Receipt>;
-    frames(options?: CallOptions): Promise<MethodResults['frames']>;
+    frames(options?: CallOptions): Promise<FrameInfo[]>;
     getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null>;
     getText(selector: string, options?: CallOptions): Promise<string>;
     goto(url: string, options?: PerformOptions): Promise<Receipt>;
@@ -1335,6 +1385,13 @@ export interface SolveCaptchaOptions extends CallOptions {
 export type SolveTurnstileOptions = CallOptions;
 
 // @public
+export interface TabInfo {
+    readonly id: string;
+    readonly title: string;
+    readonly url: string;
+}
+
+// @public
 export function text(value: string, options?: ExactOptions): LocatorObject;
 
 // @public
@@ -1378,13 +1435,6 @@ export type WaitOptions = CallOptions;
 // dist/generated/protocol.d.ts:6:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:30:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:212:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:248:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentControl" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:251:5 - (ae-forgotten-export) The symbol "AgentObservation__PageContext" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:253:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentTab" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:299:5 - (ae-forgotten-export) The symbol "AgentStepResult__AgentObservation" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:301:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationRecord" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:302:5 - (ae-forgotten-export) The symbol "AgentStepResult__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:304:5 - (ae-forgotten-export) The symbol "AgentStepResult__OperationStatus" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:409:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:416:5 - (ae-forgotten-export) The symbol "BrowserState__SessionCookie" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:451:5 - (ae-forgotten-export) The symbol "ErrorData__PageBlocker" needs to be exported by the entry point index.d.ts

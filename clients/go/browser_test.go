@@ -123,7 +123,7 @@ func TestBrowserCloseTabReturnsCleanupErrorAfterClose(t *testing.T) {
 	})
 
 	err := b.CloseTab(context.Background(), "PAGE1")
-	if err == nil || !strings.Contains(err.Error(), "browser closed tab") || !strings.Contains(err.Error(), "release failed") {
+	if !errors.Is(err, CodeCleanupFailed) || !strings.Contains(err.Error(), "release failed") {
 		t.Fatalf("CloseTab cleanup error = %v", err)
 	}
 }

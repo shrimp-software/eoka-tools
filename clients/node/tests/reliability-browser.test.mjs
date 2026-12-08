@@ -47,8 +47,8 @@ test('real browser preserves sequential input, scoped references, exceptions and
       { kind: 'enabled', target: { query: { kind: 'css', selector: '#ready' } }, enabled: true },
     ] }, destination: 'new_tab' });
     assert.equal(clicked.status, 'verified_complete');
-    assert.notEqual(clicked.observation.tab_id, page.id);
-    assert.equal(await browser.page(clicked.observation.tab_id).evaluate('()=>document.querySelector("#ready").disabled'), false);
+    assert.notEqual(clicked.observation.tabId, page.id);
+    assert.equal(await browser.page(clicked.observation.tabId).evaluate('()=>document.querySelector("#ready").disabled'), false);
   } finally {
     try {
       if (browser) await browser.close();

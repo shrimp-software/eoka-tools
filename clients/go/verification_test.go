@@ -174,6 +174,48 @@ func TestConvenienceActionBudget(t *testing.T) {
 	if got := <-timeouts; got < 9000 || got > 10000 {
 		t.Fatalf("a 20s context must leave the server a 10s action budget, got %vms", got)
 	}
+	if _, err := page.Hover(ctx, CSS("#a"), ActionOptions{Timeout: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-timeouts; got < 9000 || got > 10000 {
+		t.Fatalf("an explicit timeout past the context must be clamped to it, got %vms", got)
+	}
+}
+
+func TestCancelledContextCancelsTheRunningAction(t *testing.T) {
+	cancelled := make(chan string, 1)
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	page.b = newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		record := verifiedRecord("op", "P1")
+		record["state"], record["outcome"], record["receipt"] = "running", "outcome_unknown", nil
+		switch method {
+		case "actions.perform":
+			record["id"] = operationIDOf(params)
+			cancel()
+		case "operations.cancel":
+			var request struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(params, &request)
+			cancelled <- request.ID
+		}
+		return record, nil
+	})
+	_, err := page.Hover(ctx, CSS("#a"), WithOperationID("op-cancel"))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled action = %v", err)
+	}
+	select {
+	case id := <-cancelled:
+		if id != "op-cancel" {
+			t.Fatalf("cancelled %q", id)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a cancelled context must cancel the running operation")
+	}
 }
 
 func TestRunningActionStopsAtItsDeadlineAsUncertain(t *testing.T) {

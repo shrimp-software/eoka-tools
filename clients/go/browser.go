@@ -564,7 +564,8 @@ func (b *Browser) Page(pageID string) *Page {
 	return &Page{id: pageID, b: b}
 }
 
-// CloseTab closes a tab.
+// CloseTab closes a tab. When the tab closed but held input could not be
+// released, the error matches CodeCleanupFailed.
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 	var result struct {
 		CleanupError string `json:"cleanupError"`
@@ -573,7 +574,7 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 		return err
 	}
 	if result.CleanupError != "" {
-		return fmt.Errorf("eoka: browser closed tab but input cleanup failed: %s", result.CleanupError)
+		return codedError(CodeCleanupFailed, "the tab closed but input cleanup failed: "+result.CleanupError)
 	}
 	return nil
 }
