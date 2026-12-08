@@ -319,10 +319,12 @@ pub fn remove_retired_binaries() {
     {
         for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if BINARIES_IN_INSTALL_ORDER
-                .iter()
-                .any(|binary| name.starts_with(&format!("{binary}.old-")) && name.ends_with(".exe"))
-            {
+            if BINARIES_IN_INSTALL_ORDER.iter().any(|binary| {
+                name.starts_with(&format!("{binary}.old-"))
+                    && Path::new(&name)
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            }) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }

@@ -792,6 +792,7 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        keep_standard_handles_private();
         cmd.creation_flags(
             windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP
                 | windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
@@ -818,6 +819,26 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
         log_path.display()
     );
     Ok(())
+}
+
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "clears the inherit flag on this process's own standard handles"
+)]
+fn keep_standard_handles_private() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
 }
 
 pub fn is_daemon_running(session_name: &str) -> bool {
