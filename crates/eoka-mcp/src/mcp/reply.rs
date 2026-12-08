@@ -195,7 +195,10 @@ mod tests {
             serde_json::from_str(&EXPECT_REQUIRED_HINT[start..=end]).unwrap();
         assert!(matches!(
             parsed,
-            eoka_protocol::Expectation::Url { contains: true, .. }
+            eoka_protocol::Expectation::Url {
+                matching: eoka_protocol::TextMatch::Contains,
+                ..
+            }
         ));
     }
 }

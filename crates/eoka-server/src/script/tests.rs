@@ -22,7 +22,7 @@ fn css(selector: &str) -> LocatorSpec {
 fn label(text: &str) -> LocatorSpec {
     LocatorSpec::new(LocatorQuery::Label {
         text: text.into(),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     })
 }
 

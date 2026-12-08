@@ -346,7 +346,7 @@ impl super::scope::PageScope {
         let frame = match frame.strip_prefix("id:") {
             Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
-            None => eoka::Frame::Selector(frame.into()),
+            None => eoka::Frame::Element(eoka::LocatorSpec::css(frame)),
         };
         let value: Value = page.eval(&code).frame(frame).await?;
         Ok(Reply::text(serde_json::to_string(&value)?))

@@ -210,8 +210,8 @@ pub struct FetchedResponse {
     pub body_omitted: Option<String>,
 }
 
-impl From<eoka::BoundedFetchResponse> for FetchedResponse {
-    fn from(response: eoka::BoundedFetchResponse) -> Self {
+impl From<eoka::FetchResponse> for FetchedResponse {
+    fn from(response: eoka::FetchResponse) -> Self {
         Self {
             url: response.url,
             status: response.status,

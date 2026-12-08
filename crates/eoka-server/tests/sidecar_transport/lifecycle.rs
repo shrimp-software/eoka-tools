@@ -199,7 +199,7 @@ fn eof_during_dispatched_action_preserves_durable_unknown_outcome_and_closes_chr
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),
-        contains: false,
+        matching: eoka::TextMatch::Exact,
     };
     let response = server.request(4, "actions.perform", json!({"pageId":page,"operation_id":operation,"action":action,"options":{"expect":expect,"timeout_ms":600_000}}));
     assert_eq!(response["result"]["id"], operation);

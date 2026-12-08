@@ -684,7 +684,7 @@ async fn an_operation_started_by_the_engine_can_be_cancelled_from_mcp() {
     options.expect = Some(Expectation::Text {
         target: LocatorSpec::css("#never"),
         value: "never".into(),
-        contains: false,
+        matching: eoka_protocol::TextMatch::Exact,
     });
     engine_operations
         .submit(

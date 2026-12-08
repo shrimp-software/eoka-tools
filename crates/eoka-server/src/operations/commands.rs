@@ -59,13 +59,19 @@ pub fn live_locator(target: &str) -> Result<LocatorSpec> {
         Target::Live(LivePattern::Id(id)) => LocatorQuery::Css {
             selector: format!("[id={}]", serde_json::to_string(&id)?),
         },
-        Target::Live(LivePattern::Text(text)) => LocatorQuery::Text { text, exact: false },
+        Target::Live(LivePattern::Text(text)) => LocatorQuery::Text {
+            text,
+            matching: eoka::TextMatch::Contains,
+        },
         Target::Live(LivePattern::Placeholder(text)) => LocatorQuery::Placeholder { text },
-        Target::Live(LivePattern::Label(text)) => LocatorQuery::Label { text, exact: false },
+        Target::Live(LivePattern::Label(text)) => LocatorQuery::Label {
+            text,
+            matching: eoka::TextMatch::Contains,
+        },
         Target::Live(LivePattern::Role { role, name }) => LocatorQuery::Role {
             role,
             name,
-            exact: false,
+            matching: eoka::TextMatch::Contains,
         },
         _ => {
             return Err(anyhow!(

@@ -56,7 +56,8 @@ pub(crate) struct Intent {
     pub id: String,
 }
 impl DispatchObserver for Intent {
-    fn before_dispatch(&self, preparation: bool) -> eoka::ObserverFuture<'_> {
+    fn before_dispatch(&self, phase: eoka::DispatchPhase) -> eoka::ObserverFuture<'_> {
+        let preparation = phase == eoka::DispatchPhase::Preparation;
         Box::pin(async move {
             self.store
                 .update(self.id.clone(), move |record| {
@@ -94,9 +95,10 @@ struct TrackedIntent {
     dispatched: Arc<AtomicBool>,
 }
 impl DispatchObserver for TrackedIntent {
-    fn before_dispatch(&self, preparation: bool) -> eoka::ObserverFuture<'_> {
+    fn before_dispatch(&self, phase: eoka::DispatchPhase) -> eoka::ObserverFuture<'_> {
+        let preparation = phase == eoka::DispatchPhase::Preparation;
         Box::pin(async move {
-            self.intent.before_dispatch(preparation).await?;
+            self.intent.before_dispatch(phase).await?;
             if !preparation {
                 self.dispatched.store(true, Ordering::Release);
             }
@@ -338,8 +340,8 @@ impl OperationManager {
                     None
                 },
                 result = async {
-                    if execution.exploratory { page.explore(action, options).await }
-                    else { page.act(action, options).await }
+                    let call = page.act(action).options(options);
+                    if execution.exploratory { call.await } else { call.strict().await }
                 } => Some(result),
             };
             let unpainted = match &result {

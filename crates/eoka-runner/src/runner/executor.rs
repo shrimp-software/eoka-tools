@@ -143,8 +143,12 @@ pub async fn execute_with_context(
         }
         Action::SetCookie(a) => {
             debug!("set_cookie: {}={}", a.name, a.value);
-            page.set_cookie(&a.name, &a.value, a.domain.as_deref(), a.path.as_deref())
-                .await?;
+            let mut cookie =
+                eoka::SessionCookie::new(&a.name, &a.value, a.domain.clone().unwrap_or_default());
+            if let Some(path) = &a.path {
+                cookie.path.clone_from(path);
+            }
+            page.set_cookies([cookie]).await?;
         }
         Action::DeleteCookie(a) => {
             debug!("delete_cookie: {}", a.name);

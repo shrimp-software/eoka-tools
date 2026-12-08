@@ -32,13 +32,22 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
 
 pub(crate) fn stealth_config(params: LaunchParams) -> Result<BrowserConfig, ServerError> {
     let proxy = resolve_proxy(params.proxy)?;
+    let timezone = match (params.timezone, params.geo_align) {
+        (Some(_), true) => {
+            return Err(ServerError::invalid_params(
+                "geo_align and timezone both choose the timezone; set one",
+            ))
+        }
+        (Some(name), false) => eoka::Timezone::Fixed(name),
+        (None, true) => eoka::Timezone::GeoAligned,
+        (None, false) => eoka::Timezone::Host,
+    };
     let mut config = {
         let mut c = BrowserConfig::default();
         c.launch.headless = params.headless;
         if let Some(stealth) = c.stealth_mut() {
             stealth.user_agent = params.user_agent;
-            stealth.timezone = params.timezone;
-            stealth.geo_align = params.geo_align;
+            stealth.timezone = timezone;
         }
         if let Some(dir) = params.user_data_dir {
             c.launch.profile = eoka::Profile::durable(dir);
