@@ -1,5 +1,6 @@
-import type { ActionReceipt, DetailCode, ErrorCode, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
+import type { DetailCode, ErrorCode, MethodScriptRunResult, PageBlocker, ServerError } from './generated/protocol.js';
 import { pageBlocker, withNodeNextStep } from './page-blockers.js';
+import { toReceipt, type Receipt } from './records.js';
 
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
 
@@ -17,7 +18,7 @@ export interface ErrorDetails {
   requestId?: number | undefined;
   operationId?: string | undefined;
   requestState?: RequestState | undefined;
-  receipt?: ActionReceipt | undefined;
+  receipt?: Receipt | undefined;
   blocker?: PageBlocker | undefined;
   data?: unknown;
   stderr?: string | undefined;
@@ -36,12 +37,12 @@ function detailCodeOf(data: unknown): DetailCode | undefined {
 export class EokaError extends Error {
   readonly code: EokaErrorCode;
   readonly detailCode: DetailCode | undefined;
-  requestId?: number | undefined;
-  operationId?: string | undefined;
-  requestState?: RequestState | undefined;
-  receipt?: ActionReceipt | undefined;
-  blocker?: PageBlocker | undefined;
-  data?: unknown;
+  readonly requestId?: number | undefined;
+  readonly operationId?: string | undefined;
+  readonly requestState?: RequestState | undefined;
+  readonly receipt?: Receipt | undefined;
+  readonly blocker?: PageBlocker | undefined;
+  readonly data?: unknown;
   stderr?: string | undefined;
 
   constructor(code: string, message: string, details: ErrorDetails = {}) {
@@ -114,7 +115,7 @@ export class ServerOperationError extends EokaError {
       ...details,
       data: wireError.data,
       operationId: wireError.data?.operation_id ?? details.operationId,
-      receipt: wireError.data?.receipt ?? details.receipt,
+      receipt: wireError.data?.receipt != null ? toReceipt(wireError.data.receipt) : details.receipt,
     });
     this.wireError = wireError;
   }

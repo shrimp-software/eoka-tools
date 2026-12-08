@@ -9,12 +9,13 @@ import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
-  Action, ActionOptions as WireActionOptions, ActionReceipt, AgentAction, AgentMode, AgentObservation,
+  Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, AgentObservation,
   AgentStepResult, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
-  MethodParams, MethodResults, OperationRecord, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
+  MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure } from './operations.js';
 import { expectation, locator, type LocatorInput } from './locators.js';
+import { toOperationRecord, type OperationRecord, type Receipt } from './records.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
 
@@ -209,8 +210,8 @@ export class Page implements InvokeClient {
     return new Operation(this.client, id);
   }
 
-  listOperations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
-    return this.invoke('operations.list', params, options);
+  async listOperations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
+    return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
   }
 
   async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
@@ -231,13 +232,13 @@ export class Page implements InvokeClient {
       if (options.signal !== undefined) call.signal = options.signal;
       if (localMs !== undefined) call.timeoutMs = localMs;
       const record = await this.invoke('actions.perform', params, call);
-      return new Operation(this.client, id, record);
+      return new Operation(this.client, id, toOperationRecord(record));
     } catch (error) {
       throw operationFailure(error, id);
     }
   }
 
-  private async verified(action: Action, options: PerformOptions = {}): Promise<ActionReceipt> {
+  private async verified(action: Action, options: PerformOptions = {}): Promise<Receipt> {
     const id = options.operationId ?? randomUUID();
     if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
     const budget = actionBudget(options);
@@ -253,17 +254,17 @@ export class Page implements InvokeClient {
       const serverMs = Math.min(maximumWaitMs, Math.floor(Math.max(0, remaining - budget.settleMs)));
       record = await this.cancelOnAbort(id, options.signal, async () => {
         try {
-          return await this.invoke('operations.wait', { id, timeout_ms: serverMs }, call);
+          return toOperationRecord(await this.invoke('operations.wait', { id, timeout_ms: serverMs }, call));
         } catch (error) {
           throw operationFailure(error, id, operation.record);
         }
       });
     }
     if (performance.now() >= deadline) throw actionDeadlineElapsed(operation.id, record);
-    if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
+    if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.errorCode !== undefined) {
       const details: ErrorDetails = { requestState: 'acknowledged' };
       if (record.error != null) details.cause = new EokaError(record.error.code, record.error.message, { operationId: operation.id, data: record.error });
-      const code = record.error_code ?? (record.state === 'running' ? 'OperationRunning' : record.outcome === 'verified_complete' ? 'Operation' : record.outcome);
+      const code = record.errorCode ?? (record.state === 'running' ? 'OperationRunning' : record.outcome === 'verified_complete' ? 'Operation' : record.outcome);
       throw new OperationError(code, actionFailureMessage(action, options.expect, budget.actionMs, record), operation.id, record, details);
     }
     return record.receipt;
@@ -280,85 +281,85 @@ export class Page implements InvokeClient {
     }
   }
 
-  goto(url: string, options?: PerformOptions): Promise<ActionReceipt> {
+  goto(url: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'navigate', url }, options);
   }
 
-  fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<ActionReceipt> {
+  fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
-  select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<ActionReceipt> {
+  select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }
 
-  hover(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'hover', target: locator(target) }, options);
   }
 
-  click(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
+  click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
-  clickText(text: string, options: TextClickOptions): Promise<ActionReceipt> {
+  clickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
-  humanClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
+  humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), human: true }, options);
   }
 
-  humanClickText(text: string, options: TextClickOptions): Promise<ActionReceipt> {
+  humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
   }
 
-  humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt> {
+  humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
   }
 
-  type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<ActionReceipt> {
+  type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
     return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
-  pressKey(key: string, options: ExpectingOptions): Promise<ActionReceipt> {
+  pressKey(key: string, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'press_key', key }, options);
   }
 
-  submit(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
+  submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'submit', target: locator(target) }, options);
   }
 
-  drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<ActionReceipt> {
+  drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
   }
 
-  doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt> {
+  doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), double: true }, options);
   }
 
-  upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<ActionReceipt> {
+  upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'upload', target: locator(target), files: (typeof files === 'string' ? [files] : files).map(file => resolve(file)) }, options);
   }
 
-  focus(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'focus', target: locator(target) }, options);
   }
 
-  scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt> {
+  scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'scroll_into_view', target: locator(target) }, options);
   }
 
-  back(options?: PerformOptions): Promise<ActionReceipt> {
+  back(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'back' }, options);
   }
 
-  forward(options?: PerformOptions): Promise<ActionReceipt> {
+  forward(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'forward' }, options);
   }
 
-  reload(options?: PerformOptions): Promise<ActionReceipt> {
+  reload(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'reload' }, options);
   }
 

@@ -48,6 +48,7 @@ export type {
   ScriptTrace,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
+export type { Receipt, OperationRecord, ErrorDetail, ErrorContext } from "./records.js";
 export type { WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
 export {
@@ -66,7 +67,6 @@ export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {
   Action,
   ActionOutcome,
-  ActionReceipt,
   AgentAction,
   AgentMode,
   AgentObservation,
@@ -86,7 +86,6 @@ export type {
   DetailCode,
   ErrorCode,
   ErrorData,
-  ErrorDetail,
   Expectation,
   HelloParams,
   HelloResult,
@@ -95,7 +94,6 @@ export type {
   MethodName,
   MethodParams,
   MethodResults,
-  OperationRecord,
   OperationState,
   PageBlocker,
   ProtocolRequest,

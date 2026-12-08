@@ -2,7 +2,8 @@ import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { serverWait } from './duration.js';
 import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
-import type { MethodParams, OperationRecord } from './generated/protocol.js';
+import type { MethodParams } from './generated/protocol.js';
+import { toOperationRecord, type OperationRecord } from './records.js';
 
 export type WaitOptions = CallOptions;
 
@@ -60,7 +61,7 @@ export class Operation {
 
   private async refresh<M extends 'operations.get' | 'operations.wait' | 'operations.cancel'>(method: M, params: MethodParams[M], options: CallOptions): Promise<OperationRecord> {
     try {
-      const record = await this.client.invoke(method, params, options);
+      const record = toOperationRecord(await this.client.invoke(method, params, options));
       this.latest = record;
       return record;
     } catch (error) {

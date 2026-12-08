@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { maximumTimer } from './duration.js';
+import { toOperationRecord, type OperationRecord } from './records.js';
 import { ConfigurationError, EokaAggregateError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 import { Operation } from './operations.js';
@@ -375,8 +376,8 @@ export class Browser implements InvokeClient {
     return (await this.tabs(options)).map(tab => this.page(tab.id));
   }
 
-  operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<MethodResults['operations.list']> {
-    return this.invoke('operations.list', params, options);
+  async operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
+    return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
   }
 
   newPage(url?: string, options: PerformOptions = {}): Promise<Page> {

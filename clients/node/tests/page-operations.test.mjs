@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { Page } from '../dist/page.js';
 import { Operation, OperationError } from '../dist/operations.js';
 import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError } from '../dist/errors.js';
+import { toErrorDetail, toOperationRecord, toReceipt } from '../dist/records.js';
+
+const camel = (wire) => wire == null ? undefined : 'runtime_id' in wire ? toOperationRecord(wire) : 'already_satisfied' in wire ? toReceipt(wire) : toErrorDetail(wire);
 
 const id = 'bb4bb8d9-5e7b-4f21-8c3e-50d0722272b1';
 const target = { query: { kind: 'css', selector: '#button' } };
@@ -92,9 +95,9 @@ test('perform returns admission only and Operation.wait exposes the latest runni
   } }, 'tab');
   const operation = await page.perform({ kind: 'click', target }, { operationId: id, expect });
   assert.ok(operation instanceof Operation);
-  assert.equal(operation.record, admitted);
-  assert.equal(await operation.wait({ timeoutMs: 4 }), stillRunning);
-  assert.equal(operation.record, stillRunning);
+  assert.deepEqual(operation.record, camel(admitted));
+  assert.deepEqual(await operation.wait({ timeoutMs: 4 }), camel(stillRunning));
+  assert.deepEqual(operation.record, camel(stillRunning));
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].params, { id, timeout_ms: 4 });
   assert.equal(calls[1].options.timeoutMs, 10_004);
@@ -118,7 +121,7 @@ test('a convenience cannot resolve merely because the action was admitted', { ti
   await waitStarted.promise;
   assert.equal(settled, false);
   waiter.resolve(terminal);
-  assert.equal(await action, terminal.receipt);
+  assert.deepEqual(await action, camel(terminal.receipt));
   assert.deepEqual(calls, ['actions.perform', 'operations.wait']);
 });
 
@@ -140,8 +143,8 @@ for (const latest of [
     await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
       assert.ok(error instanceof OperationError);
       assert.equal(error.operationId, id);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       return true;
     });
@@ -153,7 +156,7 @@ test('verified admission may resolve directly, but needs the receipt and finishe
   const latest = completed();
   let requests = 0;
   const page = new Page({ invoke: async () => { requests++; return latest; } }, 'tab');
-  assert.equal(await page.goto('https://example.test', { operationId: id }), latest.receipt);
+  assert.deepEqual(await page.goto('https://example.test', { operationId: id }), camel(latest.receipt));
   assert.equal(requests, 1);
 });
 
@@ -166,7 +169,7 @@ test('wire errors retain canonical code, data, receipt, and their original error
     assert.equal(error.code, 'Action');
     assert.equal(error.message, 'verification failed');
     assert.equal(error.data, data);
-    assert.equal(error.receipt, unknownReceipt);
+    assert.deepEqual(error.receipt, camel(unknownReceipt));
     assert.equal(error.operationId, id);
     assert.equal(error.requestId, 9);
     assert.equal(error.requestState, 'acknowledged');
@@ -219,14 +222,14 @@ test('a lost wait response preserves the admission record and supports later rec
       throw new TransportError('Timeout', 'local wait timed out', { requestState: 'may_have_been_sent', requestId: 3 });
     }
     return completed();
-  } }, id, admitted);
+  } }, id, camel(admitted));
   await assert.rejects(operation.wait({ timeoutMs: 100 }), (error) => {
     assert.equal(error.operationId, id);
-    assert.equal(error.record, admitted);
+    assert.deepEqual(error.record, camel(admitted));
     assert.equal(error.requestId, 3);
     return true;
   });
-  assert.equal(operation.record, admitted);
+  assert.deepEqual(operation.record, camel(admitted));
   assert.equal((await operation.get()).outcome, 'verified_complete');
   assert.equal(waits, 1);
 });
@@ -296,7 +299,7 @@ test('an exhausted admission deadline does not start a fresh wait deadline', asy
   await assert.rejects(page.fill('#input', 'value', { operationId: id, timeoutMs: 100 }), (error) => {
     assert.equal(error.code, 'DeadlineExceeded');
     assert.equal(error.operationId, id);
-    assert.equal(error.record, admitted);
+    assert.deepEqual(error.record, camel(admitted));
     assert.equal(error.requestState, 'acknowledged');
     return true;
   });
@@ -315,8 +318,8 @@ test('a verified record arriving past the local deadline is recoverable, not loc
   await assert.rejects(page.fill('#input', 'value', { operationId: id, timeoutMs: 100 }), (error) => {
     assert.equal(error.code, 'DeadlineExceeded');
     assert.equal(error.operationId, id);
-    assert.equal(error.record, latest);
-    assert.equal(error.receipt, latest.receipt);
+    assert.deepEqual(error.record, camel(latest));
+    assert.deepEqual(error.receipt, camel(latest.receipt));
     return true;
   });
 });
@@ -361,13 +364,13 @@ for (const [name, run, serverMessage, expected] of [
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, expected);
       assert.doesNotMatch(error.message, /dispatched|was sent/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       assert.ok(error.cause instanceof EokaError);
       assert.equal(error.cause.code, 'action_timeout');
       assert.equal(error.cause.message, serverMessage);
-      assert.equal(error.cause.data, latest.error);
+      assert.deepEqual(error.cause.data, camel(latest.error));
       return true;
     });
   });
@@ -381,7 +384,7 @@ for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_hav
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, `click "#real" ${wording}, but its expectation (url contains "/never") was not met within 2000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
       assert.doesNotMatch(error.message, /retry|try again|repeat/i);
-      assert.equal(error.record, latest);
+      assert.deepEqual(error.record, camel(latest));
       assert.equal(error.receipt.dispatch, dispatch);
       assert.equal(error.cause.message, 'Timeout: Action deadline exceeded during verification');
       return true;
@@ -575,12 +578,12 @@ test('an action whose input opened a dialog says it was dispatched and how to cl
       assert.match(error.message, /dispatched|was sent/i);
       assert.match(error.message, /dialogAccept|dialogDismiss/);
       assert.doesNotMatch(error.message, /retry|try again|repeat/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       assert.equal(error.cause.code, 'dialog_open');
       assert.equal(error.cause.message, serverText);
-      assert.equal(error.cause.data, latest.error);
+      assert.deepEqual(error.cause.data, camel(latest.error));
       assert.equal(error.blocker, undefined);
       return true;
     });
@@ -630,8 +633,8 @@ for (const [name, run, latest, expected] of [
       assert.equal(error.code, latest.error_code);
       assert.equal(error.message, expected);
       assert.doesNotMatch(error.message, /retry|try again|hunter2/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.cause.message, latest.error.message);
       return true;
     });
@@ -669,8 +672,8 @@ test('cancel returns its actual record, which can still be running and unknown',
     assert.equal(options.operationId, id);
     return latest;
   } }, id);
-  assert.equal(await operation.cancel(), latest);
-  assert.equal(operation.record, latest);
+  assert.deepEqual(await operation.cancel(), camel(latest));
+  assert.deepEqual(operation.record, camel(latest));
 });
 
 test('agent step fixes a durable operation ID before dispatch and never replays lost responses', async () => {
@@ -775,6 +778,6 @@ test('page waits send timeoutMs to the server and wait 10s longer locally', asyn
 test('legitimate already-satisfied verified receipts need no dispatched mutation', async () => {
   const latest = completed({ receipt: receipt({ already_satisfied: true, dispatch: 'not_sent' }) });
   const page = new Page({ invoke: async () => latest }, 'tab');
-  assert.equal(await page.fill('#input', 'value', { operationId: id }), latest.receipt);
+  assert.deepEqual(await page.fill('#input', 'value', { operationId: id }), camel(latest.receipt));
   assert.equal((await new Operation({ invoke: async () => latest }, id).get()).receipt.dispatch, 'not_sent');
 });

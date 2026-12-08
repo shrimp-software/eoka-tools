@@ -91,24 +91,6 @@ export type ActionOptions = Declared_2<ActionOptions_2>;
 export type ActionOutcome = ("not_dispatched" | "outcome_unknown" | "verified_complete");
 
 // @public (undocumented)
-export type ActionReceipt = {
-    "action": string;
-    "already_satisfied": boolean;
-    "cleanup_pending": boolean;
-    "destination_target_id"?: (string | null);
-    "dispatch": ActionReceipt__DispatchState;
-    "download_guid"?: (string | null);
-    "effect"?: (string | null);
-    "elapsed_ms": number;
-    "finished_at_ms": number;
-    "outcome": ActionReceipt__ActionOutcome;
-    "preparation_may_have_executed": boolean;
-    "started_at_ms": number;
-    "target_id": string;
-    "verification"?: (string | null);
-};
-
-// @public (undocumented)
 export type AgentAction = ({
     "kind": "click";
     "target": string;
@@ -263,7 +245,7 @@ export class Browser implements InvokeClient {
     // (undocumented)
     operation(id: string): Operation;
     // (undocumented)
-    operations(params?: MethodParams['operations.list'], options?: CallOptions): Promise<MethodResults['operations.list']>;
+    operations(params?: MethodParams['operations.list'], options?: CallOptions): Promise<OperationRecord[]>;
     // (undocumented)
     get ownership(): MethodResults['browser.launch']['ownership'];
     // (undocumented)
@@ -403,21 +385,21 @@ export class EokaAggregateError extends EokaError {
 export class EokaError extends Error {
     constructor(code: string, message: string, details?: ErrorDetails);
     // (undocumented)
-    blocker?: PageBlocker | undefined;
+    readonly blocker?: PageBlocker | undefined;
     // (undocumented)
     readonly code: EokaErrorCode;
     // (undocumented)
-    data?: unknown;
+    readonly data?: unknown;
     // (undocumented)
     readonly detailCode: DetailCode | undefined;
     // (undocumented)
-    operationId?: string | undefined;
+    readonly operationId?: string | undefined;
     // (undocumented)
-    receipt?: ActionReceipt | undefined;
+    readonly receipt?: Receipt | undefined;
     // (undocumented)
-    requestId?: number | undefined;
+    readonly requestId?: number | undefined;
     // (undocumented)
-    requestState?: RequestState | undefined;
+    readonly requestState?: RequestState | undefined;
     // (undocumented)
     stderr?: string | undefined;
 }
@@ -427,6 +409,20 @@ export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
 
 // @public (undocumented)
 export type ErrorCode = ("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive");
+
+// @public (undocumented)
+export interface ErrorContext {
+    // (undocumented)
+    readonly actionStatus?: 'not_attempted' | 'may_have_executed';
+    // (undocumented)
+    readonly downloadId?: string;
+    // (undocumented)
+    readonly operationId?: string;
+    // (undocumented)
+    readonly page?: unknown;
+    // (undocumented)
+    readonly phase?: string;
+}
 
 // @public (undocumented)
 export type ErrorData = {
@@ -444,13 +440,18 @@ export type ErrorData = {
 };
 
 // @public (undocumented)
-export type ErrorDetail = {
-    "code": string;
-    "context"?: (ErrorDetail__ErrorContext | null);
-    "hint"?: (string | null);
-    "message": string;
-    "retryable"?: (boolean | null);
-};
+export interface ErrorDetail {
+    // (undocumented)
+    readonly code: DetailCode;
+    // (undocumented)
+    readonly context?: ErrorContext;
+    // (undocumented)
+    readonly hint?: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly retryable?: boolean;
+}
 
 // @public (undocumented)
 export interface ErrorDetails {
@@ -465,7 +466,7 @@ export interface ErrorDetails {
     // (undocumented)
     operationId?: string | undefined;
     // (undocumented)
-    receipt?: ActionReceipt | undefined;
+    receipt?: Receipt | undefined;
     // (undocumented)
     requestId?: number | undefined;
     // (undocumented)
@@ -1022,21 +1023,34 @@ export class OperationError extends EokaError {
 }
 
 // @public (undocumented)
-export type OperationRecord = {
-    "action": string;
-    "dispatch_intent": boolean;
-    "error"?: (OperationRecord__ErrorDetail | null);
-    "error_code"?: (string | null);
-    "finished_at_ms"?: (number | null);
-    "id": string;
-    "outcome": OperationRecord__ActionOutcome;
-    "preparation_intent": boolean;
-    "receipt"?: (OperationRecord__ActionReceipt | null);
-    "runtime_id": string;
-    "started_at_ms": number;
-    "state": OperationRecord__OperationState;
-    "target_id": string;
-};
+export interface OperationRecord {
+    // (undocumented)
+    readonly action: string;
+    // (undocumented)
+    readonly dispatchIntent: boolean;
+    // (undocumented)
+    readonly error?: ErrorDetail;
+    // (undocumented)
+    readonly errorCode?: DetailCode;
+    // (undocumented)
+    readonly finishedAtMs?: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly outcome: ActionOutcome;
+    // (undocumented)
+    readonly preparationIntent: boolean;
+    // (undocumented)
+    readonly receipt?: Receipt;
+    // (undocumented)
+    readonly runtimeId: string;
+    // (undocumented)
+    readonly startedAtMs: number;
+    // (undocumented)
+    readonly state: OperationState;
+    // (undocumented)
+    readonly targetId: string;
+}
 
 // @public (undocumented)
 export type OperationState = ("running" | "finished" | "interrupted" | "expired");
@@ -1047,27 +1061,27 @@ export class Page implements InvokeClient {
     [Symbol.asyncDispose](): Promise<void>;
     constructor(client: InvokeClient, id: string);
     // (undocumented)
-    back(options?: PerformOptions): Promise<ActionReceipt>;
+    back(options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     captureState(options?: CallOptions): Promise<BrowserState>;
     // (undocumented)
     clearScript(options?: CallOptions): Promise<number>;
     // (undocumented)
-    click(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
+    click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
     clickShadow(selector: string, options?: {
         frameId?: string;
     } & CallOptions): Promise<ShadowClickResult>;
     // (undocumented)
-    clickText(text: string, options: TextClickOptions): Promise<ActionReceipt>;
+    clickText(text: string, options: TextClickOptions): Promise<Receipt>;
     // (undocumented)
     close(options?: CallOptions): Promise<void>;
     // (undocumented)
     content(options?: CallOptions): Promise<string>;
     // (undocumented)
-    doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
+    doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
-    drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<ActionReceipt>;
+    drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
     evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
     // (undocumented)
@@ -1087,11 +1101,11 @@ export class Page implements InvokeClient {
     // (undocumented)
     fetchBounded(url: string, fetchOptions?: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult>;
     // (undocumented)
-    fill(target: LocatorInput, value: string, options?: InputOptions): Promise<ActionReceipt>;
+    fill(target: LocatorInput, value: string, options?: InputOptions): Promise<Receipt>;
     // (undocumented)
-    focus(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
-    forward(options?: PerformOptions): Promise<ActionReceipt>;
+    forward(options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     frames(options?: CallOptions): Promise<MethodResults['frames']>;
     // (undocumented)
@@ -1099,17 +1113,17 @@ export class Page implements InvokeClient {
     // (undocumented)
     getText(selector: string, options?: CallOptions): Promise<string>;
     // (undocumented)
-    goto(url: string, options?: PerformOptions): Promise<ActionReceipt>;
+    goto(url: string, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     hasCapability(name: string): boolean;
     // (undocumented)
-    hover(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
-    humanClick(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
+    humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
-    humanClickText(text: string, options: TextClickOptions): Promise<ActionReceipt>;
+    humanClickText(text: string, options: TextClickOptions): Promise<Receipt>;
     // (undocumented)
-    humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<ActionReceipt>;
+    humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     readonly id: string;
     // (undocumented)
@@ -1134,13 +1148,13 @@ export class Page implements InvokeClient {
     // (undocumented)
     perform(action: Action, options?: PerformOptions): Promise<Operation>;
     // (undocumented)
-    pressKey(key: string, options: ExpectingOptions): Promise<ActionReceipt>;
+    pressKey(key: string, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
     record(options: RecordOptions): Promise<Recording>;
     // (undocumented)
     releaseAllInputs(options?: CallOptions): Promise<void>;
     // (undocumented)
-    reload(options?: PerformOptions): Promise<ActionReceipt>;
+    reload(options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     resetViewport(options?: CallOptions): Promise<void>;
     // (undocumented)
@@ -1152,9 +1166,9 @@ export class Page implements InvokeClient {
     // (undocumented)
     screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile>;
     // (undocumented)
-    scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
+    scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
-    select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<ActionReceipt>;
+    select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     setViewport(viewport: ViewportOptions, options?: CallOptions): Promise<void>;
     // (undocumented)
@@ -1166,7 +1180,7 @@ export class Page implements InvokeClient {
     // (undocumented)
     step(action: AgentAction, options?: AgentStepOptions): Promise<AgentStepResult>;
     // (undocumented)
-    submit(target: LocatorInput, options: ExpectingOptions): Promise<ActionReceipt>;
+    submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     // (undocumented)
     supports(method: string): boolean;
     // (undocumented)
@@ -1176,9 +1190,9 @@ export class Page implements InvokeClient {
     // (undocumented)
     type(target: LocatorInput, text: string, options: ExpectingOptions & {
         inputMode?: InputMode;
-    }): Promise<ActionReceipt>;
+    }): Promise<Receipt>;
     // (undocumented)
-    upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<ActionReceipt>;
+    upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt>;
     // (undocumented)
     url(options?: CallOptions): Promise<string>;
     // (undocumented)
@@ -1267,6 +1281,38 @@ export const protocolVersion: {
     readonly major: 4;
     readonly minor: 0;
 };
+
+// @public (undocumented)
+export interface Receipt {
+    // (undocumented)
+    readonly action: string;
+    // (undocumented)
+    readonly alreadySatisfied: boolean;
+    // (undocumented)
+    readonly cleanupPending: boolean;
+    // (undocumented)
+    readonly destinationTargetId?: string;
+    // (undocumented)
+    readonly dispatch: DispatchState;
+    // (undocumented)
+    readonly downloadGuid?: string;
+    // (undocumented)
+    readonly effect?: string;
+    // (undocumented)
+    readonly elapsedMs: number;
+    // (undocumented)
+    readonly finishedAtMs: number;
+    // (undocumented)
+    readonly outcome: ActionOutcome;
+    // (undocumented)
+    readonly preparationMayHaveExecuted: boolean;
+    // (undocumented)
+    readonly startedAtMs: number;
+    // (undocumented)
+    readonly targetId: string;
+    // (undocumented)
+    readonly verification?: string;
+}
 
 // @public (undocumented)
 export class Recording {
@@ -1504,8 +1550,6 @@ export type WaitOptions = CallOptions;
 //
 // dist/generated/protocol.d.ts:6:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:30:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:195:5 - (ae-forgotten-export) The symbol "ActionReceipt__DispatchState" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:200:5 - (ae-forgotten-export) The symbol "ActionReceipt__ActionOutcome" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:212:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:248:5 - (ae-forgotten-export) The symbol "AgentObservation__AgentControl" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:251:5 - (ae-forgotten-export) The symbol "AgentObservation__PageContext" needs to be exported by the entry point index.d.ts
@@ -1522,15 +1566,10 @@ export type WaitOptions = CallOptions;
 // dist/generated/protocol.d.ts:457:5 - (ae-forgotten-export) The symbol "ErrorData__ActionReceipt" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:458:5 - (ae-forgotten-export) The symbol "ErrorData__RecordingRecord" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:461:5 - (ae-forgotten-export) The symbol "ErrorData__ServerError" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:565:5 - (ae-forgotten-export) The symbol "ErrorDetail__ErrorContext" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:605:5 - (ae-forgotten-export) The symbol "Expectation__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:672:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:681:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:683:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:756:5 - (ae-forgotten-export) The symbol "OperationRecord__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:760:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionOutcome" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:762:5 - (ae-forgotten-export) The symbol "OperationRecord__ActionReceipt" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:765:5 - (ae-forgotten-export) The symbol "OperationRecord__OperationState" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:839:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:842:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:851:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts

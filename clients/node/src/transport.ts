@@ -8,7 +8,7 @@ import { protocolVersion, type ActionReceipt, type MethodName, type MethodParams
 import { traced } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
-import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails } from './errors.js';
+import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails, type RequestState } from './errors.js';
 import { processTree } from './platform.js';
 import { object } from './object.js';
 
@@ -340,8 +340,9 @@ export class SidecarTransport implements InvokeClient {
     } catch (error) {
       if (entry) this.remove(entry);
       if (error instanceof EokaError) {
-        error.operationId ??= operationId;
-        error.requestState ??= 'not_sent';
+        const filled = error as { operationId?: string | undefined; requestState?: RequestState | undefined };
+        filled.operationId ??= operationId;
+        filled.requestState ??= 'not_sent';
         error.stderr ??= this.stderr;
       }
       completion?.reject(error);

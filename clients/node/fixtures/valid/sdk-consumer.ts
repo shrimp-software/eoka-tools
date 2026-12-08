@@ -25,7 +25,7 @@ import { SidecarTransport, releaseManifest, selectPlatform, type ReleaseManifest
 import type {
   Action,
   ActionOptions,
-  ActionReceipt,
+  Receipt,
   CallOptions,
   ConnectOptions,
   ErrorDetails,
@@ -131,7 +131,7 @@ export async function useClient<M extends MethodName>(client: InvokeClient, meth
   return client.invoke(method, params, callOptions);
 }
 
-export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; record: OperationRecord; evaluation: MethodResults["eval"] }> {
+export async function usePage(page: Page): Promise<{ receipt: Receipt; record: OperationRecord; evaluation: MethodResults["eval"] }> {
   const receipt = await page.fill(locator, "Ada", performOptions);
   const operation: Operation = await page.perform(action, performOptions);
   const record = await operation.wait(waitOptions);
@@ -158,8 +158,8 @@ export const mouseButtonOptions: MouseButtonOptions = { button: mouseButton, ...
 export const turnstileOptions: SolveTurnstileOptions = { timeoutMs: 60000 };
 export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: "https://example.com/", websiteKey: "site", enterprisePayload: { s: "token" }, timeoutMs: 180000 };
 
-export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
-  const receipts: ActionReceipt[] = [
+export async function useInputHelpers(page: Page): Promise<{ receipts: Receipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
+  const receipts: Receipt[] = [
     await page.clickText("Sign in", textClickOptions),
     await page.humanClick("#submit", { ...performOptions, expect: expectation }),
     await page.humanClick(locator, { expect: expectation }),
@@ -215,10 +215,13 @@ export async function useBrowser(): Promise<void> {
   const browser = await Browser.launch(launchOptions);
   try {
     const page: Page = await browser.newPage("https://example.com/", { timeoutMs: 15000 });
-    const receipt: ActionReceipt = await page.goto("https://example.com/", { timeoutMs: 15000 });
+    const receipt: Receipt = await page.goto("https://example.com/", { timeoutMs: 15000 });
     const supported: boolean = browser.supports("eval");
     const ownership: "owned" | "borrowed" = browser.ownership;
     const records: OperationRecord[] = await browser.operations();
+    const satisfied: boolean = receipt.alreadySatisfied;
+    const errorCode: string | undefined = records[0]?.errorCode;
+    void [satisfied, errorCode];
     void [receipt, supported, ownership, records];
   } finally {
     await browser.close();
