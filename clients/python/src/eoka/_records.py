@@ -492,6 +492,49 @@ class ScriptTrace:
     """Older steps dropped because the session keeps at most 500."""
 
 
+class HandoffState(StrEnum):
+    """Who has the browser during a handoff."""
+
+    WITH_HUMAN = "with_human"
+    """The person has control and has not handed back yet."""
+    RETURNED = "returned"
+    """The person pressed Hand back."""
+    CANCELLED = "cancelled"
+    """The live view stopped before the person handed back."""
+
+
+@dataclass(frozen=True, slots=True)
+class Handoff:
+    """A request for a person to take over the browser."""
+
+    reason: str
+    """What the person was asked to do."""
+    state: HandoffState
+    """Who has the browser."""
+    requested_at_ms: int
+    """When the handoff started, in Unix milliseconds."""
+    note: str | None = None
+    """What the person typed when handing back. Untrusted text."""
+    ended_at_ms: int | None = None
+    """When the handoff ended, in Unix milliseconds."""
+
+
+@dataclass(frozen=True, slots=True)
+class LiveView:
+    """A local page that streams the browser to a person."""
+
+    url: str
+    """Opens the live view. It carries a secret token after ``#``: share it only with the person who should control this browser."""
+    control: bool
+    """Whether viewers can use the mouse and keyboard now."""
+    viewers: int
+    """How many live views are open."""
+    tab_id: str | None = None
+    """The tab being shown."""
+    handoff: Handoff | None = None
+    """The latest handoff, if one was requested."""
+
+
 @dataclass(frozen=True, slots=True)
 class Artifact:
     """A file eoka-server wrote: a screenshot or a recording."""

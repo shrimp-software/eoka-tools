@@ -74,6 +74,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "download",
             "headers",
             "recording",
+            "live",
             "fake-camera",
         ],
     ),

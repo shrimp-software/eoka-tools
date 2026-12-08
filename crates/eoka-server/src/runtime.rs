@@ -158,6 +158,9 @@ fn lane(request: &Request) -> Lane {
     ) {
         return Lane::Barrier;
     }
+    if request.method == "live.wait" {
+        return Lane::Independent;
+    }
     request
         .params
         .get("pageId")

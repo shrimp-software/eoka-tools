@@ -227,6 +227,20 @@ await recording.stop();
 
 File output never overwrites an existing file, and the directory must already exist. Recordings are silent MP4s. For screenshots larger than 16 MiB, use `screenshotToFile`.
 
+## Live view and handoff
+
+When a flow needs a person (an MFA code, a login, a captcha), hand them the page:
+
+```js
+const view = await page.handoff("Enter the SMS code");
+console.log(`Open ${view.url}`);
+let back = await page.waitForHandback({ timeoutMs: 300_000 });
+while (back.handoff?.state === "with_human") back = await page.waitForHandback({ timeoutMs: 300_000 });
+console.log(back.handoff?.note);
+```
+
+`view.url` serves a live view on `127.0.0.1`: the person sees the page and uses mouse and keyboard until they press Hand back. Their input reaches the page as trusted native events. A wait that runs out is not an error: `handoff.state` is still `"with_human"`. `startLiveView({ control })` shows the page without a handoff and `stopLiveView()` ends it, cancelling an open handoff. The URL carries a secret token after `#`; share it only with the person who should control the browser.
+
 ## Options
 
 ```js

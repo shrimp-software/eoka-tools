@@ -37,6 +37,7 @@ pub struct EokaServer {
     listing: Arc<routes::Listing>,
     downloads: eoka_server::downloads::DownloadManager,
     operations: eoka_server::operations::OperationManager,
+    live: eoka_server::live::Live,
 }
 
 impl EokaServer {
@@ -65,6 +66,7 @@ impl EokaServer {
         Self {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),
+            live: engine.live(),
             engine: Arc::new(Mutex::new(engine)),
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
@@ -126,15 +128,18 @@ impl EokaServer {
         arguments: &Value,
         request: &Operation,
     ) -> eoka_protocol::Answer {
-        let response = match self.operations.query(cmd, arguments).await {
-            Some(response) => response,
-            None => self.downloads.query(request).await.unwrap_or_else(|| {
+        let response = if let Some(response) = self.operations.query(cmd, arguments).await {
+            response
+        } else if let Some(response) = self.live.query(request).await {
+            response
+        } else {
+            self.downloads.query(request).await.unwrap_or_else(|| {
                 Err(eoka_protocol::ErrorDetail::new(
                     "unknown_command",
                     format!("Unknown command: {cmd}"),
                 )
                 .into())
-            }),
+            })
         };
         #[cfg(test)]
         decoded::record(cmd, &response);

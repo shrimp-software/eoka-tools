@@ -1,7 +1,8 @@
 mod network;
 
 use crate::cli::{
-    CaptchaAction, Command, JsAction, MouseButtonPress, RecordingAction, TabAction, WasmAction,
+    CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction, TabAction,
+    WasmAction,
 };
 use eoka_protocol::{
     ActionCommandArgs, ActionSettings, MouseButton, MouseButtonArgs, Request, ScriptArgs,
@@ -145,6 +146,12 @@ pub(crate) fn command_to_request(cmd: &Command, agent_mode: bool) -> Request {
             RecordingAction::Status(args) => Request::RecordingGet(args),
             RecordingAction::Stop(args) => Request::RecordingStop(args),
             RecordingAction::Cancel(args) => Request::RecordingCancel(args),
+        },
+        Command::Live { action } => match action {
+            LiveAction::Start(args) => Request::LiveStart(args),
+            LiveAction::Handoff(args) => Request::Handoff(args),
+            LiveAction::Wait(args) => Request::HandoffWait(args),
+            LiveAction::Stop => Request::LiveStop,
         },
         Command::Emulate(args) => Request::Emulate(args),
         Command::Info => Request::Info,

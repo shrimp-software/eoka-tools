@@ -242,6 +242,10 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::RecordingGet
         | Id::RecordingStop
         | Id::RecordingCancel
+        | Id::LiveStart
+        | Id::LiveStop
+        | Id::Handoff
+        | Id::HandoffWait
         | Id::ReleaseAllInputs
         | Id::DownloadList
         | Id::DownloadGet

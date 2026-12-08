@@ -424,6 +424,10 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             false,
         ),
         ("fake_camera", json!({"file":file("missing.mp4")}), false),
+        ("live.start", json!({"control":false}), true),
+        ("live.handoff", json!({"reason":"Enter the code"}), true),
+        ("live.wait", json!({"timeout_ms":50}), true),
+        ("live.stop", json!({}), true),
     ];
 
     let mut called = std::collections::BTreeSet::new();

@@ -52,6 +52,11 @@ pub enum Command {
         #[command(subcommand)]
         action: RecordingAction,
     },
+    #[command(about = "Let a person watch the browser or take it over (MFA, captchas)")]
+    Live {
+        #[command(subcommand)]
+        action: LiveAction,
+    },
     #[command(about = "Handle CAPTCHAs locally or solve/inject provider tokens")]
     Captcha {
         #[command(subcommand)]

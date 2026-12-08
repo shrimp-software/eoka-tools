@@ -40,7 +40,9 @@ from . import (
     Expectation,
     FetchResponse,
     FrameInfo,
+    Handoff,
     InputMode,
+    LiveView,
     Locator,
     MouseButton,
     OperationRecord,
@@ -857,6 +859,36 @@ class Page:
     def clear_script(self, *, timeout: float | None = None) -> int:
         """Forgets the recorded steps and returns how many there were."""
         return self._runner.run(self._inner.clear_script(timeout=timeout))
+
+    def start_live_view(self, *, control: bool = False, timeout: float | None = None) -> LiveView:
+        """Starts a live view of this page on 127.0.0.1 and returns its URL.
+
+        Calling it again returns the running view with ``control`` applied. Input from the
+        view reaches the page as trusted native events.
+        """
+        return self._runner.run(self._inner.start_live_view(control=control, timeout=timeout))
+
+    def handoff(self, reason: str, *, timeout: float | None = None) -> LiveView:
+        """Asks a person to take over this page, for an MFA code, a login or a captcha.
+
+        Returns the live view whose URL to give them; they get control until they press
+        Hand back. Wait with ``wait_for_handback`` before acting on the page again.
+        """
+        return self._runner.run(self._inner.handoff(reason, timeout=timeout))
+
+    def wait_for_handback(self, *, timeout: float | None = None) -> LiveView:
+        """Waits up to ``timeout`` seconds (default 30, at most 600) for the person to hand back.
+
+        Running out of time is not an error: ``handoff.state`` is still ``WITH_HUMAN``.
+        """
+        return self._runner.run(self._inner.wait_for_handback(timeout=timeout))
+
+    def stop_live_view(self, *, timeout: float | None = None) -> Handoff | None:
+        """Stops the live view, disconnects its viewers and cancels an open handoff.
+
+        Returns the handoff as it ended, if there was one.
+        """
+        return self._runner.run(self._inner.stop_live_view(timeout=timeout))
 
     def close(self, *, timeout: float | None = None) -> None:
         """Closes this tab.
