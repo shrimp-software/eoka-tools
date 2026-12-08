@@ -84,8 +84,6 @@ export type {
   ErrorCode,
   LocatorQuery,
   MethodName,
-  MethodParams,
-  MethodResults,
   OperationState,
   PageBlocker,
 } from "./generated/protocol.js";

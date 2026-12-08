@@ -44,7 +44,14 @@ export interface LaunchOptions extends BrowserOptions {
   /** Keep Chrome's sandbox on (default true). */
   sandbox?: boolean;
   /** Initial viewport size and scale. */
-  viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  viewport?: {
+    /** Width in CSS pixels. */
+    width: number;
+    /** Height in CSS pixels. */
+    height: number;
+    /** Device pixel ratio (default 1). */
+    deviceScaleFactor?: number;
+  };
   /** Directory for this session's runtime files. */
   runtimeDir?: string;
   /** A durable Chrome profile to use and keep. */
@@ -152,7 +159,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
   try {
     await rm(directory, { recursive: true, force: true });
   } catch (cause) {
-    const cleanup = new TransportError('RuntimeCleanup', `Could not remove owned browser runtime ${directory}`, { cause });
+    const cleanup = new TransportError('CleanupFailed', `Could not remove owned browser runtime ${directory}`, { detailCode: 'RuntimeCleanup', cause });
     if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime cleanup failed');
     throw cleanup;
   }
@@ -160,7 +167,7 @@ async function removeRuntime(directory: string, primary?: unknown): Promise<void
 
 async function removeClosedRuntime(directory: string, transport?: SidecarTransport, primary?: unknown): Promise<void> {
   if (transport !== undefined && !transport.ownedProcessesTerminated) {
-    const cleanup = new TransportError('RuntimeCleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { data: { runtimeDir: directory } });
+    const cleanup = new TransportError('CleanupUncertain', `Owned browser runtime retained at ${directory}: sidecar process-tree termination could not be confirmed`, { detailCode: 'RuntimeCleanupUncertain', data: { runtimeDir: directory } });
     if (primary !== undefined) throw new EokaAggregateError([primary, cleanup], 'Browser lifecycle failed and owned runtime was retained because process cleanup is uncertain');
     throw cleanup;
   }
@@ -195,6 +202,7 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   }
   if (options.viewport !== undefined) {
     const viewport = options.viewport;
+    checkOptionKeys(viewport, ['width', 'height', 'deviceScaleFactor'], 'viewport');
     if (!viewport || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height) || viewport.width < 1 || viewport.height < 1 || viewport.width > 2_147_483_647 || viewport.height > 2_147_483_647) {
       throw new ConfigurationError('viewport width and height must be positive integers at most 2147483647');
     }
@@ -207,6 +215,7 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   }
   if (options.proxy !== undefined) {
     const proxy = options.proxy;
+    checkOptionKeys(proxy, ['server', 'username', 'password'], 'proxy');
     let endpoint: URL;
     try {
       endpoint = new URL(proxy.server);
@@ -272,6 +281,7 @@ export class Browser implements InvokeClient {
   /** Starts eoka-server and a Chrome it owns, installing the pinned Chrome when needed. */
   static async launch(options: LaunchOptions = {}): Promise<Browser> {
     checkOptionKeys(options, launchOptionKeys, 'launch');
+    resolveCloudflareOptions(options.autoSolveCloudflare);
     const params = launchParams(options);
     if (options.download !== undefined && !['auto', 'never'].includes(options.download)) throw new ConfigurationError("download must be 'auto' or 'never'");
     if (options.onProgress !== undefined && typeof options.onProgress !== 'function') throw new ConfigurationError('onProgress must be a function');
@@ -323,6 +333,7 @@ export class Browser implements InvokeClient {
   static async connect(options: ConnectOptions): Promise<Browser> {
     checkOptionKeys(options, [...launchOptionKeys, 'browserWSEndpoint'], 'connect');
     validateEndpoint(options.browserWSEndpoint);
+    resolveCloudflareOptions(options.autoSolveCloudflare);
     for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
       if (Object.hasOwn(options, name)) throw new ConfigurationError(`connect does not accept the launch option ${name}`);
     }
@@ -344,6 +355,7 @@ export class Browser implements InvokeClient {
   private static async start<M extends SessionMethod>(request: SessionStart<M>): Promise<Browser> {
     const { options, deadline, serverPath, env, method, redactionValues, runtimeDir, expectedServerVersion, expectedBrowserVersion, runtimeOwner } = request;
     let { params } = request;
+    const cloudflare = resolveCloudflareOptions(options.autoSolveCloudflare);
     checkAbort(options.signal);
     const transport = await SidecarTransport.start({
       serverPath,
@@ -358,7 +370,6 @@ export class Browser implements InvokeClient {
       if (expectedServerVersion !== undefined && transport.hello.serverVersion !== expectedServerVersion) {
         throw new ProtocolError(`Packaged server version mismatch: expected ${expectedServerVersion}, received ${transport.hello.serverVersion}`, { requestState: 'acknowledged' });
       }
-      const cloudflare = resolveCloudflareOptions(options.autoSolveCloudflare);
       if (cloudflare !== undefined) {
         if (!transport.hasCapability('cloudflareAutoSolve')) throw new ConfigurationError('autoSolveCloudflare requires a server with the cloudflareAutoSolve capability');
         params = { ...params, autoSolveCloudflare: cloudflare };

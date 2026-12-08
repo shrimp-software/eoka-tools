@@ -127,7 +127,11 @@ export function formatLocator(target: LocatorInput): string {
   const query = object.query;
   let line: string;
   switch (query.kind) {
-    case 'css': line = `css:${query.selector}`; break;
+    case 'css': {
+      const id = /^\[id="((?:[^"\\]|\\.)*)"\]$/.exec(query.selector)?.[1];
+      line = id === undefined ? `css:${query.selector}` : `id:${id.replace(/\\(.)/g, '$1')}`;
+      break;
+    }
     case 'text':
     case 'label':
     case 'placeholder': line = `${query.kind}:${query.text}`; break;

@@ -9,7 +9,9 @@ import (
 
 // ProtocolVersion is the sidecar protocol version.
 type ProtocolVersion struct {
+	// Major changes on breaking protocol changes.
 	Major uint32 `json:"major"`
+	// Minor changes on compatible additions.
 	Minor uint32 `json:"minor"`
 }
 
@@ -17,18 +19,26 @@ var clientProtocol = ProtocolVersion{Major: 4, Minor: 0}
 
 // TransportLimits are the server's message size and concurrency limits.
 type TransportLimits struct {
+	// MaxMessageBytes is the largest message the server accepts.
 	MaxMessageBytes int `json:"maxMessageBytes"`
-	MaxInFlight     int `json:"maxInFlight"`
+	// MaxInFlight is how many requests may be outstanding at once.
+	MaxInFlight int `json:"maxInFlight"`
 }
 
 // ServerInfo is what eoka-server reported when the session started.
 type ServerInfo struct {
-	Protocol      ProtocolVersion `json:"protocol"`
-	ServerVersion string          `json:"serverVersion"`
-	CoreVersion   string          `json:"coreVersion"`
-	Methods       []string        `json:"methods"`
-	Capabilities  []string        `json:"capabilities"`
-	Limits        TransportLimits `json:"limits"`
+	// Protocol is the server's sidecar protocol version.
+	Protocol ProtocolVersion `json:"protocol"`
+	// ServerVersion is the eoka-server release.
+	ServerVersion string `json:"serverVersion"`
+	// CoreVersion is the eoka library version inside it.
+	CoreVersion string `json:"coreVersion"`
+	// Methods are the protocol methods the server offers.
+	Methods []string `json:"methods"`
+	// Capabilities are the optional features the server negotiated.
+	Capabilities []string `json:"capabilities"`
+	// Limits bound messages and requests in flight.
+	Limits TransportLimits `json:"limits"`
 }
 
 // ServerInfo returns a copy of the server's hello reply.
@@ -45,7 +55,10 @@ func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
 		if errors.Is(err, ClassUnknownMethod) || errors.Is(err, ClassProtocolMismatch) {
 			var serverError *Error
 			errors.As(err, &serverError)
-			return &Error{Class: ClassProtocolMismatch, Data: serverError.Data, Message: fmt.Sprintf("server does not support sidecar protocol %d.%d (%v); provide a compatible eoka-server with WithServerPath or EOKA_SERVER_BIN; the pinned %s download is not upgraded automatically", clientProtocol.Major, clientProtocol.Minor, err, serverReleaseVersion)}
+			message := fmt.Sprintf("server does not support sidecar protocol %d.%d (%v); provide a compatible eoka-server with WithServerPath or EOKA_SERVER_BIN; the pinned %s download is not upgraded automatically", clientProtocol.Major, clientProtocol.Minor, err, serverReleaseVersion)
+			failure := codedError(CodeProtocolMismatch, message)
+			failure.Data = serverError.Data
+			return failure
 		}
 		return sdkError(ClassProtocolMismatch, CodeProtocolMismatch, err, "server.hello failed before browser session creation")
 	}

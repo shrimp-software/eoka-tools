@@ -98,7 +98,7 @@ test('low-level input primitives address this page, default to the left button a
   assert.deepEqual(calls.map(call => call.options), [{}, { timeoutMs: 500 }, { signal }, { operationId: id }, undefined, { timeoutMs: 250 }, { timeoutMs: 1000 }]);
 });
 
-test('solveCaptcha maps camelCase options to the wire, keeps call options local and decodes the injection', async () => {
+test('solveCaptcha maps camelCase options to the wire, sends timeoutMs as the server budget and decodes the injection', async () => {
   const injection = { kind: 'recaptcha', updated_count: 2, created: ['g-recaptcha-response'], callbacks: ['onSolved'], errors: [], solverUserAgent: 'Solver/1' };
   const { page, calls } = recordingPage(() => ({ injection }));
   const solved = await page.solveCaptcha({
@@ -110,13 +110,14 @@ test('solveCaptcha maps camelCase options to the wire, keeps call options local 
   assert.deepEqual(calls.map(call => [call.method, call.params, call.options]), [
     ['page.solve_captcha', {
       pageId: 'tab', apiKey: 'key', captchaMode: 'anti_captcha_proxyless', captchaType: 'recaptcha_v2_enterprise',
-      websiteURL: 'https://example.com/login', websiteKey: 'site', enterprisePayload: { s: 'token' }, apiDomain: 'recaptcha.net', callback: 'onSolved',
-    }, { timeoutMs: 180_000, operationId: id }],
+      websiteURL: 'https://example.com/login', websiteKey: 'site', enterprisePayload: { s: 'token' }, apiDomain: 'recaptcha.net', callback: 'onSolved', timeoutMs: 180_000,
+    }, { timeoutMs: 190_000, operationId: id }],
     ['page.solve_captcha', {
       pageId: 'tab', apiKey: 'key', captchaMode: 'anti_captcha_proxyless', captchaType: 'recaptcha_v2_enterprise',
       websiteURL: 'https://example.com/', websiteKey: 'site',
     }, {}],
   ]);
+  await assert.rejects(page.solveCaptcha({ apiKey: 'key', websiteUrl: 'https://example.com/', websiteKey: 'site', timeoutMs: 600_001 }), /at most 600000/);
 });
 
 test('solveCaptcha omits a missing solver user agent', async () => {

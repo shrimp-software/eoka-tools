@@ -1007,7 +1007,7 @@ export type MethodPageRestoreStateParams__SessionCookie = { "domain": string; "e
 export type MethodPageRestoreStateResult = Record<string, never>;
 
 /** The protocol type MethodPageSolveCaptchaParams, generated from the eoka-protocol schema. */
-export type MethodPageSolveCaptchaParams = { "apiDomain"?: (string | null); "apiKey": string; "callback"?: (string | null); "captchaMode": string; "captchaType": string; "enterprisePayload"?: unknown; "pageId": string; "websiteKey": string; "websiteURL": string; };
+export type MethodPageSolveCaptchaParams = { "apiDomain"?: (string | null); "apiKey": string; "callback"?: (string | null); "captchaMode": string; "captchaType": string; "enterprisePayload"?: unknown; "pageId": string; "timeoutMs"?: number; "websiteKey": string; "websiteURL": string; };
 
 /** The protocol type MethodPageSolveCaptchaResult, generated from the eoka-protocol schema. */
 export type MethodPageSolveCaptchaResult = { "injection": MethodPageSolveCaptchaResult__CaptchaInjection; };

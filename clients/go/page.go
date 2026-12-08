@@ -36,42 +36,68 @@ const (
 // only to the solver. An empty Mode is "anti_captcha_proxyless" and an empty
 // Type is "recaptcha_v2_enterprise", the only values the server supports.
 type CaptchaOptions struct {
-	APIKey            string
-	Mode              string
-	Type              string
-	WebsiteURL        string
-	WebsiteKey        string
+	// APIKey is the Anti-Captcha API key.
+	APIKey string
+	// Mode is the solving service mode (default anti_captcha_proxyless).
+	Mode string
+	// Type is the challenge type (default recaptcha_v2_enterprise).
+	Type string
+	// WebsiteURL is the page the challenge is on.
+	WebsiteURL string
+	// WebsiteKey is the reCAPTCHA site key.
+	WebsiteKey string
+	// EnterprisePayload is the enterprise payload the site passes to reCAPTCHA.
 	EnterprisePayload json.RawMessage
-	APIDomain         string
-	Callback          string
+	// APIDomain is the reCAPTCHA domain, such as recaptcha.net, when not google.com.
+	APIDomain string
+	// Callback is the page function to call with the token.
+	Callback string
+	// Timeout bounds the solve on the server (default and maximum 10m); a
+	// sooner ctx deadline shortens it.
+	Timeout time.Duration
 }
 
 // CaptchaInjection reports how a captcha token was placed into the page.
 type CaptchaInjection struct {
-	Kind            string   `json:"kind"`
-	UpdatedCount    int      `json:"updated_count"`
-	Created         []string `json:"created"`
-	Callbacks       []string `json:"callbacks"`
-	Errors          []string `json:"errors"`
-	SolverUserAgent string   `json:"solverUserAgent"`
+	// Kind says how the token was delivered.
+	Kind string `json:"kind"`
+	// UpdatedCount counts the response fields that got the token.
+	UpdatedCount int `json:"updated_count"`
+	// Created reports whether a response field had to be created.
+	Created []string `json:"created"`
+	// Callbacks are the page callbacks that were called.
+	Callbacks []string `json:"callbacks"`
+	// Errors are callback failures.
+	Errors []string `json:"errors"`
+	// SolverUserAgent is the user agent the solver used, when reported.
+	SolverUserAgent string `json:"solverUserAgent"`
 }
 
 // FetchOptions configures Fetch and FetchBounded, which run fetch in the page
 // with its cookies and origin.
 type FetchOptions struct {
-	Method   string
-	Headers  map[string]string
-	Body     string
+	// Method is the HTTP method (default GET).
+	Method string
+	// Headers are extra request headers.
+	Headers map[string]string
+	// Body is the request body.
+	Body string
+	// Redirect is follow (default), manual or error.
 	Redirect string
 }
 
 // FetchResponse is a complete text response from Fetch.
 type FetchResponse struct {
-	URL     string            `json:"url"`
-	Status  int               `json:"status"`
-	OK      bool              `json:"ok"`
+	// URL is the final address, after redirects.
+	URL string `json:"url"`
+	// Status is the HTTP status code.
+	Status int `json:"status"`
+	// OK reports a 2xx status.
+	OK bool `json:"ok"`
+	// Headers are the response headers.
 	Headers map[string]string `json:"headers"`
-	Body    string            `json:"body"`
+	// Body is the whole body text.
+	Body string `json:"body"`
 }
 
 const maxFetchBytes = 16 * 1024 * 1024
@@ -85,7 +111,7 @@ const (
 // ID returns the tab's ID.
 func (p *Page) ID() string { return p.id }
 
-// Invoke calls any catalog method (the Op* constants) on this page with raw
+// Invoke calls any catalog method (the ops.Method* constants) on this page with raw
 // parameters, decoding the result into result when it is not nil. Prefer the typed
 // methods where one exists.
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error {
@@ -310,6 +336,8 @@ func (p *Page) wait(ctx context.Context, condition map[string]any, options []Wai
 	return p.call(ctx, opWait, condition, nil)
 }
 
+const maxCaptchaSolve = 10 * time.Minute
+
 func serverWait(ctx context.Context, budget time.Duration) time.Duration {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -409,7 +437,12 @@ func (p *Page) SolveTurnstile(ctx context.Context, options ...WaitOption) (Turns
 }
 
 // SolveCaptcha solves a captcha with a third-party service and injects the token.
+// The solve can take minutes: it runs for options.Timeout (default 10m) on the
+// server, and the SDK waits 10s longer for the answer.
 func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error) {
+	if options.Timeout < 0 || options.Timeout > maxCaptchaSolve {
+		return CaptchaInjection{}, invalidArgument("CaptchaOptions.Timeout must be between 0 (the default) and %s, got %s", maxCaptchaSolve, options.Timeout)
+	}
 	if options.Mode == "" {
 		options.Mode = "anti_captcha_proxyless"
 	}
@@ -422,6 +455,7 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
 		"captchaType": options.Type,
 		"websiteURL":  options.WebsiteURL,
 		"websiteKey":  options.WebsiteKey,
+		"timeoutMs":   serverWait(ctx, cmp.Or(options.Timeout, maxCaptchaSolve)).Milliseconds(),
 	}
 	if len(options.EnterprisePayload) != 0 {
 		var payload any
@@ -531,16 +565,26 @@ func (p *Page) ExecuteRaw(ctx context.Context, js string) error {
 // BoundedFetchResponse is a Fetch response whose body was capped; Truncated says
 // whether bytes were dropped.
 type BoundedFetchResponse struct {
-	URL         string            `json:"url"`
-	Status      int               `json:"status"`
-	StatusText  string            `json:"statusText"`
-	Type        string            `json:"type"`
-	Redirected  bool              `json:"redirected"`
-	Headers     map[string]string `json:"headers"`
-	Body        string            `json:"body"`
-	Truncated   bool              `json:"truncated"`
-	BytesRead   int               `json:"bytesRead"`
-	BodyOmitted *string           `json:"bodyOmitted"`
+	// URL is the final address, after redirects.
+	URL string `json:"url"`
+	// Status is the HTTP status code.
+	Status int `json:"status"`
+	// StatusText is the HTTP status text.
+	StatusText string `json:"statusText"`
+	// Type is the fetch response type, such as basic or opaqueredirect.
+	Type string `json:"type"`
+	// Redirected reports whether a redirect was followed.
+	Redirected bool `json:"redirected"`
+	// Headers are the response headers.
+	Headers map[string]string `json:"headers"`
+	// Body is the body text, up to the byte limit.
+	Body string `json:"body"`
+	// Truncated reports whether the body was cut at the limit.
+	Truncated bool `json:"truncated"`
+	// BytesRead counts the body bytes read.
+	BytesRead int `json:"bytesRead"`
+	// BodyOmitted is "binary" when a binary body was left out.
+	BodyOmitted *string `json:"bodyOmitted"`
 }
 
 // FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB); 0
@@ -603,10 +647,14 @@ type ClickShadowOptions struct {
 
 // ShadowClick says where Page.ClickShadow clicked, in viewport coordinates.
 type ShadowClick struct {
-	FrameID  string  `json:"frame_id"`
-	Selector string  `json:"selector"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
+	// FrameID is the frame the element was found in.
+	FrameID string `json:"frame_id"`
+	// Selector is the selector that matched.
+	Selector string `json:"selector"`
+	// X is the click's viewport x coordinate.
+	X float64 `json:"x"`
+	// Y is the click's viewport y coordinate.
+	Y float64 `json:"y"`
 }
 
 // ClickShadow clicks the first match of a CSS selector searched through every

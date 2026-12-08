@@ -53,13 +53,19 @@ export interface PerformOptions {
 }
 
 /** Action options with the required `expect`, for actions whose own result proves nothing (click, type, pressKey, submit, drag, doubleClick). */
-export type ExpectingOptions = PerformOptions & { expect: Expectation };
+export type ExpectingOptions = PerformOptions & {
+  /** The condition that proves the action worked; required for click, type, press_key, submit, drag and insert_text. */
+  expect: Expectation;
+};
 /** An action that `do` and `perform` send only with an `expect`: click, type, press_key, submit, drag and insert_text. */
 export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' | 'insert_text' }>;
 /** An action that proves itself (fill reads the value back, navigate waits for the document), so `expect` is optional. */
 export type SelfVerifyingAction = Exclude<Action, ExpectingAction>;
 /** Options for `fill`: action options plus the text input mode. */
-export type InputOptions = PerformOptions & { inputMode?: InputMode };
+export type InputOptions = PerformOptions & {
+  /** `"sequential"` (default) types character by character, `"bulk"` inserts at once, `"human"` types with human timing. */
+  inputMode?: InputMode;
+};
 
 /** Options for a page wait. `timeoutMs` is how long the server waits (default 30s); the SDK waits 10s longer for the answer. */
 export type PageWaitOptions = CallOptions;
@@ -118,7 +124,10 @@ export interface MouseButtonOptions extends CallOptions {
   button?: MouseButton;
 }
 /** Options for `clickText`: the required `expect` plus `exact` text matching. */
-export type TextClickOptions = ExpectingOptions & { exact?: boolean };
+export type TextClickOptions = ExpectingOptions & {
+  /** Match the whole text exactly instead of as a substring. */
+  exact?: boolean;
+};
 /** Anti-Captcha credentials and the reCAPTCHA site details for `solveCaptcha`. */
 export interface SolveCaptchaOptions extends CallOptions {
   /** The Anti-Captcha API key. */
@@ -167,8 +176,8 @@ export interface FetchOptions {
 }
 /** Request options for `fetchBounded`, with the most body bytes to keep. */
 export interface BoundedFetchOptions extends FetchOptions {
-  /** The most body bytes to keep; the rest is dropped and `truncated` is set. */
-  maxBytes?: number;
+  /** The most body bytes to keep, up to 16 MiB; the rest is dropped and `truncated` is set. 0 reads status and headers only, as Go's `FetchBounded(..., 0)` does. */
+  maxBytes: number;
 }
 /** A whole response read by `fetch`. */
 export interface FetchResult {
@@ -227,9 +236,15 @@ export interface ScreenshotOptions {
   fullPage?: boolean | null;
 }
 /** Screenshot options plus the file path to write. */
-export type ScreenshotFileOptions = ScreenshotOptions & { path: string } & CallOptions;
+export type ScreenshotFileOptions = ScreenshotOptions & {
+  /** Where to write the image; the server's file policy decides which paths are allowed. */
+  path: string;
+} & CallOptions;
 /** The file `screenshotToFile` wrote: its path, MIME type and `size` in bytes. */
-export type ScreenshotFile = Artifact & { size: number };
+export type ScreenshotFile = Artifact & {
+  /** The written file's size in bytes. */
+  size: number;
+};
 /** Options for `saveScript`: the script name, first step and whether typed values stay inline. */
 export interface ScriptSaveOptions extends CallOptions {
   /** The script name (default "Recorded flow"). */
@@ -249,7 +264,10 @@ export interface ScriptRunOptions extends CallOptions {
 /** The saved eoka-runner YAML and the params it needs. */
 export type ScriptSaveResult = MethodResults['script.save'];
 /** Options for `record`: output path, frame rate, size limits and an optional recording ID. */
-export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
+export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & {
+  /** Your own recording ID, so you hold it before the recording starts. */
+  recordingId?: string;
+};
 
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget'];
@@ -257,8 +275,8 @@ const inputOptionKeys = ['inputMode'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
 const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
+const maximumCaptchaSolveMs = 600_000;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
-const defaultBoundedFetchBytes = 8192;
 const fetchOptionKeys = ['method', 'headers', 'body', 'redirect'];
 const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
 
@@ -297,7 +315,7 @@ function namedTimeout(value: unknown, name: string, operationId?: string): numbe
 function wireOptions(options: PerformOptions, timeoutMs: number | undefined, missingTargetMs: number | undefined): ActionOptions | undefined {
   const wire: ActionOptions = {};
   if (options.expect != null) wire.expect = wireExpectation(options.expect);
-  if (timeoutMs !== undefined) wire.timeout_ms = timeoutMs;
+  if (timeoutMs !== undefined) wire.timeout_ms = namedTimeout(timeoutMs, 'timeoutMs');
   if (missingTargetMs !== undefined) wire.missing_target_ms = namedTimeout(missingTargetMs, 'missingTargetMs');
   if (options.destination !== undefined) wire.destination = options.destination;
   if (options.waitForTarget !== undefined) wire.wait_for_target = options.waitForTarget;
@@ -318,7 +336,7 @@ function fetchResponse(result: MethodResults['fetch']): BoundedFetchResult {
   return result as BoundedFetchResult;
 }
 
-function fetchParams(pageId: string, url: string, options: BoundedFetchOptions, maxBody: number): MethodParams['fetch'] {
+function fetchParams(pageId: string, url: string, options: FetchOptions & { maxBytes?: number }, maxBody: number): MethodParams['fetch'] {
   const { maxBytes: _maxBytes, ...request } = options;
   return { ...request, pageId, url, max_body: maxBody };
 }
@@ -366,7 +384,7 @@ export class Page implements InvokeClient {
   /** Whether the connected eoka-server negotiated this capability, such as `nativeRecording`. */
   hasCapability(name: string): boolean { return this.client.hasCapability?.(name) === true; }
 
-  /** Sends a raw protocol request scoped to this page. Prefer the typed methods. */
+  /** Sends a raw protocol request scoped to this page, typed by `MethodParams` and `MethodResults` from `@cbxss/eoka/protocol`. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     try {
       checkCallOptions(options, method);
@@ -750,7 +768,12 @@ export class Page implements InvokeClient {
     if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
     if (apiDomain !== undefined) params.apiDomain = apiDomain;
     if (callback !== undefined) params.callback = callback;
-    const { injection } = await this.invoke('page.solve_captcha', params, localOptions);
+    const { serverMs, call } = serverWait(localOptions, 'solveTimeoutMs');
+    if (serverMs !== undefined) {
+      if (serverMs > maximumCaptchaSolveMs) throw new ConfigurationError(`timeoutMs must be at most ${maximumCaptchaSolveMs}`, { requestState: 'not_sent' });
+      params.timeoutMs = serverMs;
+    }
+    const { injection } = await this.invoke('page.solve_captcha', params, call);
     const result: CaptchaInjection = {
       kind: injection.kind, updatedCount: injection.updated_count, created: injection.created, callbacks: injection.callbacks, errors: injection.errors,
     };
@@ -780,9 +803,13 @@ export class Page implements InvokeClient {
   }
 
   /** Runs `fetch` in the page and returns at most `maxBytes` of the body, saying whether it was cut. */
-  async fetchBounded(url: string, fetchOptions: BoundedFetchOptions = {}, options?: CallOptions): Promise<BoundedFetchResult> {
+  async fetchBounded(url: string, fetchOptions: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult> {
     checkOptionKeys(fetchOptions, [...fetchOptionKeys, 'maxBytes'], 'fetchBounded request');
-    return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options));
+    const maxBytes = fetchOptions?.maxBytes;
+    if (!Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > maximumFetchBytes) {
+      throw new ConfigurationError(`fetchBounded needs maxBytes, an integer from 0 to ${maximumFetchBytes}`, { requestState: 'not_sent' });
+    }
+    return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maxBytes), options));
   }
 
   /** A screenshot of the page as image bytes (PNG by default). */

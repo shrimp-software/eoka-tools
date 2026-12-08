@@ -402,7 +402,14 @@ export interface ScriptTraceStep {
   /** Its action options, in wire form. */
   readonly options?: unknown;
   /** The iframe it acted in. */
-  readonly frame?: { readonly url?: string; readonly name?: string; readonly index?: number };
+  readonly frame?: {
+    /** The iframe's URL. */
+    readonly url?: string;
+    /** The iframe's name attribute. */
+    readonly name?: string;
+    /** The iframe's position among its siblings. */
+    readonly index?: number;
+  };
   /** The page URL when it ran. */
   readonly pageUrl?: string;
   /** Why replay may not be stable. */

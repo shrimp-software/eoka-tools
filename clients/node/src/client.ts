@@ -12,7 +12,7 @@ export interface CallOptions {
 
 /** Anything that can send protocol requests: a `Browser`, or a test double. */
 export interface InvokeClient {
-  /** Sends one protocol request and resolves with its result. */
+  /** Sends one protocol request and resolves with its result. The snake_case `MethodParams` and `MethodResults` wire types come from `@cbxss/eoka/protocol`. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
   /** Whether the server offers a protocol method. */
   supports?(method: string): boolean;

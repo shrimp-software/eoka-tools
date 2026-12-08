@@ -256,11 +256,11 @@ const (
 	// MethodSnapshot is the catalog method "snapshot", for eoka.Page.Invoke.
 	MethodSnapshot = "snapshot"
 
-	// MethodSpaInfo is the catalog method "spa.info", for eoka.Page.Invoke.
-	MethodSpaInfo = "spa.info"
+	// MethodSPAInfo is the catalog method "spa.info", for eoka.Page.Invoke.
+	MethodSPAInfo = "spa.info"
 
-	// MethodSpaNavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
-	MethodSpaNavigate = "spa.navigate"
+	// MethodSPANavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
+	MethodSPANavigate = "spa.navigate"
 
 	// MethodStorage is the catalog method "storage", for eoka.Page.Invoke.
 	MethodStorage = "storage"
@@ -365,8 +365,8 @@ func Methods() []string {
 		MethodSetCookie,
 		MethodSetStorage,
 		MethodSnapshot,
-		MethodSpaInfo,
-		MethodSpaNavigate,
+		MethodSPAInfo,
+		MethodSPANavigate,
 		MethodStorage,
 		MethodText,
 		MethodWait,
@@ -1173,21 +1173,21 @@ func (c Client) Snapshot(ctx context.Context, input SnapshotInput) (string, erro
 	return result, err
 }
 
-// SpaInfo calls the catalog operation "spa.info" on the page.
-func (c Client) SpaInfo(ctx context.Context) (SPAInfo, error) {
+// SPAInfo calls the catalog operation "spa.info" on the page.
+func (c Client) SPAInfo(ctx context.Context) (SPAInfo, error) {
 	var result SPAInfo
-	err := c.page.Invoke(ctx, MethodSpaInfo, nil, &result)
+	err := c.page.Invoke(ctx, MethodSPAInfo, nil, &result)
 	return result, err
 }
 
-// SpaNavigate calls the catalog operation "spa.navigate" on the page.
-func (c Client) SpaNavigate(ctx context.Context, input SPANavigateInput) (string, error) {
+// SPANavigate calls the catalog operation "spa.navigate" on the page.
+func (c Client) SPANavigate(ctx context.Context, input SPANavigateInput) (string, error) {
 	var result string
 	params, err := encode(input)
 	if err != nil {
 		return result, err
 	}
-	err = c.page.Invoke(ctx, MethodSpaNavigate, params, &result)
+	err = c.page.Invoke(ctx, MethodSPANavigate, params, &result)
 	return result, err
 }
 
@@ -1269,65 +1269,96 @@ type BackInput struct {
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
-	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // CaptchaDatadomeInput is part of the captcha.datadome operation's input.
 type CaptchaDatadomeInput struct {
+	// MaxAttempts is the "max_attempts" field; leave it unset for the server
+	// default.
 	MaxAttempts *uint64 `json:"max_attempts,omitempty"`
-	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // CaptchaDatadomeResult is part of an operation's result.
 type CaptchaDatadomeResult struct {
+	// ElapsedMS is the "elapsed_ms" field.
 	ElapsedMS uint64 `json:"elapsed_ms"`
-	Outcome   string `json:"outcome"`
-	TabID     string `json:"tab_id"`
+	// Outcome is the "outcome" field.
+	Outcome string `json:"outcome"`
+	// TabID is the "tab_id" field.
+	TabID string `json:"tab_id"`
 }
 
 // CaptchaDetection is part of an operation's result.
 type CaptchaDetection struct {
-	Detected bool    `json:"detected"`
-	Sitekey  *string `json:"sitekey,omitempty"`
-	Type     *string `json:"type,omitempty"`
+	// Detected is the "detected" field.
+	Detected bool `json:"detected"`
+	// Sitekey is the "sitekey" field; absent when the server omits it.
+	Sitekey *string `json:"sitekey,omitempty"`
+	// Type is the "type" field; absent when the server omits it.
+	Type *string `json:"type,omitempty"`
 }
 
 // CaptchaInjectInput is part of the captcha.inject operation's input.
 type CaptchaInjectInput struct {
-	Callback    *string `json:"callback,omitempty"`
-	CaptchaType string  `json:"captcha_type,omitempty"`
-	ClickAfter  *string `json:"click_after,omitempty"`
-	Token       string  `json:"token"`
+	// Callback is the "callback" field; leave it unset for the server default.
+	Callback *string `json:"callback,omitempty"`
+	// CaptchaType is the "captcha_type" field; leave it unset for the server
+	// default.
+	CaptchaType string `json:"captcha_type,omitempty"`
+	// ClickAfter is the "click_after" field; leave it unset for the server
+	// default.
+	ClickAfter *string `json:"click_after,omitempty"`
+	// Token is the "token" field; required.
+	Token string `json:"token"`
 }
 
 // ClickAfter is part of an operation's result.
 type ClickAfter struct {
+	// Clicked is the "clicked" field.
 	Clicked string `json:"clicked"`
-	Target  string `json:"target"`
+	// Target is the "target" field.
+	Target string `json:"target"`
 }
 
 // CaptchaInjectResult is part of an operation's result.
 type CaptchaInjectResult struct {
-	Callbacks       []string    `json:"callbacks"`
-	ClickAfter      *ClickAfter `json:"click_after,omitempty"`
-	Created         []string    `json:"created"`
-	Errors          []string    `json:"errors"`
-	Kind            string      `json:"kind"`
-	NextAction      *string     `json:"next_action,omitempty"`
-	SolverUserAgent *string     `json:"solverUserAgent,omitempty"`
-	UpdatedCount    uint64      `json:"updated_count"`
+	// Callbacks is the "callbacks" field.
+	Callbacks []string `json:"callbacks"`
+	// ClickAfter is the "click_after" field; absent when the server omits it.
+	ClickAfter *ClickAfter `json:"click_after,omitempty"`
+	// Created is the "created" field.
+	Created []string `json:"created"`
+	// Errors is the "errors" field.
+	Errors []string `json:"errors"`
+	// Kind is the "kind" field.
+	Kind string `json:"kind"`
+	// NextAction is the "next_action" field; absent when the server omits it.
+	NextAction *string `json:"next_action,omitempty"`
+	// SolverUserAgent is the "solverUserAgent" field; absent when the server omits
+	// it.
+	SolverUserAgent *string `json:"solverUserAgent,omitempty"`
+	// UpdatedCount is the "updated_count" field.
+	UpdatedCount uint64 `json:"updated_count"`
 }
 
 // CaptchaTurnstileInput is part of the captcha.turnstile operation's input.
 type CaptchaTurnstileInput struct {
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // CaptchaTurnstileResult is part of an operation's result.
 type CaptchaTurnstileResult struct {
-	Clicks    uint64 `json:"clicks"`
+	// Clicks is the "clicks" field.
+	Clicks uint64 `json:"clicks"`
+	// ElapsedMS is the "elapsed_ms" field.
 	ElapsedMS uint64 `json:"elapsed_ms"`
-	TabID     string `json:"tab_id"`
+	// TabID is the "tab_id" field.
+	TabID string `json:"tab_id"`
 }
 
 // ClickInput is part of the click operation's input.
@@ -1335,15 +1366,18 @@ type ClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect       *eoka.Expectation `json:"expect,omitempty"`
-	InterceptNav *string           `json:"intercept_nav,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// InterceptNav is the "intercept_nav" field; leave it unset for the server
+	// default.
+	InterceptNav *string `json:"intercept_nav,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
 	// Target is target element. Supports scoped refs from view, text:Submit,
 	// placeholder:Email, label:Email, role:button or role:button:Save (role plus
 	// accessible name), css:form button, id:my-btn, or plain text search.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
@@ -1352,60 +1386,86 @@ type ClickShadowInput struct {
 	// FrameID is frame ID from `frames`; the top frame when omitted.
 	FrameID *string `json:"frame_id,omitempty"`
 	// Selector is cSS selector, matched through open and closed shadow roots.
-	Selector  string  `json:"selector"`
+	Selector string `json:"selector"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // ShadowClick is part of an operation's result.
 type ShadowClick struct {
-	FrameID  string  `json:"frame_id"`
-	Selector string  `json:"selector"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
+	// FrameID is the "frame_id" field.
+	FrameID string `json:"frame_id"`
+	// Selector is the "selector" field.
+	Selector string `json:"selector"`
+	// X is the "x" field.
+	X float64 `json:"x"`
+	// Y is the "y" field.
+	Y float64 `json:"y"`
 }
 
 // CloneFromInput is part of the clone_from operation's input.
 type CloneFromInput struct {
-	Source string  `json:"source"`
-	To     *string `json:"to,omitempty"`
+	// Source is the "source" field; required.
+	Source string `json:"source"`
+	// To is the "to" field; leave it unset for the server default.
+	To *string `json:"to,omitempty"`
 }
 
 // ConsoleInput is part of the console operation's input.
 type ConsoleInput struct {
-	Clear *bool   `json:"clear,omitempty"`
+	// Clear is the "clear" field; leave it unset for the server default.
+	Clear *bool `json:"clear,omitempty"`
+	// Level is the "level" field; leave it unset for the server default.
 	Level *string `json:"level,omitempty"`
 }
 
 // ConsoleEntry is part of an operation's result.
 type ConsoleEntry struct {
+	// Level is the "level" field.
 	Level string `json:"level"`
-	Text  string `json:"text"`
-	Ts    uint64 `json:"ts"`
+	// Text is the "text" field.
+	Text string `json:"text"`
+	// Ts is the "ts" field.
+	Ts uint64 `json:"ts"`
 }
 
 // CookiePartition is part of an operation's result.
 type CookiePartition struct {
-	HasCrossSiteAncestor bool   `json:"hasCrossSiteAncestor,omitempty"`
-	TopLevelSite         string `json:"topLevelSite"`
+	// HasCrossSiteAncestor is the "hasCrossSiteAncestor" field; absent when the
+	// server omits it.
+	HasCrossSiteAncestor bool `json:"hasCrossSiteAncestor,omitempty"`
+	// TopLevelSite is the "topLevelSite" field.
+	TopLevelSite string `json:"topLevelSite"`
 }
 
 // Cookie is part of an operation's result.
 type Cookie struct {
-	Domain       string           `json:"domain"`
-	Expires      *float64         `json:"expires,omitempty"`
-	HTTPOnly     bool             `json:"httpOnly"`
-	Name         string           `json:"name"`
+	// Domain is the "domain" field.
+	Domain string `json:"domain"`
+	// Expires is the "expires" field; absent when the server omits it.
+	Expires *float64 `json:"expires,omitempty"`
+	// HTTPOnly is the "httpOnly" field.
+	HTTPOnly bool `json:"httpOnly"`
+	// Name is the "name" field.
+	Name string `json:"name"`
+	// PartitionKey is the "partitionKey" field; absent when the server omits it.
 	PartitionKey *CookiePartition `json:"partitionKey,omitempty"`
-	Path         string           `json:"path"`
-	SameSite     *string          `json:"sameSite,omitempty"`
-	Secure       bool             `json:"secure"`
-	Value        string           `json:"value"`
+	// Path is the "path" field.
+	Path string `json:"path"`
+	// SameSite is the "sameSite" field; absent when the server omits it.
+	SameSite *string `json:"sameSite,omitempty"`
+	// Secure is the "secure" field.
+	Secure bool `json:"secure"`
+	// Value is the "value" field.
+	Value string `json:"value"`
 }
 
 // DeleteCookieInput is part of the delete_cookie operation's input.
 type DeleteCookieInput struct {
+	// Domain is the "domain" field; leave it unset for the server default.
 	Domain *string `json:"domain,omitempty"`
-	Name   string  `json:"name"`
+	// Name is the "name" field; required.
+	Name string `json:"name"`
 }
 
 // DialogAcceptInput is part of the dialog.accept operation's input.
@@ -1427,139 +1487,217 @@ type DoubleClickInput struct {
 	// Target is target element. Supports scoped refs from view, text:Submit,
 	// placeholder:Email, label:Email, role:button or role:button:Save (role plus
 	// accessible name), css:form button, id:my-btn, or plain text search.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // DownloadCancelInput is part of the download.cancel operation's input.
 type DownloadCancelInput struct {
+	// ID is the "id" field; required.
 	ID string `json:"id"`
 }
 
 // DownloadResult is part of an operation's result.
 type DownloadResult struct {
-	Completion        *string           `json:"completion,omitempty"`
-	CreatedAtMS       uint64            `json:"created_at_ms"`
-	Error             *eoka.ErrorDetail `json:"error,omitempty"`
-	ID                string            `json:"id"`
-	NativeComplete    bool              `json:"native_complete,omitempty"`
-	NativeGuid        *string           `json:"native_guid,omitempty"`
-	Output            string            `json:"output"`
-	PublishedPath     *string           `json:"published_path,omitempty"`
-	ReceivedBytes     uint64            `json:"received_bytes"`
-	Sha256            *string           `json:"sha256,omitempty"`
-	SourceURL         *string           `json:"source_url,omitempty"`
-	StagingPath       *string           `json:"staging_path,omitempty"`
-	State             string            `json:"state"`
-	SuggestedFilename *string           `json:"suggested_filename,omitempty"`
-	TabID             string            `json:"tab_id"`
-	TotalBytes        *uint64           `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64            `json:"updated_at_ms"`
+	// Completion is the "completion" field; absent when the server omits it.
+	Completion *string `json:"completion,omitempty"`
+	// CreatedAtMS is the "created_at_ms" field.
+	CreatedAtMS uint64 `json:"created_at_ms"`
+	// Error is the "error" field; absent when the server omits it.
+	Error *eoka.ErrorDetail `json:"error,omitempty"`
+	// ID is the "id" field.
+	ID string `json:"id"`
+	// NativeComplete is the "native_complete" field; absent when the server omits
+	// it.
+	NativeComplete bool `json:"native_complete,omitempty"`
+	// NativeGuid is the "native_guid" field; absent when the server omits it.
+	NativeGuid *string `json:"native_guid,omitempty"`
+	// Output is the "output" field.
+	Output string `json:"output"`
+	// PublishedPath is the "published_path" field; absent when the server omits
+	// it.
+	PublishedPath *string `json:"published_path,omitempty"`
+	// ReceivedBytes is the "received_bytes" field.
+	ReceivedBytes uint64 `json:"received_bytes"`
+	// Sha256 is the "sha256" field; absent when the server omits it.
+	Sha256 *string `json:"sha256,omitempty"`
+	// SourceURL is the "source_url" field; absent when the server omits it.
+	SourceURL *string `json:"source_url,omitempty"`
+	// StagingPath is the "staging_path" field; absent when the server omits it.
+	StagingPath *string `json:"staging_path,omitempty"`
+	// State is the "state" field.
+	State string `json:"state"`
+	// SuggestedFilename is the "suggested_filename" field; absent when the server
+	// omits it.
+	SuggestedFilename *string `json:"suggested_filename,omitempty"`
+	// TabID is the "tab_id" field.
+	TabID string `json:"tab_id"`
+	// TotalBytes is the "total_bytes" field; absent when the server omits it.
+	TotalBytes *uint64 `json:"total_bytes,omitempty"`
+	// UpdatedAtMS is the "updated_at_ms" field.
+	UpdatedAtMS uint64 `json:"updated_at_ms"`
 }
 
 // DownloadGetInput is part of the download.get operation's input.
 type DownloadGetInput struct {
+	// ID is the "id" field; required.
 	ID string `json:"id"`
 }
 
 // DownloadRecord is part of an operation's result.
 type DownloadRecord struct {
-	CreatedAtMS       uint64            `json:"created_at_ms"`
-	Error             *eoka.ErrorDetail `json:"error,omitempty"`
-	ID                string            `json:"id"`
-	NativeComplete    bool              `json:"native_complete,omitempty"`
-	NativeGuid        *string           `json:"native_guid,omitempty"`
-	Output            string            `json:"output"`
-	PublishedPath     *string           `json:"published_path,omitempty"`
-	ReceivedBytes     uint64            `json:"received_bytes"`
-	Sha256            *string           `json:"sha256,omitempty"`
-	SourceURL         *string           `json:"source_url,omitempty"`
-	StagingPath       *string           `json:"staging_path,omitempty"`
-	State             string            `json:"state"`
-	SuggestedFilename *string           `json:"suggested_filename,omitempty"`
-	TabID             string            `json:"tab_id"`
-	TotalBytes        *uint64           `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64            `json:"updated_at_ms"`
+	// CreatedAtMS is the "created_at_ms" field.
+	CreatedAtMS uint64 `json:"created_at_ms"`
+	// Error is the "error" field; absent when the server omits it.
+	Error *eoka.ErrorDetail `json:"error,omitempty"`
+	// ID is the "id" field.
+	ID string `json:"id"`
+	// NativeComplete is the "native_complete" field; absent when the server omits
+	// it.
+	NativeComplete bool `json:"native_complete,omitempty"`
+	// NativeGuid is the "native_guid" field; absent when the server omits it.
+	NativeGuid *string `json:"native_guid,omitempty"`
+	// Output is the "output" field.
+	Output string `json:"output"`
+	// PublishedPath is the "published_path" field; absent when the server omits
+	// it.
+	PublishedPath *string `json:"published_path,omitempty"`
+	// ReceivedBytes is the "received_bytes" field.
+	ReceivedBytes uint64 `json:"received_bytes"`
+	// Sha256 is the "sha256" field; absent when the server omits it.
+	Sha256 *string `json:"sha256,omitempty"`
+	// SourceURL is the "source_url" field; absent when the server omits it.
+	SourceURL *string `json:"source_url,omitempty"`
+	// StagingPath is the "staging_path" field; absent when the server omits it.
+	StagingPath *string `json:"staging_path,omitempty"`
+	// State is the "state" field.
+	State string `json:"state"`
+	// SuggestedFilename is the "suggested_filename" field; absent when the server
+	// omits it.
+	SuggestedFilename *string `json:"suggested_filename,omitempty"`
+	// TabID is the "tab_id" field.
+	TabID string `json:"tab_id"`
+	// TotalBytes is the "total_bytes" field; absent when the server omits it.
+	TotalBytes *uint64 `json:"total_bytes,omitempty"`
+	// UpdatedAtMS is the "updated_at_ms" field.
+	UpdatedAtMS uint64 `json:"updated_at_ms"`
 }
 
 // DownloadStartInput is part of the download.start operation's input.
 type DownloadStartInput struct {
-	Click       *string `json:"click,omitempty"`
+	// Click is the "click" field; leave it unset for the server default.
+	Click *string `json:"click,omitempty"`
+	// ExpectBytes is the "expect_bytes" field; leave it unset for the server
+	// default.
 	ExpectBytes *uint64 `json:"expect_bytes,omitempty"`
+	// OperationID is the "operation_id" field; leave it unset for the server
+	// default.
 	OperationID *string `json:"operation_id,omitempty"`
 	// Output is absolute output filename. Must not exist; its parent directory
 	// must exist.
-	Output         string  `json:"output"`
+	Output string `json:"output"`
+	// StartTimeoutMS is the "start_timeout_ms" field; leave it unset for the
+	// server default.
 	StartTimeoutMS *uint64 `json:"start_timeout_ms,omitempty"`
-	URL            *string `json:"url,omitempty"`
+	// URL is the "url" field; leave it unset for the server default.
+	URL *string `json:"url,omitempty"`
 }
 
 // DownloadWaitInput is part of the download.wait operation's input.
 type DownloadWaitInput struct {
-	ID        string  `json:"id"`
+	// ID is the "id" field; required.
+	ID string `json:"id"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // StorageDump is part of an operation's result.
 type StorageDump struct {
-	LocalStorage   map[string]string `json:"localStorage"`
+	// LocalStorage is the "localStorage" field.
+	LocalStorage map[string]string `json:"localStorage"`
+	// SessionStorage is the "sessionStorage" field.
 	SessionStorage map[string]string `json:"sessionStorage"`
 }
 
 // EmulateInput is part of the emulate operation's input.
 type EmulateInput struct {
-	Desktop *bool    `json:"desktop,omitempty"`
-	Dpr     *float64 `json:"dpr,omitempty"`
-	Height  *uint64  `json:"height,omitempty"`
-	Reset   *bool    `json:"reset,omitempty"`
-	Width   *uint64  `json:"width,omitempty"`
+	// Desktop is the "desktop" field; leave it unset for the server default.
+	Desktop *bool `json:"desktop,omitempty"`
+	// Dpr is the "dpr" field; leave it unset for the server default.
+	Dpr *float64 `json:"dpr,omitempty"`
+	// Height is the "height" field; leave it unset for the server default.
+	Height *uint64 `json:"height,omitempty"`
+	// Reset is the "reset" field; leave it unset for the server default.
+	Reset *bool `json:"reset,omitempty"`
+	// Width is the "width" field; leave it unset for the server default.
+	Width *uint64 `json:"width,omitempty"`
 }
 
 // ErrorsInput is part of the errors operation's input.
 type ErrorsInput struct {
+	// Clear is the "clear" field; leave it unset for the server default.
 	Clear *bool `json:"clear,omitempty"`
 }
 
 // PageError is part of an operation's result.
 type PageError struct {
-	Col     uint64 `json:"col"`
-	Line    uint64 `json:"line"`
+	// Col is the "col" field.
+	Col uint64 `json:"col"`
+	// Line is the "line" field.
+	Line uint64 `json:"line"`
+	// Message is the "message" field.
 	Message string `json:"message"`
-	Source  string `json:"source"`
-	Stack   string `json:"stack"`
-	Ts      uint64 `json:"ts"`
+	// Source is the "source" field.
+	Source string `json:"source"`
+	// Stack is the "stack" field.
+	Stack string `json:"stack"`
+	// Ts is the "ts" field.
+	Ts uint64 `json:"ts"`
 }
 
 // EvalInput is part of the eval operation's input.
 type EvalInput struct {
+	// Arguments is the "arguments" field; leave it unset for the server default.
 	Arguments []json.RawMessage `json:"arguments,omitempty"`
-	Code      *string           `json:"code,omitempty"`
-	File      *string           `json:"file,omitempty"`
+	// Code is the "code" field; leave it unset for the server default.
+	Code *string `json:"code,omitempty"`
+	// File is the "file" field; leave it unset for the server default.
+	File *string `json:"file,omitempty"`
 	// Function is treat code as function source and call it with arguments as
 	// written, without expression or statement wrapping; conflicts with raw.
 	Function *bool `json:"function,omitempty"`
 	// JSON is with raw, return the expression's value as strict JSON, failing on
 	// values JSON cannot represent.
-	JSON    *bool   `json:"json,omitempty"`
+	JSON *bool `json:"json,omitempty"`
+	// MaxSize is the "max_size" field; leave it unset for the server default.
 	MaxSize *uint64 `json:"max_size,omitempty"`
-	NoAwait *bool   `json:"no_await,omitempty"`
-	Raw     *bool   `json:"raw,omitempty"`
+	// NoAwait is the "no_await" field; leave it unset for the server default.
+	NoAwait *bool `json:"no_await,omitempty"`
+	// Raw is the "raw" field; leave it unset for the server default.
+	Raw *bool `json:"raw,omitempty"`
 }
 
 // ExecInput is part of the exec operation's input.
 type ExecInput struct {
+	// Arguments is the "arguments" field; leave it unset for the server default.
 	Arguments []json.RawMessage `json:"arguments,omitempty"`
-	Code      *string           `json:"code,omitempty"`
-	File      *string           `json:"file,omitempty"`
+	// Code is the "code" field; leave it unset for the server default.
+	Code *string `json:"code,omitempty"`
+	// File is the "file" field; leave it unset for the server default.
+	File *string `json:"file,omitempty"`
 	// Function is treat code as function source and call it with arguments as
 	// written, without expression or statement wrapping; conflicts with raw.
 	Function *bool `json:"function,omitempty"`
 	// JSON is with raw, return the expression's value as strict JSON, failing on
 	// values JSON cannot represent.
-	JSON    *bool   `json:"json,omitempty"`
+	JSON *bool `json:"json,omitempty"`
+	// MaxSize is the "max_size" field; leave it unset for the server default.
 	MaxSize *uint64 `json:"max_size,omitempty"`
-	NoAwait *bool   `json:"no_await,omitempty"`
-	Raw     *bool   `json:"raw,omitempty"`
+	// NoAwait is the "no_await" field; leave it unset for the server default.
+	NoAwait *bool `json:"no_await,omitempty"`
+	// Raw is the "raw" field; leave it unset for the server default.
+	Raw *bool `json:"raw,omitempty"`
 }
 
 // ExistsInput is part of the exists operation's input.
@@ -1570,26 +1708,35 @@ type ExistsInput struct {
 
 // Existence is part of an operation's result.
 type Existence struct {
+	// Exists is the "exists" field.
 	Exists bool `json:"exists"`
 }
 
 // FakeCameraInput is part of the fake_camera operation's input.
 type FakeCameraInput struct {
-	File      string `json:"file"`
-	LoopVideo *bool  `json:"loop_video,omitempty"`
+	// File is the "file" field; required.
+	File string `json:"file"`
+	// LoopVideo is the "loop_video" field; leave it unset for the server default.
+	LoopVideo *bool `json:"loop_video,omitempty"`
 }
 
 // FetchInput is part of the fetch operation's input.
 type FetchInput struct {
-	Body     *string         `json:"body,omitempty"`
-	BodyOnly *bool           `json:"body_only,omitempty"`
-	Headers  json.RawMessage `json:"headers,omitempty"`
+	// Body is the "body" field; leave it unset for the server default.
+	Body *string `json:"body,omitempty"`
+	// BodyOnly is the "body_only" field; leave it unset for the server default.
+	BodyOnly *bool `json:"body_only,omitempty"`
+	// Headers is the "headers" field; leave it unset for the server default.
+	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
 	// inspects headers only.
-	MaxBody  *uint64 `json:"max_body,omitempty"`
-	Method   *string `json:"method,omitempty"`
+	MaxBody *uint64 `json:"max_body,omitempty"`
+	// Method is the "method" field; leave it unset for the server default.
+	Method *string `json:"method,omitempty"`
+	// Redirect is the "redirect" field; leave it unset for the server default.
 	Redirect *string `json:"redirect,omitempty"`
-	URL      string  `json:"url"`
+	// URL is the "url" field; required.
+	URL string `json:"url"`
 }
 
 // FillInput is part of the fill operation's input.
@@ -1606,7 +1753,8 @@ type FillInput struct {
 	// Target is target input. Supports scoped refs from view, text:Email,
 	// label:Email, placeholder:Enter code, role:textbox:Email, css:input.search,
 	// id:email-field, or plain text search.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 	// Value is value to enter into the element (`text` is accepted too).
 	Value string `json:"value"`
@@ -1627,12 +1775,15 @@ type ForwardInput struct {
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
-	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // FrameEvalInput is part of the frame_eval operation's input.
 type FrameEvalInput struct {
+	// Code is the "code" field; leave it unset for the server default.
 	Code *string `json:"code,omitempty"`
+	// File is the "file" field; leave it unset for the server default.
 	File *string `json:"file,omitempty"`
 	// Frame is cSS selector matching exactly one iframe/frame in the top document,
 	// or id:<frame-id> from frames for explicit/nested selection. Bare URLs and
@@ -1643,9 +1794,12 @@ type FrameEvalInput struct {
 
 // FrameSummary is part of an operation's result.
 type FrameSummary struct {
-	ID   string  `json:"id"`
+	// ID is the "id" field.
+	ID string `json:"id"`
+	// Name is the "name" field; absent when the server omits it.
 	Name *string `json:"name,omitempty"`
-	URL  string  `json:"url"`
+	// URL is the "url" field.
+	URL string `json:"url"`
 }
 
 // GetAttributeInput is part of the get_attribute operation's input.
@@ -1658,6 +1812,7 @@ type GetAttributeInput struct {
 
 // AttributeValue is part of an operation's result.
 type AttributeValue struct {
+	// Value is the "value" field; absent when the server omits it.
 	Value *string `json:"value,omitempty"`
 }
 
@@ -1669,6 +1824,7 @@ type GetTextInput struct {
 
 // HeadersInput is part of the headers operation's input.
 type HeadersInput struct {
+	// HeadersJSON is the "headers_json" field; required.
 	HeadersJSON string `json:"headers_json"`
 }
 
@@ -1684,79 +1840,109 @@ type HoverInput struct {
 	// Target is target element. Supports scoped refs from view, text:Submit,
 	// placeholder:Email, label:Email, role:button or role:button:Save (role plus
 	// accessible name), css:form button, id:my-btn, or plain text search.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // PageInfo is part of an operation's result.
 type PageInfo struct {
+	// Title is the "title" field.
 	Title string `json:"title"`
-	URL   string `json:"url"`
+	// URL is the "url" field.
+	URL string `json:"url"`
 }
 
 // InterceptAddInput is part of the intercept.add operation's input.
 type InterceptAddInput struct {
-	Capture    *string `json:"capture,omitempty"`
-	Respond    *string `json:"respond,omitempty"`
-	Status     *uint64 `json:"status,omitempty"`
-	URLPattern string  `json:"url_pattern"`
+	// Capture is the "capture" field; leave it unset for the server default.
+	Capture *string `json:"capture,omitempty"`
+	// Respond is the "respond" field; leave it unset for the server default.
+	Respond *string `json:"respond,omitempty"`
+	// Status is the "status" field; leave it unset for the server default.
+	Status *uint64 `json:"status,omitempty"`
+	// URLPattern is the "url_pattern" field; required.
+	URLPattern string `json:"url_pattern"`
 }
 
 // InterceptRuleSummary is part of an operation's result.
 type InterceptRuleSummary struct {
+	// Capture is the "capture" field; absent when the server omits it.
 	Capture *string `json:"capture,omitempty"`
-	ID      uint64  `json:"id"`
-	Pattern string  `json:"pattern"`
+	// ID is the "id" field.
+	ID uint64 `json:"id"`
+	// Pattern is the "pattern" field.
+	Pattern string `json:"pattern"`
+	// Respond is the "respond" field; absent when the server omits it.
 	Respond *string `json:"respond,omitempty"`
-	Status  uint64  `json:"status"`
+	// Status is the "status" field.
+	Status uint64 `json:"status"`
 }
 
 // InterceptLogInput is part of the intercept.log operation's input.
 type InterceptLogInput struct {
+	// Clear is the "clear" field; leave it unset for the server default.
 	Clear *bool `json:"clear,omitempty"`
 }
 
 // InterceptLogRecord is part of an operation's result.
 type InterceptLogRecord struct {
-	Action         string  `json:"action"`
-	HasBody        bool    `json:"has_body"`
-	Method         string  `json:"method"`
+	// Action is the "action" field.
+	Action string `json:"action"`
+	// HasBody is the "has_body" field.
+	HasBody bool `json:"has_body"`
+	// Method is the "method" field.
+	Method string `json:"method"`
+	// NetworkEntryID is the "network_entry_id" field; absent when the server omits
+	// it.
 	NetworkEntryID *uint64 `json:"network_entry_id,omitempty"`
-	NetworkID      *string `json:"network_id,omitempty"`
-	RuleID         uint64  `json:"rule_id"`
-	SessionID      *string `json:"session_id,omitempty"`
-	URL            string  `json:"url"`
+	// NetworkID is the "network_id" field; absent when the server omits it.
+	NetworkID *string `json:"network_id,omitempty"`
+	// RuleID is the "rule_id" field.
+	RuleID uint64 `json:"rule_id"`
+	// SessionID is the "session_id" field; absent when the server omits it.
+	SessionID *string `json:"session_id,omitempty"`
+	// URL is the "url" field.
+	URL string `json:"url"`
 }
 
 // InterceptRemoveInput is part of the intercept.remove operation's input.
 type InterceptRemoveInput struct {
+	// ID is the "id" field; required.
 	ID string `json:"id"`
 }
 
 // JSAllowInput is part of the js.allow operation's input.
 type JSAllowInput struct {
+	// Domain is the "domain" field; required.
 	Domain string `json:"domain"`
 }
 
 // ScriptPolicy is part of an operation's result.
 type ScriptPolicy struct {
+	// Allow is the "allow" field.
 	Allow []string `json:"allow"`
+	// Block is the "block" field.
 	Block []string `json:"block"`
-	Mode  string   `json:"mode"`
+	// Mode is the "mode" field.
+	Mode string `json:"mode"`
 }
 
 // JSBlockInput is part of the js.block operation's input.
 type JSBlockInput struct {
+	// Domain is the "domain" field; required.
 	Domain string `json:"domain"`
 }
 
 // JSModeInput is part of the js.mode operation's input.
 type JSModeInput struct {
+	// Mode is the "mode" field; required.
 	Mode string `json:"mode"`
 }
 
 // JSRemoveInput is part of the js.remove operation's input.
 type JSRemoveInput struct {
+	// Domain is the "domain" field; required.
 	Domain string `json:"domain"`
 }
 
@@ -1772,7 +1958,8 @@ type KeyInput struct {
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
-	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
 // KeyDownInput is part of the key.down operation's input.
@@ -1789,8 +1976,11 @@ type KeyUpInput struct {
 
 // LoadStateInput is part of the load_state operation's input.
 type LoadStateInput struct {
-	NoNavigate *bool  `json:"no_navigate,omitempty"`
-	Path       string `json:"path"`
+	// NoNavigate is the "no_navigate" field; leave it unset for the server
+	// default.
+	NoNavigate *bool `json:"no_navigate,omitempty"`
+	// Path is the "path" field; required.
+	Path string `json:"path"`
 }
 
 // MouseDownInput is part of the mouse.down operation's input.
@@ -1823,155 +2013,246 @@ type MouseUpInput struct {
 
 // NetworkMeta is part of an operation's result.
 type NetworkMeta struct {
-	Active            bool     `json:"active"`
-	BodyFailed        uint64   `json:"body_failed"`
-	BodyPending       uint64   `json:"body_pending"`
-	EntryCount        uint64   `json:"entry_count"`
-	InFlight          uint64   `json:"in_flight"`
-	LastID            uint64   `json:"last_id"`
-	Namespace         string   `json:"namespace"`
-	NextSince         uint64   `json:"next_since"`
+	// Active is the "active" field.
+	Active bool `json:"active"`
+	// BodyFailed is the "body_failed" field.
+	BodyFailed uint64 `json:"body_failed"`
+	// BodyPending is the "body_pending" field.
+	BodyPending uint64 `json:"body_pending"`
+	// EntryCount is the "entry_count" field.
+	EntryCount uint64 `json:"entry_count"`
+	// InFlight is the "in_flight" field.
+	InFlight uint64 `json:"in_flight"`
+	// LastID is the "last_id" field.
+	LastID uint64 `json:"last_id"`
+	// Namespace is the "namespace" field.
+	Namespace string `json:"namespace"`
+	// NextSince is the "next_since" field.
+	NextSince uint64 `json:"next_since"`
+	// SuggestedCommands is the "suggested_commands" field.
 	SuggestedCommands []string `json:"suggested_commands"`
-	Warnings          []string `json:"warnings"`
+	// Warnings is the "warnings" field.
+	Warnings []string `json:"warnings"`
 }
 
 // NetworkCleared is part of an operation's result.
 type NetworkCleared struct {
-	Cleared bool        `json:"cleared"`
-	Meta    NetworkMeta `json:"meta"`
+	// Cleared is the "cleared" field.
+	Cleared bool `json:"cleared"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
 }
 
 // NetworkExportInput is part of the network.export operation's input.
 type NetworkExportInput struct {
-	Format   string  `json:"format,omitempty"`
-	Path     string  `json:"path"`
+	// Format is the "format" field; leave it unset for the server default.
+	Format string `json:"format,omitempty"`
+	// Path is the "path" field; required.
+	Path string `json:"path"`
+	// SettleMS is the "settle_ms" field; leave it unset for the server default.
 	SettleMS *uint64 `json:"settle_ms,omitempty"`
 }
 
 // NetworkExport is part of an operation's result.
 type NetworkExport struct {
-	BodyOmitted     uint64      `json:"body_omitted"`
-	BodyPending     uint64      `json:"body_pending"`
-	Entries         uint64      `json:"entries"`
-	Exported        uint64      `json:"exported"`
-	Format          string      `json:"format"`
-	Meta            NetworkMeta `json:"meta"`
-	Path            string      `json:"path"`
-	SkippedInFlight uint64      `json:"skipped_in_flight"`
-	Warnings        []string    `json:"warnings"`
+	// BodyOmitted is the "body_omitted" field.
+	BodyOmitted uint64 `json:"body_omitted"`
+	// BodyPending is the "body_pending" field.
+	BodyPending uint64 `json:"body_pending"`
+	// Entries is the "entries" field.
+	Entries uint64 `json:"entries"`
+	// Exported is the "exported" field.
+	Exported uint64 `json:"exported"`
+	// Format is the "format" field.
+	Format string `json:"format"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
+	// Path is the "path" field.
+	Path string `json:"path"`
+	// SkippedInFlight is the "skipped_in_flight" field.
+	SkippedInFlight uint64 `json:"skipped_in_flight"`
+	// Warnings is the "warnings" field.
+	Warnings []string `json:"warnings"`
 }
 
 // NetworkLogInput is part of the network.log operation's input.
 type NetworkLogInput struct {
-	Compact *bool   `json:"compact,omitempty"`
-	Limit   *uint64 `json:"limit,omitempty"`
-	Method  *string `json:"method,omitempty"`
+	// Compact is the "compact" field; leave it unset for the server default.
+	Compact *bool `json:"compact,omitempty"`
+	// Limit is the "limit" field; leave it unset for the server default.
+	Limit *uint64 `json:"limit,omitempty"`
+	// Method is the "method" field; leave it unset for the server default.
+	Method *string `json:"method,omitempty"`
+	// Pattern is the "pattern" field; leave it unset for the server default.
 	Pattern *string `json:"pattern,omitempty"`
-	Since   *uint64 `json:"since,omitempty"`
-	Status  *uint64 `json:"status,omitempty"`
+	// Since is the "since" field; leave it unset for the server default.
+	Since *uint64 `json:"since,omitempty"`
+	// Status is the "status" field; leave it unset for the server default.
+	Status *uint64 `json:"status,omitempty"`
 }
 
 // NetworkLogFilters is part of an operation's result.
 type NetworkLogFilters struct {
-	Compact bool    `json:"compact"`
-	Limit   uint64  `json:"limit"`
-	Method  *string `json:"method,omitempty"`
+	// Compact is the "compact" field.
+	Compact bool `json:"compact"`
+	// Limit is the "limit" field.
+	Limit uint64 `json:"limit"`
+	// Method is the "method" field; absent when the server omits it.
+	Method *string `json:"method,omitempty"`
+	// Pattern is the "pattern" field; absent when the server omits it.
 	Pattern *string `json:"pattern,omitempty"`
-	Since   *uint64 `json:"since,omitempty"`
-	Status  *uint64 `json:"status,omitempty"`
+	// Since is the "since" field; absent when the server omits it.
+	Since *uint64 `json:"since,omitempty"`
+	// Status is the "status" field; absent when the server omits it.
+	Status *uint64 `json:"status,omitempty"`
 }
 
 // NetworkLog is part of an operation's result.
 type NetworkLog struct {
-	Count   uint64            `json:"count"`
+	// Count is the "count" field.
+	Count uint64 `json:"count"`
+	// Entries is the "entries" field.
 	Entries []json.RawMessage `json:"entries"`
+	// Filters is the "filters" field.
 	Filters NetworkLogFilters `json:"filters"`
-	Meta    NetworkMeta       `json:"meta"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
 }
 
 // NetworkRecordStartInput is part of the network.record.start operation's input.
 type NetworkRecordStartInput struct {
-	Clear        *bool    `json:"clear,omitempty"`
-	MaxBodyBytes *uint64  `json:"max_body_bytes,omitempty"`
-	NoBodies     *bool    `json:"no_bodies,omitempty"`
-	Patterns     []string `json:"patterns,omitempty"`
+	// Clear is the "clear" field; leave it unset for the server default.
+	Clear *bool `json:"clear,omitempty"`
+	// MaxBodyBytes is the "max_body_bytes" field; leave it unset for the server
+	// default.
+	MaxBodyBytes *uint64 `json:"max_body_bytes,omitempty"`
+	// NoBodies is the "no_bodies" field; leave it unset for the server default.
+	NoBodies *bool `json:"no_bodies,omitempty"`
+	// Patterns is the "patterns" field; leave it unset for the server default.
+	Patterns []string `json:"patterns,omitempty"`
 }
 
 // NetworkStatus is part of an operation's result.
 type NetworkStatus struct {
-	Active            bool     `json:"active"`
-	BodyFailed        uint64   `json:"body_failed"`
-	BodyLimitBytes    uint64   `json:"body_limit_bytes"`
-	BodyPending       uint64   `json:"body_pending"`
-	CapturedBodyBytes uint64   `json:"captured_body_bytes"`
-	DroppedEvents     uint64   `json:"dropped_events"`
-	EntryCount        uint64   `json:"entry_count"`
-	InFlight          uint64   `json:"in_flight"`
-	LaggedEvents      uint64   `json:"lagged_events"`
-	LastID            uint64   `json:"last_id"`
-	NextSince         uint64   `json:"next_since"`
-	Patterns          []string `json:"patterns"`
-	PerBodyLimitBytes uint64   `json:"per_body_limit_bytes"`
-	SessionID         *string  `json:"session_id,omitempty"`
-	StartedAt         *uint64  `json:"started_at,omitempty"`
-	TargetID          *string  `json:"target_id,omitempty"`
+	// Active is the "active" field.
+	Active bool `json:"active"`
+	// BodyFailed is the "body_failed" field.
+	BodyFailed uint64 `json:"body_failed"`
+	// BodyLimitBytes is the "body_limit_bytes" field.
+	BodyLimitBytes uint64 `json:"body_limit_bytes"`
+	// BodyPending is the "body_pending" field.
+	BodyPending uint64 `json:"body_pending"`
+	// CapturedBodyBytes is the "captured_body_bytes" field.
+	CapturedBodyBytes uint64 `json:"captured_body_bytes"`
+	// DroppedEvents is the "dropped_events" field.
+	DroppedEvents uint64 `json:"dropped_events"`
+	// EntryCount is the "entry_count" field.
+	EntryCount uint64 `json:"entry_count"`
+	// InFlight is the "in_flight" field.
+	InFlight uint64 `json:"in_flight"`
+	// LaggedEvents is the "lagged_events" field.
+	LaggedEvents uint64 `json:"lagged_events"`
+	// LastID is the "last_id" field.
+	LastID uint64 `json:"last_id"`
+	// NextSince is the "next_since" field.
+	NextSince uint64 `json:"next_since"`
+	// Patterns is the "patterns" field.
+	Patterns []string `json:"patterns"`
+	// PerBodyLimitBytes is the "per_body_limit_bytes" field.
+	PerBodyLimitBytes uint64 `json:"per_body_limit_bytes"`
+	// SessionID is the "session_id" field; absent when the server omits it.
+	SessionID *string `json:"session_id,omitempty"`
+	// StartedAt is the "started_at" field; absent when the server omits it.
+	StartedAt *uint64 `json:"started_at,omitempty"`
+	// TargetID is the "target_id" field; absent when the server omits it.
+	TargetID *string `json:"target_id,omitempty"`
 }
 
 // NetworkRecording is part of an operation's result.
 type NetworkRecording struct {
-	Meta   NetworkMeta   `json:"meta"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
+	// Status is the "status" field.
 	Status NetworkStatus `json:"status"`
 }
 
 // NetworkShowInput is part of the network.show operation's input.
 type NetworkShowInput struct {
-	Body    *bool   `json:"body,omitempty"`
-	ID      uint64  `json:"id"`
+	// Body is the "body" field; leave it unset for the server default.
+	Body *bool `json:"body,omitempty"`
+	// ID is the "id" field; required.
+	ID uint64 `json:"id"`
+	// MaxBody is the "max_body" field; leave it unset for the server default.
 	MaxBody *uint64 `json:"max_body,omitempty"`
 }
 
 // NetworkShow is part of an operation's result.
 type NetworkShow struct {
+	// Entry is the "entry" field.
 	Entry json.RawMessage `json:"entry"`
-	Meta  NetworkMeta     `json:"meta"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
 }
 
 // NetworkWaitInput is part of the network.wait operation's input.
 type NetworkWaitInput struct {
-	IncludeExisting *bool   `json:"include_existing,omitempty"`
-	Method          *string `json:"method,omitempty"`
-	Pattern         *string `json:"pattern,omitempty"`
-	Since           *uint64 `json:"since,omitempty"`
-	Status          *uint64 `json:"status,omitempty"`
-	Timeout         *uint64 `json:"timeout,omitempty"`
+	// IncludeExisting is the "include_existing" field; leave it unset for the
+	// server default.
+	IncludeExisting *bool `json:"include_existing,omitempty"`
+	// Method is the "method" field; leave it unset for the server default.
+	Method *string `json:"method,omitempty"`
+	// Pattern is the "pattern" field; leave it unset for the server default.
+	Pattern *string `json:"pattern,omitempty"`
+	// Since is the "since" field; leave it unset for the server default.
+	Since *uint64 `json:"since,omitempty"`
+	// Status is the "status" field; leave it unset for the server default.
+	Status *uint64 `json:"status,omitempty"`
+	// Timeout is the "timeout" field; leave it unset for the server default.
+	Timeout *uint64 `json:"timeout,omitempty"`
 }
 
 // NetworkBodySummary is part of an operation's result.
 type NetworkBodySummary struct {
-	Base64  bool    `json:"base64"`
-	Bytes   uint64  `json:"bytes"`
+	// Base64 is the "base64" field.
+	Base64 bool `json:"base64"`
+	// Bytes is the "bytes" field.
+	Bytes uint64 `json:"bytes"`
+	// Omitted is the "omitted" field; absent when the server omits it.
 	Omitted *string `json:"omitted,omitempty"`
 }
 
 // NetworkLogEntry is part of an operation's result.
 type NetworkLogEntry struct {
-	Complete     bool                `json:"complete"`
-	DurationMS   float64             `json:"duration_ms"`
-	Failed       *string             `json:"failed,omitempty"`
-	ID           uint64              `json:"id"`
-	Method       string              `json:"method"`
-	RequestBody  *NetworkBodySummary `json:"request_body,omitempty"`
-	ResourceType *string             `json:"resource_type,omitempty"`
+	// Complete is the "complete" field.
+	Complete bool `json:"complete"`
+	// DurationMS is the "duration_ms" field.
+	DurationMS float64 `json:"duration_ms"`
+	// Failed is the "failed" field; absent when the server omits it.
+	Failed *string `json:"failed,omitempty"`
+	// ID is the "id" field.
+	ID uint64 `json:"id"`
+	// Method is the "method" field.
+	Method string `json:"method"`
+	// RequestBody is the "request_body" field; absent when the server omits it.
+	RequestBody *NetworkBodySummary `json:"request_body,omitempty"`
+	// ResourceType is the "resource_type" field; absent when the server omits it.
+	ResourceType *string `json:"resource_type,omitempty"`
+	// ResponseBody is the "response_body" field; absent when the server omits it.
 	ResponseBody *NetworkBodySummary `json:"response_body,omitempty"`
-	Status       *uint64             `json:"status,omitempty"`
-	URL          string              `json:"url"`
+	// Status is the "status" field; absent when the server omits it.
+	Status *uint64 `json:"status,omitempty"`
+	// URL is the "url" field.
+	URL string `json:"url"`
 }
 
 // NetworkMatch is part of an operation's result.
 type NetworkMatch struct {
-	Entry   NetworkLogEntry `json:"entry"`
-	Matched bool            `json:"matched"`
-	Meta    NetworkMeta     `json:"meta"`
+	// Entry is the "entry" field.
+	Entry NetworkLogEntry `json:"entry"`
+	// Matched is the "matched" field.
+	Matched bool `json:"matched"`
+	// Meta is the "meta" field.
+	Meta NetworkMeta `json:"meta"`
 }
 
 // ObserveInput is part of the observe operation's input.
@@ -1980,26 +2261,34 @@ type ObserveInput struct {
 	// links, or 'all' for all observed elements.
 	Filter *string `json:"filter,omitempty"`
 	// Max is maximum elements to return.
-	Max        *uint64 `json:"max,omitempty"`
-	Structured *bool   `json:"structured,omitempty"`
+	Max *uint64 `json:"max,omitempty"`
+	// Structured is the "structured" field; leave it unset for the server default.
+	Structured *bool `json:"structured,omitempty"`
 }
 
 // OpenInput is part of the open operation's input.
 type OpenInput struct {
+	// BypassCSP is the "bypass_csp" field; leave it unset for the server default.
 	BypassCSP *bool `json:"bypass_csp,omitempty"`
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect    *eoka.Expectation `json:"expect,omitempty"`
-	Headers   json.RawMessage   `json:"headers,omitempty"`
-	InjectJS  *string           `json:"inject_js,omitempty"`
-	LoadState *string           `json:"load_state,omitempty"`
+	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Headers is the "headers" field; leave it unset for the server default.
+	Headers json.RawMessage `json:"headers,omitempty"`
+	// InjectJS is the "inject_js" field; leave it unset for the server default.
+	InjectJS *string `json:"inject_js,omitempty"`
+	// LoadState is the "load_state" field; leave it unset for the server default.
+	LoadState *string `json:"load_state,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
-	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
-	URL         string  `json:"url"`
-	UserAgent   *string `json:"user_agent,omitempty"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
+	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
+	// URL is the "url" field; required.
+	URL string `json:"url"`
+	// UserAgent is the "user_agent" field; leave it unset for the server default.
+	UserAgent *string `json:"user_agent,omitempty"`
 }
 
 // SaveStateInput is part of the save_state operation's input.
@@ -2010,6 +2299,7 @@ type SaveStateInput struct {
 
 // ScreenshotInput is part of the screenshot operation's input.
 type ScreenshotInput struct {
+	// Annotate is the "annotate" field; leave it unset for the server default.
 	Annotate *bool `json:"annotate,omitempty"`
 	// Clip is document-relative CSS pixel region; conflicts with full_page.
 	Clip *eoka.ScreenshotClip `json:"clip,omitempty"`
@@ -2019,7 +2309,8 @@ type ScreenshotInput struct {
 	FullPage *bool `json:"full_page,omitempty"`
 	// Inline is return the image as base64 dataBase64 instead of writing a file;
 	// conflicts with output.
-	Inline *bool   `json:"inline,omitempty"`
+	Inline *bool `json:"inline,omitempty"`
+	// Output is the "output" field; leave it unset for the server default.
 	Output *string `json:"output,omitempty"`
 	// Quality is jPEG or WebP quality, 0 to 100.
 	Quality *uint64 `json:"quality,omitempty"`
@@ -2027,6 +2318,7 @@ type ScreenshotInput struct {
 
 // ScriptClearResult is part of an operation's result.
 type ScriptClearResult struct {
+	// Cleared is the "cleared" field.
 	Cleared uint64 `json:"cleared"`
 }
 
@@ -2076,7 +2368,8 @@ type ScrollInput struct {
 	// Target is target element. Supports scoped refs from view, text:Submit,
 	// placeholder:Email, label:Email, role:button or role:button:Save (role plus
 	// accessible name), css:form button, id:my-btn, or plain text search.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 }
 
@@ -2091,7 +2384,8 @@ type SelectInput struct {
 	OperationID *string `json:"operation_id,omitempty"`
 	// Target is target select element by scoped reference, text, CSS selector, id,
 	// or role.
-	Target    string  `json:"target"`
+	Target string `json:"target"`
+	// TimeoutMS is the "timeout_ms" field; leave it unset for the server default.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 	// Value is option value or visible text to select.
 	Value string `json:"value"`
@@ -2099,30 +2393,44 @@ type SelectInput struct {
 
 // SetCookieInput is part of the set_cookie operation's input.
 type SetCookieInput struct {
+	// Domain is the "domain" field; leave it unset for the server default.
 	Domain *string `json:"domain,omitempty"`
-	Name   string  `json:"name"`
-	Path   *string `json:"path,omitempty"`
-	Value  string  `json:"value"`
+	// Name is the "name" field; required.
+	Name string `json:"name"`
+	// Path is the "path" field; leave it unset for the server default.
+	Path *string `json:"path,omitempty"`
+	// Value is the "value" field; required.
+	Value string `json:"value"`
 }
 
 // SetStorageInput is part of the set_storage operation's input.
 type SetStorageInput struct {
-	Key            string `json:"key"`
-	SessionStorage *bool  `json:"session_storage,omitempty"`
-	Value          string `json:"value"`
+	// Key is the "key" field; required.
+	Key string `json:"key"`
+	// SessionStorage is the "session_storage" field; leave it unset for the server
+	// default.
+	SessionStorage *bool `json:"session_storage,omitempty"`
+	// Value is the "value" field; required.
+	Value string `json:"value"`
 }
 
 // SnapshotInput is part of the snapshot operation's input.
 type SnapshotInput struct {
-	All         *bool `json:"all,omitempty"`
+	// All is the "all" field; leave it unset for the server default.
+	All *bool `json:"all,omitempty"`
+	// Interactive is the "interactive" field; leave it unset for the server
+	// default.
 	Interactive *bool `json:"interactive,omitempty"`
 }
 
 // SPAInfo is part of an operation's result.
 type SPAInfo struct {
-	CanNavigate bool   `json:"can_navigate"`
+	// CanNavigate is the "can_navigate" field.
+	CanNavigate bool `json:"can_navigate"`
+	// CurrentPath is the "current_path" field.
 	CurrentPath string `json:"current_path"`
-	RouterType  string `json:"router_type"`
+	// RouterType is the "router_type" field.
+	RouterType string `json:"router_type"`
 }
 
 // SPANavigateInput is part of the spa.navigate operation's input.
@@ -2133,54 +2441,78 @@ type SPANavigateInput struct {
 
 // StorageInput is part of the storage operation's input.
 type StorageInput struct {
-	Key            *string `json:"key,omitempty"`
-	SessionStorage *bool   `json:"session_storage,omitempty"`
+	// Key is the "key" field; leave it unset for the server default.
+	Key *string `json:"key,omitempty"`
+	// SessionStorage is the "session_storage" field; leave it unset for the server
+	// default.
+	SessionStorage *bool `json:"session_storage,omitempty"`
 }
 
 // WaitInput is part of the wait operation's input.
 type WaitInput struct {
+	// Expect is the "expect" field; leave it unset for the server default.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	Load   *string           `json:"load,omitempty"`
-	MS     *uint64           `json:"ms,omitempty"`
+	// Load is the "load" field; leave it unset for the server default.
+	Load *string `json:"load,omitempty"`
+	// MS is the "ms" field; leave it unset for the server default.
+	MS *uint64 `json:"ms,omitempty"`
 	// NetworkIdle is wait until no XHR or fetch request has run for this many
 	// milliseconds.
 	NetworkIdle *uint64 `json:"network_idle,omitempty"`
 	// Selector is cSS selector to wait for; see `state`.
 	Selector *string `json:"selector,omitempty"`
 	// State is what the selector must become. Defaults to visible.
-	State   json.RawMessage `json:"state,omitempty"`
-	Text    *string         `json:"text,omitempty"`
-	Timeout *uint64         `json:"timeout,omitempty"`
-	URL     *string         `json:"url,omitempty"`
+	State json.RawMessage `json:"state,omitempty"`
+	// Text is the "text" field; leave it unset for the server default.
+	Text *string `json:"text,omitempty"`
+	// Timeout is the "timeout" field; leave it unset for the server default.
+	Timeout *uint64 `json:"timeout,omitempty"`
+	// URL is the "url" field; leave it unset for the server default.
+	URL *string `json:"url,omitempty"`
 }
 
 // WasmFindInput is part of the wasm.find operation's input.
 type WasmFindInput struct {
-	End     *string `json:"end,omitempty"`
-	Max     *uint64 `json:"max,omitempty"`
-	Memory  *string `json:"memory,omitempty"`
-	Pattern string  `json:"pattern"`
-	Start   *string `json:"start,omitempty"`
+	// End is the "end" field; leave it unset for the server default.
+	End *string `json:"end,omitempty"`
+	// Max is the "max" field; leave it unset for the server default.
+	Max *uint64 `json:"max,omitempty"`
+	// Memory is the "memory" field; leave it unset for the server default.
+	Memory *string `json:"memory,omitempty"`
+	// Pattern is the "pattern" field; required.
+	Pattern string `json:"pattern"`
+	// Start is the "start" field; leave it unset for the server default.
+	Start *string `json:"start,omitempty"`
 }
 
 // WasmMemory is part of an operation's result.
 type WasmMemory struct {
+	// Pages is the "pages" field.
 	Pages float64 `json:"pages"`
-	Path  string  `json:"path"`
-	Size  uint64  `json:"size"`
-	Type  string  `json:"type"`
+	// Path is the "path" field.
+	Path string `json:"path"`
+	// Size is the "size" field.
+	Size uint64 `json:"size"`
+	// Type is the "type" field.
+	Type string `json:"type"`
 }
 
 // WasmReadInput is part of the wasm.read operation's input.
 type WasmReadInput struct {
-	Addr   string  `json:"addr"`
-	Len    uint64  `json:"len"`
+	// Addr is the "addr" field; required.
+	Addr string `json:"addr"`
+	// Len is the "len" field; required.
+	Len uint64 `json:"len"`
+	// Memory is the "memory" field; leave it unset for the server default.
 	Memory *string `json:"memory,omitempty"`
 }
 
 // WasmWriteInput is part of the wasm.write operation's input.
 type WasmWriteInput struct {
-	Addr   string  `json:"addr"`
-	Hex    string  `json:"hex"`
+	// Addr is the "addr" field; required.
+	Addr string `json:"addr"`
+	// Hex is the "hex" field; required.
+	Hex string `json:"hex"`
+	// Memory is the "memory" field; leave it unset for the server default.
 	Memory *string `json:"memory,omitempty"`
 }

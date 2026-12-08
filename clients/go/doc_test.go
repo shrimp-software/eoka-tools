@@ -40,6 +40,9 @@ func TestExportedIdentifiersHaveDocComments(t *testing.T) {
 							if spec.Name.IsExported() && spec.Doc == nil && decl.Doc == nil {
 								missing(spec.Pos(), spec.Name.Name)
 							}
+							if spec.Name.IsExported() {
+								undocumentedMembers(spec, missing)
+							}
 						case *ast.ValueSpec:
 							grouped := decl.Lparen.IsValid()
 							for _, name := range spec.Names {
@@ -65,4 +68,26 @@ func exportedReceiver(decl *ast.FuncDecl) bool {
 	}
 	ident, ok := receiver.(*ast.Ident)
 	return !ok || ident.IsExported()
+}
+
+func undocumentedMembers(spec *ast.TypeSpec, missing func(token.Pos, string)) {
+	var fields *ast.FieldList
+	switch typ := spec.Type.(type) {
+	case *ast.StructType:
+		fields = typ.Fields
+	case *ast.InterfaceType:
+		fields = typ.Methods
+	default:
+		return
+	}
+	for _, field := range fields.List {
+		if field.Doc != nil || field.Comment != nil {
+			continue
+		}
+		for _, name := range field.Names {
+			if name.IsExported() {
+				missing(name.Pos(), spec.Name.Name+"."+name.Name)
+			}
+		}
+	}
 }
