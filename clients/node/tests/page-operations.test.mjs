@@ -828,3 +828,30 @@ test('perform accepts null options', async () => {
   const operation = await page.perform({ kind: 'reload' }, null);
   assert.ok(operation.id);
 });
+
+test('fetchBounded, restoreState, setViewport, clickShadow and evaluateRaw send their wire params', async () => {
+  const calls = [];
+  const replies = {
+    fetch: { url: 'https://a.test/x', status: 200, statusText: 'OK', type: 'basic', redirected: false, headers: {}, body: 'he', truncated: true },
+    'page.restore_state': {},
+    emulate: {},
+    click_shadow: { frame_id: 'F1', selector: '#go', x: 4, y: 5 },
+    eval: { a: 1 },
+  };
+  const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return replies[method]; } }, 'tab');
+  const bounded = await page.fetchBounded('https://a.test/x', { maxBytes: 2, redirect: 'manual' });
+  assert.equal(bounded.truncated, true);
+  await page.restoreState({ cookies: [], origins: [] });
+  await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
+  assert.deepEqual(await page.clickShadow('#go', { frameId: 'F1', timeoutMs: 3000 }), { frameId: 'F1', selector: '#go', x: 4, y: 5 });
+  assert.deepEqual(await page.evaluateRaw('({a:1})'), { a: 1 });
+  assert.deepEqual(calls.map(call => [call.method, call.params]), [
+    ['fetch', { pageId: 'tab', url: 'https://a.test/x', redirect: 'manual', max_body: 2 }],
+    ['page.restore_state', { pageId: 'tab', state: { cookies: [], origins: [] } }],
+    ['emulate', { pageId: 'tab', width: 800, height: 600, dpr: 2, desktop: true }],
+    ['click_shadow', { pageId: 'tab', selector: '#go', frame_id: 'F1', timeout_ms: 3000 }],
+    ['eval', { pageId: 'tab', code: '({a:1})', raw: true, json: true }],
+  ]);
+  const bare = new Page({ invoke: async () => 'body' }, 'tab');
+  await assert.rejects(bare.fetch('https://a.test/'), ProtocolError);
+});

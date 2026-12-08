@@ -90,7 +90,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.33.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.33.0).
+   [`v0.34.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.34.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -330,7 +330,10 @@ case errors.Is(err, eoka.ErrClosed):
 ```
 
 `Code.Hint()` gives the protocol's recovery advice and `Code.Class()` its class.
-Both sets of constants are generated from the protocol.
+Both sets of constants are generated from the protocol. `Error.Blocker()`
+returns the dialog (type, message) or pending navigation (URL) behind a
+`ClassDialogOpen` or `ClassNavigationPending` error. `eoka.NotSent(err)` is true
+when the request provably never left the SDK, so repeating it is safe.
 
 ```go
 var eErr *eoka.Error

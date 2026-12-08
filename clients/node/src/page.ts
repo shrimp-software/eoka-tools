@@ -14,7 +14,7 @@ import type {
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure } from './operations.js';
 import { expectation, locator, type LocatorInput } from './locators.js';
-import { toObservation, toOperationRecord, toStepResult, type AgentObservation, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
+import { toObservation, toOperationRecord, toRunResult, toStepResult, toTrace, type AgentObservation, type ScriptRunResult, type ScriptTrace, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
 
@@ -136,10 +136,6 @@ export interface ScriptSaveOptions extends CallOptions { name?: string; fromStep
 export interface ScriptRunOptions extends CallOptions { params?: Record<string, string> }
 /** The saved eoka-runner YAML and the params it needs. */
 export type ScriptSaveResult = MethodResults['script.save'];
-/** How a script run ended: steps completed, the failed step if any, and the way on. */
-export type ScriptRunResult = MethodResults['script.run'];
-/** The verified steps recorded in this browser session. */
-export type ScriptTrace = MethodResults['script.show'];
 /** Options for `record`: output path, frame rate, size limits and an optional recording ID. */
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
 
@@ -738,14 +734,14 @@ export class Page implements InvokeClient {
     const params: MethodParams['script.run'] = { pageId: this.id, yaml };
     if (values !== undefined) params.params = values;
     if (serverMs !== undefined) params.timeout_ms = serverMs;
-    const result = await this.invoke('script.run', params, localOptions);
+    const result = toRunResult(await this.invoke('script.run', params, localOptions));
     if (result.status !== 'verified_complete') throw new ScriptRunError(result);
     return result;
   }
 
   /** The verified steps recorded so far. */
-  showScript(options?: CallOptions): Promise<ScriptTrace> {
-    return this.invoke('script.show', { pageId: this.id }, options);
+  async showScript(options?: CallOptions): Promise<ScriptTrace> {
+    return toTrace(await this.invoke('script.show', { pageId: this.id }, options));
   }
 
   /** Forgets the recorded steps and returns how many there were. */

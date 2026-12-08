@@ -45,10 +45,11 @@ const nodeCatalog = `${header}
 import type { CallOptions } from "../client.js";
 import type { MethodParams, MethodResults } from "./protocol.js";
 
-export const catalogMethods = ${JSON.stringify(catalog)} as const;
-export type CatalogMethod = (typeof catalogMethods)[number];
+export const catalogMethods: readonly CatalogMethod[] = ${JSON.stringify(catalog)};
+/** A method name from the eoka operation catalog. */
+export type CatalogMethod = ${catalog.map(method => JSON.stringify(method)).join(" | ")};
 /** The declared fields of a generated params type, without its index signature. */
-type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
+export type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
 /** An operation's input without the page ID, which the page supplies. */
 export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
@@ -57,16 +58,18 @@ export interface CatalogPage {
   invoke<M extends CatalogMethod>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
 }
 
-/** Every catalog operation as a method bound to one page. */
-export function catalogOperations(page: CatalogPage) {
+/** Every catalog operation as a method bound to one page. Inputs and results are the wire types. */
+export interface CatalogOperations {
+${catalog.map(method => `  /** Calls the catalog operation ${JSON.stringify(method)} on the page. */\n  ${camel(method)}(input${needsInput(method) ? "" : "?"}: CatalogInput<${JSON.stringify(method)}>, options?: CallOptions): Promise<MethodResults[${JSON.stringify(method)}]>;`).join("\n")}
+}
+
+export function catalogOperations(page: CatalogPage): CatalogOperations {
   const call = <M extends CatalogMethod>(method: M, input: CatalogInput<M>, options?: CallOptions) =>
     page.invoke(method, { ...input, pageId: page.id } as MethodParams[M], options);
   return {
 ${catalog.map(method => `    ${camel(method)}: (input: CatalogInput<${JSON.stringify(method)}>${needsInput(method) ? "" : " = {}"}, options?: CallOptions) => call(${JSON.stringify(method)}, input, options),`).join("\n")}
   };
 }
-
-export type CatalogOperations = ReturnType<typeof catalogOperations>;
 `;
 
 const goCatalog = `${header}

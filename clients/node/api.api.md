@@ -197,8 +197,7 @@ export interface AgentStepResult {
     readonly operation?: OperationRecord;
     readonly operationError?: ErrorDetail;
     readonly operationId: string;
-    // Warning: (ae-forgotten-export) The symbol "AgentStepResult_2" needs to be exported by the entry point index.d.ts
-    readonly status: AgentStepResult_2['status'];
+    readonly status: StepStatus;
 }
 
 // @public
@@ -329,20 +328,102 @@ export interface CaptchaInjection {
     updatedCount: number;
 }
 
-// Warning: (ae-forgotten-export) The symbol "Declared" needs to be exported by the entry point index.d.ts
-//
 // @public
 export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
-// Warning: (ae-forgotten-export) The symbol "catalogMethods" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type CatalogMethod = (typeof catalogMethods)[number];
+// @public
+export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.show" | "network.wait" | "observe" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
 
-// Warning: (ae-forgotten-export) The symbol "catalogOperations" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type CatalogOperations = ReturnType<typeof catalogOperations>;
+// @public
+export interface CatalogOperations {
+    back(input?: CatalogInput<"back">, options?: CallOptions): Promise<MethodResults["back"]>;
+    captchaDatadome(input?: CatalogInput<"captcha.datadome">, options?: CallOptions): Promise<MethodResults["captcha.datadome"]>;
+    captchaDetect(input?: CatalogInput<"captcha.detect">, options?: CallOptions): Promise<MethodResults["captcha.detect"]>;
+    captchaInject(input: CatalogInput<"captcha.inject">, options?: CallOptions): Promise<MethodResults["captcha.inject"]>;
+    captchaTurnstile(input?: CatalogInput<"captcha.turnstile">, options?: CallOptions): Promise<MethodResults["captcha.turnstile"]>;
+    clearCookies(input?: CatalogInput<"clear_cookies">, options?: CallOptions): Promise<MethodResults["clear_cookies"]>;
+    click(input: CatalogInput<"click">, options?: CallOptions): Promise<MethodResults["click"]>;
+    clickShadow(input: CatalogInput<"click_shadow">, options?: CallOptions): Promise<MethodResults["click_shadow"]>;
+    cloneFrom(input: CatalogInput<"clone_from">, options?: CallOptions): Promise<MethodResults["clone_from"]>;
+    console(input?: CatalogInput<"console">, options?: CallOptions): Promise<MethodResults["console"]>;
+    content(input?: CatalogInput<"content">, options?: CallOptions): Promise<MethodResults["content"]>;
+    cookies(input?: CatalogInput<"cookies">, options?: CallOptions): Promise<MethodResults["cookies"]>;
+    deleteCookie(input: CatalogInput<"delete_cookie">, options?: CallOptions): Promise<MethodResults["delete_cookie"]>;
+    dialogAccept(input?: CatalogInput<"dialog.accept">, options?: CallOptions): Promise<MethodResults["dialog.accept"]>;
+    dialogDismiss(input?: CatalogInput<"dialog.dismiss">, options?: CallOptions): Promise<MethodResults["dialog.dismiss"]>;
+    doubleClick(input: CatalogInput<"double_click">, options?: CallOptions): Promise<MethodResults["double_click"]>;
+    downloadCancel(input: CatalogInput<"download.cancel">, options?: CallOptions): Promise<MethodResults["download.cancel"]>;
+    downloadGet(input: CatalogInput<"download.get">, options?: CallOptions): Promise<MethodResults["download.get"]>;
+    downloadList(input?: CatalogInput<"download.list">, options?: CallOptions): Promise<MethodResults["download.list"]>;
+    downloadStart(input: CatalogInput<"download.start">, options?: CallOptions): Promise<MethodResults["download.start"]>;
+    downloadWait(input: CatalogInput<"download.wait">, options?: CallOptions): Promise<MethodResults["download.wait"]>;
+    dumpStorage(input?: CatalogInput<"dump_storage">, options?: CallOptions): Promise<MethodResults["dump_storage"]>;
+    emulate(input?: CatalogInput<"emulate">, options?: CallOptions): Promise<MethodResults["emulate"]>;
+    errors(input?: CatalogInput<"errors">, options?: CallOptions): Promise<MethodResults["errors"]>;
+    eval(input?: CatalogInput<"eval">, options?: CallOptions): Promise<MethodResults["eval"]>;
+    exec(input?: CatalogInput<"exec">, options?: CallOptions): Promise<MethodResults["exec"]>;
+    exists(input: CatalogInput<"exists">, options?: CallOptions): Promise<MethodResults["exists"]>;
+    fakeCamera(input: CatalogInput<"fake_camera">, options?: CallOptions): Promise<MethodResults["fake_camera"]>;
+    fetch(input: CatalogInput<"fetch">, options?: CallOptions): Promise<MethodResults["fetch"]>;
+    fill(input: CatalogInput<"fill">, options?: CallOptions): Promise<MethodResults["fill"]>;
+    find(input: CatalogInput<"find">, options?: CallOptions): Promise<MethodResults["find"]>;
+    forward(input?: CatalogInput<"forward">, options?: CallOptions): Promise<MethodResults["forward"]>;
+    frameEval(input: CatalogInput<"frame_eval">, options?: CallOptions): Promise<MethodResults["frame_eval"]>;
+    frames(input?: CatalogInput<"frames">, options?: CallOptions): Promise<MethodResults["frames"]>;
+    getAttribute(input: CatalogInput<"get_attribute">, options?: CallOptions): Promise<MethodResults["get_attribute"]>;
+    getText(input: CatalogInput<"get_text">, options?: CallOptions): Promise<MethodResults["get_text"]>;
+    headers(input: CatalogInput<"headers">, options?: CallOptions): Promise<MethodResults["headers"]>;
+    hover(input: CatalogInput<"hover">, options?: CallOptions): Promise<MethodResults["hover"]>;
+    info(input?: CatalogInput<"info">, options?: CallOptions): Promise<MethodResults["info"]>;
+    interceptAdd(input: CatalogInput<"intercept.add">, options?: CallOptions): Promise<MethodResults["intercept.add"]>;
+    interceptList(input?: CatalogInput<"intercept.list">, options?: CallOptions): Promise<MethodResults["intercept.list"]>;
+    interceptLog(input?: CatalogInput<"intercept.log">, options?: CallOptions): Promise<MethodResults["intercept.log"]>;
+    interceptRemove(input: CatalogInput<"intercept.remove">, options?: CallOptions): Promise<MethodResults["intercept.remove"]>;
+    jsAllow(input: CatalogInput<"js.allow">, options?: CallOptions): Promise<MethodResults["js.allow"]>;
+    jsBlock(input: CatalogInput<"js.block">, options?: CallOptions): Promise<MethodResults["js.block"]>;
+    jsList(input?: CatalogInput<"js.list">, options?: CallOptions): Promise<MethodResults["js.list"]>;
+    jsMode(input: CatalogInput<"js.mode">, options?: CallOptions): Promise<MethodResults["js.mode"]>;
+    jsRemove(input: CatalogInput<"js.remove">, options?: CallOptions): Promise<MethodResults["js.remove"]>;
+    key(input: CatalogInput<"key">, options?: CallOptions): Promise<MethodResults["key"]>;
+    keyDown(input: CatalogInput<"key.down">, options?: CallOptions): Promise<MethodResults["key.down"]>;
+    keyUp(input: CatalogInput<"key.up">, options?: CallOptions): Promise<MethodResults["key.up"]>;
+    loadState(input: CatalogInput<"load_state">, options?: CallOptions): Promise<MethodResults["load_state"]>;
+    mouseDown(input: CatalogInput<"mouse.down">, options?: CallOptions): Promise<MethodResults["mouse.down"]>;
+    mouseMove(input: CatalogInput<"mouse.move">, options?: CallOptions): Promise<MethodResults["mouse.move"]>;
+    mouseUp(input: CatalogInput<"mouse.up">, options?: CallOptions): Promise<MethodResults["mouse.up"]>;
+    networkClear(input?: CatalogInput<"network.clear">, options?: CallOptions): Promise<MethodResults["network.clear"]>;
+    networkExport(input: CatalogInput<"network.export">, options?: CallOptions): Promise<MethodResults["network.export"]>;
+    networkLog(input?: CatalogInput<"network.log">, options?: CallOptions): Promise<MethodResults["network.log"]>;
+    networkRecordStart(input?: CatalogInput<"network.record.start">, options?: CallOptions): Promise<MethodResults["network.record.start"]>;
+    networkRecordStatus(input?: CatalogInput<"network.record.status">, options?: CallOptions): Promise<MethodResults["network.record.status"]>;
+    networkRecordStop(input?: CatalogInput<"network.record.stop">, options?: CallOptions): Promise<MethodResults["network.record.stop"]>;
+    networkShow(input: CatalogInput<"network.show">, options?: CallOptions): Promise<MethodResults["network.show"]>;
+    networkWait(input?: CatalogInput<"network.wait">, options?: CallOptions): Promise<MethodResults["network.wait"]>;
+    observe(input?: CatalogInput<"observe">, options?: CallOptions): Promise<MethodResults["observe"]>;
+    open(input: CatalogInput<"open">, options?: CallOptions): Promise<MethodResults["open"]>;
+    releaseAllInputs(input?: CatalogInput<"release_all_inputs">, options?: CallOptions): Promise<MethodResults["release_all_inputs"]>;
+    reload(input?: CatalogInput<"reload">, options?: CallOptions): Promise<MethodResults["reload"]>;
+    saveState(input: CatalogInput<"save_state">, options?: CallOptions): Promise<MethodResults["save_state"]>;
+    screenshot(input?: CatalogInput<"screenshot">, options?: CallOptions): Promise<MethodResults["screenshot"]>;
+    scriptClear(input?: CatalogInput<"script.clear">, options?: CallOptions): Promise<MethodResults["script.clear"]>;
+    scriptRun(input: CatalogInput<"script.run">, options?: CallOptions): Promise<MethodResults["script.run"]>;
+    scriptSave(input?: CatalogInput<"script.save">, options?: CallOptions): Promise<MethodResults["script.save"]>;
+    scriptShow(input?: CatalogInput<"script.show">, options?: CallOptions): Promise<MethodResults["script.show"]>;
+    scroll(input: CatalogInput<"scroll">, options?: CallOptions): Promise<MethodResults["scroll"]>;
+    select(input: CatalogInput<"select">, options?: CallOptions): Promise<MethodResults["select"]>;
+    setCookie(input: CatalogInput<"set_cookie">, options?: CallOptions): Promise<MethodResults["set_cookie"]>;
+    setStorage(input: CatalogInput<"set_storage">, options?: CallOptions): Promise<MethodResults["set_storage"]>;
+    snapshot(input?: CatalogInput<"snapshot">, options?: CallOptions): Promise<MethodResults["snapshot"]>;
+    spaInfo(input?: CatalogInput<"spa.info">, options?: CallOptions): Promise<MethodResults["spa.info"]>;
+    spaNavigate(input: CatalogInput<"spa.navigate">, options?: CallOptions): Promise<MethodResults["spa.navigate"]>;
+    storage(input?: CatalogInput<"storage">, options?: CallOptions): Promise<MethodResults["storage"]>;
+    text(input?: CatalogInput<"text">, options?: CallOptions): Promise<MethodResults["text"]>;
+    wait(input?: CatalogInput<"wait">, options?: CallOptions): Promise<MethodResults["wait"]>;
+    wasmFind(input: CatalogInput<"wasm.find">, options?: CallOptions): Promise<MethodResults["wasm.find"]>;
+    wasmInfo(input?: CatalogInput<"wasm.info">, options?: CallOptions): Promise<MethodResults["wasm.info"]>;
+    wasmRead(input: CatalogInput<"wasm.read">, options?: CallOptions): Promise<MethodResults["wasm.read"]>;
+    wasmWrite(input: CatalogInput<"wasm.write">, options?: CallOptions): Promise<MethodResults["wasm.write"]>;
+}
 
 // @public
 export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'ScriptStepFailed' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write';
@@ -365,6 +446,11 @@ export interface ConnectOptions extends BrowserOptions {
 
 // @public
 export function css(selector: string): LocatorObject;
+
+// @public
+export type Declared<T> = {
+    [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K];
+};
 
 // @public (undocumented)
 export type Destination = ("current" | "new_tab" | "current_or_new");
@@ -1142,10 +1228,8 @@ export interface PerformOptions {
 // @public
 export function placeholder(value: string): LocatorObject;
 
-// Warning: (ae-forgotten-export) The symbol "platformIds" needs to be exported by the entry point index.d.ts
-//
 // @public
-export type PlatformId = typeof platformIds[number];
+export type PlatformId = 'linux-x64-gnu' | 'linux-arm64-gnu' | 'darwin-x64' | 'darwin-arm64' | 'win32-x64';
 
 // @public
 export class ProtocolError extends EokaError {
@@ -1304,9 +1388,17 @@ export interface ScreenshotOptions {
 }
 
 // @public
+export interface ScriptFailedStep extends ScriptStepSummary {
+    readonly error?: ErrorDetail;
+    readonly operationId?: string;
+    readonly result?: unknown;
+    readonly status: StepStatus;
+}
+
+// @public
 export class ScriptRunError extends EokaError {
-    constructor(result: MethodScriptRunResult);
-    readonly result: MethodScriptRunResult;
+    constructor(result: ScriptRunResult);
+    readonly result: ScriptRunResult;
 }
 
 // @public
@@ -1316,7 +1408,18 @@ export interface ScriptRunOptions extends CallOptions {
 }
 
 // @public
-export type ScriptRunResult = MethodResults['script.run'];
+export interface ScriptRunResult {
+    readonly completed: number;
+    readonly failedStep?: ScriptFailedStep;
+    readonly name: string;
+    readonly next?: string;
+    readonly observation?: AgentObservation;
+    readonly observationError?: string;
+    readonly remaining: readonly ScriptStepSummary[];
+    readonly status: StepStatus;
+    readonly steps: readonly ScriptStepSummary[];
+    readonly total: number;
+}
 
 // @public
 export interface ScriptSaveOptions extends CallOptions {
@@ -1334,7 +1437,38 @@ export interface ScriptSaveOptions extends CallOptions {
 export type ScriptSaveResult = MethodResults['script.save'];
 
 // @public
-export type ScriptTrace = MethodResults['script.show'];
+export interface ScriptStepSummary {
+    readonly action: string;
+    readonly detail?: string;
+    readonly frame?: string;
+    readonly index: number;
+    readonly locator?: string;
+    readonly url?: string;
+}
+
+// @public
+export interface ScriptTrace {
+    readonly dropped: number;
+    readonly steps: readonly ScriptTraceStep[];
+}
+
+// @public
+export interface ScriptTraceStep {
+    readonly action?: unknown;
+    readonly command: string;
+    readonly frame?: {
+        readonly url?: string;
+        readonly name?: string;
+        readonly index?: number;
+    };
+    readonly index: number;
+    readonly options?: unknown;
+    readonly pageUrl?: string;
+    readonly step: 'goto' | 'perform';
+    readonly unstable?: string;
+    readonly unverified?: boolean;
+    readonly url?: string;
+}
 
 // @public (undocumented)
 export type ServerError = {
@@ -1383,6 +1517,9 @@ export interface SolveCaptchaOptions extends CallOptions {
 
 // @public
 export type SolveTurnstileOptions = CallOptions;
+
+// @public
+export type StepStatus = 'running' | 'verified_complete' | 'not_dispatched' | 'outcome_unknown';
 
 // @public
 export interface TabInfo {

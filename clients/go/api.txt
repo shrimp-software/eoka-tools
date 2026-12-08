@@ -52,6 +52,11 @@ func EvaluateAs[T any](ctx context.Context, page *Page, function string, argumen
 func NewOperationID() string
     NewOperationID returns a random operation ID for WithOperationID.
 
+func NotSent(err error) bool
+    NotSent reports whether err proves the request never left the SDK, so the
+    server did nothing and the call is safe to repeat. False means it may have
+    been sent; for actions, OperationError.Uncertain says more.
+
 
 TYPES
 
@@ -901,6 +906,10 @@ type Error struct {
     Error is a failure reported by eoka-server or by an argument check in this
     package. errors.Is matches it against its Class and its Detail.Code.
 
+func (e *Error) Blocker() *PageBlocker
+    Blocker returns the dialog or navigation that blocked the page, for errors
+    with class DialogOpen or NavigationPending, or nil.
+
 func (e *Error) Code() Code
     Code returns the precise reason, or "" when the error carries none.
 
@@ -1598,6 +1607,16 @@ func (p *Page) WaitForVisible(ctx context.Context, target Locator) error
 func (p *Page) WaitUntil(ctx context.Context, expect *Expectation) error
     WaitUntil waits until expect holds on the page. A nil expect fails with
     CodeInvalidParams before sending.
+
+type PageBlocker struct {
+	Kind       string
+	DialogType string
+	Message    string
+	URL        string
+	Elapsed    time.Duration
+}
+    PageBlocker says what kept a page from answering: an open JavaScript dialog
+    (Kind "dialog") or a navigation that has not committed (Kind "navigation").
 
 type PressKey struct{ Key string }
     PressKey presses one key, such as "Enter" or "Control+A".
