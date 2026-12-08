@@ -37,7 +37,7 @@ pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> 
         .map_err(|e| ServerError::internal(format!("Failed to parse navigation result: {e}")))?;
 
     if result.success {
-        page.wait(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         Ok(result.new_path.unwrap_or_else(|| path.to_string()))
     } else {
         Err(ServerError::coded(

@@ -559,7 +559,10 @@ impl PageScope {
                 .await;
         }
         if headers.is_some() {
-            let _ = tab.page.clear_extra_headers().await;
+            let _ = tab
+                .page
+                .set_extra_headers(std::collections::HashMap::new())
+                .await;
         }
         Ok(nav_result?)
     }

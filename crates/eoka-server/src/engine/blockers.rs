@@ -440,14 +440,17 @@ async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiv
                 method,
                 params,
                 session_id,
+                ..
             }) => {
                 if !(method.starts_with("Page.") || method == "Target.detachedFromTarget") {
                     continue;
                 }
-                let changed =
-                    watcher
-                        .sessions()
-                        .apply(session_id.as_deref(), method, params, Instant::now());
+                let changed = watcher.sessions().apply(
+                    session_id.as_ref().map(eoka::SessionId::as_str),
+                    method,
+                    params,
+                    Instant::now(),
+                );
                 if changed {
                     watcher.bump();
                 }
@@ -473,22 +476,26 @@ pub fn watch(page: &Page) {
 }
 
 pub fn current(page: &Page) -> Option<Blocker> {
-    watcher(page)
-        .sessions()
-        .current(page.session().session_id(), page.target_id())
+    watcher(page).sessions().current(
+        page.session().session_id().as_str(),
+        page.target_id().as_str(),
+    )
 }
 
 pub fn stopped_recently(page: &Page, within: Duration) -> Option<Navigation> {
-    watcher(page)
-        .sessions()
-        .stopped(page.session().session_id(), page.target_id(), within)
+    watcher(page).sessions().stopped(
+        page.session().session_id().as_str(),
+        page.target_id().as_str(),
+        within,
+    )
 }
 
 fn clear(page: &Page) {
     let watcher = watcher(page);
-    watcher
-        .sessions()
-        .clear(page.session().session_id(), page.target_id());
+    watcher.sessions().clear(
+        page.session().session_id().as_str(),
+        page.target_id().as_str(),
+    );
     watcher.bump();
 }
 
@@ -506,7 +513,7 @@ async fn responsive(page: &Page) -> bool {
 
 async fn reverify(page: &Page) {
     let watcher = watcher(page);
-    let session = page.session().session_id();
+    let session = page.session().session_id().as_str();
     {
         let sessions = watcher.sessions();
         if !sessions.unverified(session) || sessions.probed_recently(session).is_some() {
@@ -536,7 +543,7 @@ pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
         Blocker::Navigation(navigation) if navigation.since.elapsed() < grace => return None,
         blocker => blocker,
     };
-    let session = page.session().session_id();
+    let session = page.session().session_id().as_str();
     let watcher = watcher(page);
     let fresh = watcher.sessions().probed_recently(session).is_some();
     if fresh {
@@ -566,7 +573,7 @@ pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
         }
         .or_else(|| {
             let sessions = watcher.sessions();
-            let session = page.session().session_id();
+            let session = page.session().session_id().as_str();
             sessions.unverified(session).then(|| {
                 sessions
                     .probed_recently(session)

@@ -112,10 +112,10 @@ const EXTRACT_JS: &str = r#"(() => {
   return { imgs, handle, canvas_count: document.querySelectorAll('canvas').length, tainted_count, oversized_count };
 })()"#;
 
-pub async fn extract(page: &Page, frame_id: &str) -> Result<Option<ExtractedPuzzle>> {
+pub async fn extract(page: &Page, frame_id: &eoka::FrameId) -> Result<Option<ExtractedPuzzle>> {
     let payload: ExtractPayload = page
         .eval(EXTRACT_JS)
-        .frame(eoka::Frame::Id(frame_id.into()))
+        .frame(eoka::Frame::Id(frame_id.clone()))
         .await?;
     tracing::debug!(
         images = payload.imgs.len(),

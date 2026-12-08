@@ -86,7 +86,7 @@ impl Engine {
             for existing in self.fetch_sessions.values() {
                 existing
                     .transport()
-                    .remove_request_route(existing.session_id());
+                    .remove_request_route(existing.session_id().as_str());
             }
             self.fetch_sessions.clear();
             self.fetch_worker = Some(FetchWorker::spawn(FetchContext {
@@ -404,7 +404,7 @@ pub(super) async fn process_fetch_paused_event(
         .get("networkId")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let session_id = event.session_id.clone();
+    let session_id = event.session_id.to_string();
 
     let Some(rule) = context.intercept.matching_rule(&url) else {
         continue_fetch_pause(context, event, dispatch).await;

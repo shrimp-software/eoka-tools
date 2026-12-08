@@ -13,7 +13,7 @@ pub async fn capture(page: &Page) -> Option<PageContext> {
         tokio::time::timeout(Duration::from_secs(2), frames(page)),
     );
     let mut context: PageContext = context.ok()?.ok()?;
-    context.tab_id = page.target_id().to_owned();
+    context.tab_id = page.target_id().to_string();
     if let Ok((frames, more)) = frames {
         context.truncated |= more;
         context.frames = frames;

@@ -141,8 +141,13 @@ impl OperationManager {
         if verified {
             self.script().record(origin, action, options, frames);
         } else {
-            self.script()
-                .record_unverified(page.target_id(), origin, action, options, frames);
+            self.script().record_unverified(
+                page.target_id().as_str(),
+                origin,
+                action,
+                options,
+                frames,
+            );
         }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
             self.script().landed(url);
@@ -150,7 +155,7 @@ impl OperationManager {
     }
 
     async fn settle_unverified_step(&self, page: &Page) {
-        if !self.script().awaits_url(page.target_id()) {
+        if !self.script().awaits_url(page.target_id().as_str()) {
             return;
         }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
@@ -184,18 +189,18 @@ impl OperationManager {
     }
 
     async fn release_interrupted_input(&self, page: &Page) {
-        if !self.note_interrupted(page.target_id(), false) {
+        if !self.note_interrupted(page.target_id().as_str(), false) {
             return;
         }
         if matches!(blockers::current(page), Some(Blocker::Dialog(_))) {
-            self.note_interrupted(page.target_id(), true);
+            self.note_interrupted(page.target_id().as_str(), true);
             return;
         }
         let released =
             tokio::time::timeout(INTERRUPTED_INPUT_RELEASE, page.release_all_inputs()).await;
         if !matches!(released, Ok(Ok(()))) {
             tracing::warn!(
-                target_id = page.target_id(),
+                target_id = %page.target_id(),
                 "Could not release input left by an action a dialog interrupted"
             );
         }
@@ -300,7 +305,7 @@ impl OperationManager {
         blockers::watch(&page);
         self.release_interrupted_input(&page).await;
         let mut canceled = self
-            .register(&id, page.target_id())
+            .register(&id, page.target_id().as_str())
             .map_err(commands::uncertain)?;
         let dispatched = Arc::new(AtomicBool::new(false));
         options.observer = Some(Arc::new(TrackedIntent {
@@ -343,7 +348,7 @@ impl OperationManager {
             };
             drop(frames);
             if dialog.is_some() {
-                manager.note_interrupted(page.target_id(), true);
+                manager.note_interrupted(page.target_id().as_str(), true);
             } else if navigation
                 && navigation_unanswered(result.as_ref(), dispatched.load(Ordering::Acquire))
             {
@@ -641,7 +646,7 @@ async fn recorded_frames(page: &Page) -> Vec<eoka_protocol::FrameSummary> {
         Ok(Ok(frames)) => frames
             .into_iter()
             .map(|frame| eoka_protocol::FrameSummary {
-                id: frame.id,
+                id: frame.id.into(),
                 url: frame.url,
                 name: frame.name,
             })
@@ -864,11 +869,11 @@ pub(crate) async fn abandon_navigation(page: &Page) {
     match stopped {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => {
-            tracing::warn!(target_id = page.target_id(), %error, "Could not stop an unanswered navigation");
+            tracing::warn!(target_id = %page.target_id(), %error, "Could not stop an unanswered navigation");
         }
         Err(_) => {
             tracing::warn!(
-                target_id = page.target_id(),
+                target_id = %page.target_id(),
                 "Stopping an unanswered navigation exceeded its deadline"
             );
         }

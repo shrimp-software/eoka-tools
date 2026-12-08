@@ -408,9 +408,13 @@ async fn framed_site() -> FramedSite {
     FramedSite { port, task }
 }
 
-async fn frame_value(page: &eoka_server::eoka::Page, frame_id: &str, expression: &str) -> String {
+async fn frame_value(
+    page: &eoka_server::eoka::Page,
+    frame_id: &eoka_server::eoka::FrameId,
+    expression: &str,
+) -> String {
     page.eval::<String>(expression)
-        .frame(eoka_server::eoka::Frame::Id(frame_id.into()))
+        .frame(eoka_server::eoka::Frame::Id(frame_id.clone()))
         .await
         .unwrap()
 }
@@ -536,7 +540,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             .iter()
             .any(|c| c.name == "Pay now"));
     }
-    let top = page.target_id().to_owned();
+    let top = eoka_server::eoka::FrameId::from(page.target_id().as_str());
     assert_eq!(
         frame_value(&page, &top, "JSON.stringify(document.body.dataset)").await,
         r#"{"top":"yes","open":"1","closed":"1"}"#
@@ -565,12 +569,10 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             result.operation_error
         );
     }
-    page.wait_for_expectation(
-        &eoka_server::eoka::Expectation::Visible {
-            target: "text:Secure payment".parse().unwrap(),
-        },
-        std::time::Duration::from_secs(2),
-    )
+    page.wait_until(eoka_server::eoka::Expectation::Visible {
+        target: "text:Secure payment".parse().unwrap(),
+    })
+    .timeout(std::time::Duration::from_secs(2))
     .await
     .unwrap();
 
@@ -646,7 +648,10 @@ struct CountingTabs<'a> {
 impl AttachTab for CountingTabs<'_> {
     async fn attach_tab(&self, id: &str) -> anyhow::Result<eoka_server::eoka::Page> {
         self.attached.lock().unwrap().push(id.to_owned());
-        Ok(self.browser.attach_page(id).await?)
+        Ok(self
+            .browser
+            .attach_page(&eoka_server::eoka::TargetId::from(id))
+            .await?)
     }
 }
 

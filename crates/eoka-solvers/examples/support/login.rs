@@ -188,24 +188,23 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
         .send("Page.getFrameTree", &serde_json::json!({}))
         .await
         .map_err(|_| "cannot resolve main frame")?;
-    let root = tree["frameTree"]["frame"]["id"]
+    let root: eoka::FrameId = tree["frameTree"]["frame"]["id"]
         .as_str()
-        .ok_or("missing main frame")?;
+        .ok_or("missing main frame")?
+        .into();
     let capture = page
-        .capture_frame_responses(
-            root,
-            FrameResponseCaptureOptions {
-                url_patterns: vec![
-                    "https://api-v2.soundcloud.com/me".into(),
-                    "https://api-v2.soundcloud.com/me?*".into(),
-                ],
-                capture_bodies: true,
-                max_responses: 8,
-                max_body_bytes: 65536,
-                max_total_body_bytes: 131072,
-                ..Default::default()
-            },
-        )
+        .capture_frame_responses(&root, {
+            let mut capture = FrameResponseCaptureOptions::default();
+            capture.url_patterns = vec![
+                "https://api-v2.soundcloud.com/me".into(),
+                "https://api-v2.soundcloud.com/me?*".into(),
+            ];
+            capture.capture_bodies = true;
+            capture.max_responses = 8;
+            capture.max_body_bytes = 65536;
+            capture.max_total_body_bytes = 131072;
+            capture
+        })
         .await
         .map_err(|_| "cannot arm authenticated identity check")?;
     let result = async {
@@ -256,7 +255,7 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
                     .await
                     .map_err(|_| "cannot verify auth dialog closure")?;
                 if !frames.iter().any(|f| {
-                    &f.id == auth
+                    f.id == *auth
                         || url::Url::parse(&f.url).is_ok_and(|u| {
                             u.host_str().is_some_and(|h| {
                                 h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
@@ -441,7 +440,7 @@ mod tests {
             .unwrap();
         let capture = page
             .capture_frame_responses(
-                tree["frameTree"]["frame"]["id"].as_str().unwrap(),
+                &eoka::FrameId::from(tree["frameTree"]["frame"]["id"].as_str().unwrap()),
                 FrameResponseCaptureOptions {
                     url_patterns: vec![format!("{origin}/me")],
                     capture_bodies: true,

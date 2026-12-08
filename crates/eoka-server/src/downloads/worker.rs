@@ -208,7 +208,7 @@ impl Transfer {
         guid: &mut Option<String>,
         verification: &mut Option<tokio::task::JoinHandle<Result<(), ErrorDetail>>>,
     ) -> Result<(), ErrorDetail> {
-        let frames: HashSet<String> = self
+        let frames: HashSet<eoka::FrameId> = self
             .page
             .frames()
             .await
@@ -281,10 +281,11 @@ impl Transfer {
                         ));
                     }
                     let matches = frames.contains(&begin.frame_id)
-                        || self
-                            .native
-                            .has_opener_ancestor(&begin.frame_id, self.page.target_id())
-                        || belongs_to_page(&self.page, &begin.frame_id).await;
+                        || self.native.has_opener_ancestor(
+                            &eoka::TargetId::from(begin.frame_id.as_str()),
+                            self.page.target_id(),
+                        )
+                        || belongs_to_page(&self.page, begin.frame_id.as_str()).await;
                     if !matches {
                         self.native.cancel(&begin.guid).await.map_err(|_| {
                             failure(
@@ -367,10 +368,10 @@ impl Transfer {
                                 )
                             }));
                         }
-                        NativeDownloadState::InProgress | NativeDownloadState::Completed => {}
+                        NativeDownloadState::InProgress | NativeDownloadState::Completed | _ => {}
                     }
                 }
-                DownloadEvent::Progress(_) => {}
+                DownloadEvent::Progress(_) | _ => {}
             }
         }
     }

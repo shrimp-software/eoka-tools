@@ -4,7 +4,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use eoka::cdp::Transport;
-use eoka::{Page, ScreenshotOptions};
+use eoka::Page;
+use eoka_protocol::sidecar::ScreenshotSettings;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
@@ -46,9 +47,9 @@ pub(crate) async fn quiet() {
     let _ = tokio::time::timeout(QUIET_DEADLINE, count.wait_for(|count| *count == 0)).await;
 }
 
-pub async fn screenshot(page: &Page, options: &ScreenshotOptions) -> eoka::Result<Vec<u8>> {
+pub async fn screenshot(page: &Page, options: &ScreenshotSettings) -> eoka::Result<Vec<u8>> {
     let demand = FrameDemand::open(page).await;
-    let captured = page.screenshot_with_options(options).await;
+    let captured = options.apply(page.screenshot()).await;
     demand.close().await;
     captured
 }
@@ -114,7 +115,7 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
                     demand = Some(held);
                 }
                 Ok(Err(error)) => {
-                    tracing::debug!(target_id = page.target_id(), %error, "A hidden tab's frame request failed");
+                    tracing::debug!(target_id = %page.target_id(), %error, "A hidden tab's frame request failed");
                     failed += 1;
                     held.settle(None).await;
                 }
@@ -147,7 +148,7 @@ impl FrameDemand {
 
     async fn attach(page: &Page) -> Self {
         let transport = Arc::clone(page.session().transport());
-        let target_id = page.target_id().to_owned();
+        let target_id = page.target_id().to_string();
         let attached = tokio::time::timeout(
             FRAME_DEMAND_DEADLINE,
             transport.send::<_, Value>(

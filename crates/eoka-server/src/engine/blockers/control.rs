@@ -135,9 +135,9 @@ pub async fn stop_loading(page: &Page) -> bool {
         if let Some(state) = watcher
             .sessions()
             .states
-            .get_mut(page.session().session_id())
+            .get_mut(page.session().session_id().as_str())
         {
-            state.navigations.remove(page.target_id());
+            state.navigations.remove(page.target_id().as_str());
         }
         watcher.bump();
     }
@@ -242,7 +242,9 @@ pub async fn answer(
 ) -> Result<String, eoka_protocol::sidecar::ServerError> {
     match answer {
         DialogAnswer::Accept { prompt_text } => page
-            .accept_dialog(prompt_text)
+            .handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
+                eoka::DialogResponse::Prompt(text.to_owned())
+            }))
             .await
             .map(|()| "Dialog accepted".into()),
         DialogAnswer::Dismiss => dismiss(operations, page).await,
@@ -275,7 +277,7 @@ pub async fn dismiss(
 ) -> eoka::Result<String> {
     let leaving =
         matches!(current(page), Some(Blocker::Dialog(dialog)) if dialog.kind == "beforeunload");
-    page.dismiss_dialog().await?;
+    page.handle_dialog(eoka::DialogResponse::Dismiss).await?;
     if !leaving {
         return Ok("Dialog dismissed".into());
     }

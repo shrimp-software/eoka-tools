@@ -41,7 +41,11 @@ fn password_form_script(profile: &str) -> String {
     )
 }
 
-pub async fn at_password_stage(page: &eoka::Page, frame_id: &str, profile: &str) -> Result<bool> {
+pub async fn at_password_stage(
+    page: &eoka::Page,
+    frame_id: &eoka::FrameId,
+    profile: &str,
+) -> Result<bool> {
     let point: Option<[f64; 2]> = page
         .eval(&format!(
             r"(() => {{
@@ -51,7 +55,7 @@ pub async fn at_password_stage(page: &eoka::Page, frame_id: &str, profile: &str)
     }})()",
             password_form_script(profile)
         ))
-        .frame(eoka::Frame::Id(frame_id.into()))
+        .frame(eoka::Frame::Id(frame_id.clone()))
         .await?;
     let Some([x, y]) = point else {
         return Ok(false);

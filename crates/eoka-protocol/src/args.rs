@@ -189,7 +189,7 @@ impl ScreenshotArgs {
         Ok(())
     }
 
-    pub fn options(&self) -> eoka::ScreenshotOptions {
+    pub fn options(&self) -> crate::sidecar::ScreenshotSettings {
         crate::sidecar::screenshot_options(
             self.format,
             self.quality,

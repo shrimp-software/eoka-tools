@@ -543,7 +543,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
     let original = runtime
         .block_on(owner.new_page("data:text/html,<title>external tab</title>"))
         .unwrap();
-    let original_id = original.target_id().to_owned();
+    let original_id = original.target_id().to_string();
     runtime
         .block_on(original.set_viewport(640, 360, 2.0))
         .unwrap();
@@ -590,7 +590,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
             let later = runtime
                 .block_on(owner.new_page("data:text/html,<title>later tab</title>"))
                 .unwrap();
-            let later_id = later.target_id();
+            let later_id = later.target_id().as_str();
             let tabs = borrower.request(4, "browser.tabs", json!({}));
             assert!(tabs["result"]["tabs"]
                 .as_array()
@@ -601,7 +601,9 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
                 borrower.request(5, "info", json!({"pageId":later_id}))["result"]["title"],
                 "later tab"
             );
-            runtime.block_on(owner.close_tab(later_id)).unwrap();
+            runtime
+                .block_on(owner.close_tab(later.target_id()))
+                .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while borrower.request(6, "browser.tabs", json!({}))["result"]["tabs"]
                 .as_array()

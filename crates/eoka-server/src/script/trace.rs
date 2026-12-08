@@ -110,7 +110,7 @@ pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>)
     script_frame_ids(&serde_json::to_value(action).unwrap_or_default(), &mut ids);
     script_frame_ids(&options_value(options), &mut ids);
     if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
-        ids.extend(target.locator.frame_id.clone());
+        ids.extend(target.locator.frame_id.as_ref().map(ToString::to_string));
     }
     !ids.is_empty()
 }

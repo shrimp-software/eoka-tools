@@ -46,7 +46,7 @@ const SELECT_TARGET: &str = r"(() => {
 
 pub async fn click_visible(
     page: &Page,
-    frame_id: Option<&str>,
+    frame_id: Option<&eoka::FrameId>,
     selector: &str,
     text: Option<&str>,
 ) -> Result<()> {
@@ -56,16 +56,17 @@ pub async fn click_visible(
     if selector.len() > 4096 {
         return Err(unavailable());
     }
-    let root: Value;
     let frame_id = if let Some(id) = frame_id {
-        id
+        id.clone()
     } else {
-        root = page.session().send("Page.getFrameTree", &json!({})).await?;
+        let root: Value = page.session().send("Page.getFrameTree", &json!({})).await?;
         root["frameTree"]["frame"]["id"]
             .as_str()
             .ok_or_else(unavailable)?
+            .into()
     };
-    let frame = || eoka::Frame::Id(frame_id.into());
+    let frame_id = &frame_id;
+    let frame = || eoka::Frame::Id(frame_id.clone());
     let key = format!(
         "__eoka_click_guard_{}",
         NEXT_GUARD.fetch_add(1, Ordering::Relaxed)
@@ -77,14 +78,14 @@ pub async fn click_visible(
     let guard = format!("globalThis[{}]", serde_json::to_string(&key)?);
     let result = async {
         let position = page.frame_point_for_input(frame_id,x,y).await?;
-        page.mouse_move(position.0,position.1).await?;
+        page.mouse().move_to(position.0,position.1).await?;
         page.eval::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
         if page.frame_point_for_input(frame_id,x,y).await? != position {
             return Err(unavailable());
         }
         let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;
         if !ready { return Err(unavailable()); }
-        Ok(page.click_at(position.0,position.1).await?)
+        Ok(page.mouse().click(position.0,position.1).await?)
     }.await;
     if result.is_err() {
         let _ = page

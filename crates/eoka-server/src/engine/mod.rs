@@ -300,7 +300,7 @@ impl Engine {
         if state.is_live && state.current_tab_id.is_none() {
             if let Ok(tabs) = state.browser.tabs().await {
                 if let Some(t) = tabs.into_iter().find(|t| !t.url.starts_with("devtools://")) {
-                    let _ = state.attach_existing_tab(&t.id).await;
+                    let _ = state.attach_existing_tab(t.id.as_str()).await;
                 }
             }
         }

@@ -204,7 +204,7 @@ pub async fn tabs(state: &AppState, _params: Value) -> Result<Value, ServerError
     let tabs = tabs
         .into_iter()
         .map(|tab| Tab {
-            id: tab.id,
+            id: tab.id.into(),
             title: tab.title,
             url: tab.url,
         })
