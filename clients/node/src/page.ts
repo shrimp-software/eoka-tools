@@ -9,13 +9,13 @@ import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { positiveTimeout, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ProtocolError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
-  ActionOptions as WireActionOptions, AgentMode, Artifact, BrowserState, Expectation as WireExpectation, MethodName,
+  ActionOptions as WireActionOptions, AgentMode, Artifact, Expectation as WireExpectation, MethodName,
   MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure } from './operations.js';
-import { callOptionKeys, checkOptionKeys } from './options.js';
+import { callOptionKeys, checkCallOptions, checkOptionKeys } from './options.js';
 import { locator, wireAction, wireAgentAction, wireExpectation, type Action, type AgentAction, type Expectation, type LocatorInput, type LocatorObject } from './locators.js';
-import { toObservation, toOperationRecord, toRunResult, toStepResult, toTrace, type AgentObservation, type ScriptRunResult, type ScriptTrace, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
+import { toBrowserState, toWireBrowserState, type BrowserState, toObservation, toOperationRecord, toRunResult, toStepResult, toTrace, type AgentObservation, type ScriptRunResult, type ScriptTrace, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
 
@@ -109,7 +109,10 @@ export type SolveTurnstileOptions = CallOptions;
 /** A mouse button for `mouseDown` and `mouseUp`. */
 export type MouseButton = MethodParams['mouse.down']['button'];
 /** Call options with the mouse button (default left). */
-export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
+export interface MouseButtonOptions extends CallOptions {
+  /** The button (default `"left"`). */
+  button?: MouseButton;
+}
 /** Options for `clickText`: the required `expect` plus `exact` text matching. */
 export type TextClickOptions = ExpectingOptions & { exact?: boolean };
 /** Anti-Captcha credentials and the reCAPTCHA site details for `solveCaptcha`. */
@@ -131,6 +134,7 @@ export interface SolveCaptchaOptions extends CallOptions {
   /** The page's callback function name to call with the token. */
   callback?: string;
 }
+const solveCaptchaKeys = ['apiKey', 'websiteUrl', 'websiteKey', 'captchaMode', 'captchaType', 'enterprisePayload', 'apiDomain', 'callback'] as const;
 /** What `solveCaptcha` injected into the page. */
 export interface CaptchaInjection {
   /** How the token was delivered. */
@@ -354,7 +358,7 @@ export class Page implements InvokeClient {
   /** Sends a raw protocol request scoped to this page. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     try {
-      checkOptionKeys(options, callOptionKeys, method, options?.operationId);
+      checkCallOptions(options, method);
     } catch (error) {
       return Promise.reject(error);
     }
@@ -553,6 +557,7 @@ export class Page implements InvokeClient {
 
   /** Presses a mouse button at viewport coordinates. Low-level and unverified; pair with `mouseUp`. */
   async mouseDown(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    checkOptionKeys(options, ['button', ...callOptionKeys], 'mouseDown');
     const { button = 'left', ...localOptions } = options;
     await this.invoke('mouse.down', { pageId: this.id, x, y, button }, localOptions);
   }
@@ -564,6 +569,7 @@ export class Page implements InvokeClient {
 
   /** Releases a mouse button at viewport coordinates. Low-level and unverified. */
   async mouseUp(x: number, y: number, options: MouseButtonOptions = {}): Promise<void> {
+    checkOptionKeys(options, ['button', ...callOptionKeys], 'mouseUp');
     const { button = 'left', ...localOptions } = options;
     await this.invoke('mouse.up', { pageId: this.id, x, y, button }, localOptions);
   }
@@ -709,6 +715,7 @@ export class Page implements InvokeClient {
 
   /** Solves a reCAPTCHA v2 Enterprise challenge through Anti-Captcha and injects the token. Needs a server built with `anti-captcha`. */
   async solveCaptcha(options: SolveCaptchaOptions): Promise<CaptchaInjection> {
+    checkOptionKeys(options, [...solveCaptchaKeys, ...callOptionKeys], 'solveCaptcha');
     const {
       apiKey, websiteUrl, websiteKey, captchaMode = 'anti_captcha_proxyless', captchaType = 'recaptcha_v2_enterprise',
       enterprisePayload, apiDomain, callback, ...localOptions
@@ -717,7 +724,7 @@ export class Page implements InvokeClient {
     if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
     if (apiDomain !== undefined) params.apiDomain = apiDomain;
     if (callback !== undefined) params.callback = callback;
-    const { injection } = await this.invoke('page.solve_captcha', params, callOptions(localOptions));
+    const { injection } = await this.invoke('page.solve_captcha', params, localOptions);
     const result: CaptchaInjection = {
       kind: injection.kind, updatedCount: injection.updated_count, created: injection.created, callbacks: injection.callbacks, errors: injection.errors,
     };
@@ -727,12 +734,12 @@ export class Page implements InvokeClient {
 
   /** Captures cookies and storage of this browser session so `restoreState` can bring them back. */
   async captureState(options?: CallOptions): Promise<BrowserState> {
-    return (await this.invoke('page.capture_state', { pageId: this.id }, options)).state;
+    return toBrowserState((await this.invoke('page.capture_state', { pageId: this.id }, options)).state);
   }
 
   /** Restores cookies and storage captured by `captureState`. */
   async restoreState(state: BrowserState, options?: CallOptions): Promise<void> {
-    await this.invoke('page.restore_state', { pageId: this.id, state }, options);
+    await this.invoke('page.restore_state', { pageId: this.id, state: toWireBrowserState(state) }, options);
   }
 
   /** Runs `fetch` in the page, with its cookies and origin, and returns the whole response. Fails when the body cannot be returned whole. */
@@ -841,7 +848,8 @@ export class Page implements InvokeClient {
    * Turn the verified steps recorded in this browser session into eoka-runner
    * YAML. Typed values become `{{params}}` unless `inlineValues` is set.
    */
-  saveScript(options: ScriptSaveOptions = {}): Promise<ScriptSaveResult> {
+  async saveScript(options: ScriptSaveOptions = {}): Promise<ScriptSaveResult> {
+    checkOptionKeys(options, ['name', 'fromStep', 'inlineValues', 'allowUnstable', ...callOptionKeys], 'saveScript');
     const { name, fromStep, inlineValues, allowUnstable, ...localOptions } = options;
     const params: MethodParams['script.save'] = { pageId: this.id };
     if (name !== undefined) params.name = name;

@@ -13,9 +13,15 @@ export interface LocatorObject {
 /** A locator: a CSS selector string or a `LocatorObject` from `css`, `text`, `label`, `placeholder` or `role`. */
 export type LocatorInput = string | LocatorObject;
 /** `exact: true` matches the whole trimmed text instead of a case-insensitive substring. */
-export interface ExactOptions { exact?: boolean }
+export interface ExactOptions {
+  /** Match the whole trimmed text instead of a case-insensitive substring. */
+  exact?: boolean;
+}
 /** The accessible name to match, and whether to match it exactly. */
-export interface RoleOptions extends ExactOptions { name?: string }
+export interface RoleOptions extends ExactOptions {
+  /** The accessible name to match. */
+  name?: string;
+}
 
 function query(spec: LocatorQuery): LocatorObject {
   return { query: spec };

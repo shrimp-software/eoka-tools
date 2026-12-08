@@ -10,3 +10,11 @@ func FakePage(t *testing.T, handle func(method string, params json.RawMessage) a
 		return handle(method, params), nil
 	})
 }
+
+func Advertise(page *Page, methods ...string) {
+	page.b.t.mu.Lock()
+	defer page.b.t.mu.Unlock()
+	for _, method := range methods {
+		page.b.t.methods[method] = true
+	}
+}

@@ -164,17 +164,44 @@ type AgentControl struct {
 	Frame             *string `json:"frame,omitempty"`
 }
 
+// AgentFrame is a frame's text summary inside an observation.
+type AgentFrame struct {
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Headings    []string `json:"headings"`
+	Messages    []string `json:"messages"`
+	TextExcerpt string   `json:"text_excerpt"`
+	Truncated   bool     `json:"truncated"`
+}
+
+// AgentPage is the observed page's summary: its frame summary plus the tab,
+// document.readyState and child frames.
+type AgentPage struct {
+	AgentFrame
+	TabID      string       `json:"tab_id"`
+	ReadyState string       `json:"ready_state"`
+	Frames     []AgentFrame `json:"frames,omitempty"`
+}
+
+// AgentTab is an open tab in an observation; Selected marks the observed one.
+type AgentTab struct {
+	ID       string `json:"id"`
+	Selected bool   `json:"selected"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+}
+
 // AgentObservation is a compact, paged snapshot of a page's controls and tabs.
 type AgentObservation struct {
-	NextCursor    *string           `json:"next_cursor"`
-	TotalControls int               `json:"total_controls"`
-	ObservationID string            `json:"observation_id"`
-	TabID         string            `json:"tab_id"`
-	Page          json.RawMessage   `json:"page"`
-	Tabs          []json.RawMessage `json:"tabs"`
-	Controls      []AgentControl    `json:"controls"`
-	Truncated     bool              `json:"truncated"`
-	Warnings      []string          `json:"warnings"`
+	NextCursor    *string        `json:"next_cursor"`
+	TotalControls int            `json:"total_controls"`
+	ObservationID string         `json:"observation_id"`
+	TabID         string         `json:"tab_id"`
+	Page          *AgentPage     `json:"page"`
+	Tabs          []AgentTab     `json:"tabs"`
+	Controls      []AgentControl `json:"controls"`
+	Truncated     bool           `json:"truncated"`
+	Warnings      []string       `json:"warnings"`
 }
 
 // AgentStepResult is the action's record or error and the observation after it.

@@ -1,3 +1,4 @@
+import { positiveTimeout } from './duration.js';
 import { ConfigurationError } from './errors.js';
 
 export const callOptionKeys = ['signal', 'timeoutMs', 'operationId'] as const;
@@ -19,4 +20,9 @@ export function checkOptionKeys(options: unknown, valid: readonly string[], what
       { operationId, requestState: 'not_sent' },
     );
   }
+}
+
+export function checkCallOptions(options: { timeoutMs?: number | undefined; operationId?: string | undefined } | undefined, what: string): void {
+  checkOptionKeys(options, callOptionKeys, what, options?.operationId);
+  if (options?.timeoutMs !== undefined) positiveTimeout(options.timeoutMs);
 }

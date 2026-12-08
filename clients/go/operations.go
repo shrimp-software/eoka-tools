@@ -135,11 +135,26 @@ func (e *deadlineError) Unwrap() error {
 	return context.DeadlineExceeded
 }
 
+type contextFailure struct {
+	err error
+}
+
+func (e *contextFailure) Error() string { return e.err.Error() }
+
+func (e *contextFailure) Unwrap() error { return e.err }
+
+func (e *contextFailure) Is(target error) bool {
+	if errors.Is(e.err, context.DeadlineExceeded) {
+		return target == ClassDeadlineExceeded || target == CodeDeadlineExceeded
+	}
+	return target == ClassCancelled || target == CodeCancelled
+}
+
 func contextError(ctx context.Context) error {
 	if cause := context.Cause(ctx); cause != nil {
-		return cause
+		return &contextFailure{cause}
 	}
-	return ctx.Err()
+	return &contextFailure{ctx.Err()}
 }
 
 func operationError(id string, record OperationRecord, err error) error {

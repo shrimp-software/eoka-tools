@@ -735,7 +735,12 @@ test('evaluation preserves dynamic JSON and propagates canonical non-JSON errors
 });
 
 test('read wrappers decode canonical state and PNG bytes while raw invoke remains typed escape hatch', async () => {
-  const state = { url: 'https://example.test', userAgent: 'test', cookies: [], localStorage: { key: 'value' } };
+  const state = { url: 'https://example.test', userAgent: 'test', localStorage: { key: 'value' }, cookies: [
+    { name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: true, same_site: 'Lax', expires: null, partition_key: { top_level_site: 'https://a.test', has_cross_site_ancestor: false } },
+  ] };
+  const camelState = { url: 'https://example.test', userAgent: 'test', localStorage: { key: 'value' }, cookies: [
+    { name: 'sid', value: '1', domain: 'a.test', path: '/', httpOnly: true, secure: true, sameSite: 'Lax', partitionKey: { topLevelSite: 'https://a.test', hasCrossSiteAncestor: false } },
+  ] };
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const page = new Page({ supports: () => true, hasCapability: name => name === 'screenshotOptions', invoke: async (method) => {
     if (method === 'page.capture_state') return { state };
@@ -744,7 +749,7 @@ test('read wrappers decode canonical state and PNG bytes while raw invoke remain
     if (method === 'operations.list') return [completed()];
     throw new Error(`unexpected method ${method}`);
   } }, 'tab');
-  assert.equal(await page.captureState(), state);
+  assert.deepEqual(await page.captureState(), camelState);
   assert.deepEqual(await page.screenshot(), png);
   assert.equal(await page.getAttribute('#missing', 'attribute'), null);
   assert.equal((await page.invoke('operations.list', {}))[0].id, id);
@@ -844,13 +849,14 @@ test('fetchBounded, restoreState, setViewport, clickShadow and evaluateRaw send 
   const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return replies[method]; } }, 'tab');
   const bounded = await page.fetchBounded('https://a.test/x', { maxBytes: 2, redirect: 'manual' });
   assert.equal(bounded.truncated, true);
-  await page.restoreState({ cookies: [], origins: [] });
+  await page.restoreState({ url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }] });
+  await assert.rejects(page.restoreState({ url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: false }] }), /camelCase/);
   await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
   assert.deepEqual(await page.clickShadow('#go', { frameId: 'F1', timeoutMs: 3000 }), { frameId: 'F1', selector: '#go', x: 4, y: 5 });
   assert.deepEqual(await page.evaluateRaw('({a:1})'), { a: 1 });
   assert.deepEqual(calls.map(call => [call.method, call.params]), [
     ['fetch', { pageId: 'tab', url: 'https://a.test/x', redirect: 'manual', max_body: 2 }],
-    ['page.restore_state', { pageId: 'tab', state: { cookies: [], origins: [] } }],
+    ['page.restore_state', { pageId: 'tab', state: { url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: false, same_site: 'Lax' }] } }],
     ['emulate', { pageId: 'tab', width: 800, height: 600, dpr: 2, desktop: true }],
     ['click_shadow', { pageId: 'tab', selector: '#go', frame_id: 'F1', timeout_ms: 3000 }],
     ['eval', { pageId: 'tab', code: '({a:1})', raw: true, json: true }],

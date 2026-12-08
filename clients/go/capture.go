@@ -3,8 +3,10 @@ package eoka
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // ScreenshotFormat is a screenshot image format.
@@ -85,7 +87,7 @@ func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([
 	}
 	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
 	if err != nil {
-		return nil, fmt.Errorf("eoka: decoding screenshot data: %w", err)
+		return nil, sdkError(ClassProtocol, CodeDecodeFailed, err, "decoding screenshot data")
 	}
 	return data, nil
 }
@@ -160,6 +162,12 @@ type Recording struct {
 // ID returns the recording's ID.
 func (r *Recording) ID() string { return r.id }
 
+// Recording returns a handle on an existing recording by ID, such as one a
+// caller kept from Recording.ID, to read its status, stop it or cancel it.
+func (b *Browser) Recording(id string) *Recording {
+	return &Recording{id: id, b: b}
+}
+
 // Record starts recording the page to a video file at path.
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error) {
 	absolute, err := filepath.Abs(path)
@@ -221,8 +229,29 @@ func (r *Recording) call(ctx context.Context, method string) (RecordingRecord, e
 }
 
 func (record RecordingRecord) failure(id string) error {
+	failure := &Error{Class: ClassRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
 	if record.Failure != nil {
-		return &Error{Class: record.Failure.Code, Message: record.Failure.Message}
+		failure.Class, failure.Message = record.Failure.Code, record.Failure.Message
 	}
-	return &Error{Class: ClassRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
+	failure.Detail = &ErrorDetail{Code: snakeCode(failure.Class), Message: failure.Message}
+	data := map[string]any{"recordingId": id, "recording": record, "path": record.Path}
+	if record.Failure != nil && record.Failure.PartialPath != nil {
+		data["partialPath"] = *record.Failure.PartialPath
+	}
+	failure.Data, _ = json.Marshal(data)
+	return failure
+}
+
+func snakeCode(class ErrorClass) Code {
+	var out strings.Builder
+	for i, r := range string(class) {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				out.WriteByte('_')
+			}
+			r += 'a' - 'A'
+		}
+		out.WriteRune(r)
+	}
+	return Code(out.String())
 }

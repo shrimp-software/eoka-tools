@@ -158,6 +158,22 @@ func (l Locator) String() string {
 	return line
 }
 
+// Format returns the one-line form, like String, but fails with
+// CodeInvalidParams for a zero or misused Locator and for one with Nth or
+// InFrame, which the line has no place for. ParseLocator(l.Format()) gives l
+// back.
+func (l Locator) Format() (string, error) {
+	switch {
+	case !l.hasValue:
+		return "", invalidArgument("a zero Locator has no one-line form")
+	case l.misuse != "":
+		return "", invalidArgument("%s", l.misuse)
+	case l.hasIndex || l.frameID != "":
+		return "", invalidArgument("the one-line locator form has no place for Nth or InFrame: %s", l.String())
+	}
+	return l.String(), nil
+}
+
 // MarshalJSON encodes the protocol's locator form. A zero or misused Locator
 // fails with CodeInvalidParams.
 func (l Locator) MarshalJSON() ([]byte, error) {
@@ -264,10 +280,18 @@ type Select struct {
 	Values []string
 }
 
-// SelectOption chooses one option of a select element by value.
+// SelectOption chooses one option of a select element by value, falling back
+// to the option whose visible label is exactly Value. Page.Select sends Select,
+// which matches values only.
 type SelectOption struct {
 	Target Locator
 	Value  string
+}
+
+// SelectText chooses the option of a select element whose visible label is Text.
+type SelectText struct {
+	Target Locator
+	Text   string
 }
 
 // Upload sets the files of a file input. Paths are read by eoka-server.
@@ -328,6 +352,9 @@ func (Select) Kind() string { return "select" }
 // Kind returns "select_option".
 func (SelectOption) Kind() string { return "select_option" }
 
+// Kind returns "select_text".
+func (SelectText) Kind() string { return "select_text" }
+
 // Kind returns "upload".
 func (Upload) Kind() string { return "upload" }
 
@@ -354,6 +381,7 @@ func (Fill) isAction()           {}
 func (Type) isAction()           {}
 func (Select) isAction()         {}
 func (SelectOption) isAction()   {}
+func (SelectText) isAction()     {}
 func (Upload) isAction()         {}
 func (PressKey) isAction()       {}
 func (Submit) isAction()         {}
@@ -402,6 +430,9 @@ func actionFields(action Action) map[string]any {
 	case SelectOption:
 		fields["target"] = a.Target
 		fields["value"] = a.Value
+	case SelectText:
+		fields["target"] = a.Target
+		fields["text"] = a.Text
 	case Upload:
 		fields["target"] = a.Target
 		fields["files"] = nonNil(a.Files)
@@ -449,6 +480,9 @@ func (a Select) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields
 
 // MarshalJSON encodes the SelectOption with its "kind" for the wire.
 func (a SelectOption) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the SelectText with its "kind" for the wire.
+func (a SelectText) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
 
 // MarshalJSON encodes the Upload with its "kind" for the wire.
 func (a Upload) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }

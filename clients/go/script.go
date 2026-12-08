@@ -100,7 +100,8 @@ type ScriptTrace struct {
 }
 
 // ScriptRunError is returned when a script run does not complete. It matches
-// CodeScriptStepFailed and the failed step's own code with errors.Is.
+// ClassOperation, CodeScriptStepFailed, and the failed step's own code and
+// class with errors.Is.
 type ScriptRunError struct {
 	Result ScriptRunResult
 }
@@ -113,10 +114,16 @@ func (e *ScriptRunError) Code() Code {
 	return CodeScriptStepFailed
 }
 
-// Is matches CodeScriptStepFailed and the failed step's own code.
+// Is matches ClassOperation, CodeScriptStepFailed, and the failed step's own
+// code and class.
 func (e *ScriptRunError) Is(target error) bool {
-	code, ok := target.(Code)
-	return ok && (code == CodeScriptStepFailed || e.Code() == code)
+	switch target := target.(type) {
+	case Code:
+		return target == CodeScriptStepFailed || e.Code() == target
+	case ErrorClass:
+		return target == ClassOperation || target == e.Code().Class()
+	}
+	return false
 }
 
 // OperationID returns the failed step's operation ID, if it had one.

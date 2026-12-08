@@ -125,3 +125,59 @@ func TestCodeHintNamesTheNextStep(t *testing.T) {
 		t.Fatalf("hints: %q %q", CodePreconditionFailed.Hint(), Code("not_a_code").Hint())
 	}
 }
+
+func TestLocatorFormatRoundTripsOrRefuses(t *testing.T) {
+	for _, l := range []Locator{CSS("#a"), Text("Go").Exact(), Label("Email"), Placeholder("Find"), Role("button").Named("Save"), ID("q")} {
+		line, err := l.Format()
+		if err != nil {
+			t.Fatalf("%v: %v", l, err)
+		}
+		back, err := ParseLocator(line)
+		if err != nil || back.String() != line {
+			t.Fatalf("%s did not round-trip: %v %v", line, back, err)
+		}
+	}
+	for _, l := range []Locator{{}, CSS("#a").Nth(1), CSS("#a").InFrame("F1"), CSS("#a").Exact()} {
+		if _, err := l.Format(); !errors.Is(err, CodeInvalidParams) {
+			t.Fatalf("%v formatted: %v", l, err)
+		}
+	}
+}
+
+func TestWithDefaultTimeoutRefusesNonPositive(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		if _, err := Launch(context.Background(), WithDefaultTimeout(d), WithServerPath("/nonexistent")); !errors.Is(err, CodeInvalidParams) || !NotSent(err) {
+			t.Fatalf("WithDefaultTimeout(%s): %v", d, err)
+		}
+	}
+	var o options
+	o.defaultTimeout = time.Minute
+	WithoutDefaultTimeout().applyConnect(&o)
+	if o.defaultTimeout != 0 || o.invalid != nil {
+		t.Fatalf("WithoutDefaultTimeout: %#v", o)
+	}
+}
+
+func TestBrowserRecordingReattachesByID(t *testing.T) {
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		var request map[string]any
+		_ = json.Unmarshal(params, &request)
+		return map[string]any{"recordingId": request["recordingId"], "pageId": "P1", "path": "/tmp/a.mp4", "state": "running"}, nil
+	})
+	record, err := b.Recording("rec-1").Status(context.Background())
+	if err != nil || record.RecordingID != "rec-1" || record.State != RecordingRunning {
+		t.Fatalf("%#v %v", record, err)
+	}
+}
+
+func TestOperationAndReceiptTimes(t *testing.T) {
+	finished := uint64(1_700_000_000_250)
+	record := OperationRecord{StartedAtMS: 1_700_000_000_000, FinishedAtMS: &finished, Receipt: &Receipt{StartedAtMS: 1_700_000_000_010, ElapsedMS: 190}}
+	end, done := record.FinishedAt()
+	if !record.StartedAt().Equal(time.UnixMilli(1_700_000_000_000)) || !done || end.Sub(record.StartedAt()) != 250*time.Millisecond || !record.Receipt.StartedAt().Equal(time.UnixMilli(1_700_000_000_010)) || record.Receipt.Elapsed() != 190*time.Millisecond {
+		t.Fatalf("%v %v %v", record.StartedAt(), end, record.Receipt.StartedAt())
+	}
+	if _, done := (OperationRecord{}).FinishedAt(); done {
+		t.Fatal("an unfinished operation must report no FinishedAt")
+	}
+}

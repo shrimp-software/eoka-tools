@@ -41,6 +41,9 @@ func (c Code) Class() ErrorClass {
 	if class, ok := codeClasses[c]; ok {
 		return class
 	}
+	if class, ok := sdkCodeClasses[c]; ok {
+		return class
+	}
 	return ClassOperation
 }
 
@@ -52,11 +55,28 @@ const (
 	ClassEvaluation ErrorClass = "Evaluation"
 	// ClassProtocol means the server's reply broke the protocol.
 	ClassProtocol ErrorClass = "Protocol"
+	// ClassTransport means the connection to eoka-server failed or the session ended.
+	ClassTransport ErrorClass = "Transport"
+	// ClassDeadlineExceeded means a context or SDK default deadline ended the call.
+	ClassDeadlineExceeded ErrorClass = "DeadlineExceeded"
 )
 
-// CodeOperationRunning means an action was still running when its deadline
-// ended; recover it with Browser.WaitOperation.
-const CodeOperationRunning Code = "operation_running"
+// Codes the SDK raises itself, without a server reply.
+const (
+	// CodeOperationRunning means an action was still running when its deadline
+	// ended; recover it with Browser.WaitOperation.
+	CodeOperationRunning Code = "operation_running"
+	// CodeSessionClosed means the session ended: after Close, or because
+	// eoka-server exited or broke the connection. It is reported in
+	// ClassTransport, and such errors also match ErrClosed.
+	CodeSessionClosed Code = "session_closed"
+	// CodeDeadlineExceeded means a deadline ended the call, reported in
+	// ClassDeadlineExceeded; the error also matches context.DeadlineExceeded.
+	CodeDeadlineExceeded Code = "deadline_exceeded"
+	// CodeCapabilityUnavailable means the server does not offer a capability
+	// the call needs, reported in ClassCapabilityUnavailable.
+	CodeCapabilityUnavailable Code = "capability_unavailable"
+)
 
 // Error is a failure reported by eoka-server or by an argument check in this
 // package. errors.Is matches it against its Class and its Detail.Code.
@@ -69,6 +89,20 @@ type Error struct {
 	Detail *ErrorDetail
 	// Data is the raw error data: detail, receipt, operation ID, blocker or CDP error.
 	Data json.RawMessage
+
+	cause error
+}
+
+// Unwrap returns the underlying error, such as the decoding failure or the
+// failed cleanup step, when the SDK raised the error around one.
+func (e *Error) Unwrap() error { return e.cause }
+
+func sdkError(class ErrorClass, code Code, cause error, format string, args ...any) *Error {
+	message := fmt.Sprintf(format, args...)
+	if cause != nil {
+		message += ": " + strings.TrimPrefix(cause.Error(), "eoka: ")
+	}
+	return &Error{Class: class, Message: message, Detail: &ErrorDetail{Code: code, Message: message}, cause: cause}
 }
 
 // Error formats the error with its precise code when it has one, else its class.
@@ -172,6 +206,13 @@ func serverError(class ErrorClass, message string, data json.RawMessage) *Error 
 		failure.Detail = fields.Detail
 	}
 	return failure
+}
+
+var sdkCodeClasses = map[Code]ErrorClass{
+	CodeSessionClosed:         ClassTransport,
+	CodeDeadlineExceeded:      ClassDeadlineExceeded,
+	CodeCapabilityUnavailable: ClassCapabilityUnavailable,
+	CodeOperationRunning:      ClassOperation,
 }
 
 func codedError(code Code, message string) *Error {

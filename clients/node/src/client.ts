@@ -12,8 +12,11 @@ export interface CallOptions {
 
 /** Anything that can send protocol requests: a `Browser`, or a test double. */
 export interface InvokeClient {
+  /** Sends one protocol request and resolves with its result. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
+  /** Whether the server offers a protocol method. */
   supports?(method: string): boolean;
+  /** Whether the server negotiated a capability, such as `nativeRecording`. */
   hasCapability?(name: string): boolean;
 }
 

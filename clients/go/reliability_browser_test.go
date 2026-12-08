@@ -116,6 +116,23 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil || recovered.Outcome != OutcomeVerifiedComplete {
 		t.Fatalf("recovering an operation by ID: %+v %v", recovered, err)
 	}
+	browser.t.loseReply = func(method string) bool { return method == "actions.perform" }
+	short, cancelShort := context.WithTimeout(ctx, 3*time.Second)
+	lostID := NewOperationID()
+	_, err = page.Fill(short, CSS("#name"), "Lin", WithOperationID(lostID))
+	cancelShort()
+	browser.t.loseReply = nil
+	var lost *OperationError
+	if !errors.As(err, &lost) || !lost.Uncertain || lost.OperationID != lostID || NotSent(err) {
+		t.Fatalf("a lost reply must be an uncertain OperationError: %v", err)
+	}
+	recovered, err = browser.WaitOperation(ctx, lostID)
+	if err != nil || recovered.Outcome != OutcomeVerifiedComplete {
+		t.Fatalf("recovering after a lost reply: %+v %v", recovered, err)
+	}
+	if value, err := EvaluateAs[string](ctx, page, "()=>document.querySelector('#name').value"); err != nil || value != "Lin" {
+		t.Fatalf("the recovered fill must have landed: %q %v", value, err)
+	}
 	if err := page.Execute(ctx, "()=>{setTimeout(()=>alert('are you sure?'),0)}"); err != nil {
 		t.Fatal(err)
 	}
