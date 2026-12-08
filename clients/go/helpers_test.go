@@ -80,6 +80,7 @@ func fakeServerInfo() ServerInfo {
 			"key.down", "key.up", "release_all_inputs", "emulate", "cookies", "dialog.accept",
 			"script.save", "script.run", "script.show", "script.clear",
 			"recording.start", "recording.get", "recording.stop", "recording.cancel",
+			"live.start", "live.handoff", "live.wait", "live.stop",
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",

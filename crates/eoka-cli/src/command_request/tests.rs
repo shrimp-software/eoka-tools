@@ -180,6 +180,12 @@ fn derived_cli_args_default_like_protocol_input() {
             &["eoka", "recording", "status", "i"],
             json!({"recording_id": "i"}),
         ),
+        (&["eoka", "live", "start"], json!({})),
+        (
+            &["eoka", "live", "handoff", "Enter the code"],
+            json!({"reason": "Enter the code"}),
+        ),
+        (&["eoka", "live", "wait"], json!({})),
     ];
     for (argv, input) in cases {
         let (_cli, command) = parsed_command(argv);
@@ -454,6 +460,10 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
         "cancel",
         "b9b87b7a-cc6d-4a25-b098-73271cc9c4cb",
     ],
+    &["eoka", "live", "start", "--control"],
+    &["eoka", "live", "handoff", "Enter the SMS code"],
+    &["eoka", "live", "wait", "--timeout-ms", "5000"],
+    &["eoka", "live", "stop"],
     &["eoka", "get-text", "h1"],
     &["eoka", "get-attribute", "a", "href"],
     &["eoka", "exists", "#save"],

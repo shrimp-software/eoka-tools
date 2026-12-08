@@ -314,7 +314,7 @@ fn reply_budget(request: &Request, command_limit_ms: Option<u64>) -> Duration {
             .max(number(&args["timeout"]))
             .or(Some(10_000)),
         Request::NetworkWait(_) => number(&args["timeout"]).or(Some(10_000)),
-        Request::OperationWait(_) | Request::DownloadWait(_) => {
+        Request::OperationWait(_) | Request::DownloadWait(_) | Request::HandoffWait(_) => {
             number(&args["timeout_ms"]).or(Some(30_000))
         }
         Request::CaptchaDatadome(_) => number(&args["timeout_ms"])

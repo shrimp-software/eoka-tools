@@ -73,6 +73,13 @@ new `params`, stopping at the first step that fails with the steps left and a
 fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
+When the agent is stuck on something only a person can do (MFA, a login, a
+captcha), `handoff` returns a local live-view URL for the agent to give the
+person; they control the current tab and press Hand back, and `handoff_wait`
+returns with `handoff.state` `returned` and their note (untrusted text). The
+opt-in `live_view` and `live_stop` tools show the browser without a handoff.
+The URL holds a secret token and works only on this machine.
+
 ## Local files
 
 Page content can steer an agent, so the server keeps local files in one folder.

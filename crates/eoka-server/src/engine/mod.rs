@@ -104,6 +104,7 @@ pub struct Engine {
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
     fetch_sessions: HashMap<String, CdpSession>,
     recordings: crate::recordings::RecordingManager,
+    live: crate::live::Live,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
@@ -143,6 +144,7 @@ impl Engine {
             fetch_dropped: Default::default(),
             fetch_sessions: HashMap::new(),
             recordings: Default::default(),
+            live: Default::default(),
             patch_binary: None,
             runner: None,
             browser_lost: false,
@@ -228,11 +230,16 @@ impl Engine {
     }
 
     async fn stop_session_services(&mut self) {
+        self.live.stop().await;
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
             recorder.stop().await;
         }
         self.disable_all_fetch_sessions().await;
+    }
+
+    pub fn live(&self) -> crate::live::Live {
+        self.live.clone()
     }
 
     pub fn is_recording(&self) -> bool {
@@ -403,6 +410,7 @@ impl Engine {
             }
             self.guard().diagnose(cmd, args, policy, answer).await
         };
+        self.live.follow(self.current_page().as_ref());
         if self.browser_lost && self.state.is_none() {
             return answer.map_err(explain_lost_browser);
         }
@@ -444,6 +452,16 @@ impl Engine {
                 .await
                 .unwrap_or_else(|| Err(unknown_command(cmd))),
             Request::ScriptRun(run) => self.script_run(run).await,
+            Request::LiveStart(args) => {
+                let page = self.require_tab()?.page.clone();
+                Reply::json(self.live.start(&page, Some(args.control)).await?)
+            }
+            Request::Handoff(args) => {
+                let page = self.require_tab()?.page.clone();
+                Reply::json(self.live.handoff(&page, &args).await?)
+            }
+            Request::HandoffWait(args) => Reply::json(self.live.wait(&args).await?),
+            Request::LiveStop => Reply::json(self.live.stop().await),
             Request::ActionPerform(_) => self.handle_action(cmd, args).await,
             Request::ActionBatch(batch) => self.action_batch(batch).await,
             action if action.is_convenience_action() => self.handle_action(cmd, args).await,
@@ -563,6 +581,10 @@ impl Engine {
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
             | Request::ScriptRun(_)
+            | Request::LiveStart(_)
+            | Request::LiveStop
+            | Request::Handoff(_)
+            | Request::HandoffWait(_)
             | Request::ScriptShow
             | Request::ScriptClear
             | Request::Click(_)

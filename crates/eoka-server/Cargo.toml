@@ -20,7 +20,7 @@ anti-captcha = ["eoka-solvers/anti-captcha"]
 datadome = ["eoka-solvers/datadome"]
 
 [dependencies]
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
 eoka = "=0.26.0"
 eoka-protocol = { workspace = true }
 url = "2"
@@ -43,6 +43,7 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 hmac = "0.13"
 fs2 = "0.4"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [build-dependencies]
 toml = "1.1"

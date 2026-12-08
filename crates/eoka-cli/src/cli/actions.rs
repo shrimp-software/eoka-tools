@@ -234,6 +234,18 @@ pub enum RecordingAction {
     Cancel(eoka_protocol::RecordingIdArgs),
 }
 
+#[derive(Clone, Subcommand)]
+pub enum LiveAction {
+    #[command(about = "Start a local live view of the current tab and print its URL")]
+    Start(eoka_protocol::LiveStartArgs),
+    #[command(about = "Ask a person to take over the current tab; prints the live view URL")]
+    Handoff(eoka_protocol::HandoffArgs),
+    #[command(about = "Wait for the person to hand the browser back")]
+    Wait(eoka_protocol::HandoffWaitArgs),
+    #[command(about = "Stop the live view and cancel an open handoff")]
+    Stop,
+}
+
 #[derive(Clone, Args)]
 pub struct UpdateArgs {
     #[arg(

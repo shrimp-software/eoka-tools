@@ -179,6 +179,7 @@ impl Engine {
             request,
             Request::Open(_)
                 | Request::NetworkWait(_)
+                | Request::HandoffWait(_)
                 | Request::DownloadList
                 | Request::DownloadGet(_)
                 | Request::DownloadWait(_)
@@ -208,6 +209,14 @@ impl Engine {
                         )
                         .await
                 })
+            }
+            Request::HandoffWait(args) => {
+                let live = self.live.clone();
+                later(
+                    self.guard(),
+                    Request::HandoffWait(args.clone()),
+                    async move { live.wait(&args).await.and_then(eoka_protocol::Reply::json) },
+                )
             }
             query @ (Request::DownloadList
             | Request::DownloadGet(_)

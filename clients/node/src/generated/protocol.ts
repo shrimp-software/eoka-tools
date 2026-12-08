@@ -795,6 +795,38 @@ export type MethodKeyUpParams = { "key": string; "pageId": string; };
 /** The protocol type MethodKeyUpResult, generated from the eoka-protocol schema. */
 export type MethodKeyUpResult = string;
 
+/** The protocol type MethodLiveHandoffParams, generated from the eoka-protocol schema. */
+export type MethodLiveHandoffParams = { "pageId": string; "reason": string; };
+
+/** The protocol type MethodLiveHandoffResult, generated from the eoka-protocol schema. */
+export type MethodLiveHandoffResult = { "control": boolean; "handoff"?: (MethodLiveHandoffResult__Handoff | null); "tab_id"?: (string | null); "url": string; "viewers": number; };
+export type MethodLiveHandoffResult__Handoff = { "ended_at_ms"?: (number | null); "note"?: (string | null); "reason": string; "requested_at_ms": number; "state": MethodLiveHandoffResult__HandoffState; };
+export type MethodLiveHandoffResult__HandoffState = ("with_human" | "returned" | "cancelled");
+
+/** The protocol type MethodLiveStartParams, generated from the eoka-protocol schema. */
+export type MethodLiveStartParams = { "control"?: boolean; "pageId": string; };
+
+/** The protocol type MethodLiveStartResult, generated from the eoka-protocol schema. */
+export type MethodLiveStartResult = { "control": boolean; "handoff"?: (MethodLiveStartResult__Handoff | null); "tab_id"?: (string | null); "url": string; "viewers": number; };
+export type MethodLiveStartResult__Handoff = { "ended_at_ms"?: (number | null); "note"?: (string | null); "reason": string; "requested_at_ms": number; "state": MethodLiveStartResult__HandoffState; };
+export type MethodLiveStartResult__HandoffState = ("with_human" | "returned" | "cancelled");
+
+/** The protocol type MethodLiveStopParams, generated from the eoka-protocol schema. */
+export type MethodLiveStopParams = { "pageId": string; };
+
+/** The protocol type MethodLiveStopResult, generated from the eoka-protocol schema. */
+export type MethodLiveStopResult = { "handoff"?: (MethodLiveStopResult__Handoff | null); "stopped": boolean; };
+export type MethodLiveStopResult__Handoff = { "ended_at_ms"?: (number | null); "note"?: (string | null); "reason": string; "requested_at_ms": number; "state": MethodLiveStopResult__HandoffState; };
+export type MethodLiveStopResult__HandoffState = ("with_human" | "returned" | "cancelled");
+
+/** The protocol type MethodLiveWaitParams, generated from the eoka-protocol schema. */
+export type MethodLiveWaitParams = { "pageId": string; "timeout_ms"?: number; };
+
+/** The protocol type MethodLiveWaitResult, generated from the eoka-protocol schema. */
+export type MethodLiveWaitResult = { "control": boolean; "handoff"?: (MethodLiveWaitResult__Handoff | null); "tab_id"?: (string | null); "url": string; "viewers": number; };
+export type MethodLiveWaitResult__Handoff = { "ended_at_ms"?: (number | null); "note"?: (string | null); "reason": string; "requested_at_ms": number; "state": MethodLiveWaitResult__HandoffState; };
+export type MethodLiveWaitResult__HandoffState = ("with_human" | "returned" | "cancelled");
+
 /** The protocol type MethodLoadStateParams, generated from the eoka-protocol schema. */
 export type MethodLoadStateParams = { "no_navigate"?: boolean; "pageId": string; "path": string; };
 
@@ -1340,6 +1372,10 @@ export type MethodParams = {
   "key": MethodKeyParams;
   "key.down": MethodKeyDownParams;
   "key.up": MethodKeyUpParams;
+  "live.handoff": MethodLiveHandoffParams;
+  "live.start": MethodLiveStartParams;
+  "live.stop": MethodLiveStopParams;
+  "live.wait": MethodLiveWaitParams;
   "load_state": MethodLoadStateParams;
   "mouse.down": MethodMouseDownParams;
   "mouse.move": MethodMouseMoveParams;
@@ -1454,6 +1490,10 @@ export type MethodResults = {
   "key": MethodKeyResult;
   "key.down": MethodKeyDownResult;
   "key.up": MethodKeyUpResult;
+  "live.handoff": MethodLiveHandoffResult;
+  "live.start": MethodLiveStartResult;
+  "live.stop": MethodLiveStopResult;
+  "live.wait": MethodLiveWaitResult;
   "load_state": MethodLoadStateResult;
   "mouse.down": MethodMouseDownResult;
   "mouse.move": MethodMouseMoveResult;
@@ -1524,4 +1564,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

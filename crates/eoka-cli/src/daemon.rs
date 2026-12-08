@@ -123,6 +123,19 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     });
                     continue;
                 }
+                if let Request::HandoffWait(args) = req {
+                    let live = handler.live();
+                    waiters.spawn(async move {
+                        tokio::select! {
+                            response = live.wait(&args) => {
+                                let response = response.and_then(eoka_protocol::Reply::json);
+                                let _ = writer.send(&Response::answered(response)).await;
+                            },
+                            () = frontdoor::hung_up(&mut reader) => {},
+                        }
+                    });
+                    continue;
+                }
                 let (caller_left, left) = tokio::sync::watch::channel(false);
                 let watchdog = tokio::spawn(async move {
                     frontdoor::hung_up(&mut reader).await;
@@ -158,7 +171,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
             }
             _ = maintenance.tick() => {
                 last_activity = last_activity.max(board.last_request());
-                if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() { last_activity = Instant::now(); }
+                if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
                 if last_activity.elapsed() > timeout && !handler.is_network_recording().await {
                     eprintln!("[eoka] idle timeout ({}s), shutting down", timeout.as_secs());
                     let _ = handler.handle(Request::Close).await;

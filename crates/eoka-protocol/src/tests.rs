@@ -282,6 +282,7 @@ impl OperationSpec {
             "recording_get" | "recording_stop" | "recording_cancel" => {
                 serde_json::json!({"recording_id":"b9b87b7a-cc6d-4a25-b098-73271cc9c4cb"})
             }
+            "handoff" => serde_json::json!({"reason":"Enter the SMS code"}),
             "get_text" | "exists" | "click_shadow" => serde_json::json!({"selector":"h1"}),
             "get_attribute" => serde_json::json!({"selector":"a","name":"href"}),
             "click" | "dblclick" | "hover" | "scroll" => {

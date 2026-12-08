@@ -483,6 +483,7 @@ fn requests_are_routed_by_the_page_they_address() {
         ("browser.tabs", json!({})),
         ("info", json!({})),
         ("info", json!({ "pageId": 7 })),
+        ("live.wait", json!({ "pageId": "tab" })),
     ] {
         assert_eq!(lane(&request(method, params)), Lane::Independent);
     }
