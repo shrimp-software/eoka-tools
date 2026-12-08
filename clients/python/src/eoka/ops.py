@@ -1216,24 +1216,24 @@ class AgentControl(TypedDict):
 
     checked: NotRequired[bool | None]
     """The "checked" field; absent when the server omits it."""
-    disabled: bool
-    """The "disabled" field."""
-    editable: bool
-    """The "editable" field."""
+    disabled: NotRequired[bool]
+    """The "disabled" field; absent when the server omits it."""
+    editable: NotRequired[bool]
+    """The "editable" field; absent when the server omits it."""
     expanded: NotRequired[bool | None]
     """The "expanded" field; absent when the server omits it."""
-    focused: bool
-    """The "focused" field."""
+    focused: NotRequired[bool]
+    """The "focused" field; absent when the server omits it."""
     frame: NotRequired[str | None]
     """The "frame" field; absent when the server omits it."""
-    invalid: bool
-    """The "invalid" field."""
+    invalid: NotRequired[bool]
+    """The "invalid" field; absent when the server omits it."""
     name: str
     """The "name" field."""
-    readonly: bool
-    """The "readonly" field."""
-    required: bool
-    """The "required" field."""
+    readonly: NotRequired[bool]
+    """The "readonly" field; absent when the server omits it."""
+    required: NotRequired[bool]
+    """The "required" field; absent when the server omits it."""
     role: str
     """The "role" field."""
     target: str
@@ -1272,10 +1272,10 @@ class AgentObservation(TypedDict):
     """The "tabs" field."""
     total_controls: int
     """The "total_controls" field."""
-    truncated: bool
-    """The "truncated" field."""
-    warnings: list[str]
-    """The "warnings" field."""
+    truncated: NotRequired[bool]
+    """The "truncated" field; absent when the server omits it."""
+    warnings: NotRequired[list[str]]
+    """The "warnings" field; absent when the server omits it."""
 
 
 class ScriptStepSummary(TypedDict):

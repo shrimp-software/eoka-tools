@@ -2,6 +2,17 @@
 
 eoka.Action = Navigate | History | Hover | Fill | Select | Upload | Focus | ScrollIntoView | Expecting
 eoka.AgentAction = Click | Fill | Type | Select | Focus | Hover | ScrollIntoView | PressKey | Navigate | History | Expecting
+eoka.class AgentChanges()
+  url: str | None
+  title: str | None
+  headings: tuple[str, ...]
+  messages: tuple[str, ...]
+  text: str | None
+  added: tuple[AgentControl, ...]
+  changed: tuple[AgentControl, ...]
+  removed: tuple[str, ...]
+  total_controls: int | None
+  tabs: tuple[AgentTab, ...] | None
 eoka.class AgentControl()
   target: str
   role: str
@@ -29,8 +40,8 @@ eoka.class AgentObservation()
   tab_id: str
   tabs: tuple[AgentTab, ...]
   controls: tuple[AgentControl, ...]
-  truncated: bool
   total_controls: int
+  truncated: bool
   warnings: tuple[str, ...]
   page: AgentPage | None
   next_cursor: str | None
@@ -50,6 +61,7 @@ eoka.class AgentStepResult()
   operation: OperationRecord | None
   operation_error: ErrorDetail | None
   observation: AgentObservation | None
+  changes: AgentChanges | None
   observation_error: str | None
 eoka.class AgentTab()
   id: str
