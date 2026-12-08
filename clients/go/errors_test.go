@@ -60,10 +60,9 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 		CSS("a:hover"):                     `{"query":{"kind":"css","selector":"a:hover"}}`,
 		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
 		CSS("label:first-child"):           `{"query":{"kind":"css","selector":"label:first-child"}}`,
-		ParseLocator("text:Go"):            `{"query":{"kind":"text","text":"Go"}}`,
-		ParseLocator("css:a"):              `{"query":{"kind":"css","selector":"a"}}`,
-		ParseLocator("#a"):                 `{"query":{"kind":"css","selector":"#a"}}`,
-		ParseLocator("role:button:Save"):   `{"query":{"kind":"role","role":"button","name":"Save"}}`,
+		mustParse("text:Go"):               `{"query":{"kind":"text","text":"Go"}}`,
+		mustParse("css:a"):                 `{"query":{"kind":"css","selector":"a"}}`,
+		mustParse("role:button:Save"):      `{"query":{"kind":"role","role":"button","name":"Save"}}`,
 		Text("Sign in"):                    `{"query":{"kind":"text","text":"Sign in"}}`,
 		Text("Sign in").Exact():            `{"query":{"kind":"text","text":"Sign in","exact":true}}`,
 		Role("button").Named("Save"):       `{"query":{"kind":"role","role":"button","name":"Save"}}`,
@@ -89,13 +88,24 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 	}
 }
 
+func TestParseLocatorRefusesALineWithoutAPrefix(t *testing.T) {
+	for _, line := range []string{"#save", "Save", "", "xpath://a"} {
+		if _, err := ParseLocator(line); !errors.Is(err, CodeInvalidParams) {
+			t.Errorf("ParseLocator(%q) = %v, want invalid_params", line, err)
+		}
+	}
+}
+
 func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
 	for _, locator := range []Locator{
 		CSS("#a"), CSS("a:hover"), Text("Go"), Text("Go").Exact(), Label("Email").Exact(),
 		Role("button"), Role("button").Named("Save"), Role("button").Named("OK").Exact(),
 		Placeholder("Search"), ID("q"), Text("x (exact)"), Text("a=b"), Label("k:v"), Role("button").Named("a:b").Exact(),
 	} {
-		parsed := ParseLocator(locator.String())
+		parsed, err := ParseLocator(locator.String())
+		if err != nil {
+			t.Fatalf("ParseLocator(%q): %v", locator.String(), err)
+		}
 		want, _ := json.Marshal(locator)
 		got, err := json.Marshal(parsed)
 		if err != nil || string(got) != string(want) {

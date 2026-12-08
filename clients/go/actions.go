@@ -14,6 +14,9 @@ type Locator struct {
 	line     string
 	query    locatorQuery
 	misuse   string
+	index    uint
+	hasIndex bool
+	frameID  string
 	hasValue bool
 }
 
@@ -70,42 +73,56 @@ func (l Locator) Exact() Locator {
 	return l
 }
 
+// Nth picks the match at index i (0 is the first, in document order) when the
+// locator matches several elements.
+func (l Locator) Nth(i uint) Locator {
+	l.index, l.hasIndex = i, true
+	return l
+}
+
+// InFrame searches only the frame with this ID, as the "frames" operation
+// (ops.Client.Frames) reports it, instead of the page and then its child
+// frames.
+func (l Locator) InFrame(frameID string) Locator {
+	l.frameID = frameID
+	return l
+}
+
 // ParseLocator reads the one-line form used by the CLI, scripts and
 // AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
 // "id:" followed by the value, where "role:button:Save" names the role and
-// accessible name. A line without a known prefix is a CSS selector.
-// "text=", "label=" and "role=" are the exact forms ("role=button:Save"
-// matches the whole name), so ParseLocator reads back what Locator.String
-// writes.
-func ParseLocator(line string) Locator {
+// accessible name. "text=", "label=" and "role=" are the exact forms
+// ("role=button:Save" matches the whole name), so ParseLocator reads back what
+// Locator.String writes. A line without a known prefix fails with
+// CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
+// so write "css:#save".
+func ParseLocator(line string) (Locator, error) {
 	for _, kind := range []string{"text", "label", "role"} {
 		if value, exact := strings.CutPrefix(line, kind+"="); exact {
-			return ParseLocator(kind + ":" + value).Exact()
+			locator, err := ParseLocator(kind + ":" + value)
+			return locator.Exact(), err
 		}
 	}
-	kind, value, found := strings.Cut(line, ":")
-	if !found {
-		return CSS(line)
-	}
+	kind, value, _ := strings.Cut(line, ":")
 	switch kind {
 	case "css":
-		return CSS(value)
+		return CSS(value), nil
 	case "text":
-		return Text(value)
+		return Text(value), nil
 	case "label":
-		return Label(value)
+		return Label(value), nil
 	case "placeholder":
-		return Placeholder(value)
+		return Placeholder(value), nil
 	case "id":
-		return ID(value)
+		return ID(value), nil
 	case "role":
 		role, name, named := strings.Cut(value, ":")
 		if named {
-			return Role(role).Named(name)
+			return Role(role).Named(name), nil
 		}
-		return Role(role)
+		return Role(role), nil
 	}
-	return CSS(line)
+	return Locator{}, invalidArgument("locator %q has no known prefix; write css:, text:, role:, label:, placeholder: or id: before the value", line)
 }
 
 func queried(query locatorQuery) Locator { return Locator{query: query, hasValue: true} }
@@ -115,7 +132,8 @@ func (l Locator) IsZero() bool { return !l.hasValue }
 
 // String returns the one-line form, such as "css:#save", "text:Sign in" or
 // "role:button:Save", with "=" in place of the first ":" for an exact match
-// ("text=Sign in"). ParseLocator reads it back.
+// ("text=Sign in"). ParseLocator reads it back. The one-line form has no
+// place for Nth or InFrame, so String leaves them out.
 func (l Locator) String() string {
 	var line string
 	switch {
@@ -146,12 +164,27 @@ func (l Locator) MarshalJSON() ([]byte, error) {
 		return nil, invalidArgument("a target Locator is empty; build one with eoka.CSS, eoka.Text, eoka.Role or eoka.Label")
 	case l.misuse != "":
 		return nil, invalidArgument("%s", l.misuse)
-	case l.query.Kind != "":
-		return json.Marshal(map[string]any{"query": l.query})
-	case l.line != "":
+	case l.line != "" && !l.hasIndex && l.frameID == "":
 		return json.Marshal(l.line)
 	}
-	return json.Marshal(map[string]any{"query": locatorQuery{Kind: "css", Selector: l.css}})
+	query := l.query
+	switch {
+	case query.Kind != "":
+	case l.line != "":
+		id := strings.TrimPrefix(l.line, "id:")
+		query = locatorQuery{Kind: "css", Selector: `[id="` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(id) + `"]`}
+	default:
+		query = locatorQuery{Kind: "css", Selector: l.css}
+	}
+	var index *uint
+	if l.hasIndex {
+		index = &l.index
+	}
+	return json.Marshal(struct {
+		Query   locatorQuery `json:"query"`
+		Index   *uint        `json:"index,omitempty"`
+		FrameID string       `json:"frame_id,omitempty"`
+	}{query, index, l.frameID})
 }
 
 // Destination says which tab may satisfy an action's expectation.

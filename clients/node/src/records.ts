@@ -1,4 +1,6 @@
 import type {
+  AgentObservation as WireObservation,
+  AgentStepResult as WireStepResult,
   ActionOutcome,
   ActionReceipt as WireReceipt,
   DetailCode,
@@ -154,4 +156,174 @@ export function toOperationRecord(wire: WireRecord): OperationRecord {
   set(record, 'errorCode', wire.error_code);
   set(record, 'finishedAtMs', wire.finished_at_ms);
   return record;
+}
+
+/** One interactive control in an observation. `target` is a one-line locator for `step`. */
+export interface AgentControl {
+  /** The one-line locator that targets this control. */
+  readonly target: string;
+  /** Its ARIA role. */
+  readonly role: string;
+  /** Its accessible name. */
+  readonly name: string;
+  /** Whether it has focus. */
+  readonly focused: boolean;
+  /** Whether it accepts text. */
+  readonly editable: boolean;
+  /** Whether it is read-only. */
+  readonly readonly: boolean;
+  /** Whether it is required. */
+  readonly required: boolean;
+  /** Whether it fails validation. */
+  readonly invalid: boolean;
+  /** Whether it is disabled. */
+  readonly disabled: boolean;
+  /** Its checked state, for checkboxes, radios and switches. */
+  readonly checked?: boolean;
+  /** Its expanded state, for disclosures and menus. */
+  readonly expanded?: boolean;
+  /** Its validation message, when invalid. */
+  readonly validationMessage?: string;
+  /** The frame it is in, when not the main frame. */
+  readonly frame?: string;
+}
+
+/** A frame's text summary inside an observation. */
+export interface AgentFrame {
+  /** The frame URL. */
+  readonly url: string;
+  /** The frame title. */
+  readonly title: string;
+  /** Its headings. */
+  readonly headings: readonly string[];
+  /** Status and alert messages. */
+  readonly messages: readonly string[];
+  /** The start of its visible text. */
+  readonly textExcerpt: string;
+  /** Whether the summary was cut short. */
+  readonly truncated: boolean;
+}
+
+/** The observed page's summary. */
+export interface AgentPage extends AgentFrame {
+  /** The tab ID. */
+  readonly tabId: string;
+  /** `document.readyState`. */
+  readonly readyState: string;
+  /** Child frame summaries. */
+  readonly frames?: readonly AgentFrame[];
+}
+
+/** An open tab in an observation. */
+export interface AgentTab {
+  /** The tab ID. */
+  readonly id: string;
+  /** Whether it is the observed tab. */
+  readonly selected: boolean;
+  /** Its title. */
+  readonly title: string;
+  /** Its URL. */
+  readonly url: string;
+}
+
+/** A compact, paged snapshot of a page's controls and tabs. */
+export interface AgentObservation {
+  /** The observation ID. */
+  readonly observationId: string;
+  /** The observed tab. */
+  readonly tabId: string;
+  /** The page summary. */
+  readonly page?: AgentPage;
+  /** The controls on this page of results. */
+  readonly controls: readonly AgentControl[];
+  /** Every control matching the filters. */
+  readonly totalControls: number;
+  /** Pass to `observe({ cursor })` for the next page of controls. */
+  readonly nextCursor?: string;
+  /** Open tabs. */
+  readonly tabs: readonly AgentTab[];
+  /** Whether anything was cut short. */
+  readonly truncated: boolean;
+  /** Warnings about the snapshot. */
+  readonly warnings: readonly string[];
+}
+
+/** The action's record or error and the observation after it. */
+export interface AgentStepResult {
+  /** The operation ID. */
+  readonly operationId: string;
+  /** The operation's state. */
+  readonly status: WireStepResult['status'];
+  /** The operation's record. */
+  readonly operation?: OperationRecord;
+  /** Why the action failed. */
+  readonly operationError?: ErrorDetail;
+  /** The page after the action. */
+  readonly observation?: AgentObservation;
+  /** Why the observation failed. */
+  readonly observationError?: string;
+}
+
+/** A frame of the page. */
+export interface FrameInfo {
+  /** The frame ID, for locators' `frameId`. */
+  readonly id: string;
+  /** The frame URL. */
+  readonly url: string;
+  /** The frame's name attribute. */
+  readonly name?: string;
+}
+
+/** An open tab. */
+export interface TabInfo {
+  /** The tab ID. */
+  readonly id: string;
+  /** Its title. */
+  readonly title: string;
+  /** Its URL. */
+  readonly url: string;
+}
+
+type WireFrame = { url: string; title: string; headings: string[]; messages: string[]; text_excerpt: string; truncated: boolean };
+
+function toFrame(wire: WireFrame): AgentFrame {
+  return { url: wire.url, title: wire.title, headings: wire.headings, messages: wire.messages, textExcerpt: wire.text_excerpt, truncated: wire.truncated };
+}
+
+export function toObservation(wire: WireObservation): AgentObservation {
+  const observation = {
+    observationId: wire.observation_id,
+    tabId: wire.tab_id,
+    controls: wire.controls.map((control) => {
+      const result = {
+        target: control.target, role: control.role, name: control.name, focused: control.focused, editable: control.editable,
+        readonly: control.readonly, required: control.required, invalid: control.invalid, disabled: control.disabled,
+      };
+      set(result, 'checked', control.checked);
+      set(result, 'expanded', control.expanded);
+      set(result, 'validationMessage', control.validation_message);
+      set(result, 'frame', control.frame);
+      return result;
+    }),
+    totalControls: wire.total_controls,
+    tabs: wire.tabs.map(tab => ({ id: tab.id, selected: tab.selected, title: tab.title, url: tab.url })),
+    truncated: wire.truncated,
+    warnings: wire.warnings,
+  };
+  if (wire.page != null) {
+    const page = { ...toFrame(wire.page), tabId: wire.page.tab_id, readyState: wire.page.ready_state };
+    if (wire.page.frames !== undefined) set(page, 'frames', wire.page.frames.map(toFrame));
+    set(observation, 'page', page);
+  }
+  set(observation, 'nextCursor', wire.next_cursor);
+  return observation;
+}
+
+export function toStepResult(wire: WireStepResult): AgentStepResult {
+  const result = { operationId: wire.operation_id, status: wire.status };
+  if (wire.operation != null) set(result, 'operation', toOperationRecord(wire.operation as WireRecord));
+  if (wire.operation_error != null) set(result, 'operationError', toErrorDetail(wire.operation_error));
+  if (wire.observation != null) set(result, 'observation', toObservation(wire.observation as WireObservation));
+  set(result, 'observationError', wire.observation_error);
+  return result;
 }

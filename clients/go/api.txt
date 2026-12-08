@@ -28,10 +28,10 @@ CSS, Text, Role, Label, Placeholder and ID build a Locator.
 Failures are *Error or *OperationError values that match Code constants with
 errors.Is. When OperationError.Uncertain is true the input may have reached
 the page, so recover the record with Browser.WaitOperation before retrying.
-Every call takes a context.Context and stops waiting when it is done; an action
-already sent keeps running in Chrome until its own deadline, so cancel it with
-Browser.CancelOperation if it must stop. After Close, or if eoka-server exits,
-calls fail with errors matching ErrClosed.
+Every call takes a context.Context and stops waiting when it is done.
+When ctx is cancelled (not timed out) while an action may be running, Do also
+asks the server to cancel it, as Browser.CancelOperation does. After Close,
+or if eoka-server exits, calls fail with errors matching ErrClosed.
 
 VARIABLES
 
@@ -172,22 +172,17 @@ type AgentObserveOptions struct {
 	Role        string `json:"role,omitempty"`
 	Name        string `json:"name,omitempty"`
 	MaxControls int    `json:"max_controls,omitempty"`
-	// Timeout bounds the observation; zero keeps the server default.
-	Timeout time.Duration `json:"-"`
 }
     AgentObserveOptions filters and pages an AgentObserve snapshot.
 
-func (o AgentObserveOptions) MarshalJSON() ([]byte, error)
-    MarshalJSON encodes the options in the wire form, durations in milliseconds.
-
 type AgentStepRequest struct {
-	Destination Destination   `json:"destination,omitempty"`
-	OperationID string        `json:"operation_id,omitempty"`
-	Action      Action        `json:"action"`
-	Mode        AgentMode     `json:"mode,omitempty"`
-	Expect      *Expectation  `json:"expect,omitempty"`
-	Timeout     time.Duration `json:"-"`
-	// ActionTimeout bounds the action within the step.
+	Destination Destination  `json:"destination,omitempty"`
+	OperationID string       `json:"operation_id,omitempty"`
+	Action      Action       `json:"action"`
+	Mode        AgentMode    `json:"mode,omitempty"`
+	Expect      *Expectation `json:"expect,omitempty"`
+	// ActionTimeout bounds the action within the step; zero ends it when the
+	// step's response is due.
 	ActionTimeout time.Duration `json:"-"`
 	MaxControls   int           `json:"max_controls,omitempty"`
 }
@@ -259,7 +254,8 @@ func (b *Browser) Close(ctx context.Context) error
     finish and returns its result. It is safe to call more than once.
 
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error
-    CloseTab closes a tab.
+    CloseTab closes a tab. When the tab closed but held input could not be
+    released, the error matches CodeCleanupFailed.
 
 func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error)
     NewPage opens a tab and navigates it to url, verified like Page.Goto.
@@ -319,17 +315,19 @@ type CaptchaInjection struct {
     CaptchaInjection reports how a captcha token was placed into the page.
 
 type CaptchaOptions struct {
-	APIKey            string          `json:"-"`
-	Mode              string          `json:"-"`
-	Type              string          `json:"-"`
-	WebsiteURL        string          `json:"-"`
-	WebsiteKey        string          `json:"-"`
-	EnterprisePayload json.RawMessage `json:"-"`
-	APIDomain         string          `json:"-"`
-	Callback          string          `json:"-"`
+	APIKey            string
+	Mode              string
+	Type              string
+	WebsiteURL        string
+	WebsiteKey        string
+	EnterprisePayload json.RawMessage
+	APIDomain         string
+	Callback          string
 }
-    CaptchaOptions configures SolveCaptcha with a third-party solver. APIKey is
-    sent only to the solver.
+    CaptchaOptions configures SolveCaptcha with a third-party solver.
+    APIKey is sent only to the solver. An empty Mode is "anti_captcha_proxyless"
+    and an empty Type is "recaptcha_v2_enterprise", the only values the server
+    supports.
 
 type Click struct {
 	Target Locator
@@ -1234,13 +1232,15 @@ func ID(id string) Locator
 func Label(text string) Locator
     Label targets the form control whose label contains text, ignoring case.
 
-func ParseLocator(line string) Locator
+func ParseLocator(line string) (Locator, error)
     ParseLocator reads the one-line form used by the CLI, scripts and
-    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
-    "id:" followed by the value, where "role:button:Save" names the role and
-    accessible name. A line without a known prefix is a CSS selector. "text=",
-    "label=" and "role=" are the exact forms ("role=button:Save" matches the
-    whole name), so ParseLocator reads back what Locator.String writes.
+    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
+    or "id:" followed by the value, where "role:button:Save" names the role
+    and accessible name. "text=", "label=" and "role=" are the exact forms
+    ("role=button:Save" matches the whole name), so ParseLocator reads back
+    what Locator.String writes. A line without a known prefix fails with
+    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
+    so write "css:#save".
 
 func Placeholder(text string) Locator
     Placeholder targets the input whose placeholder matches.
@@ -1258,6 +1258,11 @@ func (l Locator) Exact() Locator
     instead of a substring. On any other locator it makes the action fail with
     CodeInvalidParams before sending.
 
+func (l Locator) InFrame(frameID string) Locator
+    InFrame searches only the frame with this ID, as the "frames" operation
+    (ops.Client.Frames) reports it, instead of the page and then its child
+    frames.
+
 func (l Locator) IsZero() bool
     IsZero reports whether l was never built.
 
@@ -1270,10 +1275,15 @@ func (l Locator) Named(name string) Locator
     On any other locator it makes the action fail with CodeInvalidParams before
     sending.
 
+func (l Locator) Nth(i uint) Locator
+    Nth picks the match at index i (0 is the first, in document order) when the
+    locator matches several elements.
+
 func (l Locator) String() string
     String returns the one-line form, such as "css:#save", "text:Sign in" or
     "role:button:Save", with "=" in place of the first ":" for an exact match
-    ("text=Sign in"). ParseLocator reads it back.
+    ("text=Sign in"). ParseLocator reads it back. The one-line form has no place
+    for Nth or InFrame, so String leaves them out.
 
 type MouseButton string
     MouseButton names a mouse button for MouseDown and MouseUp.
@@ -1380,11 +1390,13 @@ type Page struct {
 
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error)
     AgentObserve returns the page's interactive controls, for agents choosing
-    the next action.
+    the next action. The observation ends just before the ctx deadline (50ms to
+    60s), or after 3s when ctx has none.
 
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
     AgentStep performs request.Action and observes the page afterwards in one
-    call.
+    call. The step answers just before the ctx deadline (50ms to 60s), or after
+    10s when ctx has none.
 
 func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
     Back goes back one history entry and verifies the navigation.
@@ -1481,14 +1493,14 @@ func (p *Page) KeyUp(ctx context.Context, key string) error
     KeyUp releases key.
 
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error
-    MouseDown presses button at x, y. It is a raw input primitive with no
-    verification.
+    MouseDown presses button (MouseButtonLeft when empty) at x, y. It is a raw
+    input primitive with no verification.
 
 func (p *Page) MouseMove(ctx context.Context, x, y float64) error
     MouseMove moves the pointer to x, y.
 
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error
-    MouseUp releases button at x, y.
+    MouseUp releases button (MouseButtonLeft when empty) at x, y.
 
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
     Perform starts action and returns its record without waiting for completion

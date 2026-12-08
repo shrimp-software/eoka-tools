@@ -65,7 +65,8 @@ An action resolves only after its result is verified. `click`, `doubleClick`, `c
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
 - **Waits:** `waitFor` (CSS), `waitForVisible` (any locator), `waitForText`, and `waitUntil(expectation)` for any expectation, such as `waitUntil(expectText(text("Total"), "42"))`. Reads (`getText`, `getAttribute`, `exists`) and `waitFor` take a CSS selector, because the server reads by CSS.
-- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select`, `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
+- **Locators:** a string is CSS; `css`, `text`, `label`, `placeholder` and `role` build the object form, `nth(target, i)` picks the i-th match and `inFrame(target, frameId)` searches one frame from `page.frames()`.
+- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select` (by option `value`), `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
 `clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.

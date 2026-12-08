@@ -1,4 +1,5 @@
 import type { Expectation, LocatorQuery, LocatorSpec } from './generated/protocol.js';
+import { ConfigurationError } from './errors.js';
 
 /** A locator in its object form: a query plus optional frame and index. */
 export type LocatorObject = Exclude<LocatorSpec, string>;
@@ -44,6 +45,17 @@ export function role(role: string, options: RoleOptions = {}): LocatorObject {
 /** The object form of a locator; a string becomes `css(string)`. */
 export function locator(target: LocatorInput): LocatorObject {
   return typeof target === 'string' ? css(target) : target;
+}
+
+/** The locator narrowed to its match at `index` (0 is the first, in document order). */
+export function nth(target: LocatorInput, index: number): LocatorObject {
+  if (!Number.isInteger(index) || index < 0) throw new ConfigurationError('nth needs a non-negative integer index', { requestState: 'not_sent' });
+  return { ...locator(target), index };
+}
+
+/** The locator searched only in the frame with this ID, as `page.frames()` reports it. */
+export function inFrame(target: LocatorInput, frameId: string): LocatorObject {
+  return { ...locator(target), frame_id: frameId };
 }
 
 /** An expectation with every string target turned into a CSS locator. */

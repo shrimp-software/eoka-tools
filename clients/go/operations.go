@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	defaultActionTimeout = 30 * time.Second
-	serverGrace          = 10 * time.Second
-	maxOperationWait     = 24 * time.Hour
+	defaultActionTimeout   = 30 * time.Second
+	serverGrace            = 10 * time.Second
+	abandonedCancelTimeout = 2 * time.Second
+	maxOperationWait       = 24 * time.Hour
 )
 
 var actionsRequiringExpectation = map[string]bool{
@@ -267,12 +268,12 @@ func newActionBudget(ctx context.Context, options *ActionOptions) actionBudget {
 	deadline, bounded := ctx.Deadline()
 	requested := options.Timeout
 	if bounded {
-		if requested != 0 {
-			return actionBudget{ctx: ctx, cancel: func() {}}
-		}
 		remaining := time.Until(deadline)
 		grace := min(serverGrace, remaining/2)
 		options.Timeout = max(time.Millisecond, remaining-grace)
+		if requested != 0 {
+			options.Timeout = min(requested, options.Timeout)
+		}
 		return actionBudget{ctx: ctx, cancel: func() {}, settle: grace / 2}
 	}
 	if requested == 0 {
@@ -306,6 +307,25 @@ func (p *Page) do(ctx context.Context, action Action, config actionConfig) (Rece
 	id := config.operationID
 	budget := newActionBudget(ctx, &config.options)
 	defer budget.cancel()
+	receipt, err := p.run(budget, action, config)
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		var operationErr *OperationError
+		var unsent *notSent
+		if !errors.As(err, &unsent) && (!errors.As(err, &operationErr) || operationErr.Uncertain) {
+			p.cancelAbandoned(ctx, id)
+		}
+	}
+	return receipt, err
+}
+
+func (p *Page) cancelAbandoned(ctx context.Context, id string) {
+	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonedCancelTimeout)
+	defer cancel()
+	_, _ = p.b.CancelOperation(cancelCtx, id)
+}
+
+func (p *Page) run(budget actionBudget, action Action, config actionConfig) (Receipt, error) {
+	id := config.operationID
 	record, err := p.perform(budget.ctx, action, config)
 	if err != nil {
 		return Receipt{}, err

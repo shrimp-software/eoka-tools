@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { maximumTimer } from './duration.js';
-import { toOperationRecord, type OperationRecord } from './records.js';
+import { toOperationRecord, type OperationRecord, type TabInfo } from './records.js';
 import { ConfigurationError, EokaAggregateError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
 import { Operation } from './operations.js';
@@ -403,8 +403,8 @@ export class Browser implements InvokeClient {
   recording(id: string): Recording { return new Recording(this, id); }
 
   /** Every open tab with its URL and title. */
-  async tabs(options?: CallOptions): Promise<MethodResults['browser.tabs']['tabs']> {
-    return (await this.invoke('browser.tabs', {}, options)).tabs;
+  async tabs(options?: CallOptions): Promise<TabInfo[]> {
+    return (await this.invoke('browser.tabs', {}, options)).tabs.map(tab => ({ id: tab.id, title: tab.title, url: tab.url }));
   }
 
   /** A `Page` for every open tab. */

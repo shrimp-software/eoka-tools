@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+const (
+	minAgentWait = 50 * time.Millisecond
+	maxAgentWait = time.Minute
+)
+
 // AgentMode chooses how AgentStep treats its action.
 type AgentMode string
 
@@ -23,28 +28,17 @@ type AgentObserveOptions struct {
 	Role        string `json:"role,omitempty"`
 	Name        string `json:"name,omitempty"`
 	MaxControls int    `json:"max_controls,omitempty"`
-	// Timeout bounds the observation; zero keeps the server default.
-	Timeout time.Duration `json:"-"`
-}
-
-// MarshalJSON encodes the options in the wire form, durations in milliseconds.
-func (o AgentObserveOptions) MarshalJSON() ([]byte, error) {
-	type fields AgentObserveOptions
-	return json.Marshal(struct {
-		fields
-		TimeoutMS uint64 `json:"timeout_ms,omitempty"`
-	}{fields(o), durationMS(o.Timeout)})
 }
 
 // AgentStepRequest runs one action and then observes the page, for agent loops.
 type AgentStepRequest struct {
-	Destination Destination   `json:"destination,omitempty"`
-	OperationID string        `json:"operation_id,omitempty"`
-	Action      Action        `json:"action"`
-	Mode        AgentMode     `json:"mode,omitempty"`
-	Expect      *Expectation  `json:"expect,omitempty"`
-	Timeout     time.Duration `json:"-"`
-	// ActionTimeout bounds the action within the step.
+	Destination Destination  `json:"destination,omitempty"`
+	OperationID string       `json:"operation_id,omitempty"`
+	Action      Action       `json:"action"`
+	Mode        AgentMode    `json:"mode,omitempty"`
+	Expect      *Expectation `json:"expect,omitempty"`
+	// ActionTimeout bounds the action within the step; zero ends it when the
+	// step's response is due.
 	ActionTimeout time.Duration `json:"-"`
 	MaxControls   int           `json:"max_controls,omitempty"`
 }
@@ -54,9 +48,8 @@ func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
 	type fields AgentStepRequest
 	return json.Marshal(struct {
 		fields
-		TimeoutMS       uint64 `json:"timeout_ms,omitempty"`
 		ActionTimeoutMS uint64 `json:"action_timeout_ms,omitempty"`
-	}{fields(r), durationMS(r.Timeout), durationMS(r.ActionTimeout)})
+	}{fields(r), durationMS(r.ActionTimeout)})
 }
 
 // AgentControl is one interactive control in an observation. Target is a
@@ -100,18 +93,23 @@ type AgentStepResult struct {
 	ObservationError *string           `json:"observation_error"`
 }
 
-// AgentObserve returns the page's interactive controls, for agents choosing the next action.
+// AgentObserve returns the page's interactive controls, for agents choosing
+// the next action. The observation ends just before the ctx deadline (50ms to
+// 60s), or after 3s when ctx has none.
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error) {
 	var result AgentObservation
 	params, err := structParams(options)
 	if err != nil {
 		return result, err
 	}
+	agentWait(ctx, params)
 	err = p.call(ctx, "agent.observe", params, &result)
 	return result, err
 }
 
-// AgentStep performs request.Action and observes the page afterwards in one call.
+// AgentStep performs request.Action and observes the page afterwards in one
+// call. The step answers just before the ctx deadline (50ms to 60s), or after
+// 10s when ctx has none.
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error) {
 	var result AgentStepResult
 	if request.OperationID == "" {
@@ -125,10 +123,17 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 	if err != nil {
 		return result, err
 	}
+	agentWait(ctx, params)
 	if err := p.call(ctx, "agent.step", params, &result); err != nil {
 		return result, operationError(request.OperationID, OperationRecord{}, err)
 	}
 	return result, nil
+}
+
+func agentWait(ctx context.Context, params map[string]any) {
+	if _, bounded := ctx.Deadline(); bounded {
+		params["timeout_ms"] = max(minAgentWait, serverWait(ctx, 0, maxAgentWait)).Milliseconds()
+	}
 }
 
 func structParams(value any) (map[string]any, error) {

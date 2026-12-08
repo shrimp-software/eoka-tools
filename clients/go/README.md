@@ -90,7 +90,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.32.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.32.0).
+   [`v0.33.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.33.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -115,8 +115,11 @@ A target is an `eoka.Locator`, built by `CSS("#email")`, `Text("Sign in")`,
 text, label and role names. A zero `Locator`, `Named` on a non-role locator or
 `Exact` on CSS, placeholder or ID fails with `CodeInvalidParams` before anything
 is sent. `ParseLocator("role:button:Save")` reads the one-line form the CLI and
-`AgentControl.Target` use, and `Locator.String` writes it. Expectation targets
-take the same `Locator`.
+`AgentControl.Target` use (a line without a prefix fails with
+`CodeInvalidParams`), and `Locator.String` writes it. `Nth(i)` picks the
+i-th match when a locator matches several elements, and `InFrame(frameID)`
+searches one frame by the ID `ops.New(page).Frames` reports; the one-line form has no place for them.
+Expectation targets take the same `Locator`.
 
 `Click`, `DoubleClick`, `Type`, `PressKey`, `Submit` and `Drag` take the
 expectation that proves them as a required argument, so it can't be forgotten:
@@ -145,7 +148,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (one value or label), `SelectValues`, `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 `Navigate{URL, Referrer, Headers}`, `History{Delta}` and so on) and runs it with
@@ -179,8 +182,8 @@ An action without `Timeout` gets a 30s server budget
 when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
 With a `ctx` deadline, the server budget is the time remaining less a grace of
 up to 10s (half the remaining time for short deadlines), so the server reports
-a verified timeout before the context ends. An explicit `Timeout` is sent
-unchanged. A still-running operation at the deadline returns an uncertain
+a verified timeout before the context ends. An explicit `Timeout` is sent as
+given, or shortened to that budget when `ctx` ends sooner. A still-running operation at the deadline returns an uncertain
 `OperationError` (`OperationRunning`, or the context's deadline error).
 
 Every other call made with a context that has no deadline gets a 120s default
@@ -355,15 +358,17 @@ Messages are bounded to the smaller of the server's limit and 32 MiB, excluding 
 newline. Outstanding requests are bounded to the smaller of the server's limit and
 128; cancelling a sent request does not free its remote slot until its reply arrives.
 
-Every method takes a `context.Context`. Cancellation abandons the local waiter;
-it does **not** send `operations.cancel` or stop a remote action. A late reply for
+Every method takes a `context.Context`. Cancellation abandons the local waiter.
+When `ctx` is cancelled (not timed out) while an action from `Do` or its
+shorthand may be running, the SDK also sends `operations.cancel` for it; other
+calls are not cancelled remotely. A late reply for
 that abandoned request is discarded without poisoning unrelated calls.
 `*eoka.OperationError` retains `OperationID`, `Record`, `Receipt` when available and
 an `Uncertain` flag, and unwraps the original context/protocol/transport error.
 Inspect the operation/receipt before another action; a lost response is not proof
-that nothing happened. Use `CancelOperation` explicitly for remote cancellation.
-`Browser.CloseTab` returns an error when held-input cleanup fails after the tab has
-already closed; treat the tab as closed in that case.
+that nothing happened. Use `CancelOperation` to cancel an operation by ID.
+`Browser.CloseTab` returns an error matching `CodeCleanupFailed` when held-input
+cleanup fails after the tab has already closed; treat the tab as closed in that case.
 
 ## Protocol and capabilities
 

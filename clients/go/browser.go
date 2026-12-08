@@ -524,12 +524,13 @@ func (b *Browser) cleanUpAbandonedCreation(created <-chan createdPage, cancel co
 		select {
 		case page := <-created:
 			var serverError *Error
+			var unsent *notSent
 			switch {
 			case page.err == nil:
 				if err := b.closeCreatedTab(page.id); err != nil {
 					b.recordCleanupFailure(fmt.Errorf("eoka: closing a tab created after its NewPage was abandoned: %w", err))
 				}
-			case !errors.As(page.err, &serverError):
+			case !errors.As(page.err, &serverError) && !errors.As(page.err, &unsent):
 				b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage may have left a tab open: %w", page.err))
 			}
 		case <-timer.C:
@@ -564,7 +565,8 @@ func (b *Browser) Page(pageID string) *Page {
 	return &Page{id: pageID, b: b}
 }
 
-// CloseTab closes a tab.
+// CloseTab closes a tab. When the tab closed but held input could not be
+// released, the error matches CodeCleanupFailed.
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 	var result struct {
 		CleanupError string `json:"cleanupError"`
@@ -573,7 +575,7 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 		return err
 	}
 	if result.CleanupError != "" {
-		return fmt.Errorf("eoka: browser closed tab but input cleanup failed: %s", result.CleanupError)
+		return codedError(CodeCleanupFailed, "the tab closed but input cleanup failed: "+result.CleanupError)
 	}
 	return nil
 }
