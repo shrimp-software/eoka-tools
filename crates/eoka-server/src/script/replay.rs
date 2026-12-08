@@ -231,6 +231,14 @@ pub fn plan(
             "`{key}` is not supported by script run, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
         )));
     }
+    for (key, missing) in [
+        ("name", "The script needs a name"),
+        ("target", "The script needs target.url"),
+    ] {
+        if !document.contains_key(key) {
+            return Err(missing.into());
+        }
+    }
     let defs: BTreeMap<String, ParamDef> = document
         .get("params")
         .map(|params| serde_yaml::from_value(params.clone()))
