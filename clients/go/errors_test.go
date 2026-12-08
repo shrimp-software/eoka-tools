@@ -223,6 +223,10 @@ func TestEveryLocalFailureIsACodedError(t *testing.T) {
 	cancel()
 	_, newPageErr := b.NewPage(cancelled, "")
 	_, encodeErr := page.Evaluate(ctx, "(x) => x", math.NaN())
+	_, agentErr := page.AgentStep(ctx, AgentStepRequest{Action: PressKey{Key: "Tab"}, ActionTimeout: -time.Second})
+	_, navigateErr := page.Do(ctx, Navigate{})
+	_, selectErr := page.Do(ctx, Select{Target: CSS("select")})
+	_, observeErr := page.AgentObserve(ctx, AgentObserveOptions{MaxControls: -1})
 	b.t.mu.Lock()
 	b.t.messageLimit = 64
 	b.t.mu.Unlock()
@@ -231,9 +235,13 @@ func TestEveryLocalFailureIsACodedError(t *testing.T) {
 		err  error
 		code Code
 	}{
-		"NewPage with a done ctx": {newPageErr, CodeCancelled},
-		"unencodable argument":    {encodeErr, CodeInvalidParams},
-		"oversized request":       {largeErr, CodeMessageTooLarge},
+		"NewPage with a done ctx":     {newPageErr, CodeCancelled},
+		"unencodable argument":        {encodeErr, CodeInvalidParams},
+		"oversized request":           {largeErr, CodeMessageTooLarge},
+		"negative agent step timeout": {agentErr, CodeInvalidParams},
+		"Navigate without a URL":      {navigateErr, CodeInvalidParams},
+		"Select without values":       {selectErr, CodeInvalidParams},
+		"negative MaxControls":        {observeErr, CodeInvalidParams},
 	} {
 		var coded *Error
 		if !errors.As(c.err, &coded) || coded.Code() != c.code || coded.Class == "" || !NotSent(c.err) || !strings.HasPrefix(c.err.Error(), "eoka: ") {

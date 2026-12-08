@@ -111,7 +111,8 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
         if (context.input && optional && !type.startsWith("*") && !type.startsWith("[]") && !type.startsWith("map[") && type !== "json.RawMessage" && type !== "string") type = `*${type}`;
         const tag = `\`json:"${name}${optional ? ",omitempty" : ""}"\``;
         const description = property.description ?? (property.$ref ? root.$defs?.[property.$ref.replace("#/$defs/", "")]?.description : undefined);
-        return { field: goName(name), type, tag, description };
+        const fallback = `the ${JSON.stringify(name)} field${context.input ? (optional ? "; leave it unset for the server default" : "; required") : (optional ? "; absent when the server omits it" : "")}`;
+        return { field: goName(name), type, tag, description: description ?? fallback };
       });
     return declare(title, context.prefix, name => {
       const lines = [`// ${name} is ${schema.description ? sentence(schema.description) : `part of ${context.input ? "the " + context.method + " operation's input" : "an operation's result"}`}.`, `type ${name} struct {`];

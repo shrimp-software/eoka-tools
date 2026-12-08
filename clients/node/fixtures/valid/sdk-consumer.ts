@@ -37,7 +37,6 @@ import type {
   JsonValue,
   LaunchOptions,
   LocatorObject,
-  MethodResults,
   OperationRecord,
   PageBlocker,
   PerformOptions,
@@ -57,7 +56,7 @@ import type {
   TextClickOptions,
   TurnstileResult,
 } from "@cbxss/eoka";
-import type { ActionOptions as WireActionOptions, MethodName, MethodParams, ProtocolResponse, ServerError } from "@cbxss/eoka/protocol";
+import type { ActionOptions as WireActionOptions, MethodName, MethodParams, MethodResults, ProtocolResponse, ServerError } from "@cbxss/eoka/protocol";
 import { protocolVersion as wireVersion } from "@cbxss/eoka/protocol";
 
 export const launchOptions: LaunchOptions = {
