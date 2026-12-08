@@ -63,6 +63,16 @@ pub enum Command {
     Info,
     #[command(about = "Get all visible text on page")]
     Text,
+    #[command(
+        about = "Read the main content as compact markdown",
+        long_about = "Read the main content as compact markdown: headings, paragraphs, lists, tables and links, with iframes and shadow DOM included. Navigation, headers, footers and sidebars are left out unless --full. Long pages are cut at --max-chars and name the --offset to continue from."
+    )]
+    Read(eoka_protocol::ReadArgs),
+    #[command(
+        about = "Turn tables, lists and cards into JSON rows",
+        long_about = "Turn the page's tables, repeated lists and cards into rows (columns plus arrays of values), with labelled fields and JSON-LD, without a model. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
+    )]
+    Extract(eoka_protocol::ExtractArgs),
     #[command(about = "Find elements by text substring")]
     Find(eoka_protocol::TextArgs),
     #[command(about = "Get the page HTML")]

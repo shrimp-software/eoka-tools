@@ -1322,6 +1322,45 @@ func (e *Expectation) MarshalJSON() ([]byte, error)
 func (e *Expectation) UnmarshalJSON(data []byte) error
     UnmarshalJSON reads an expectation in the wire form.
 
+type ExtractOptions struct {
+	// Selector extracts only inside the first element matching this CSS
+	// selector, such as an ExtractedGroup.Selector.
+	Selector string
+	// Schema is a JSON Schema to fill by rules: an array of objects maps
+	// columns to properties by name, an object maps labelled fields and JSON-LD.
+	Schema map[string]any
+	// Full includes lists and tables inside navigation, headers, footers and
+	// sidebars.
+	Full bool
+	// Images adds image URL columns to lists.
+	Images bool
+	// MaxGroups is the most tables and lists to return, largest first (default 5).
+	MaxGroups int
+	// MaxRows is the most rows per table or list (default 50).
+	MaxRows int
+}
+    ExtractOptions narrows Page.Extract. The zero value returns up to five
+    groups of up to 50 rows from the main content.
+
+type ExtractedGroup struct {
+	// Kind is "table" or "list".
+	Kind string `json:"kind"`
+	// Name is the table caption, label or nearest heading, if any.
+	Name string `json:"name,omitempty"`
+	// Selector is a CSS selector for the group, to narrow the next Extract.
+	Selector string `json:"selector"`
+	// Frame is the iframe URL when the group is inside an iframe.
+	Frame string `json:"frame,omitempty"`
+	// Count is how many rows the group has before MaxRows.
+	Count int `json:"count"`
+	// Columns names each column; link targets are <name>_url (tables:
+	// "<header> url").
+	Columns []string `json:"columns"`
+	// Rows holds cell text in column order.
+	Rows [][]string `json:"rows"`
+}
+    ExtractedGroup is one table or repeated list, from Page.Extract.
+
 type FetchOptions struct {
 	// Method is the HTTP method (default GET).
 	Method string
@@ -1730,6 +1769,11 @@ func (p *Page) ExecuteRaw(ctx context.Context, js string) error
 func (p *Page) Exists(ctx context.Context, selector string) (bool, error)
     Exists reports whether a CSS selector matches an element.
 
+func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (PageExtract, error)
+    Extract returns the page's tables, repeated lists and cards as rows,
+    with labelled fields and JSON-LD, without a model. A Schema is filled from
+    them by matching property names to columns and fields.
+
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error)
     Fetch runs fetch(url) inside the page and returns the whole text response,
     up to 16 MiB. Use FetchBounded for large or untrusted responses.
@@ -1796,6 +1840,11 @@ func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOpti
 func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error)
     PressKey presses key in the focused element. It waits until expect holds;
     a nil expect fails before sending.
+
+func (p *Page) Read(ctx context.Context, opts ReadOptions) (PageRead, error)
+    Read returns the page's main content as compact markdown, iframes and shadow
+    DOM included. It is the cheapest way to read an article, docs or a results
+    page.
 
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
     Record starts recording the page to a video file at path.
@@ -1905,6 +1954,41 @@ type PageBlocker struct {
     PageBlocker says what kept a page from answering: an open JavaScript dialog
     (Kind "dialog") or a navigation that has not committed (Kind "navigation").
 
+type PageExtract struct {
+	// URL is the page URL.
+	URL string `json:"url"`
+	// Groups are tables and repeated lists or cards, in document order.
+	Groups []ExtractedGroup `json:"groups,omitempty"`
+	// Fields are labelled values from definition lists and two-column
+	// key/value tables.
+	Fields map[string]string `json:"fields,omitempty"`
+	// Structured holds the page's JSON-LD entries, navigation types left out.
+	Structured []json.RawMessage `json:"structured,omitempty"`
+	// Data is the filled Schema, when one was given.
+	Data json.RawMessage `json:"data,omitempty"`
+	// Missing lists Schema properties that no column or field matched; fill
+	// them from Groups yourself.
+	Missing []string `json:"missing,omitempty"`
+	// Truncated reports that MaxGroups, MaxRows or the time budget cut the result.
+	Truncated bool `json:"truncated"`
+}
+    PageExtract holds a page's tables, lists, fields and structured data,
+    from Page.Extract.
+
+type PageRead struct {
+	// Text is compact markdown: headings, paragraphs, lists, tables and links.
+	Text string `json:"text"`
+	// URL is the page URL.
+	URL string `json:"url"`
+	// Title is the document title.
+	Title string `json:"title"`
+	// Truncated reports that MaxChars or the read's time budget cut the content.
+	Truncated bool `json:"truncated"`
+	// NextOffset is the Offset that reads the rest, when MaxChars cut the content.
+	NextOffset *int `json:"next_offset,omitempty"`
+}
+    PageRead is the page's main content as markdown, from Page.Read.
+
 type PressKey struct {
 	// Key is the key to press, such as "Enter" or "Tab".
 	Key string
@@ -1928,6 +2012,25 @@ type ProtocolVersion struct {
 	Minor uint32 `json:"minor"`
 }
     ProtocolVersion is the sidecar protocol version.
+
+type ReadOptions struct {
+	// Selector reads only the first element matching this CSS selector,
+	// searched in the page and its iframes.
+	Selector string
+	// Full reads the whole page, navigation, headers, footers and sidebars
+	// included.
+	Full bool
+	// NoLinks prints links as plain text without their URLs.
+	NoLinks bool
+	// Images includes images as ![alt](src).
+	Images bool
+	// MaxChars is the most characters of markdown to return (default 40000).
+	MaxChars int
+	// Offset continues from this character, as PageRead.NextOffset reported.
+	Offset int
+}
+    ReadOptions narrows Page.Read. The zero value reads the main content with
+    links, up to 40000 characters.
 
 type Receipt struct {
 	// Action is the action kind, such as "click".
@@ -2516,6 +2619,9 @@ const (
 	// MethodExists is the catalog method "exists", for eoka.Page.Invoke.
 	MethodExists = "exists"
 
+	// MethodExtract is the catalog method "extract", for eoka.Page.Invoke.
+	MethodExtract = "extract"
+
 	// MethodFakeCamera is the catalog method "fake_camera", for eoka.Page.Invoke.
 	MethodFakeCamera = "fake_camera"
 
@@ -2629,6 +2735,9 @@ const (
 
 	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
 	MethodOpen = "open"
+
+	// MethodRead is the catalog method "read", for eoka.Page.Invoke.
+	MethodRead = "read"
 
 	// MethodReleaseAllInputs is the catalog method "release_all_inputs", for eoka.Page.Invoke.
 	MethodReleaseAllInputs = "release_all_inputs"
@@ -2932,6 +3041,9 @@ func (c Client) Exec(ctx context.Context, input ExecInput) (string, error)
 func (c Client) Exists(ctx context.Context, input ExistsInput) (Existence, error)
     Exists calls the catalog operation "exists" on the page.
 
+func (c Client) Extract(ctx context.Context, input ExtractInput) (PageExtract, error)
+    Extract calls the catalog operation "extract" on the page.
+
 func (c Client) FakeCamera(ctx context.Context, input FakeCameraInput) (string, error)
     FakeCamera calls the catalog operation "fake_camera" on the page.
 
@@ -3048,6 +3160,9 @@ func (c Client) Observe(ctx context.Context, input ObserveInput) (json.RawMessag
 
 func (c Client) Open(ctx context.Context, input OpenInput) (eoka.OperationRecord, error)
     Open calls the catalog operation "open" on the page.
+
+func (c Client) Read(ctx context.Context, input ReadInput) (PageRead, error)
+    Read calls the catalog operation "read" on the page.
 
 func (c Client) ReleaseAllInputs(ctx context.Context) (string, error)
     ReleaseAllInputs calls the catalog operation "release_all_inputs" on the
@@ -3400,6 +3515,45 @@ type ExistsInput struct {
 	Selector string `json:"selector"`
 }
     ExistsInput is part of the exists operation's input.
+
+type ExtractInput struct {
+	// Full is include lists and tables inside navigation, headers, footers and
+	// sidebars.
+	Full *bool `json:"full,omitempty"`
+	// Images is add image URL columns to lists.
+	Images *bool `json:"images,omitempty"`
+	// MaxGroups is maximum tables and lists to return, largest first.
+	MaxGroups *uint64 `json:"max_groups,omitempty"`
+	// MaxRows is maximum rows per table or list; count reports the full number.
+	MaxRows *uint64 `json:"max_rows,omitempty"`
+	// Schema is optional JSON Schema to fill by rules, without a model: an array
+	// of objects maps columns to properties by name, an object maps labelled
+	// fields and JSON-LD. Properties it cannot map are listed in missing; map
+	// those yourself from rows.
+	Schema json.RawMessage `json:"schema,omitempty"`
+	// Selector is cSS selector of the element to extract from, such as a selector
+	// from an earlier extract. Searched in the page and its iframes.
+	Selector *string `json:"selector,omitempty"`
+}
+    ExtractInput is part of the extract operation's input.
+
+type ExtractedGroup struct {
+	// Columns is the "columns" field.
+	Columns []string `json:"columns"`
+	// Count is the "count" field.
+	Count uint64 `json:"count"`
+	// Frame is the "frame" field; absent when the server omits it.
+	Frame *string `json:"frame,omitempty"`
+	// Kind is the "kind" field.
+	Kind string `json:"kind"`
+	// Name is the "name" field; absent when the server omits it.
+	Name string `json:"name,omitempty"`
+	// Rows is the "rows" field.
+	Rows [][]string `json:"rows"`
+	// Selector is the "selector" field.
+	Selector string `json:"selector"`
+}
+    ExtractedGroup is part of an operation's result.
 
 type FakeCameraInput struct {
 	// File is the "file" field; required.
@@ -3973,6 +4127,24 @@ type PageError struct {
 }
     PageError is part of an operation's result.
 
+type PageExtract struct {
+	// Data is the "data" field; absent when the server omits it.
+	Data json.RawMessage `json:"data,omitempty"`
+	// Fields is the "fields" field; absent when the server omits it.
+	Fields map[string]string `json:"fields,omitempty"`
+	// Groups is the "groups" field; absent when the server omits it.
+	Groups []ExtractedGroup `json:"groups,omitempty"`
+	// Missing is the "missing" field; absent when the server omits it.
+	Missing []string `json:"missing,omitempty"`
+	// Structured is the "structured" field; absent when the server omits it.
+	Structured []json.RawMessage `json:"structured,omitempty"`
+	// Truncated is the "truncated" field.
+	Truncated bool `json:"truncated"`
+	// URL is the "url" field.
+	URL string `json:"url"`
+}
+    PageExtract is part of an operation's result.
+
 type PageInfo struct {
 	// Title is the "title" field.
 	Title string `json:"title"`
@@ -3980,6 +4152,39 @@ type PageInfo struct {
 	URL string `json:"url"`
 }
     PageInfo is part of an operation's result.
+
+type PageRead struct {
+	// NextOffset is the "next_offset" field; absent when the server omits it.
+	NextOffset *uint64 `json:"next_offset,omitempty"`
+	// Text is the "text" field.
+	Text string `json:"text"`
+	// Title is the "title" field.
+	Title string `json:"title"`
+	// Truncated is the "truncated" field.
+	Truncated bool `json:"truncated"`
+	// URL is the "url" field.
+	URL string `json:"url"`
+}
+    PageRead is part of an operation's result.
+
+type ReadInput struct {
+	// Full is read the whole page instead of the detected main content
+	// (navigation, headers, footers and sidebars included).
+	Full *bool `json:"full,omitempty"`
+	// Images is include images as ![alt](src).
+	Images *bool `json:"images,omitempty"`
+	// MaxChars is maximum characters of markdown to return. A longer page is cut
+	// and reports next_offset.
+	MaxChars *uint64 `json:"max_chars,omitempty"`
+	// NoLinks is print links as plain text without their URLs.
+	NoLinks *bool `json:"no_links,omitempty"`
+	// Offset is character offset to continue from, as next_offset reported.
+	Offset *uint64 `json:"offset,omitempty"`
+	// Selector is cSS selector of one element to read instead of the main content,
+	// searched in the page and its iframes.
+	Selector *string `json:"selector,omitempty"`
+}
+    ReadInput is part of the read operation's input.
 
 type SPAInfo struct {
 	// CanNavigate is the "can_navigate" field.

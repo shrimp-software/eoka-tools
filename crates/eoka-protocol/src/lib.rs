@@ -9,6 +9,7 @@ mod context;
 mod datadome;
 mod download;
 pub mod env;
+mod extract;
 pub mod launch_spec;
 mod metadata;
 mod network;
@@ -27,6 +28,7 @@ pub use codes::DetailCode;
 pub use context::*;
 pub use datadome::*;
 pub use download::*;
+pub use extract::*;
 pub use launch_spec::{auto_connect, resolve_cdp_spec, resolve_proxy_spec, LaunchSpec};
 pub use metadata::{
     OperationCapability, OperationExposure, OperationNeeds, OperationReply, ToolManifestEntry,

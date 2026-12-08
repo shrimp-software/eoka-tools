@@ -585,6 +585,13 @@ export type MethodExistsParams = { "pageId": string; "selector": string; };
 /** The protocol type MethodExistsResult, generated from the eoka-protocol schema. */
 export type MethodExistsResult = { "exists": boolean; };
 
+/** The protocol type MethodExtractParams, generated from the eoka-protocol schema. */
+export type MethodExtractParams = { "full"?: boolean; "images"?: boolean; "max_groups"?: number; "max_rows"?: number; "pageId": string; "schema"?: unknown; "selector"?: (string | null); };
+
+/** The protocol type MethodExtractResult, generated from the eoka-protocol schema. */
+export type MethodExtractResult = { "data"?: unknown; "fields"?: Record<string, string>; "groups"?: Array<MethodExtractResult__ExtractedGroup>; "missing"?: Array<string>; "structured"?: Array<unknown>; "truncated": boolean; "url": string; };
+export type MethodExtractResult__ExtractedGroup = { "columns": Array<string>; "count": number; "frame"?: (string | null); "kind": string; "name"?: string; "rows": Array<Array<string>>; "selector": string; };
+
 /** The protocol type MethodFakeCameraParams, generated from the eoka-protocol schema. */
 export type MethodFakeCameraParams = { "file": string; "loop_video"?: boolean; "pageId": string; };
 
@@ -1013,6 +1020,12 @@ export type MethodPageSolveCaptchaParams = { "apiDomain"?: (string | null); "api
 export type MethodPageSolveCaptchaResult = { "injection": MethodPageSolveCaptchaResult__CaptchaInjection; };
 export type MethodPageSolveCaptchaResult__CaptchaInjection = { "callbacks": Array<string>; "created": Array<string>; "errors": Array<string>; "kind": string; "solverUserAgent"?: (string | null); "updated_count": number; };
 
+/** The protocol type MethodReadParams, generated from the eoka-protocol schema. */
+export type MethodReadParams = { "full"?: boolean; "images"?: boolean; "max_chars"?: number; "no_links"?: boolean; "offset"?: number; "pageId": string; "selector"?: (string | null); };
+
+/** The protocol type MethodReadResult, generated from the eoka-protocol schema. */
+export type MethodReadResult = { "next_offset"?: (number | null); "text": string; "title": string; "truncated": boolean; "url": string; };
+
 /** The protocol type MethodRecordingCancelParams, generated from the eoka-protocol schema. */
 export type MethodRecordingCancelParams = { "recordingId": string; };
 
@@ -1309,6 +1322,7 @@ export type MethodParams = {
   "eval": MethodEvalParams;
   "exec": MethodExecParams;
   "exists": MethodExistsParams;
+  "extract": MethodExtractParams;
   "fake_camera": MethodFakeCameraParams;
   "fetch": MethodFetchParams;
   "fill": MethodFillParams;
@@ -1354,6 +1368,7 @@ export type MethodParams = {
   "page.capture_state": MethodPageCaptureStateParams;
   "page.restore_state": MethodPageRestoreStateParams;
   "page.solve_captcha": MethodPageSolveCaptchaParams;
+  "read": MethodReadParams;
   "recording.cancel": MethodRecordingCancelParams;
   "recording.get": MethodRecordingGetParams;
   "recording.start": MethodRecordingStartParams;
@@ -1422,6 +1437,7 @@ export type MethodResults = {
   "eval": MethodEvalResult;
   "exec": MethodExecResult;
   "exists": MethodExistsResult;
+  "extract": MethodExtractResult;
   "fake_camera": MethodFakeCameraResult;
   "fetch": MethodFetchResult;
   "fill": MethodFillResult;
@@ -1467,6 +1483,7 @@ export type MethodResults = {
   "page.capture_state": MethodPageCaptureStateResult;
   "page.restore_state": MethodPageRestoreStateResult;
   "page.solve_captcha": MethodPageSolveCaptchaResult;
+  "read": MethodReadResult;
   "recording.cancel": MethodRecordingCancelResult;
   "recording.get": MethodRecordingGetResult;
   "recording.start": MethodRecordingStartResult;
@@ -1515,4 +1532,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.show","network.wait","observe","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

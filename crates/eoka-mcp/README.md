@@ -32,10 +32,10 @@ claude mcp add eoka -e EOKA_CHROME_PATH=/opt/google/chrome/chrome -- eoka-mcp
 
 ## Tools
 
-By default the server lists a core set of about 25 tools, around 6k tokens of
+By default the server lists a core set of about 27 tools, around 6k tokens of
 schema: `navigate`, `back`, `reload`, `agent_observe`, `agent_step`,
 `page_text`, `screenshot`, `click`, `fill`, `select`, `type_key`, `hover`,
-`wait`, `extract`, the tab and dialog tools, `cookies`, `operation_wait`,
+`wait`, `read`, `extract`, `eval`, the tab and dialog tools, `cookies`, `operation_wait`,
 `script_save`, `script_run` and `close`. `EOKA_MCP_TOOLS` picks another set,
 separated by commas: `standard` lists every tool except the opt-in ones,
 `all` (or `EOKA_MCP_ALL_TOOLS=1`) adds those, and tool names add single tools,
@@ -50,7 +50,7 @@ of its own under its catalog name, running on the current tab through the same
 engine as the `eoka` CLI: `content`, `get_text`, `get_attribute`, `exists`,
 `emulate`, `frames`, the `network_*`, `intercept_*`, `js_*` and `wasm_*`
 families, and more. A few established names are aliases over a catalog
-operation: `navigate` is `open`, `extract` is `eval`, `batch` is
+operation: `navigate` is `open`, `batch` is
 `actions.batch`, the `local_storage_*` and `session_storage_*` tools fix
 `session_storage`, the `wait_*` tools show only their own `wait` fields,
 `screenshot` is an annotated inline capture returned as an image, and
@@ -91,4 +91,4 @@ left out of `EOKA_MCP_TOOLS` can't be called either.
 - `click`, double click and `type_key` can omit `expect`. They then run unverified and return `status: outcome_unknown` with a `note`, so read the page next and do not repeat the action blindly.
 - `fill` and `select` find fields by label. Several matches return `ambiguous_target` instead of a guess.
 - `agent_step` accepts the same targets as `click` and `fill`, as well as refs.
-- `extract` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.
+- `eval` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.

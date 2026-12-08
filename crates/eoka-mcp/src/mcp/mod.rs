@@ -115,6 +115,7 @@ impl EokaServer {
         match operation.reply {
             OperationReply::Envelope => reply::envelope(response),
             OperationReply::Image => reply::image(response, page.as_ref()),
+            OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
     }

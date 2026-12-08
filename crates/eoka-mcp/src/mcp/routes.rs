@@ -85,6 +85,7 @@ pub(super) const CORE: &[&str] = &[
     "agent_observe",
     "agent_step",
     "page_text",
+    "read",
     "screenshot",
     "click",
     "fill",
@@ -93,6 +94,7 @@ pub(super) const CORE: &[&str] = &[
     "hover",
     "wait",
     "extract",
+    "eval",
     "list_tabs",
     "new_tab",
     "switch_tab",
@@ -164,7 +166,6 @@ pub(super) const ALIASES: &[Alias] = &[
     rename("navigate", "open"),
     rename("page_info", "info"),
     rename("page_text", "text"),
-    rename("extract", "eval"),
     rename("list_tabs", "tab_list"),
     rename("new_tab", "tab_new"),
     rename("switch_tab", "tab_switch"),
@@ -228,7 +229,7 @@ pub(super) const ALIASES: &[Alias] = &[
     variant(
         "click_intercept_nav",
         "click",
-        "Install a page navigation diagnostic and admit a durable click. Requires an explicit expect condition. Returns the operation record; wait with operation_wait, then inspect window.__eoka_nav using extract. Intercepts history.pushState/replaceState; location navigation cannot be reliably intercepted by page JavaScript. intercept_nav=allow preserves history navigation.",
+        "Install a page navigation diagnostic and admit a durable click. Requires an explicit expect condition. Returns the operation record; wait with operation_wait, then inspect window.__eoka_nav using eval. Intercepts history.pushState/replaceState; location navigation cannot be reliably intercepted by page JavaScript. intercept_nav=allow preserves history navigation.",
     )
     .keep(&["target", "operation_id", "expect", "timeout_ms", "intercept_nav"])
     .defaults(r#"{"intercept_nav":"block"}"#),
@@ -453,15 +454,7 @@ mod tests {
         assert!(default.map.contains_key("content"));
         assert!(default.map.contains_key("reload"));
         assert!(default.map.contains_key("wait"));
-        for covered in [
-            "open",
-            "eval",
-            "info",
-            "text",
-            "storage",
-            "set_storage",
-            "tab_list",
-        ] {
+        for covered in ["open", "info", "text", "storage", "set_storage", "tab_list"] {
             assert!(!every.map.contains_key(covered), "{covered}");
         }
         for opt_in in [

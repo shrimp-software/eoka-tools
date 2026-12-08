@@ -103,6 +103,9 @@ const (
 	// MethodExists is the catalog method "exists", for eoka.Page.Invoke.
 	MethodExists = "exists"
 
+	// MethodExtract is the catalog method "extract", for eoka.Page.Invoke.
+	MethodExtract = "extract"
+
 	// MethodFakeCamera is the catalog method "fake_camera", for eoka.Page.Invoke.
 	MethodFakeCamera = "fake_camera"
 
@@ -217,6 +220,9 @@ const (
 	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
 	MethodOpen = "open"
 
+	// MethodRead is the catalog method "read", for eoka.Page.Invoke.
+	MethodRead = "read"
+
 	// MethodReleaseAllInputs is the catalog method "release_all_inputs", for eoka.Page.Invoke.
 	MethodReleaseAllInputs = "release_all_inputs"
 
@@ -314,6 +320,7 @@ func Methods() []string {
 		MethodEval,
 		MethodExec,
 		MethodExists,
+		MethodExtract,
 		MethodFakeCamera,
 		MethodFetch,
 		MethodFill,
@@ -352,6 +359,7 @@ func Methods() []string {
 		MethodNetworkWait,
 		MethodObserve,
 		MethodOpen,
+		MethodRead,
 		MethodReleaseAllInputs,
 		MethodReload,
 		MethodSaveState,
@@ -653,6 +661,17 @@ func (c Client) Exists(ctx context.Context, input ExistsInput) (Existence, error
 		return result, err
 	}
 	err = c.page.Invoke(ctx, MethodExists, params, &result)
+	return result, err
+}
+
+// Extract calls the catalog operation "extract" on the page.
+func (c Client) Extract(ctx context.Context, input ExtractInput) (PageExtract, error) {
+	var result PageExtract
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodExtract, params, &result)
 	return result, err
 }
 
@@ -1043,6 +1062,17 @@ func (c Client) Open(ctx context.Context, input OpenInput) (eoka.OperationRecord
 		return result, err
 	}
 	err = c.page.Invoke(ctx, MethodOpen, params, &result)
+	return result, err
+}
+
+// Read calls the catalog operation "read" on the page.
+func (c Client) Read(ctx context.Context, input ReadInput) (PageRead, error) {
+	var result PageRead
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodRead, params, &result)
 	return result, err
 }
 
@@ -1712,6 +1742,63 @@ type Existence struct {
 	Exists bool `json:"exists"`
 }
 
+// ExtractInput is part of the extract operation's input.
+type ExtractInput struct {
+	// Full is include lists and tables inside navigation, headers, footers and
+	// sidebars.
+	Full *bool `json:"full,omitempty"`
+	// Images is add image URL columns to lists.
+	Images *bool `json:"images,omitempty"`
+	// MaxGroups is maximum tables and lists to return, largest first.
+	MaxGroups *uint64 `json:"max_groups,omitempty"`
+	// MaxRows is maximum rows per table or list; count reports the full number.
+	MaxRows *uint64 `json:"max_rows,omitempty"`
+	// Schema is optional JSON Schema to fill by rules, without a model: an array
+	// of objects maps columns to properties by name, an object maps labelled
+	// fields and JSON-LD. Properties it cannot map are listed in missing; map
+	// those yourself from rows.
+	Schema json.RawMessage `json:"schema,omitempty"`
+	// Selector is cSS selector of the element to extract from, such as a selector
+	// from an earlier extract. Searched in the page and its iframes.
+	Selector *string `json:"selector,omitempty"`
+}
+
+// ExtractedGroup is part of an operation's result.
+type ExtractedGroup struct {
+	// Columns is the "columns" field.
+	Columns []string `json:"columns"`
+	// Count is the "count" field.
+	Count uint64 `json:"count"`
+	// Frame is the "frame" field; absent when the server omits it.
+	Frame *string `json:"frame,omitempty"`
+	// Kind is the "kind" field.
+	Kind string `json:"kind"`
+	// Name is the "name" field; absent when the server omits it.
+	Name string `json:"name,omitempty"`
+	// Rows is the "rows" field.
+	Rows [][]string `json:"rows"`
+	// Selector is the "selector" field.
+	Selector string `json:"selector"`
+}
+
+// PageExtract is part of an operation's result.
+type PageExtract struct {
+	// Data is the "data" field; absent when the server omits it.
+	Data json.RawMessage `json:"data,omitempty"`
+	// Fields is the "fields" field; absent when the server omits it.
+	Fields map[string]string `json:"fields,omitempty"`
+	// Groups is the "groups" field; absent when the server omits it.
+	Groups []ExtractedGroup `json:"groups,omitempty"`
+	// Missing is the "missing" field; absent when the server omits it.
+	Missing []string `json:"missing,omitempty"`
+	// Structured is the "structured" field; absent when the server omits it.
+	Structured []json.RawMessage `json:"structured,omitempty"`
+	// Truncated is the "truncated" field.
+	Truncated bool `json:"truncated"`
+	// URL is the "url" field.
+	URL string `json:"url"`
+}
+
 // FakeCameraInput is part of the fake_camera operation's input.
 type FakeCameraInput struct {
 	// File is the "file" field; required.
@@ -2289,6 +2376,39 @@ type OpenInput struct {
 	URL string `json:"url"`
 	// UserAgent is the "user_agent" field; leave it unset for the server default.
 	UserAgent *string `json:"user_agent,omitempty"`
+}
+
+// ReadInput is part of the read operation's input.
+type ReadInput struct {
+	// Full is read the whole page instead of the detected main content
+	// (navigation, headers, footers and sidebars included).
+	Full *bool `json:"full,omitempty"`
+	// Images is include images as ![alt](src).
+	Images *bool `json:"images,omitempty"`
+	// MaxChars is maximum characters of markdown to return. A longer page is cut
+	// and reports next_offset.
+	MaxChars *uint64 `json:"max_chars,omitempty"`
+	// NoLinks is print links as plain text without their URLs.
+	NoLinks *bool `json:"no_links,omitempty"`
+	// Offset is character offset to continue from, as next_offset reported.
+	Offset *uint64 `json:"offset,omitempty"`
+	// Selector is cSS selector of one element to read instead of the main content,
+	// searched in the page and its iframes.
+	Selector *string `json:"selector,omitempty"`
+}
+
+// PageRead is part of an operation's result.
+type PageRead struct {
+	// NextOffset is the "next_offset" field; absent when the server omits it.
+	NextOffset *uint64 `json:"next_offset,omitempty"`
+	// Text is the "text" field.
+	Text string `json:"text"`
+	// Title is the "title" field.
+	Title string `json:"title"`
+	// Truncated is the "truncated" field.
+	Truncated bool `json:"truncated"`
+	// URL is the "url" field.
+	URL string `json:"url"`
 }
 
 // SaveStateInput is part of the save_state operation's input.

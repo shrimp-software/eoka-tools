@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.42.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.42.0).
+   [`v0.43.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.43.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -309,6 +309,12 @@ if len(tabs) != 0 {
     fmt.Println(text, err)
 }
 ```
+
+`page.Read(ctx, eoka.ReadOptions{})` returns the main content as compact
+markdown (iframes and shadow DOM included), and `page.Extract(ctx,
+eoka.ExtractOptions{Schema: schema})` turns tables, lists and cards into rows
+and fills a JSON Schema from them by rules, listing what it could not map in
+`Missing`. Neither calls a model.
 
 `page.Frames(ctx)` lists a page's frames (`FrameInfo{ID, URL, Name}`), and
 `page.ClickShadow(ctx, selector, eoka.ClickShadowOptions{FrameID: id})` clicks

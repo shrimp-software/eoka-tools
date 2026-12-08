@@ -35,6 +35,8 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "Read the page",
         &[
+            "read",
+            "extract",
             "info",
             "text",
             "find",

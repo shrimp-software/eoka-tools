@@ -59,6 +59,19 @@ pub(super) fn unwrapped(
     }
 }
 
+pub(super) fn text(
+    response: Answer,
+    page: Option<&eoka_server::eoka::Page>,
+) -> Result<CallToolResult, ErrorData> {
+    match data(response, page) {
+        Ok(data) => match data["text"].as_str() {
+            Some(text) => text_ok(text),
+            None => text_ok(serde_json::to_string(&data).map_err(internal)?),
+        },
+        Err(failed) => Ok(failed),
+    }
+}
+
 pub(super) fn image(
     response: Answer,
     page: Option<&eoka_server::eoka::Page>,
