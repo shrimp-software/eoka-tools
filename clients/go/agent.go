@@ -35,7 +35,7 @@ type AgentObserveOptions struct {
 type AgentStepRequest struct {
 	Destination Destination  `json:"destination,omitempty"`
 	OperationID string       `json:"operation_id,omitempty"`
-	Action      Action       `json:"action"`
+	Action      AgentAction  `json:"action"`
 	Mode        AgentMode    `json:"mode,omitempty"`
 	Expect      *Expectation `json:"expect,omitempty"`
 	// ActionTimeout bounds the action within the step; zero ends it when the
@@ -51,6 +51,15 @@ type AgentStepRequest struct {
 // -1 or 1. Targets travel in their one-line form, so Exact, Nth and InFrame do
 // not apply; anything else fails with CodeInvalidParams before sending.
 func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
+	if r.ActionTimeout < 0 {
+		return nil, invalidArgument("AgentStepRequest.ActionTimeout must not be negative; leave it zero for the server default")
+	}
+	if expecting, ok := r.Action.(expectingAction); ok {
+		if r.Expect != nil {
+			return nil, invalidArgument("AgentStepRequest has an expectation in both Action.Expecting and Expect; pass it once")
+		}
+		r.Action, r.Expect = expecting.action, expecting.expect
+	}
 	action, err := agentAction(r.Action)
 	if err != nil {
 		return nil, err
@@ -63,7 +72,7 @@ func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
 	}{fields(r), action, durationMS(r.ActionTimeout)})
 }
 
-func agentAction(action Action) (map[string]any, error) {
+func agentAction(action AgentAction) (map[string]any, error) {
 	target := func(kind string, l Locator) (map[string]any, error) {
 		if _, err := l.MarshalJSON(); err != nil {
 			return nil, err
@@ -230,7 +239,7 @@ func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (A
 
 // AgentStep performs request.Action and observes the page afterwards in one
 // call. It answers within 10s, sooner when ctx's deadline comes first (never
-// under 50ms).
+// under 50ms). Cancelling ctx while it runs asks the server to cancel the step.
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error) {
 	var result AgentStepResult
 	if request.OperationID == "" {
@@ -246,7 +255,9 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 	}
 	agentWait(ctx, params, defaultStepWait)
 	if err := p.call(ctx, "agent.step", params, &result); err != nil {
-		return result, operationError(request.OperationID, OperationRecord{}, err)
+		err = operationError(request.OperationID, OperationRecord{}, err)
+		p.cancelIfAbandoned(ctx, request.OperationID, err)
+		return result, err
 	}
 	return result, nil
 }

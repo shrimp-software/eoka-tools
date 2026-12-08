@@ -9,7 +9,7 @@ export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
 /** The SDK's own error classes. */
 export type ClientErrorCode =
   | 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration'
-  | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed'
+  | 'DeadlineExceeded' | 'EOF' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed'
   | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process'
   | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain'
   | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup'
@@ -78,6 +78,7 @@ export class EokaError extends Error {
   /** The tail of eoka-server's stderr, when the server failed to start or exited. */
   stderr?: string | undefined;
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(code: string, message: string, details: ErrorDetails = {}) {
     super(message, { cause: details.cause });
     this.name = new.target.name;
@@ -118,6 +119,7 @@ export class EokaAggregateError extends EokaError {
   /** Every failure, primary first. */
   readonly errors: unknown[];
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(errors: unknown[], message: string, details: ErrorDetails = {}) {
     super('CleanupFailed', message, { ...inheritedDetails(errors[0]), ...details, cause: errors[0] });
     this.errors = errors;
@@ -139,6 +141,7 @@ export function inheritedDetails(error: unknown): ErrorDetails {
 
 /** Invalid options or arguments, refused before anything was sent. `requestState` is `not_sent` unless the details say otherwise. */
 export class ConfigurationError extends EokaError {
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(message: string, details: ErrorDetails = {}) {
     super('Configuration', message, { requestState: 'not_sent', ...details });
   }
@@ -149,24 +152,27 @@ export class TransportError extends EokaError {}
 
 /** eoka-server sent something that breaks the protocol. */
 export class ProtocolError extends EokaError {
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(message: string, details: ErrorDetails = {}) {
     super('Protocol', message, details);
   }
 }
 
-/** eoka-server refused or failed a request. */
+/** eoka-server refused or failed a request. `data` holds the server's error data as sent. */
 export class ServerOperationError extends EokaError {
-  /** The error exactly as the server sent it. */
-  readonly wireError: ServerError;
+  /** The server's message, before the SDK added a next step. */
+  readonly serverMessage: string;
 
-  constructor(wireError: ServerError, details: ErrorDetails = {}) {
+  /** The SDK raises these from server replies; build one only to fake a server failure in tests. */
+  constructor(serverError: { code: string; message: string; data?: unknown }, details: ErrorDetails = {}) {
+    const wireError = serverError as ServerError;
     super(wireError.code, withNodeNextStep(wireError.message, [wireError.code, wireError.data?.detail?.code], wireError.data), {
       ...details,
       data: wireError.data,
       operationId: wireError.data?.operation_id ?? details.operationId,
       receipt: wireError.data?.receipt != null ? toReceipt(wireError.data.receipt) : details.receipt,
     });
-    this.wireError = wireError;
+    this.serverMessage = wireError.message;
   }
 }
 
@@ -175,6 +181,7 @@ export class ScriptRunError extends EokaError {
   /** The run's result. */
   readonly result: ScriptRunResult;
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(result: ScriptRunResult) {
     const failed = result.failedStep;
     const reason = failed?.error?.message ?? `the run ended ${result.status}`;

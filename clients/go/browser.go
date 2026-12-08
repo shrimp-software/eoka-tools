@@ -20,7 +20,7 @@ const closeTimeout = 45 * time.Second
 
 // ErrServerBinaryNotFound is returned when no eoka-server binary is configured,
 // on PATH, or downloadable (WithNoAutoDownload).
-var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
+var ErrServerBinaryNotFound error = codedError(CodeLaunchFailed, "eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
 
 // Browser is a running eoka-server session driving one Chrome. Create it with
 // Launch or Connect and release it with Close. It is safe for concurrent use.
@@ -268,21 +268,29 @@ func WithNoAutoDownload() ConnectOption {
 	return sessionOption(func(o *options) { o.noAutoDownload = true })
 }
 
-func resolveServerPath(ctx context.Context, explicit string, allowDownload bool) (path string, downloaded bool, err error) {
+type serverSource int
+
+const (
+	serverConfigured serverSource = iota
+	serverOnPath
+	serverDownloaded
+)
+
+func resolveServerPath(ctx context.Context, explicit string, allowDownload bool) (path string, source serverSource, err error) {
 	if explicit != "" {
-		return explicit, false, nil
+		return explicit, serverConfigured, nil
 	}
 	if p := os.Getenv("EOKA_SERVER_BIN"); p != "" {
-		return p, false, nil
+		return p, serverConfigured, nil
 	}
 	if p, err := exec.LookPath("eoka-server"); err == nil {
-		return p, false, nil
+		return p, serverOnPath, nil
 	}
 	if !allowDownload {
-		return "", false, ErrServerBinaryNotFound
+		return "", serverConfigured, ErrServerBinaryNotFound
 	}
 	path, err = ensureServerBinary(ctx)
-	return path, err == nil, err
+	return path, serverDownloaded, err
 }
 
 // Launch starts eoka-server and a new Chrome. The server binary comes from
@@ -327,7 +335,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	if o.invalid != nil {
 		return nil, o.invalid
 	}
-	binPath, downloaded, err := resolveServerPath(ctx, o.serverPath, !o.noAutoDownload)
+	binPath, source, err := resolveServerPath(ctx, o.serverPath, !o.noAutoDownload)
 	if err != nil {
 		return nil, err
 	}
@@ -339,18 +347,18 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("eoka: creating stdin pipe: %w", err)
+		return nil, launchError(err, "creating stdin pipe")
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return nil, fmt.Errorf("eoka: creating stdout pipe: %w", err)
+		return nil, launchError(err, "creating stdout pipe")
 	}
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
-		return nil, fmt.Errorf("eoka: starting %s: %w", binPath, err)
+		return nil, launchError(err, "starting %s", binPath)
 	}
 
 	t := newTransport(stdin, stdout)
@@ -363,9 +371,13 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 		_ = b.Close(context.Background())
 		return nil, err
 	}
-	if downloaded && b.info.ServerVersion != serverReleaseVersion {
+	if source != serverConfigured && b.info.ServerVersion != serverReleaseVersion {
 		_ = b.Close(context.Background())
-		return nil, &Error{Class: ClassProtocolMismatch, Message: fmt.Sprintf("the downloaded eoka-server at %s reports version %s, not the pinned %s; delete it so the next launch downloads it again", binPath, b.info.ServerVersion, serverReleaseVersion)}
+		remedy := "delete it so the next launch downloads it again"
+		if source == serverOnPath {
+			remedy = "install the matching release on PATH, or choose a binary with WithServerPath or EOKA_SERVER_BIN"
+		}
+		return nil, codedError(CodeProtocolMismatch, fmt.Sprintf("the eoka-server at %s reports version %s, not the pinned %s; %s", binPath, b.info.ServerVersion, serverReleaseVersion, remedy))
 	}
 	if _, ok := params["autoSolveCloudflare"]; ok {
 		if err := t.requireCapability("cloudflareAutoSolve"); err != nil {
@@ -379,7 +391,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 	if (b.session.Ownership != BrowserOwnershipOwned && b.session.Ownership != BrowserOwnershipBorrowed) || strings.TrimSpace(b.session.BrowserVersion) == "" || (method == "browser.connect" && b.session.Ownership != BrowserOwnershipBorrowed) {
 		_ = b.Close(context.Background())
-		return nil, &Error{Class: ClassProtocolMismatch, Message: "invalid browser session ownership or browserVersion"}
+		return nil, codedError(CodeProtocolMismatch, "invalid browser session ownership or browserVersion")
 	}
 
 	return b, nil
@@ -634,7 +646,7 @@ func (b *Browser) Close(ctx context.Context) error {
 	case <-b.closeDone:
 		return b.closeErr
 	case <-ctx.Done():
-		return ctx.Err()
+		return contextError(ctx)
 	}
 }
 

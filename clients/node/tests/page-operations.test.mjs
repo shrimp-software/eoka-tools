@@ -546,7 +546,7 @@ test('reads on a blocked tab keep the server text, add the Node next step and ex
       assert.equal(error.class, wire.code);
       assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
       assert.equal(error.message, `${wire.message} ${step}`);
-      assert.equal(error.wireError.message, wire.message);
+      assert.equal(error.serverMessage, wire.message);
       assert.equal(error.data, wire.data);
       assert.deepEqual(error.blocker, wire.data.blocker);
       assert.equal(error.requestState, 'acknowledged');
@@ -713,9 +713,8 @@ test('fetch reads the catalog fetch result, keeps opaque bodies and refuses trun
     return replies.shift();
   } }, 'tab');
   assert.deepEqual(await page.fetch('https://a.test/', { redirect: 'manual' }), { url: 'https://a.test/', status: 302, ok: false, headers: {}, body: '' });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'FetchBodyUnavailable');
-  }
+  await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'fetch_body_truncated' && error.class === 'MessageTooLarge');
+  await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'fetch_binary_body' && error.class === 'InvalidParams');
   assert.deepEqual(calls[0], { method: 'fetch', params: { redirect: 'manual', pageId: 'tab', url: 'https://a.test/', max_body: 16777216 } });
 });
 

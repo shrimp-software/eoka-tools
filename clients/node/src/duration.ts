@@ -12,9 +12,10 @@ export function duration(value: number | undefined, fallback: number, name: stri
 }
 
 export function positiveTimeout(value: number): number {
-  const result = Math.ceil(duration(value, 0, 'timeoutMs'));
-  if (result === 0) throw new ConfigurationError('timeoutMs must be at least 1; leave it out for the default', { requestState: 'not_sent' });
-  return result;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maximumTimer) {
+    throw new ConfigurationError(`timeoutMs must be a number of milliseconds from 1 to ${maximumTimer}; leave it out for the default`, { requestState: 'not_sent' });
+  }
+  return Math.ceil(value);
 }
 
 export interface ServerWait {

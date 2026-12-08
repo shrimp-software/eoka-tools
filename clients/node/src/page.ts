@@ -12,7 +12,7 @@ import type {
   ActionOptions as WireActionOptions, AgentMode, Artifact, Expectation as WireExpectation, MethodName,
   MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
-import { Operation, OperationError, operationFailure } from './operations.js';
+import { Operation, OperationError, listOperations, operationFailure, type OperationListOptions } from './operations.js';
 import { callOptionKeys, checkCallOptions, checkOptionKeys } from './options.js';
 import { locator, wireAction, wireAgentAction, wireExpectation, type Action, type AgentAction, type Expectation, type LocatorInput, type LocatorObject } from './locators.js';
 import { toBrowserState, toWireBrowserState, type BrowserState, toObservation, toOperationRecord, toRunResult, toStepResult, toTrace, type AgentObservation, type ScriptRunResult, type ScriptTrace, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
@@ -54,6 +54,10 @@ export interface PerformOptions {
 
 /** Action options with the required `expect`, for actions whose own result proves nothing (click, type, pressKey, submit, drag, doubleClick). */
 export type ExpectingOptions = PerformOptions & { expect: Expectation };
+/** An action that `do` and `perform` send only with an `expect`: click, type, press_key, submit, drag and insert_text. */
+export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' | 'insert_text' }>;
+/** An action that proves itself (fill reads the value back, navigate waits for the document), so `expect` is optional. */
+export type SelfVerifyingAction = Exclude<Action, ExpectingAction>;
 /** Options for `fill`: action options plus the text input mode. */
 export type InputOptions = PerformOptions & { inputMode?: InputMode };
 
@@ -283,11 +287,18 @@ function rejectUnknownActionOptions(options: object, operationId: string, extra:
   checkOptionKeys(options, [...actionOptionKeys, ...extra], 'action', operationId);
 }
 
+function namedTimeout(value: unknown, name: string, operationId?: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > maximumTimer) {
+    throw new ConfigurationError(`${name} must be a number of milliseconds from 1 to ${maximumTimer}; leave it out for the default`, { operationId, requestState: 'not_sent' });
+  }
+  return Math.ceil(value);
+}
+
 function wireOptions(options: PerformOptions, timeoutMs: number | undefined, missingTargetMs: number | undefined): ActionOptions | undefined {
   const wire: ActionOptions = {};
   if (options.expect != null) wire.expect = wireExpectation(options.expect);
   if (timeoutMs !== undefined) wire.timeout_ms = timeoutMs;
-  if (missingTargetMs !== undefined) wire.missing_target_ms = missingTargetMs;
+  if (missingTargetMs !== undefined) wire.missing_target_ms = namedTimeout(missingTargetMs, 'missingTargetMs');
   if (options.destination !== undefined) wire.destination = options.destination;
   if (options.waitForTarget !== undefined) wire.wait_for_target = options.waitForTarget;
   return Object.keys(wire).length === 0 ? undefined : wire;
@@ -371,16 +382,24 @@ export class Page implements InvokeClient {
   }
 
   /** The operations the server remembers, newest first. */
-  async listOperations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
-    return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
+  async listOperations(options: OperationListOptions = {}): Promise<OperationRecord[]> {
+    return listOperations(this, options);
   }
 
-  /** Starts an action and resolves once the server admits it, without waiting for verification. Wait on the returned `Operation`. */
-  async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
+  /**
+   * Starts an action and resolves once the server admits it, without waiting for verification. Wait on the returned `Operation`.
+   * Click, type, press_key, submit, drag and insert_text need `expect`: leaving it out is a compile error.
+   */
+  async perform(action: ExpectingAction, options: ExpectingOptions): Promise<Operation>;
+  /** Starts an action that proves itself, such as fill or navigate; `expect` is optional. */
+  async perform(action: SelfVerifyingAction, options?: PerformOptions | null): Promise<Operation>;
+  /** Starts any action, with the `expect` that a click, type, key, submit or drag needs. */
+  async perform(action: Action, options: ExpectingOptions): Promise<Operation>;
+  async perform(action: Action, options: PerformOptions | null = {}): Promise<Operation> {
     options ??= {};
     const id = options.operationId ?? randomUUID();
     rejectUnknownActionOptions(options, id);
-    return this.start(action, options, id, options.timeoutMs, options.missingTargetMs, undefined);
+    return this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, options.timeoutMs, options.missingTargetMs, undefined));
   }
 
   private async start(action: Action, options: PerformOptions, id: string, timeoutMs: number | undefined, missingTargetMs: number | undefined, localMs: number | undefined): Promise<Operation> {
@@ -404,9 +423,15 @@ export class Page implements InvokeClient {
   /**
    * Runs any action and resolves with its receipt once the outcome is verified,
    * like the shorthand methods; `perform` is the unverified form. Click, type,
-   * press_key, submit and drag need `expect`.
+   * press_key, submit, drag and insert_text need `expect`: leaving it out is a
+   * compile error.
    */
-  async do(action: Action, options: PerformOptions = {}): Promise<Receipt> {
+  async do(action: ExpectingAction, options: ExpectingOptions): Promise<Receipt>;
+  /** Runs an action that proves itself, such as fill or navigate; `expect` is optional. */
+  async do(action: SelfVerifyingAction, options?: PerformOptions | null): Promise<Receipt>;
+  /** Runs any action, with the `expect` that a click, type, key, submit or drag needs. */
+  async do(action: Action, options: ExpectingOptions): Promise<Receipt>;
+  async do(action: Action, options: PerformOptions | null = {}): Promise<Receipt> {
     return this.verified(action, options ?? {});
   }
 
@@ -692,9 +717,9 @@ export class Page implements InvokeClient {
     selector: string,
     options: { frameId?: string } & CallOptions = {},
   ): Promise<ShadowClickResult> {
-    checkOptionKeys(options, ['frameId', ...callOptionKeys, 'resolveTimeoutMs'], 'clickShadow');
-    const { frameId } = options;
     const { serverMs: resolveTimeoutMs, call: callOptions } = serverWait(options, 'resolveTimeoutMs');
+    checkOptionKeys(options, ['frameId', ...callOptionKeys], 'clickShadow');
+    const { frameId } = options;
     const click = await this.invoke('click_shadow', {
       pageId: this.id,
       selector,
@@ -706,7 +731,8 @@ export class Page implements InvokeClient {
 
   /** Passes a Cloudflare Turnstile challenge on this page, if there is one. Best effort; not a general CAPTCHA solver. */
   async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
-    checkOptionKeys(options, [...callOptionKeys, 'solveTimeoutMs'], 'solveTurnstile');
+    if (Object.hasOwn(options, 'solveTimeoutMs')) serverWait(options, 'solveTimeoutMs');
+    checkOptionKeys(options, callOptionKeys, 'solveTurnstile');
     const solveMs = solveDeadline(options.timeoutMs ?? turnstileTimeout.default, 'timeoutMs');
     const { call } = serverWait(options, 'solveTimeoutMs');
     const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...call, timeoutMs: solveMs + serverGraceMs });
@@ -747,7 +773,7 @@ export class Page implements InvokeClient {
     checkOptionKeys(fetchOptions, fetchOptionKeys, 'fetch request');
     const response = fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maximumFetchBytes), options));
     if (response.truncated || response.bodyOmitted === 'binary') {
-      throw new EokaError('FetchBodyUnavailable', `The response body ${response.truncated ? `exceeds ${maximumFetchBytes} bytes` : 'is binary'}; use fetchBounded to inspect it.`, { requestState: 'acknowledged', data: response });
+      throw new EokaError(response.truncated ? 'fetch_body_truncated' : 'fetch_binary_body', `The response body ${response.truncated ? `exceeds ${maximumFetchBytes} bytes` : 'is binary'}; use fetchBounded to inspect it.`, { requestState: 'acknowledged', data: response });
     }
     const { url: finalUrl, status, headers, body } = response;
     return { url: finalUrl, status, ok: status >= 200 && status < 300, headers, body };
@@ -835,10 +861,10 @@ export class Page implements InvokeClient {
       if (expect !== undefined) params.expect = wireExpectation(expect);
       if (mode !== undefined) params.mode = mode;
       if (destination !== undefined) params.destination = destination;
-      if (actionTimeoutMs !== undefined) params.action_timeout_ms = actionTimeoutMs;
+      if (actionTimeoutMs !== undefined) params.action_timeout_ms = namedTimeout(actionTimeoutMs, 'actionTimeoutMs', operationId);
       if (serverMs !== undefined) params.timeout_ms = serverMs;
       if (maxControls !== undefined) params.max_controls = maxControls;
-      return toStepResult(await this.invoke('agent.step', params, { ...call, operationId }));
+      return toStepResult(await this.cancelOnAbort(operationId, options.signal, () => this.invoke('agent.step', params, { ...call, operationId })));
     } catch (error) {
       throw operationFailure(error, operationId);
     }

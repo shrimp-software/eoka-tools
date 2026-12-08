@@ -230,11 +230,45 @@ const (
 )
 
 // Action is one browser action for Page.Do or Page.Perform. The structs in this
-// package are the only implementations.
+// package are the only implementations. Click, Type, PressKey, Submit and Drag
+// become Actions only through their Expecting method, so Do and Perform cannot
+// send them without the expectation that proves they worked.
 type Action interface {
-	Kind() string
+	AgentAction
 	isAction()
 }
+
+// AgentAction is an action AgentStepRequest can carry: every Action, plus
+// Click, Type, PressKey, Submit and Drag, which agent.step verifies by observing.
+type AgentAction interface {
+	Kind() string
+	isAgentAction()
+}
+
+type expectingAction struct {
+	action AgentAction
+	expect *Expectation
+}
+
+func (a expectingAction) Kind() string                 { return a.action.Kind() }
+func (expectingAction) isAction()                      {}
+func (expectingAction) isAgentAction()                 {}
+func (a expectingAction) MarshalJSON() ([]byte, error) { return json.Marshal(a.action) }
+
+// Expecting makes the click an Action for Do and Perform, verified by expect.
+func (a Click) Expecting(expect *Expectation) Action { return expectingAction{a, expect} }
+
+// Expecting makes the typing an Action for Do and Perform, verified by expect.
+func (a Type) Expecting(expect *Expectation) Action { return expectingAction{a, expect} }
+
+// Expecting makes the key press an Action for Do and Perform, verified by expect.
+func (a PressKey) Expecting(expect *Expectation) Action { return expectingAction{a, expect} }
+
+// Expecting makes the submit an Action for Do and Perform, verified by expect.
+func (a Submit) Expecting(expect *Expectation) Action { return expectingAction{a, expect} }
+
+// Expecting makes the drag an Action for Do and Perform, verified by expect.
+func (a Drag) Expecting(expect *Expectation) Action { return expectingAction{a, expect} }
 
 // Navigate loads URL in the page, optionally with a referrer or with extra
 // request headers (not both: put the referrer in Headers as "Referer").
@@ -373,23 +407,33 @@ func (ScrollIntoView) Kind() string { return "scroll_into_view" }
 // Kind returns "drag".
 func (Drag) Kind() string { return "drag" }
 
-func (Navigate) isAction()       {}
-func (History) isAction()        {}
-func (Click) isAction()          {}
-func (Hover) isAction()          {}
-func (Fill) isAction()           {}
-func (Type) isAction()           {}
-func (Select) isAction()         {}
-func (SelectOption) isAction()   {}
-func (SelectText) isAction()     {}
-func (Upload) isAction()         {}
-func (PressKey) isAction()       {}
-func (Submit) isAction()         {}
-func (Focus) isAction()          {}
-func (ScrollIntoView) isAction() {}
-func (Drag) isAction()           {}
+func (Navigate) isAgentAction()       {}
+func (History) isAgentAction()        {}
+func (Click) isAgentAction()          {}
+func (Hover) isAgentAction()          {}
+func (Fill) isAgentAction()           {}
+func (Type) isAgentAction()           {}
+func (Select) isAgentAction()         {}
+func (SelectOption) isAgentAction()   {}
+func (SelectText) isAgentAction()     {}
+func (Upload) isAgentAction()         {}
+func (PressKey) isAgentAction()       {}
+func (Submit) isAgentAction()         {}
+func (Focus) isAgentAction()          {}
+func (ScrollIntoView) isAgentAction() {}
+func (Drag) isAgentAction()           {}
+func (Navigate) isAction()            {}
+func (History) isAction()             {}
+func (Hover) isAction()               {}
+func (Fill) isAction()                {}
+func (Select) isAction()              {}
+func (SelectOption) isAction()        {}
+func (SelectText) isAction()          {}
+func (Upload) isAction()              {}
+func (Focus) isAction()               {}
+func (ScrollIntoView) isAction()      {}
 
-func actionFields(action Action) map[string]any {
+func actionFields(action AgentAction) map[string]any {
 	fields := map[string]any{"kind": action.Kind()}
 	switch a := action.(type) {
 	case Navigate:
@@ -676,7 +720,7 @@ func WithOperationID(id string) ActionOption {
 	return actionOption(func(c *actionConfig) { c.operationID = id })
 }
 
-func (c *actionConfig) shape(action Action) Action {
+func (c *actionConfig) shape(action AgentAction) AgentAction {
 	switch action.(type) {
 	case Click, Hover, Fill, Type, nil:
 	default:

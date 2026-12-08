@@ -39,15 +39,25 @@ var ErrClosed = errors.New("eoka: session closed")
     ErrClosed matches every error from a session that has ended: after Close,
     or when eoka-server exited or sent a malformed reply. Start a new Browser.
 
-var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
+var ErrServerBinaryNotFound error = codedError(CodeLaunchFailed, "eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
     ErrServerBinaryNotFound is returned when no eoka-server binary is
     configured, on PATH, or downloadable (WithNoAutoDownload).
 
 
 FUNCTIONS
 
+func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error)
+    Connect starts eoka-server attached to a running Chrome at a
+    ws://host:port/devtools/browser/<id> endpoint. Close leaves that Chrome
+    running.
+
 func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error)
     EvaluateAs is Evaluate with the result decoded into T.
+
+func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error)
+    Launch starts eoka-server and a new Chrome. The server binary comes from
+    WithServerPath, EOKA_SERVER_BIN, PATH, or a verified download of the pinned
+    release, in that order. Close the Browser when done.
 
 func NewOperationID() string
     NewOperationID returns a random operation ID for WithOperationID.
@@ -57,15 +67,27 @@ func NotSent(err error) bool
     server did nothing and the call is safe to repeat. False means it may have
     been sent; for actions, OperationError.Uncertain says more.
 
+func ParseLocator(line string) (Locator, error)
+    ParseLocator reads the one-line form used by the CLI, scripts and
+    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
+    or "id:" followed by the value, where "role:button:Save" names the role
+    and accessible name. "text=", "label=" and "role=" are the exact forms
+    ("role=button:Save" matches the whole name), so ParseLocator reads back
+    what Locator.String writes. A line without a known prefix fails with
+    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
+    so write "css:#save".
+
 
 TYPES
 
 type Action interface {
-	Kind() string
+	AgentAction
 	// Has unexported methods.
 }
     Action is one browser action for Page.Do or Page.Perform. The structs in
-    this package are the only implementations.
+    this package are the only implementations. Click, Type, PressKey, Submit and
+    Drag become Actions only through their Expecting method, so Do and Perform
+    cannot send them without the expectation that proves they worked.
 
 type ActionOption interface {
 	// Has unexported methods.
@@ -129,6 +151,14 @@ type ActionOptions struct {
 
 func (o ActionOptions) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the options in the wire form, durations in milliseconds.
+
+type AgentAction interface {
+	Kind() string
+	// Has unexported methods.
+}
+    AgentAction is an action AgentStepRequest can carry: every Action,
+    plus Click, Type, PressKey, Submit and Drag, which agent.step verifies by
+    observing.
 
 type AgentControl struct {
 	Focused           bool    `json:"focused"`
@@ -201,7 +231,7 @@ type AgentPage struct {
 type AgentStepRequest struct {
 	Destination Destination  `json:"destination,omitempty"`
 	OperationID string       `json:"operation_id,omitempty"`
-	Action      Action       `json:"action"`
+	Action      AgentAction  `json:"action"`
 	Mode        AgentMode    `json:"mode,omitempty"`
 	Expect      *Expectation `json:"expect,omitempty"`
 	// ActionTimeout bounds the action within the step; zero ends it when the
@@ -267,16 +297,6 @@ type Browser struct {
 }
     Browser is a running eoka-server session driving one Chrome. Create it with
     Launch or Connect and release it with Close. It is safe for concurrent use.
-
-func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error)
-    Connect starts eoka-server attached to a running Chrome at a
-    ws://host:port/devtools/browser/<id> endpoint. Close leaves that Chrome
-    running.
-
-func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error)
-    Launch starts eoka-server and a new Chrome. The server binary comes from
-    WithServerPath, EOKA_SERVER_BIN, PATH, or a verified download of the pinned
-    release, in that order. Close the Browser when done.
 
 func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error)
     CancelOperation asks the server to stop a running operation.
@@ -379,6 +399,9 @@ type Click struct {
 }
     Click clicks Target. Human moves the pointer along a human path first;
     Double double-clicks.
+
+func (a Click) Expecting(expect *Expectation) Action
+    Expecting makes the click an Action for Do and Perform, verified by expect.
 
 func (Click) Kind() string
     Kind returns "click".
@@ -952,6 +975,9 @@ type Drag struct {
     Drag presses on Target and moves the pointer by DX, DY pixels before
     releasing.
 
+func (a Drag) Expecting(expect *Expectation) Action
+    Expecting makes the drag an Action for Do and Perform, verified by expect.
+
 func (Drag) Kind() string
     Kind returns "drag".
 
@@ -1327,16 +1353,6 @@ func ID(id string) Locator
 func Label(text string) Locator
     Label targets the form control whose label contains text, ignoring case.
 
-func ParseLocator(line string) (Locator, error)
-    ParseLocator reads the one-line form used by the CLI, scripts and
-    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
-    or "id:" followed by the value, where "role:button:Save" names the role
-    and accessible name. "text=", "label=" and "role=" are the exact forms
-    ("role=button:Save" matches the whole name), so ParseLocator reads back
-    what Locator.String writes. A line without a known prefix fails with
-    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-    so write "css:#save".
-
 func Placeholder(text string) Locator
     Placeholder targets the input whose placeholder matches.
 
@@ -1506,7 +1522,8 @@ func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (A
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
     AgentStep performs request.Action and observes the page afterwards in one
     call. It answers within 10s, sooner when ctx's deadline comes first (never
-    under 50ms).
+    under 50ms). Cancelling ctx while it runs asks the server to cancel the
+    step.
 
 func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
     Back goes back one history entry and verifies the navigation.
@@ -1569,7 +1586,9 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
     up to 16 MiB. Use FetchBounded for large or untrusted responses.
 
 func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error)
-    FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB).
+    FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB);
+    0 returns status and headers only. Node's fetchBounded reads 8192 bytes when
+    maxBytes is unset; pass 8192 here for the same result.
 
 func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
     Fill replaces target's value and verifies the field holds it.
@@ -1622,7 +1641,8 @@ func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) er
 
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
     Perform starts action and returns its record without waiting for completion
-    proof. Most callers want Do.
+    proof. Most callers want Do. Cancelling ctx while it is in flight also asks
+    the server to cancel the operation.
 
 func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error)
     PressKey presses key in the focused element. It waits until expect holds;
@@ -1732,6 +1752,10 @@ type PageBlocker struct {
 
 type PressKey struct{ Key string }
     PressKey presses one key, such as "Enter" or "Control+A".
+
+func (a PressKey) Expecting(expect *Expectation) Action
+    Expecting makes the key press an Action for Do and Perform, verified by
+    expect.
 
 func (PressKey) Kind() string
     Kind returns "press_key".
@@ -2053,6 +2077,9 @@ type ShadowClick struct {
 type Submit struct{ Target Locator }
     Submit submits the form that contains Target.
 
+func (a Submit) Expecting(expect *Expectation) Action
+    Expecting makes the submit an Action for Do and Perform, verified by expect.
+
 func (Submit) Kind() string
     Kind returns "submit".
 
@@ -2097,6 +2124,9 @@ type Type struct {
 	Mode   InputMode
 }
     Type types Text into the focused editable Target without clearing it first.
+
+func (a Type) Expecting(expect *Expectation) Action
+    Expecting makes the typing an Action for Do and Perform, verified by expect.
 
 func (a Type) Kind() string
     Kind returns "type", or "insert_text" when Target is zero.

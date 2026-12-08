@@ -19,7 +19,7 @@ func TestDoAppliesHumanAndInputModeToAnyAction(t *testing.T) {
 		return verifiedRecord(request.OperationID, "P1"), nil
 	})
 	ctx := callContext(t)
-	if _, err := page.Do(ctx, Click{Target: CSS("#a")}, Human(), expectText); err != nil {
+	if _, err := page.Do(ctx, Click{Target: CSS("#a")}.Expecting(expectSaved), Human()); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-actions; got["human"] != true {

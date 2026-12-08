@@ -1,4 +1,4 @@
-import type { Action as WireAction, AgentAction as WireAgentAction, Expectation as WireExpectation, LocatorQuery, LocatorSpec } from './generated/protocol.js';
+import type { Action as WireAction, AgentAction as WireAgentAction, Expectation as WireExpectation, LocatorQuery, LocatorSpec, MethodParams } from './generated/protocol.js';
 import { ConfigurationError } from './errors.js';
 
 /** A locator in its object form: a query plus an optional match index and frame. */
@@ -149,13 +149,13 @@ export function inFrame(target: LocatorInput, frameId: string): LocatorObject {
 }
 
 /** A condition that proves an action worked. Build one with `expectText`, `expectURL` and the other `expect*` helpers. */
-export type Expectation = WireExpectation extends infer E ? E extends { kind: 'all' } ? { kind: 'all'; conditions: Expectation[] } : E extends { target: unknown } ? { [K in keyof E]: K extends 'target' ? LocatorInput : E[K] } : E : never;
+export type Expectation = NonNullable<NonNullable<MethodParams['actions.perform']['options']>['expect']> extends infer E ? E extends { kind: 'all' } ? { kind: 'all'; conditions: Expectation[] } : E extends { target: unknown } ? { [K in keyof E]: K extends 'target' ? LocatorInput : E[K] } : E : never;
 
 /** An action for `page.do` and `page.perform`, such as `{ kind: "fill", target: label("Email"), value }`. */
-export type Action = WireAction extends infer A ? A extends unknown ? { [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: K extends 'target' ? LocatorInput : A[K] } : never : never;
+export type Action = MethodParams['actions.perform']['action'] extends infer A ? A extends unknown ? { [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: K extends 'target' ? LocatorInput : A[K] } : never : never;
 
 /** An action for `page.step`, with the target an ID from `page.observe()`. */
-export type AgentAction = WireAgentAction extends infer A ? A extends unknown ? { [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: A[K] } : never : never;
+export type AgentAction = MethodParams['agent.step']['action'] extends infer A ? A extends unknown ? { [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: A[K] } : never : never;
 
 /** An expectation with every string target turned into a CSS locator. */
 export function expectation(condition: Expectation): Expectation {

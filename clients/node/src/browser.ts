@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { traceCallSites, withCallSite } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { maximumTimer } from './duration.js';
-import { toOperationRecord, type OperationRecord, type TabInfo } from './records.js';
+import { type OperationRecord, type TabInfo } from './records.js';
 import { ConfigurationError, EokaAggregateError, EokaError, ProtocolError, TransportError } from './errors.js';
 import type { MethodName, MethodParams, MethodResults } from './generated/protocol.js';
-import { Operation } from './operations.js';
+import { Operation, listOperations, type OperationListOptions } from './operations.js';
 import { Page, type PerformOptions } from './page.js';
 import { Recording } from './recording.js';
 import { SidecarTransport, defaultCallTimeoutMs } from './transport.js';
@@ -426,8 +426,8 @@ export class Browser implements InvokeClient {
   }
 
   /** The operations the server remembers, newest first. */
-  async operations(params: MethodParams['operations.list'] = {}, options?: CallOptions): Promise<OperationRecord[]> {
-    return (await this.invoke('operations.list', params, options)).map(toOperationRecord);
+  async operations(options: OperationListOptions = {}): Promise<OperationRecord[]> {
+    return listOperations(this, options);
   }
 
   /** Opens a new tab, at `url` when given, and resolves once it loads. */
@@ -442,6 +442,7 @@ export class Browser implements InvokeClient {
   }
 
   private async createPage(url: string | undefined, options: PerformOptions): Promise<Page> {
+    checkOptionKeys(options, ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget'], 'newPage', options?.operationId);
     if (url !== undefined && (typeof url !== 'string' || !url.trim())) throw new ConfigurationError('newPage URL must be a nonempty string');
     validateTimeout(options.timeoutMs, 'timeoutMs');
     const deadline = options.timeoutMs === undefined ? undefined : performance.now() + options.timeoutMs;

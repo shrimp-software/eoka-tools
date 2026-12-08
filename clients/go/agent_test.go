@@ -30,7 +30,7 @@ func TestAgentStepRetainsGeneratedIdentityOnRPCFailure(t *testing.T) {
 }
 
 func TestAgentStepEncodesTheAgentActionShape(t *testing.T) {
-	cases := map[string]Action{
+	cases := map[string]AgentAction{
 		`{"kind":"click","target":"role:button:Save"}`:                           Click{Target: Role("button").Named("Save")},
 		`{"input_mode":"bulk","kind":"fill","target":"label:Email","value":"a"}`: Fill{Target: Label("Email"), Value: "a", Mode: InputBulk},
 		`{"kind":"select","target":"css:#plan","value":"pro"}`:                   Select{Target: CSS("#plan"), Values: []string{"pro"}},
@@ -51,7 +51,7 @@ func TestAgentStepEncodesTheAgentActionShape(t *testing.T) {
 			t.Errorf("%T encodes %s, want %s", action, got.Action, want)
 		}
 	}
-	for _, action := range []Action{
+	for _, action := range []AgentAction{
 		Click{Target: CSS("a"), Double: true}, Click{Target: Text("Go").Exact()}, Click{Target: CSS("li").Nth(1)},
 		Select{Target: CSS("s"), Values: []string{"a", "b"}}, History{Delta: 0}, Drag{Target: CSS("a")}, Type{Text: "x"}, nil,
 	} {

@@ -117,6 +117,8 @@ test('every method with options refuses unknown keys before sending', async () =
     solveCaptcha: () => page.solveCaptcha({ apiKey: 'k', websiteUrl: 'https://a.test', websiteKey: 'w', websiteURL: 'x' }),
     launch: () => Browser.launch({ headles: true }),
     connect: () => Browser.connect({ browserWSEndpoint: 'ws://127.0.0.1:1/devtools/browser/x', server_path: '/x' }),
+    listOperations: () => page.listOperations({ bogus: 1 }),
+    clickShadowRemoved: () => page.clickShadow('#a', { frame_id: 'F1' }),
   };
   for (const [name, call] of Object.entries(calls)) {
     await assert.rejects(call(), (error) => error.requestState === 'not_sent' && /Unknown .*option ".*"\. Valid options: |did you mean/.test(error.message), name);
@@ -124,6 +126,7 @@ test('every method with options refuses unknown keys before sending', async () =
   await assert.rejects(page.observe({ maxcontrols: 5 }), /did you mean "maxControls"/);
   await assert.rejects(page.mouseDown(1, 1, { buttons: 'left' }), /Valid options: button, signal, timeoutMs, operationId\./);
   await assert.rejects(Browser.launch({ head_less: true }), /did you mean "headless"/);
+  await assert.rejects(page.clickShadow('#a', { frame: 'F1' }), /Valid options: frameId, signal, timeoutMs, operationId\./);
   assert.equal(sent, 0);
 });
 
@@ -148,4 +151,59 @@ test('every hand-written export in the API report is documented', async () => {
     if (name === undefined || !new RegExp(`export (?:type|const|interface) ${name}\\b`).test(generated)) missing.push(declaration);
   });
   assert.deepEqual(missing, []);
+});
+
+test('Page.close closes the tab, reports a failed cleanup and backs await using', async () => {
+  const calls = [];
+  let reply = { closed: true };
+  const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return reply; } }, 'P1');
+  await page.close({ timeoutMs: 50 });
+  await page[Symbol.asyncDispose]();
+  assert.deepEqual(calls.map(call => [call.method, call.params.pageId]), [['browser.close_tab', 'P1'], ['browser.close_tab', 'P1']]);
+  assert.equal(calls[0].options.timeoutMs, 50);
+  reply = { closed: true, cleanupError: 'headers left behind' };
+  await assert.rejects(page.close(), error => error.class === 'CleanupFailed' && error.requestState === 'acknowledged' && /headers left behind/.test(error.message));
+});
+
+test('operations lists take camelCase limit and before, and refuse unknown keys', async () => {
+  const calls = [];
+  const client = { invoke: async (method, params) => { calls.push({ method, params }); return []; } };
+  const page = new Page(client, 'P1');
+  await page.listOperations({ limit: 5, before: new Date(1_700_000_000_000) });
+  await Browser.prototype.operations.call(client, { before: 42.7 });
+  assert.deepEqual(calls, [
+    { method: 'operations.list', params: { limit: 5, before_ms: 1_700_000_000_000 } },
+    { method: 'operations.list', params: { before_ms: 42 } },
+  ]);
+  await assert.rejects(page.listOperations({ before_ms: 5 }), /did you mean "before"|Unknown operations option "before_ms"/);
+  await assert.rejects(page.listOperations({ limit: 0 }), /limit must be a positive integer/);
+  assert.equal(calls.length, 2);
+});
+
+test('aborting step or perform while it is in flight cancels the operation on the server', async () => {
+  for (const which of ['step', 'perform']) {
+    const controller = new AbortController();
+    const cancelled = [];
+    const page = new Page({ invoke: async (method, params) => {
+      if (method === 'operations.cancel') { cancelled.push(params.id); return {}; }
+      controller.abort();
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      throw error;
+    } }, 'P1');
+    const call = which === 'step'
+      ? page.step({ kind: 'click', target: 'c1' }, { operationId: 'op-1', signal: controller.signal })
+      : page.perform({ kind: 'reload' }, { operationId: 'op-1', signal: controller.signal });
+    await assert.rejects(call);
+    assert.deepEqual(cancelled, ['op-1'], which);
+  }
+});
+
+test('action timeouts are refused before sending with the option named', async () => {
+  let sent = 0;
+  const page = new Page({ invoke: async () => { sent++; return {}; } }, 'P1');
+  await assert.rejects(page.step({ kind: 'click', target: 'c1' }, { actionTimeoutMs: 0 }), /actionTimeoutMs must be a number of milliseconds from 1/);
+  await assert.rejects(page.goto('https://a.test/', { missingTargetMs: -1 }), /missingTargetMs must be a number of milliseconds from 1/);
+  await assert.rejects(page.goto('https://a.test/', { timeoutMs: -5 }), /timeoutMs must be a number of milliseconds from 1/);
+  assert.equal(sent, 0);
 });

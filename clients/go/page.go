@@ -92,10 +92,6 @@ func (p *Page) Invoke(ctx context.Context, method string, params map[string]any,
 	return p.call(ctx, method, params, result)
 }
 
-func expecting(expect *Expectation, options []ActionOption) []ActionOption {
-	return append([]ActionOption{Expect(expect)}, options...)
-}
-
 func (p *Page) call(ctx context.Context, method string, params map[string]any, result any) error {
 	scoped := make(map[string]any, len(params)+1)
 	for key, value := range params {
@@ -132,12 +128,12 @@ func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (R
 // click worked, holds. A nil expect fails with CodeExpectationRequired before
 // sending anything.
 func (p *Page) Click(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Click{Target: target}, expecting(expect, options)...)
+	return p.Do(ctx, Click{Target: target}.Expecting(expect), options...)
 }
 
 // DoubleClick double-clicks target. It waits until expect holds; a nil expect fails before sending.
 func (p *Page) DoubleClick(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Click{Target: target, Double: true}, expecting(expect, options)...)
+	return p.Do(ctx, Click{Target: target, Double: true}.Expecting(expect), options...)
 }
 
 // Hover moves the pointer over target and verifies it is hovered.
@@ -152,7 +148,7 @@ func (p *Page) Fill(ctx context.Context, target Locator, value string, options .
 
 // Type types text into the focused editable target. It waits until expect holds; a nil expect fails before sending.
 func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Type{Target: target, Text: text}, expecting(expect, options)...)
+	return p.Do(ctx, Type{Target: target, Text: text}.Expecting(expect), options...)
 }
 
 // Select chooses one option of a select element by its value attribute, like
@@ -173,17 +169,17 @@ func (p *Page) Upload(ctx context.Context, target Locator, files []string, optio
 
 // PressKey presses key in the focused element. It waits until expect holds; a nil expect fails before sending.
 func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, PressKey{Key: key}, expecting(expect, options)...)
+	return p.Do(ctx, PressKey{Key: key}.Expecting(expect), options...)
 }
 
 // Submit submits target's form. It waits until expect holds; a nil expect fails before sending.
 func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Submit{Target: target}, expecting(expect, options)...)
+	return p.Do(ctx, Submit{Target: target}.Expecting(expect), options...)
 }
 
 // Drag drags target by dx, dy pixels. It waits until expect holds; a nil expect fails before sending.
 func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, expect *Expectation, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, expecting(expect, options)...)
+	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}.Expecting(expect), options...)
 }
 
 // Focus focuses target and verifies it has focus.
@@ -547,7 +543,9 @@ type BoundedFetchResponse struct {
 	BodyOmitted *string           `json:"bodyOmitted"`
 }
 
-// FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB).
+// FetchBounded is Fetch with the body capped at maxBytes (up to 16 MiB); 0
+// returns status and headers only. Node's fetchBounded reads 8192 bytes when
+// maxBytes is unset; pass 8192 here for the same result.
 func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error) {
 	var response BoundedFetchResponse
 	if maxBytes < 0 || maxBytes > maxFetchBytes {

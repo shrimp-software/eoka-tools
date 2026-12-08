@@ -132,7 +132,7 @@ export async function useClient<M extends MethodName>(client: InvokeClient, meth
 
 export async function usePage(page: Page): Promise<{ receipt: Receipt; record: OperationRecord; evaluation: MethodResults["eval"] }> {
   const receipt = await page.fill(locator, "Ada", performOptions);
-  const operation: Operation = await page.perform(action, performOptions);
+  const operation: Operation = await page.perform(action, { ...performOptions, expect: expectation });
   const record = await operation.wait(waitOptions);
   await operation.get(callOptions);
   await page.operation(operation.id).get(callOptions);

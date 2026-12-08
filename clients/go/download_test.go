@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -193,16 +194,16 @@ func TestResolveServerPathPrecedence(t *testing.T) {
 
 	t.Run("explicit wins", func(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "/from/env")
-		got, downloaded, err := resolveServerPath(ctx, "/from/explicit", true)
-		if err != nil || got != "/from/explicit" || downloaded {
+		got, source, err := resolveServerPath(ctx, "/from/explicit", true)
+		if err != nil || got != "/from/explicit" || source != serverConfigured {
 			t.Fatalf("resolveServerPath: %q, %v", got, err)
 		}
 	})
 
 	t.Run("env wins over PATH and download", func(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "/from/env")
-		got, downloaded, err := resolveServerPath(ctx, "", true)
-		if err != nil || got != "/from/env" || downloaded {
+		got, source, err := resolveServerPath(ctx, "", true)
+		if err != nil || got != "/from/env" || source != serverConfigured {
 			t.Fatalf("resolveServerPath: %q, %v", got, err)
 		}
 	})
@@ -211,8 +212,25 @@ func TestResolveServerPathPrecedence(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "")
 		t.Setenv("PATH", t.TempDir())
 		_, _, err := resolveServerPath(ctx, "", false)
-		if err != ErrServerBinaryNotFound {
+		if err != ErrServerBinaryNotFound || !errors.Is(err, CodeLaunchFailed) {
 			t.Fatalf("expected ErrServerBinaryNotFound, got %v", err)
+		}
+	})
+
+	t.Run("a binary on PATH is version-checked", func(t *testing.T) {
+		dir := t.TempDir()
+		name := "eoka-server"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("EOKA_SERVER_BIN", "")
+		t.Setenv("PATH", dir)
+		got, source, err := resolveServerPath(ctx, "", false)
+		if err != nil || got != filepath.Join(dir, name) || source != serverOnPath {
+			t.Fatalf("resolveServerPath: %q, %v, %v", got, source, err)
 		}
 	})
 }

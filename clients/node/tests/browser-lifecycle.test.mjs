@@ -128,6 +128,8 @@ test('explicit paths override environment paths and launch defaults keep sandbox
   assert.deepEqual({ ...browser.sessionInfo }, { ownership: 'owned', browserVersion: 'Chrome/fixture' });
   assert.ok(Object.isFrozen(browser.sessionInfo));
   assert.ok(browser.hello.methods.includes('browser.launch'));
+  await assert.rejects(browser.newPage(undefined, { bogus: 1 }), error => error.requestState === 'not_sent' && /Unknown newPage option "bogus"/.test(error.message));
+  assert.equal((await f.events()).filter(event => event.method === 'browser.new_page').length, 0);
 });
 
 test('environment explicit paths bypass managed installation while handshake support gates dispatch', { skip: !supported }, async t => {

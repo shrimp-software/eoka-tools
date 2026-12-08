@@ -152,7 +152,7 @@ func TestCapabilitiesAndMethodListPreventUnsupportedDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(ctx, Click{Target: CSS("#x")}, WithOperationID("op1"), expectText)
+	_, err := page.Perform(ctx, Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	if !errors.Is(err, ClassCapabilityUnavailable) || !errors.As(err, &operationErr) || operationErr.OperationID != "op1" || operationErr.Uncertain {
 		t.Fatalf("unsupported durable action error = %v", err)
@@ -193,7 +193,7 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 	ctx, cancel := context.WithCancel(callContext(t))
 	done := make(chan error, 1)
 	go func() {
-		_, err := page.Perform(ctx, Click{Target: CSS("#x")}, WithOperationID("op1"), expectText)
+		_, err := page.Perform(ctx, Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 		done <- err
 	}()
 	<-started
@@ -217,7 +217,7 @@ func TestPerformServerErrorRetainsReceiptAndDoesNotClaimTransportLoss(t *testing
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		return nil, &rpcError{Code: ClassInvalidParams, Message: "expectation required", Data: data}
 	})
-	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}, WithOperationID("op1"), expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	var typed *Error
 	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || operationErr.OperationID != "op1" || operationErr.Uncertain || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != "failed_before_dispatch" {
@@ -230,7 +230,7 @@ func TestPerformCanonicalUncertainReceiptRemainsUncertain(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		return nil, &rpcError{Code: ClassAction, Message: "action outcome unknown", Data: data}
 	})
-	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}, WithOperationID("op1"), expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	var typed *Error
 	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || !operationErr.Uncertain || operationErr.OperationID != "op1" || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != OutcomeUnknown || operationErr.Receipt.Dispatch != DispatchMayHaveBeenSent {
@@ -246,7 +246,7 @@ func TestPerformOversizedLostResponseRemainsUncertain(t *testing.T) {
 	b.t.messageLimit = 512
 	b.t.mu.Unlock()
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}, WithOperationID("op1"), expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	if !errors.Is(err, ClassMessageTooLarge) || !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.OperationID != "op1" {
 		t.Fatalf("oversized action reply was not treated as uncertain: %v", err)
@@ -274,7 +274,7 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 		}
 	})
 	page := &Page{id: "P1", b: browser}
-	_, err := page.Click(callContext(t), CSS("#submit"), nil, ActionOptions{Expect: ExpectText(CSS("#status"), "Saved")})
+	_, err := page.Click(callContext(t), CSS("#submit"), ExpectText(CSS("#status"), "Saved"))
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !errors.Is(err, ClassServerBusy) {
 		t.Fatalf("expected recoverable operation error, got %v", err)

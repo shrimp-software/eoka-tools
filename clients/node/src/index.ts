@@ -19,6 +19,8 @@ export type {
   Jsonified,
   PerformOptions,
   ExpectingOptions,
+  ExpectingAction,
+  SelfVerifyingAction,
   InputOptions,
   PageWaitOptions,
   AgentStepOptions,
@@ -49,7 +51,7 @@ export type {
   Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
   BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
 } from "./records.js";
-export type { WaitOptions } from "./operations.js";
+export type { OperationListOptions, WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
 export {
   EokaError,
@@ -86,5 +88,4 @@ export type {
   MethodResults,
   OperationState,
   PageBlocker,
-  ServerError,
 } from "./generated/protocol.js";
