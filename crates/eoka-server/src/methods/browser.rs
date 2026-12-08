@@ -40,7 +40,7 @@ pub(crate) fn stealth_config(params: LaunchParams) -> Result<BrowserConfig, Serv
         }
         (Some(name), false) => eoka::Timezone::Fixed(name),
         (None, true) => eoka::Timezone::GeoAligned,
-        (None, false) => eoka::Timezone::Random,
+        (None, false) => eoka::Timezone::Host,
     };
     let mut config = {
         let mut c = BrowserConfig::default();
