@@ -58,7 +58,7 @@ impl crate::agent::AttachTab for BrowserState {
         if let Some(tab) = self.tabs.get(id) {
             return Ok(tab.page.clone());
         }
-        let page = self.browser.attach_page(id).await?;
+        let page = self.browser.attach_page(&eoka::TargetId::from(id)).await?;
         Ok(self.tabs.insert_missing(id, page).page.clone())
     }
 }
@@ -217,19 +217,22 @@ impl BrowserState {
     }
 
     fn track(&mut self, page: Page) -> Arc<Tab> {
-        let id = page.target_id().to_owned();
+        let id = page.target_id().to_string();
         self.tabs.insert(id, page)
     }
 
     fn track_current(&mut self, page: Page) -> Arc<Tab> {
         let tab = self.track(page);
-        self.current_tab_id = Some(tab.page.target_id().to_owned());
+        self.current_tab_id = Some(tab.page.target_id().to_string());
         tab
     }
 
     async fn ensure_tracked(&mut self, tab_id: &str) -> Result<()> {
         if !self.tabs.contains(tab_id) {
-            let page = self.browser.attach_page(tab_id).await?;
+            let page = self
+                .browser
+                .attach_page(&eoka::TargetId::from(tab_id))
+                .await?;
             self.track(page);
         }
         Ok(())
@@ -252,15 +255,17 @@ impl BrowserState {
             None => self.browser.new_blank_page().await?,
         };
         let tab = self.track(page);
-        let tab_id = tab.page.target_id().to_owned();
-        self.browser.activate_tab(&tab_id).await?;
+        let tab_id = tab.page.target_id().to_string();
+        self.browser.activate_tab(tab.page.target_id()).await?;
         self.current_tab_id = Some(tab_id.clone());
         Ok((tab_id, tab))
     }
 
     pub async fn switch_tab(&mut self, tab_id: &str) -> Result<()> {
         self.ensure_tracked(tab_id).await?;
-        self.browser.activate_tab(tab_id).await?;
+        self.browser
+            .activate_tab(&eoka::TargetId::from(tab_id))
+            .await?;
         self.current_tab_id = Some(tab_id.to_string());
         Ok(())
     }
@@ -284,13 +289,17 @@ impl BrowserState {
                 .await
                 .unwrap_or(Ok(()))
                 .map_err(ServerError::from);
-        self.browser.close_tab(tab_id).await?;
+        self.browser
+            .close_tab(&eoka::TargetId::from(tab_id))
+            .await?;
         self.tabs.remove(tab_id);
         let tabs = &self.tabs;
         if let Some(next_tab_id) =
             reconcile_closed_tab(&mut self.current_tab_id, tab_id, || tabs.any_id())
         {
-            self.browser.activate_tab(&next_tab_id).await?;
+            self.browser
+                .activate_tab(&eoka::TargetId::from(&next_tab_id))
+                .await?;
         }
         release_result
     }

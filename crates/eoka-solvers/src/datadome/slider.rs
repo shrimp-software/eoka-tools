@@ -14,7 +14,7 @@ struct SimpleSlider {
 
 pub async fn simple_geometry(
     page: &Page,
-    frame_id: &str,
+    frame_id: &eoka::FrameId,
 ) -> Result<Option<SliderDrag>, SolveError> {
     let geometry: Option<SimpleSlider> = page.eval(r"(() => {
         const widget = document.querySelector('#captcha__frame.simple');
@@ -25,7 +25,7 @@ pub async fn simple_geometry(
         const rect = e => { const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; };
         if (![handles[0], targets[0]].every(e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))) return null;
         return {handle:rect(handles[0]), target:rect(targets[0])};
-    })()").frame(eoka::Frame::Id(frame_id.into())).await?;
+    })()").frame(eoka::Frame::Id(frame_id.clone())).await?;
     let Some(geometry) = geometry else {
         return Ok(None);
     };
@@ -59,7 +59,7 @@ pub fn drag_distance(puzzle: &ExtractedPuzzle, gap: &GapMatch) -> f64 {
 
 pub async fn image_geometry(
     page: &Page,
-    frame_id: &str,
+    frame_id: &eoka::FrameId,
     puzzle: &ExtractedPuzzle,
     gap: &GapMatch,
 ) -> Result<SliderDrag, SolveError> {

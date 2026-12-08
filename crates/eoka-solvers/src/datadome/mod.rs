@@ -228,7 +228,7 @@ impl DataDomeSolver {
         &self,
         page: &Page,
         baseline: &HashSet<CookieKey>,
-        lineage: &[String],
+        lineage: &[eoka::FrameId],
     ) -> Result<Option<SolveOutcome>, SolveError> {
         let deadline = tokio::time::Instant::now() + self.cookie_timeout;
         let mut clear_since = None;
@@ -266,7 +266,7 @@ impl DataDomeSolver {
 async fn observe(
     page: &Page,
     baseline: &HashSet<CookieKey>,
-    lineage: &[String],
+    lineage: &[eoka::FrameId],
 ) -> Result<Observation, SolveError> {
     let changed = page
         .cookies()

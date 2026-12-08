@@ -864,7 +864,7 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
         .await
         .unwrap();
     let cli = session().flags(&["--cdp", &port.to_string()]);
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let response = cli
         .call(&[
             "download",

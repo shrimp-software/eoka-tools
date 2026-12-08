@@ -204,7 +204,7 @@ pub(super) async fn framed(
                 frames
                     .into_iter()
                     .map(|frame| FrameSummary {
-                        id: frame.id,
+                        id: frame.id.into(),
                         url: frame.url,
                         name: frame.name,
                     })

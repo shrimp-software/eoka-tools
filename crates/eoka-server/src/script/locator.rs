@@ -97,7 +97,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
         .position(|control| control.backend == backend)
     else {
         return Replayable {
-            locator: spec(LocatorQuery::BackendNode { id: backend }, None),
+            locator: spec(LocatorQuery::BackendNode { id: backend.into() }, None),
             unstable: Some(format!(
                 "{target} is not a control in the page's accessibility tree, so its role and name are unknown"
             )),

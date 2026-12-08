@@ -24,7 +24,7 @@ pub trait AttachTab {
 
 impl AttachTab for Browser {
     async fn attach_tab(&self, id: &str) -> Result<Page> {
-        Ok(self.attach_page(id).await?)
+        Ok(self.attach_page(&eoka::TargetId::from(id)).await?)
     }
 }
 
@@ -61,7 +61,7 @@ impl Pinned {
 
     fn locator(self) -> LocatorSpec {
         let spec = LocatorSpec::new(LocatorQuery::BackendNode {
-            id: self.backend_node_id,
+            id: self.backend_node_id.into(),
         });
         match self.frame_id {
             Some(frame_id) => spec.in_frame(frame_id),
@@ -118,7 +118,7 @@ fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> sc
         .cloned()
         .collect();
     let mut replayable = script::replayable(&same_frame, pinned.backend_node_id, target);
-    replayable.locator.frame_id = pinned.frame_id.clone();
+    replayable.locator.frame_id = pinned.frame_id.as_deref().map(eoka::FrameId::from);
     replayable
 }
 
@@ -215,7 +215,7 @@ impl AgentSession {
                 let offset: usize = offset.parse().context("invalid_cursor")?;
                 let (observation, document, role, name) = self
                     .views()
-                    .get(page.target_id())
+                    .get(page.target_id().as_str())
                     .map(|view| {
                         (
                             view.observation.clone(),
@@ -269,7 +269,7 @@ impl AgentSession {
         let (namespace, mut frames) = {
             let views = self.views();
             let previous = views
-                .get(page.target_id())
+                .get(page.target_id().as_str())
                 .filter(|view| view.document == document);
             (
                 previous.map_or_else(
@@ -336,7 +336,7 @@ impl AgentSession {
                 .into_iter()
                 .map(|tab| AgentTab {
                     selected: tab.id == page.target_id(),
-                    id: tab.id,
+                    id: tab.id.into(),
                     url: tab.url,
                     title: tab.title,
                 })
@@ -414,7 +414,13 @@ impl AgentSession {
                 .cloned()
                 .unwrap_or_else(|| serde_json::json!("sequential")),
         )?;
-        let canonical = command_key(command, page.target_id(), &arguments, input_mode, &options)?;
+        let canonical = command_key(
+            command,
+            page.target_id().as_str(),
+            &arguments,
+            input_mode,
+            &options,
+        )?;
         let store = operations
             .store()
             .await
@@ -499,7 +505,7 @@ impl AgentSession {
         let (pinned, document, controls) = {
             let views = self.views();
             let view = views
-                .get(page.target_id())
+                .get(page.target_id().as_str())
                 .ok_or_else(|| anyhow!("stale_reference: call view first"))?;
             let pinned = view
                 .targets
@@ -642,9 +648,9 @@ impl AgentSession {
                 StepOrigin::Selected => store.find(id.clone()).await?,
                 StepOrigin::Explicit => None,
             };
-            let target_id = bound
-                .as_ref()
-                .map_or(page.target_id(), |record| &record.target_id);
+            let target_id = bound.as_ref().map_or(page.target_id().as_str(), |record| {
+                record.target_id.as_str()
+            });
             let canonical = serde_json::to_vec(&serde_json::json!({
                 "agent_step": { "action":args.action, "mode":args.mode, "expect":args.expect,
                     "action_timeout_ms":args.action_timeout_ms, "destination":args.destination, "target_id":target_id }
@@ -746,7 +752,8 @@ impl AgentSession {
         let destination_id = operation
             .as_ref()
             .and_then(|record: &OperationRecord| record.receipt.as_ref())
-            .and_then(|receipt| receipt.destination_target_id.as_deref());
+            .and_then(|receipt| receipt.destination_target_id.as_ref())
+            .map(eoka::TargetId::as_str);
         let observation_page = if status == OperationStatus::VerifiedComplete {
             if let Some(id) = destination_id.filter(|id| *id != page.target_id()) {
                 timeout_at(deadline, tabs.attach_tab(id))
@@ -1055,8 +1062,11 @@ mod named_field_tests {
             .unwrap()
             .unwrap()
             .locator();
-        assert_eq!(locator.frame_id.as_deref(), Some("F1"));
-        assert!(matches!(locator.query, LocatorQuery::BackendNode { id: 7 }));
+        assert_eq!(
+            locator.frame_id.as_ref().map(eoka::FrameId::as_str),
+            Some("F1")
+        );
+        assert!(matches!(locator.query, LocatorQuery::BackendNode { id } if id == 7));
     }
 
     #[test]
@@ -1116,7 +1126,14 @@ mod replayable_tests {
         let replayable = replayable(&controls, &pinned, "@a:f1:7");
         assert!(replayable.unstable.is_none());
         assert_eq!(script::describe(&replayable.locator), "role:button:Pay");
-        assert_eq!(replayable.locator.frame_id.as_deref(), Some("F"));
+        assert_eq!(
+            replayable
+                .locator
+                .frame_id
+                .as_ref()
+                .map(eoka::FrameId::as_str),
+            Some("F")
+        );
     }
 }
 

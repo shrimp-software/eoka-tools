@@ -27,7 +27,7 @@ fn label(text: &str) -> LocatorSpec {
 }
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec::new(LocatorQuery::BackendNode { id })
+    LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
 }
 
 fn expect(value: Value) -> ActionOptions {

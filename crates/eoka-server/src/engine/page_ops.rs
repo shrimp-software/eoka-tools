@@ -39,7 +39,7 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
                 .await?
                 .into_iter()
                 .map(|frame| FrameSummary {
-                    id: frame.id,
+                    id: frame.id.into(),
                     url: frame.url,
                     name: frame.name,
                 })
@@ -74,7 +74,7 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
                     .await?
                     .into_iter()
                     .next()
-                    .map(|frame| frame.id)
+                    .map(|frame| frame.id.into_string())
                     .unwrap_or_default(),
             };
             Reply::json(ShadowClick {

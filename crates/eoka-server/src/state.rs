@@ -121,7 +121,7 @@ impl AppState {
         if let Ok(page) = self.page(id) {
             return Ok(page);
         }
-        let page = browser.attach_page(id).await?;
+        let page = browser.attach_page(&eoka::TargetId::from(id)).await?;
         self.shared.tabs.insert(id, page.clone());
         Ok(page)
     }
@@ -179,7 +179,7 @@ impl AppState {
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {
         let browser = self.browser()?;
         let _topology = self.shared.topology.lock().await;
-        browser.close_tab(id).await?;
+        browser.close_tab(&eoka::TargetId::from(id)).await?;
         self.shared.tabs.remove(id);
         Ok(())
     }
@@ -201,7 +201,7 @@ impl AppState {
         let mut tabs = browser.tabs().await?;
         let mut attached = Vec::new();
         for tab in &tabs {
-            if !self.shared.tabs.contains(&tab.id) {
+            if !self.shared.tabs.contains(tab.id.as_str()) {
                 match browser.attach_page(&tab.id).await {
                     Ok(page) => {
                         attached.push((tab.id.clone(), page));
@@ -242,7 +242,7 @@ impl AppState {
                 self.shared.tabs.insert_missing(id, page);
             }
         }
-        tabs.retain(|tab| self.shared.tabs.contains(&tab.id));
+        tabs.retain(|tab| self.shared.tabs.contains(tab.id.as_str()));
         match release_error {
             Some(error) => Err(error.into()),
             None => Ok(tabs),

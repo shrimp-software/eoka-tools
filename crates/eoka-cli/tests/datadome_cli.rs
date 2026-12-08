@@ -205,7 +205,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
         .await
         .unwrap();
     let cli = session("frame-eval", Some(port));
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let pid = std::fs::read_to_string(cli.pid_path()).unwrap();
     let count = browser.tabs().await.unwrap().len();
     let targets: Value = page
@@ -573,12 +573,12 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
         .await
         .unwrap();
     let cli = session("borrowed", Some(port));
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let data = cli
         .ok(&["captcha", "datadome", "--timeout-ms", "20000"])
         .await;
     assert_eq!(data["outcome"], "challenge_cleared");
-    assert_eq!(data["tab_id"], page.target_id());
+    assert_eq!(data["tab_id"], page.target_id().as_str());
     assert_eq!(
         other
             .eval::<String>("window.untouched")

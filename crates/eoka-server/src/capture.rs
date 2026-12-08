@@ -115,7 +115,7 @@ async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
                     demand = Some(held);
                 }
                 Ok(Err(error)) => {
-                    tracing::debug!(target_id = page.target_id(), %error, "A hidden tab's frame request failed");
+                    tracing::debug!(target_id = %page.target_id(), %error, "A hidden tab's frame request failed");
                     failed += 1;
                     held.settle(None).await;
                 }
@@ -148,7 +148,7 @@ impl FrameDemand {
 
     async fn attach(page: &Page) -> Self {
         let transport = Arc::clone(page.session().transport());
-        let target_id = page.target_id().to_owned();
+        let target_id = page.target_id().to_string();
         let attached = tokio::time::timeout(
             FRAME_DEMAND_DEADLINE,
             transport.send::<_, Value>(

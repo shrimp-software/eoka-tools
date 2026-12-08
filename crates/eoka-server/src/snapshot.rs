@@ -312,7 +312,7 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
         .map(|frame| {
             let session = frame.session().clone();
             let id = frame.info.id.clone();
-            tokio::spawn(async move { frame_tree(&session, Some(&id)).await })
+            tokio::spawn(async move { frame_tree(&session, Some(id.as_str())).await })
         })
         .collect();
     let mut trees = Vec::with_capacity(reads.len());
@@ -325,7 +325,7 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
     }
     for (frame, tree) in children.iter().zip(trees) {
         let reference = FrameRef {
-            id: frame.info.id.clone(),
+            id: frame.info.id.to_string(),
             url: frame.info.url.clone(),
         };
         match tree {

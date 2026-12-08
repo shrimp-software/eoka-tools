@@ -265,7 +265,7 @@ mod tests {
             .await
             .unwrap();
         let isolated = browser
-            .attach_page(target["targetId"].as_str().unwrap())
+            .attach_page(&eoka::TargetId::from(target["targetId"].as_str().unwrap()))
             .await
             .unwrap();
         isolated

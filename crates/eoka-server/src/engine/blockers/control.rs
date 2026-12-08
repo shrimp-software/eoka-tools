@@ -135,9 +135,9 @@ pub async fn stop_loading(page: &Page) -> bool {
         if let Some(state) = watcher
             .sessions()
             .states
-            .get_mut(page.session().session_id())
+            .get_mut(page.session().session_id().as_str())
         {
-            state.navigations.remove(page.target_id());
+            state.navigations.remove(page.target_id().as_str());
         }
         watcher.bump();
     }

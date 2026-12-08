@@ -7,7 +7,7 @@ use eoka_server::engine::blockers::Remedies;
 use eoka_server::script::{replayable, save, Control, Origin, Recorder};
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec::new(LocatorQuery::BackendNode { id })
+    LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
 }
 
 fn expecting(expect: serde_json::Value) -> ActionOptions {
@@ -196,7 +196,14 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
         Some("https://pay.test/card")
     );
     assert_eq!(
-        perform.request.action.target().unwrap().frame_id.as_deref(),
+        perform
+            .request
+            .action
+            .target()
+            .unwrap()
+            .frame_id
+            .as_ref()
+            .map(eoka::FrameId::as_str),
         Some("@frame")
     );
 }

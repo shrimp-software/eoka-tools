@@ -47,9 +47,9 @@ pub(super) async fn run_recorder(
             message = rx.recv() => {
                 match message {
                     Ok(message) => {
-                        let CdpEvent { method, params, session_id } = &*message;
+                        let CdpEvent { method, params, session_id, .. } = &*message;
                         if method.starts_with("Network.") {
-                            handle_network_event(&store, &transport, &body_permits, &notify, method, params, session_id.as_deref()).await;
+                            handle_network_event(&store, &transport, &body_permits, &notify, method, params, session_id.as_ref().map(eoka::SessionId::as_str)).await;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
