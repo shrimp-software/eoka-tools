@@ -273,7 +273,7 @@ const rows = [
     scenario: 'getTextMissing',
     check(outcome) {
       const error = rejection(outcome);
-      assert.equal(error.code, 'ElementNotFound', describeOutcome(outcome));
+      assert.equal(error.class, 'ElementNotFound', describeOutcome(outcome));
       expectMessage(outcome, '#missing');
     },
   },
@@ -287,7 +287,7 @@ const rows = [
     id: 'pinned',
     title: 'an evaluate result over 1 MiB rejects as MessageTooLarge',
     scenario: 'evaluateOversized',
-    check: outcome => assert.equal(rejection(outcome).code, 'MessageTooLarge', describeOutcome(outcome)),
+    check: outcome => assert.equal(rejection(outcome).class, 'MessageTooLarge', describeOutcome(outcome)),
   },
 ];
 

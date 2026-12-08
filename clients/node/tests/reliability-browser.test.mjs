@@ -38,7 +38,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
       await assert.rejects(page.evaluate(fn), /JSON|number/);
     }
     assert.equal((await page.evaluate("()=> 'é'.repeat(524287)")).length, 524287);
-    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.code === 'MessageTooLarge');
+    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.class === 'MessageTooLarge');
     await page.execute('()=>{const v={};v.self=v;return v}');
     const rejected = await page.step({ kind: 'click', target: link });
     assert.equal(rejected.status, 'not_dispatched');

@@ -128,7 +128,7 @@ function observed(result) {
 function expectCode(outcome, code) {
   const error = rejection(outcome);
   assert.ok(error instanceof EokaError, `expected an EokaError; ${describeOutcome(outcome)}`);
-  assert.equal(error.code, code, `expected code ${code}; ${describeOutcome(outcome)}`);
+  assert.equal(/^[a-z]/.test(code) ? error.code : error.class, code, `expected ${code}; ${describeOutcome(outcome)}`);
   return error;
 }
 
