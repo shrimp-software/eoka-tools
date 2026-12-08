@@ -1,7 +1,7 @@
 name: Release
 
 # One release per version: the tag v<version> gets the eoka and eoka-mcp
-# tarballs, the qualified eoka-server binaries and one SHA256SUMS, and npm
+# tarballs (Linux, macOS and Windows), the qualified eoka-server binaries and one SHA256SUMS, and npm
 # publishes the same qualified server binaries after approval.
 on:
   workflow_dispatch:
@@ -72,6 +72,9 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             container: null
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            container: null
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     steps:
@@ -91,17 +94,19 @@ jobs:
         if: matrix.target == 'x86_64-apple-darwin'
         run: /usr/bin/pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
       - name: Build eoka and eoka-mcp from registry dependencies
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.gate.outputs.version }}
         run: |
           set -eu
           cargo build --release --locked -p eoka-cli -p eoka-mcp --target "$TARGET"
+          case "$TARGET" in *windows*) exe=.exe ;; *) exe= ;; esac
           for binary in eoka eoka-mcp; do
-            test "$("target/$TARGET/release/$binary" --version)" = "$binary $VERSION"
+            test "$("target/$TARGET/release/$binary$exe" --version | tr -d '\r')" = "$binary $VERSION"
           done
           mkdir -p dist
-          tar -czf "dist/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" eoka eoka-mcp
+          tar -czf "dist/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" "eoka$exe" "eoka-mcp$exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cli-${{ matrix.target }}
@@ -147,7 +152,7 @@ jobs:
           for asset in eoka-server-linux-amd64 eoka-server-linux-arm64 eoka-server-darwin-amd64 eoka-server-darwin-arm64 eoka-server-windows-amd64.exe; do
             cp "native/${asset}" "dist/${asset}"
           done
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin; do
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc; do
             test -f "dist/eoka-${target}.tar.gz"
           done
           (cd dist && sha256sum * > SHA256SUMS)
@@ -185,6 +190,28 @@ jobs:
           sh crates/eoka-cli/scripts/install.sh
           test "$("$EOKA_INSTALL_DIR/eoka" --version)" = "eoka $VERSION"
           test "$("$EOKA_INSTALL_DIR/eoka-mcp" --version)" = "eoka-mcp $VERSION"
+
+  windows-installer:
+    name: Windows installer resolves this release
+    needs: [gate, github-release]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Install with install.ps1
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EOKA_INSTALL_DIR: ${{ runner.temp }}\eoka-install
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          ./crates/eoka-cli/scripts/install.ps1
+          foreach ($binary in 'eoka', 'eoka-mcp') {
+            $reported = & (Join-Path $env:EOKA_INSTALL_DIR "$binary.exe") --version
+            if ($reported -ne "$binary $env:VERSION") { throw "$binary reports '$reported'" }
+          }
 
   publish:
     name: Publish platform packages then SDK to latest

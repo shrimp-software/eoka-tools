@@ -85,6 +85,30 @@ jobs:
         if: env.RUST == 'true'
         run: "! cargo tree -p eoka-cli -e normal --depth 1 | grep -q eoka-mcp"
 
+  # Windows-only code compiles only for Windows; checking it from Linux (with
+  # MinGW for the C dependencies) catches its build and lint breaks on every
+  # pull request, before the merge queue's Windows runner.
+  windows-lint:
+    name: Lint (Windows target)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-gnu
+          cache-key: windows-lint
+          save-cache: ${{ github.event_name == 'push' }}
+      - name: Install MinGW
+        run: |
+          command -v x86_64-w64-mingw32-gcc >/dev/null || {
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64
+          }
+      - run: cargo clippy --workspace --all-features --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+
   deny:
     name: Dependency policy
     needs: changes
@@ -141,12 +165,7 @@ jobs:
         include:
           - { os: ubuntu-latest, packages: --workspace }
           - { os: macos-15, packages: --workspace }
-          # The SDK, CLI, tack client and MCP server use Unix sockets or signals
-          # and do not build on Windows; test the crates that ship there.
-          - os: windows-2025
-            packages: >-
-              -p eoka-server -p eoka-runner -p eoka-solvers
-              -p eoka-email
+          - { os: windows-2025, packages: --workspace }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
@@ -313,7 +332,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, lint, deny, feature-builds, msrv, unit, go, node, browser-build, browser]
+    needs: [changes, lint, windows-lint, deny, feature-builds, msrv, unit, go, node, browser-build, browser]
     runs-on: ubuntu-latest
     steps:
       - env:

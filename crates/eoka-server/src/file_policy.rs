@@ -33,7 +33,7 @@ pub fn confine(roots: &[PathBuf]) -> std::io::Result<&'static [PathBuf]> {
     let mut canonical = Vec::with_capacity(roots.len());
     for root in roots {
         create_private_dir(root)?;
-        canonical.push(std::fs::canonicalize(root)?);
+        canonical.push(dunce::canonicalize(root)?);
     }
     Ok(ROOTS.get_or_init(|| canonical))
 }
@@ -118,7 +118,7 @@ pub fn check_path(roots: &[PathBuf], path: &str, access: Access) -> Result<(), S
     let refused = || outside(path, roots);
     let absolute = std::path::absolute(path).map_err(|_| refused())?;
     let resolved = match access {
-        Access::Read => std::fs::canonicalize(&absolute)
+        Access::Read => dunce::canonicalize(&absolute)
             .or_else(|_| resolve_parent(&absolute))
             .map_err(|_| refused())?,
         Access::Write => {
@@ -143,7 +143,7 @@ fn resolve_parent(path: &Path) -> std::io::Result<PathBuf> {
     let parent = path
         .parent()
         .ok_or_else(|| std::io::Error::other("path has no parent"))?;
-    Ok(std::fs::canonicalize(parent)?.join(name))
+    Ok(dunce::canonicalize(parent)?.join(name))
 }
 
 fn outside(path: &str, roots: &[PathBuf]) -> String {
@@ -169,8 +169,8 @@ mod tests {
         let outside = base.path().join("outside");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
-        let root = std::fs::canonicalize(root).unwrap();
-        let outside = std::fs::canonicalize(outside).unwrap();
+        let root = dunce::canonicalize(root).unwrap();
+        let outside = dunce::canonicalize(outside).unwrap();
         (base, root, outside)
     }
 

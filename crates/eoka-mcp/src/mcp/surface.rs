@@ -291,7 +291,8 @@ fn located(text: &str, origin: &str, scratch: &str) -> String {
         &text
             .replace(origin, "http://fixture")
             .replace(host, "fixture")
-            .replace(scratch, "<scratch>"),
+            .replace(scratch, "<scratch>")
+            .replace("/private<scratch>", "<scratch>"),
     )
 }
 

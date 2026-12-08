@@ -143,16 +143,16 @@ pub fn profile_dir(session: &str) -> PathBuf {
     if let Ok(base) = std::env::var(crate::env::PROFILE_DIR) {
         return PathBuf::from(base).join(session);
     }
-    let base = std::env::var("XDG_STATE_HOME").map_or_else(
-        |_| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            if home.is_empty() {
-                std::env::temp_dir()
-            } else {
-                PathBuf::from(home).join(".local/state")
-            }
-        },
-        PathBuf::from,
-    );
-    base.join("eoka/profiles").join(session)
+    let nonempty = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    let base = nonempty("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            cfg!(windows)
+                .then(|| nonempty("LOCALAPPDATA"))
+                .flatten()
+                .map(PathBuf::from)
+        })
+        .or_else(|| nonempty("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("eoka").join("profiles").join(session)
 }

@@ -168,7 +168,11 @@ mod tests {
             operation_id: None,
             click: Some("@e1".into()),
             url: None,
-            output: "/tmp/file".into(),
+            output: if cfg!(windows) {
+                "C:\\tmp\\file".into()
+            } else {
+                "/tmp/file".into()
+            },
             expect_bytes: None,
             start_timeout_ms: 30_000,
         };

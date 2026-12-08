@@ -1,9 +1,9 @@
 mod frontdoor;
 #[cfg(test)]
+#[cfg(unix)]
 mod idle_file_tests;
 
 use std::time::{Duration, Instant};
-use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 
 use eoka_protocol::LaunchSpec;
@@ -19,16 +19,43 @@ pub fn idle_timeout() -> Duration {
     Duration::from_millis(ms)
 }
 
-#[expect(clippy::unwrap_used, reason = "signal handlers install on Unix")]
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        }
+    })
+}
+
+#[cfg(windows)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+    let mut interrupt = ctrl_c()?;
+    let mut brk = ctrl_break()?;
+    let mut close = ctrl_close()?;
+    let mut shutdown = ctrl_shutdown()?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => "Ctrl-C",
+            _ = brk.recv() => "Ctrl-Break",
+            _ = close.recv() => "console close",
+            _ = shutdown.recv() => "system shutdown",
+        }
+    })
+}
+
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
     let _session_lock = session::acquire_daemon_lock(session_name)?;
 
     let sock_path = session::trusted_socket_path(session_name)?;
     let pid_path = session::pid_path(session_name);
 
-    let _ = std::fs::remove_file(&sock_path);
-
-    let listener = UnixListener::bind(&sock_path)?;
+    let listener = eoka_sdk::ipc::Listener::bind(session_name)?;
     session::write_pid_file(session_name)?;
 
     eprintln!(
@@ -51,15 +78,10 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let mut waiters = tokio::task::JoinSet::new();
 
     let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
+    let shutdown = shutdown_signal()?;
     tokio::spawn(async move {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-        let mut sigint =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
-        tokio::select! {
-            _ = sigterm.recv() => eprintln!("[eoka] received SIGTERM"),
-            _ = sigint.recv() => eprintln!("[eoka] received SIGINT"),
-        }
+        let name = shutdown.await;
+        eprintln!("[eoka] received {name}");
         let _ = shutdown_tx.send(()).await;
     });
 
@@ -157,6 +179,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     waiters.shutdown().await;
     drop(board);
     drop(handler);
+    #[cfg(unix)]
     let _ = std::fs::remove_file(&sock_path);
     let _ = std::fs::remove_file(&pid_path);
     eprintln!("[eoka] daemon stopped");

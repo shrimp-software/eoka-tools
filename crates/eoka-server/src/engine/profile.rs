@@ -50,7 +50,10 @@ impl Drop for ClonedProfile {
 
 pub fn clone_profile_dir(src: &Path) -> io::Result<ClonedProfile> {
     let dst = std::env::temp_dir().join(format!("eoka-profile-clone-{}", uuid::Uuid::new_v4()));
-    #[cfg_attr(not(unix), allow(unused_mut))]
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "only Unix sets a directory mode")
+    )]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {

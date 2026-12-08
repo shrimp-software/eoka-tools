@@ -149,7 +149,7 @@ fn local_files_outside_the_allowed_folder_are_refused() {
             serde_json::json!({"name":"download_start","arguments":{"url":"https://example.com/a","output": root.join("a")}}),
         ],
     );
-    let root = std::fs::canonicalize(&root).unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let instructions = replies[0]["result"]["instructions"].as_str().unwrap();
     assert!(
         instructions.contains(&root.display().to_string()),

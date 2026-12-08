@@ -42,6 +42,7 @@ fn release_target() -> Option<&'static str> {
         ("linux", "aarch64") if cfg!(target_env = "gnu") => Some("aarch64-unknown-linux-gnu"),
         ("macos", "x86_64") => Some("x86_64-apple-darwin"),
         ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
         _ => None,
     }
 }
@@ -151,7 +152,7 @@ fn extract_binaries(archive: &[u8]) -> Result<[Vec<u8>; 2], String> {
         let path = entry.path().map_err(invalid)?.into_owned();
         let slot = BINARIES_IN_INSTALL_ORDER
             .iter()
-            .position(|name| path == Path::new(name))
+            .position(|name| path == Path::new(&executable(name)))
             .filter(|&slot| entry.header().entry_type().is_file() && binaries[slot].is_none())
             .ok_or_else(|| {
                 format!(
@@ -182,9 +183,12 @@ fn run_binary(path: &Path, arguments: &[&str]) -> std::io::Result<std::process::
     let mut retries = 0;
     loop {
         let outcome = std::process::Command::new(path).args(arguments).output();
+        #[cfg(unix)]
         let a_concurrent_fork_still_holds_it_open_for_writing = outcome
             .as_ref()
             .is_err_and(|error| error.raw_os_error() == Some(libc::ETXTBSY));
+        #[cfg(not(unix))]
+        let a_concurrent_fork_still_holds_it_open_for_writing = false;
         if !a_concurrent_fork_still_holds_it_open_for_writing
             || retries == WRITER_STILL_OPEN_RETRIES
         {
@@ -222,13 +226,20 @@ fn refresh_skill_with(binary: &Path) -> Value {
         })
 }
 
+fn executable(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
 fn stage(binary: &[u8], staged: &Path) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o755)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o755);
+    }
+    let mut file = options
         .open(staged)
         .map_err(|error| format!("Cannot write {}: {error}", staged.display()))?;
     file.write_all(binary)
@@ -242,10 +253,15 @@ fn install(binaries: &[Vec<u8>; 2], dest: &Path, version: Version) -> Result<(),
         .ok_or_else(|| format!("{} has no parent directory", dest.display()))?;
     let destinations = BINARIES_IN_INSTALL_ORDER.map(|name| match name {
         "eoka" => dest.to_path_buf(),
-        other => directory.join(other),
+        other => directory.join(executable(other)),
     });
-    let staged = BINARIES_IN_INSTALL_ORDER
-        .map(|name| directory.join(format!(".{name}-update-{}", std::process::id())));
+    let staged = BINARIES_IN_INSTALL_ORDER.map(|name| {
+        directory.join(format!(
+            ".{name}-update-{}{}",
+            std::process::id(),
+            std::env::consts::EXE_SUFFIX
+        ))
+    });
     for path in &staged {
         let _ = std::fs::remove_file(path);
     }
@@ -261,7 +277,7 @@ fn install(binaries: &[Vec<u8>; 2], dest: &Path, version: Version) -> Result<(),
             }
         }
         for (path, destination) in staged.iter().zip(&destinations) {
-            std::fs::rename(path, destination)
+            replace(path, destination)
                 .map_err(|error| format!("Cannot replace {}: {error}", destination.display()))?;
         }
         Ok(())
@@ -274,11 +290,52 @@ fn install(binaries: &[Vec<u8>; 2], dest: &Path, version: Version) -> Result<(),
     result
 }
 
+#[cfg(unix)]
+fn replace(staged: &Path, destination: &Path) -> std::io::Result<()> {
+    std::fs::rename(staged, destination)
+}
+
+#[cfg(windows)]
+fn replace(staged: &Path, destination: &Path) -> std::io::Result<()> {
+    let retired = destination.with_extension(format!("old-{}.exe", std::process::id()));
+    match std::fs::rename(destination, &retired) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    if let Err(error) = std::fs::rename(staged, destination) {
+        let _ = std::fs::rename(&retired, destination);
+        return Err(error);
+    }
+    let _ = std::fs::remove_file(&retired);
+    Ok(())
+}
+
+pub fn remove_retired_binaries() {
+    #[cfg(windows)]
+    if let Some(directory) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if BINARIES_IN_INSTALL_ORDER.iter().any(|binary| {
+                name.starts_with(&format!("{binary}.old-"))
+                    && Path::new(&name)
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            }) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 fn path_shadow(dest: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let first = std::env::split_paths(path_var?)
-        .map(|directory| directory.join("eoka"))
+        .map(|directory| directory.join(executable("eoka")))
         .find(|candidate| candidate.is_file())?;
-    let same = std::fs::canonicalize(&first).is_ok_and(|resolved| resolved == dest);
+    let same = dunce::canonicalize(&first).is_ok_and(|resolved| resolved == dest);
     (!same).then_some(first)
 }
 
@@ -339,8 +396,9 @@ fn summary(data: &Value) -> String {
 }
 
 async fn update(args: &UpdateArgs) -> Result<Value, String> {
+    remove_retired_binaries();
     let dest = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(dunce::canonicalize)
         .map_err(|error| format!("Cannot locate the running eoka binary: {error}"))?;
     let current = Version::parse(env!("CARGO_PKG_VERSION"))
         .ok_or_else(|| "This build has an unrecognized version".to_string())?;
@@ -392,6 +450,7 @@ pub(crate) async fn run(args: &UpdateArgs) -> eoka_protocol::Response {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
@@ -628,7 +687,7 @@ mod tests {
     fn path_shadow_reports_an_earlier_eoka() {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
-        let dest = std::fs::canonicalize(second.path()).unwrap().join("eoka");
+        let dest = dunce::canonicalize(second.path()).unwrap().join("eoka");
         std::fs::write(&dest, "new").unwrap();
         let path = std::env::join_paths([first.path(), second.path()]).unwrap();
         assert_eq!(path_shadow(&dest, Some(&path)), None);

@@ -314,6 +314,12 @@ fn file_roots() -> Option<Vec<std::path::PathBuf>> {
 fn default_file_root() -> std::path::PathBuf {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
+        .or_else(|| {
+            cfg!(windows)
+                .then(|| std::env::var_os("USERPROFILE"))
+                .flatten()
+                .filter(|home| !home.is_empty())
+        })
         .map_or_else(
             || std::env::temp_dir().join("eoka-mcp-files"),
             |home| {
@@ -393,7 +399,36 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
     }
 }
 
-#[expect(clippy::expect_used, reason = "signal handlers install on Unix")]
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        }
+    })
+}
+
+#[cfg(windows)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+    let mut interrupt = ctrl_c()?;
+    let mut brk = ctrl_break()?;
+    let mut close = ctrl_close()?;
+    let mut shutdown = ctrl_shutdown()?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => "Ctrl-C",
+            _ = brk.recv() => "Ctrl-Break",
+            _ = close.recv() => "console close",
+            _ = shutdown.recv() => "system shutdown",
+        }
+    })
+}
+
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
 
@@ -410,15 +445,10 @@ pub async fn run_server() -> anyhow::Result<()> {
     let server = EokaServer::new();
     let engine = Arc::clone(&server.engine);
     let signal_engine = Arc::clone(&engine);
+    let shutdown = shutdown_signal()?;
     tokio::spawn(async move {
-        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to register SIGTERM handler");
-        let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
-            .expect("failed to register SIGINT handler");
-        tokio::select! {
-            _ = sigterm.recv() => eprintln!("[eoka-mcp] received SIGTERM"),
-            _ = sigint.recv() => eprintln!("[eoka-mcp] received SIGINT"),
-        }
+        let name = shutdown.await;
+        eprintln!("[eoka-mcp] received {name}");
         cleanup_browser(&signal_engine).await;
         std::process::exit(0);
     });

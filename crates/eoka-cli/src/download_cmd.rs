@@ -165,6 +165,7 @@ pub async fn run(
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use clap::Parser;

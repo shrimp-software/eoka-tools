@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![expect(
     clippy::panic,
     clippy::unwrap_used,
@@ -753,6 +754,7 @@ async fn bounded_fetch_limits_binary_and_endless_responses() {
     assert!(fixture.sent.load(Ordering::Relaxed) - before < 2 * 1024 * 1024);
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "requires Chrome; validates client disconnection, idle suppression, and large native transfer"]
 async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_memory() {

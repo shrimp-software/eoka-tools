@@ -123,7 +123,7 @@ func TestEnsureServerBinaryDownloadsAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if info.Mode().Perm()&0o100 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("downloaded binary is not executable: mode %v", info.Mode())
 	}
 	if *hits != 2 {
@@ -277,16 +277,18 @@ func TestFetchReleaseRefusesAnOversizedAsset(t *testing.T) {
 }
 
 func TestLaunchTakesChromeFromEnvironment(t *testing.T) {
-	t.Setenv("EOKA_CHROME_PATH", "/opt/chrome/chrome")
+	fromEnvironment := filepath.Join(t.TempDir(), "env-chrome")
+	t.Setenv("EOKA_CHROME_PATH", fromEnvironment)
 	var o options
 	o.chromeFromEnvironment()
-	if params, err := o.launchParams(); err != nil || params["executablePath"] != "/opt/chrome/chrome" {
+	if params, err := o.launchParams(); err != nil || params["executablePath"] != fromEnvironment {
 		t.Fatalf("%#v %v", params, err)
 	}
+	explicitPath := filepath.Join(t.TempDir(), "explicit-chrome")
 	explicit := options{}
-	WithExecutablePath("/usr/bin/chrome").applyLaunch(&explicit)
+	WithExecutablePath(explicitPath).applyLaunch(&explicit)
 	explicit.chromeFromEnvironment()
-	if params, err := explicit.launchParams(); err != nil || params["executablePath"] != "/usr/bin/chrome" {
+	if params, err := explicit.launchParams(); err != nil || params["executablePath"] != explicitPath {
 		t.Fatalf("WithExecutablePath must win over EOKA_CHROME_PATH: %#v %v", params, err)
 	}
 }

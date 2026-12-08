@@ -2,6 +2,14 @@ use super::*;
 
 const RECORDING_ID: &str = "b9b87b7a-cc6d-4a25-b098-73271cc9c4cb";
 
+fn absolute(name: &str) -> String {
+    if cfg!(windows) {
+        format!("C:\\tmp\\{name}")
+    } else {
+        format!("/tmp/{name}")
+    }
+}
+
 #[test]
 fn capture_validation_preserves_defaults_and_rejects_conflicts() {
     let args = |value: Value| -> crate::ScreenshotArgs { serde_json::from_value(value).unwrap() };
@@ -33,7 +41,7 @@ fn capture_validation_preserves_defaults_and_rejects_conflicts() {
         );
     }
     assert!(validate_params("screenshot", &json!({"pageId":"p","format":"gif"})).is_err());
-    assert!(validate_output_path("/tmp/capture.png").is_ok());
+    assert!(validate_output_path(&absolute("capture.png")).is_ok());
     assert!(validate_output_path("capture.png").is_err());
     for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let clip = ScreenshotClip {
@@ -148,7 +156,7 @@ fn catalog_operations_are_sidecar_methods_addressed_by_page() {
 
 #[test]
 fn recording_ids_paths_and_native_bounds_are_validated_before_dispatch() {
-    let valid = json!({"pageId":"p","recordingId":RECORDING_ID,"path":"/tmp/capture.mp4","fps":120,"maxWidth":2147483647_u32,"maxHeight":1});
+    let valid = json!({"pageId":"p","recordingId":RECORDING_ID,"path":absolute("capture.mp4"),"fps":120,"maxWidth":2147483647_u32,"maxHeight":1});
     assert!(validate_params("recording.start", &valid).is_ok());
     for (field, value) in [
         ("recordingId", json!("unknown")),
@@ -180,7 +188,7 @@ fn recording_terminal_evidence_never_labels_partial_files_complete() {
         recording_id: RECORDING_ID.into(),
         page_id: "p".into(),
         state: RecordingState::Running,
-        path: "/tmp/capture.mp4".into(),
+        path: absolute("capture.mp4"),
         artifact: None,
         failure: None,
         frames: None,
@@ -211,7 +219,7 @@ fn recording_terminal_evidence_never_labels_partial_files_complete() {
         stage: RecordingFailureStage::Write,
         code: ErrorCode::RecordingFailed,
         message: "disk full".into(),
-        partial_path: Some("/tmp/.capture.partial".into()),
+        partial_path: Some(absolute(".capture.partial")),
         cleanup_uncertain: Some(true),
     });
     assert!(record.validate().is_ok());
@@ -224,7 +232,7 @@ fn recording_terminal_evidence_never_labels_partial_files_complete() {
     assert_eq!(wire["data"]["recordingId"], RECORDING_ID);
     assert_eq!(
         wire["data"]["recording"]["failure"]["partialPath"],
-        "/tmp/.capture.partial"
+        absolute(".capture.partial")
     );
     assert_eq!(
         wire["data"]["recording"]["failure"]["cleanupUncertain"],

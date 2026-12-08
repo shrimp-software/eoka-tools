@@ -47,7 +47,8 @@ impl Search {
                 .map(PathBuf::from)
         };
         Self {
-            home: directory("HOME"),
+            home: directory("HOME")
+                .or_else(|| cfg!(windows).then(|| directory("USERPROFILE")).flatten()),
             agent_homes: AGENT_HOME_VARIABLES
                 .iter()
                 .filter_map(|name| directory(name))
@@ -71,7 +72,7 @@ impl Search {
     fn installed(&self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for candidate in self.candidates() {
-            let Ok(directory) = std::fs::canonicalize(&candidate) else {
+            let Ok(directory) = dunce::canonicalize(&candidate) else {
                 continue;
             };
             if holds_this_skill(&directory) && !found.contains(&directory) {
@@ -117,7 +118,7 @@ pub(crate) fn shipped(relative: &str) -> &'static str {
 }
 
 fn replace_file(path: &Path, contents: &str) -> Result<(), String> {
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let failed = |error: std::io::Error| format!("{}: {error}", target.display());
     let directory = target
         .parent()
@@ -214,7 +215,7 @@ fn install(directory: Option<&Path>, search: &Search) -> Result<Value, String> {
     let mut written = Vec::new();
     for directory in directories {
         let directory = std::fs::create_dir_all(&directory)
-            .and_then(|()| std::fs::canonicalize(&directory))
+            .and_then(|()| dunce::canonicalize(&directory))
             .map_err(|error| format!("Cannot create {}: {error}", directory.display()))?;
         if !written.contains(&directory) {
             written.push(directory);
@@ -251,6 +252,10 @@ pub(crate) fn run(action: &SkillAction) -> eoka_protocol::Response {
 mod tests {
     use super::*;
 
+    fn relative(path: &str) -> std::path::PathBuf {
+        path.split('/').collect()
+    }
+
     fn search(home: &Path) -> Search {
         Search {
             home: Some(home.to_path_buf()),
@@ -266,7 +271,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            directory.join("references/actions.md"),
+            directory.join(relative("references/actions.md")),
             shipped("references/actions.md"),
         )
         .unwrap();
@@ -349,8 +354,8 @@ mod tests {
     #[test]
     fn refresh_rewrites_only_what_differs_and_keeps_other_files() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
-        let copy = home.join(".agents/skills/eoka");
+        let home = dunce::canonicalize(home.path()).unwrap();
+        let copy = home.join(relative(".agents/skills/eoka"));
         stale_copy(&copy);
         std::fs::write(copy.join("notes.md"), "mine").unwrap();
 
@@ -388,16 +393,17 @@ mod tests {
         differing_files(directory).is_empty()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_agent_directory_is_the_same_copy() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
-        let copy = home.join(".agents/skills/eoka");
+        let home = dunce::canonicalize(home.path()).unwrap();
+        let copy = home.join(relative(".agents/skills/eoka"));
         stale_copy(&copy);
-        std::fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        std::fs::create_dir_all(home.join(relative(".claude/skills"))).unwrap();
         std::os::unix::fs::symlink(
             "../../.agents/skills/eoka",
-            home.join(".claude/skills/eoka"),
+            home.join(relative(".claude/skills/eoka")),
         )
         .unwrap();
 
@@ -406,14 +412,17 @@ mod tests {
             statuses(&refreshed),
             [(copy.to_string_lossy().to_string(), "updated".to_string())]
         );
-        assert!(holds_current_skill(&home.join(".claude/skills/eoka")));
+        assert!(holds_current_skill(
+            &home.join(relative(".claude/skills/eoka"))
+        ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_file_is_written_through() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
-        let copy = home.join(".claude/skills/eoka");
+        let home = dunce::canonicalize(home.path()).unwrap();
+        let copy = home.join(relative(".claude/skills/eoka"));
         stale_copy(&copy);
         let shared = home.join("shared-guide.md");
         std::fs::rename(copy.join(MANIFEST), &shared).unwrap();
@@ -427,12 +436,12 @@ mod tests {
     #[test]
     fn other_skills_and_agent_homes_are_respected() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
-        let foreign = home.join(".codex/skills/eoka");
+        let home = dunce::canonicalize(home.path()).unwrap();
+        let foreign = home.join(relative(".codex/skills/eoka"));
         std::fs::create_dir_all(&foreign).unwrap();
         std::fs::write(foreign.join(MANIFEST), "---\nname: other\n---\n").unwrap();
         let relocated = home.join("relocated-claude");
-        stale_copy(&relocated.join("skills/eoka"));
+        stale_copy(&relocated.join(relative("skills/eoka")));
 
         let search = Search {
             home: Some(home.clone()),
@@ -442,7 +451,10 @@ mod tests {
         assert_eq!(
             statuses(&refreshed),
             [(
-                relocated.join("skills/eoka").to_string_lossy().to_string(),
+                relocated
+                    .join(relative("skills/eoka"))
+                    .to_string_lossy()
+                    .to_string(),
                 "updated".to_string()
             )]
         );
@@ -470,9 +482,9 @@ mod tests {
     #[test]
     fn install_writes_the_default_directory_and_then_refresh_finds_it() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
+        let home = dunce::canonicalize(home.path()).unwrap();
         let installed = install(None, &search(&home)).unwrap();
-        let copy = home.join(".agents/skills/eoka");
+        let copy = home.join(relative(".agents/skills/eoka"));
         assert_eq!(
             statuses(&installed),
             [(copy.to_string_lossy().to_string(), "updated".to_string())]
@@ -483,7 +495,7 @@ mod tests {
             "current"
         );
 
-        let elsewhere = home.join("project/.claude/skills/eoka");
+        let elsewhere = home.join(relative("project/.claude/skills/eoka"));
         install(Some(&elsewhere), &search(&home)).unwrap();
         assert!(holds_current_skill(&elsewhere));
 
@@ -494,13 +506,14 @@ mod tests {
         assert!(install(None, &homeless).unwrap_err().contains("HOME"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_bare_install_also_reaches_claude_code() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
+        let home = dunce::canonicalize(home.path()).unwrap();
         std::fs::create_dir_all(home.join(".claude")).unwrap();
-        let default = home.join(".agents/skills/eoka");
-        let claude = home.join(".claude/skills/eoka");
+        let default = home.join(relative(".agents/skills/eoka"));
+        let claude = home.join(relative(".claude/skills/eoka"));
         let installed = install(None, &search(&home)).unwrap();
         assert_eq!(
             statuses(&installed),
@@ -512,36 +525,36 @@ mod tests {
         assert!(holds_current_skill(&default) && holds_current_skill(&claude));
 
         let linked = tempfile::tempdir().unwrap();
-        let linked = std::fs::canonicalize(linked.path()).unwrap();
-        std::fs::create_dir_all(linked.join(".agents/skills/eoka")).unwrap();
-        std::fs::create_dir_all(linked.join(".claude/skills")).unwrap();
+        let linked = dunce::canonicalize(linked.path()).unwrap();
+        std::fs::create_dir_all(linked.join(relative(".agents/skills/eoka"))).unwrap();
+        std::fs::create_dir_all(linked.join(relative(".claude/skills"))).unwrap();
         std::os::unix::fs::symlink(
             "../../.agents/skills/eoka",
-            linked.join(".claude/skills/eoka"),
+            linked.join(relative(".claude/skills/eoka")),
         )
         .unwrap();
         assert_eq!(statuses(&install(None, &search(&linked)).unwrap()).len(), 1);
 
         let taken = tempfile::tempdir().unwrap();
-        let taken = std::fs::canonicalize(taken.path()).unwrap();
-        std::fs::create_dir_all(taken.join(".claude/skills/eoka")).unwrap();
+        let taken = dunce::canonicalize(taken.path()).unwrap();
+        std::fs::create_dir_all(taken.join(relative(".claude/skills/eoka"))).unwrap();
         std::fs::write(
-            taken.join(".claude/skills/eoka/SKILL.md"),
+            taken.join(relative(".claude/skills/eoka/SKILL.md")),
             "---\nname: other\n---\n",
         )
         .unwrap();
         let refused = install(None, &search(&taken)).unwrap_err();
         assert!(refused.contains("holds a different skill"), "{refused}");
-        assert!(!taken.join(".agents/skills/eoka").exists());
+        assert!(!taken.join(relative(".agents/skills/eoka")).exists());
     }
 
     #[test]
     fn a_copy_that_cannot_be_written_fails_the_command() {
         let home = tempfile::tempdir().unwrap();
-        let home = std::fs::canonicalize(home.path()).unwrap();
-        let copy = home.join(".agents/skills/eoka");
+        let home = dunce::canonicalize(home.path()).unwrap();
+        let copy = home.join(relative(".agents/skills/eoka"));
         stale_copy(&copy);
-        std::fs::remove_file(copy.join("references/actions.md")).unwrap();
+        std::fs::remove_file(copy.join(relative("references/actions.md"))).unwrap();
         std::fs::remove_dir(copy.join("references")).unwrap();
         std::fs::write(copy.join("references"), "a file where a directory belongs").unwrap();
 

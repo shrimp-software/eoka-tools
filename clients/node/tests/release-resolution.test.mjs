@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -103,7 +103,7 @@ test('explicit server overrides environment and remains an expert platform bypas
 });
 
 async function fixture(run) {
-  const directory = await mkdtemp(join(tmpdir(), 'eoka release consumer '));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'eoka release consumer ')));
   try {
     const platform = detectPlatform();
     const manifest = structuredClone(releaseManifest);
