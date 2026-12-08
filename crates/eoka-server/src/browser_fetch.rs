@@ -12,7 +12,8 @@ pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
         request.method = method;
     }
     if let Some(redirect) = args.redirect {
-        request.redirect = redirect;
+        request.redirect = serde_json::from_value(serde_json::Value::String(redirect))
+            .map_err(|_| failed("invalid_input", "redirect must be follow, manual, or error"))?;
     }
     if let Some(max_bytes) = args.max_body {
         request.max_bytes = max_bytes;
