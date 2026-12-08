@@ -342,6 +342,18 @@
       "retryable": false
     },
     {
+      "class": "Operation",
+      "code": "target_closed",
+      "hint": "The tab or frame was closed. Switch to another tab or open a new one.",
+      "retryable": false
+    },
+    {
+      "class": "PageUnresponsive",
+      "code": "unresponsive",
+      "hint": "The page did not answer: a script may be blocking it or a dialog may be open. Answer the dialog, wait and retry, or open a new tab.",
+      "retryable": true
+    },
+    {
       "class": "InvalidParams",
       "code": "ambiguous_target",
       "hint": "More than one element matched. Use a more specific selector or locator.",
@@ -28234,6 +28246,8 @@
         "target_unavailable",
         "target_stale",
         "target_crashed",
+        "target_closed",
+        "unresponsive",
         "ambiguous_target",
         "actionability_changed",
         "history_unavailable",

@@ -22,14 +22,13 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-use eoka_protocol::{OperationId, OperationNeeds, OperationReply, Request as Operation};
+use eoka_protocol::{OperationNeeds, OperationReply, Request as Operation};
 
-use error::{internal, invalid, is_transport_error_msg};
+use error::{internal, invalid};
 
 #[derive(Clone)]
 pub struct EokaServer {
     engine: Arc<Mutex<eoka_server::engine::Engine>>,
-    unhealthy: Arc<std::sync::atomic::AtomicBool>,
     running: Arc<std::sync::Mutex<Option<(String, std::time::Instant)>>>,
     busy_limit: std::time::Duration,
     turn: Arc<Mutex<()>>,
@@ -67,7 +66,6 @@ impl EokaServer {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),
             engine: Arc::new(Mutex::new(engine)),
-            unhealthy: Default::default(),
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
             turn: Default::default(),
@@ -104,10 +102,6 @@ impl EokaServer {
         }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
-        }
-        if operation.id == OperationId::Close {
-            self.unhealthy
-                .store(false, std::sync::atomic::Ordering::Release);
         }
         if operation.auto_launch {
             if let Err(error) = self.ensure_browser().await? {
@@ -196,42 +190,19 @@ impl EokaServer {
         })
         .await
         .map_err(internal)?;
-        let (mut response, page) = answered?;
+        let (response, page) = answered?;
         #[cfg(test)]
         decoded::record(cmd, &response);
-        if let Err(error) = response.as_mut() {
-            let answered_late = error.message.to_ascii_lowercase().contains("timed out")
-                && page
-                    .as_ref()
-                    .is_some_and(|page| !page.session().transport().is_closed());
-            if is_transport_error_msg(&error.message) && !answered_late {
-                eprintln!(
-                    "[eoka-mcp] connection lost, marking unhealthy: {}",
-                    error.message
-                );
-                self.unhealthy
-                    .store(true, std::sync::atomic::Ordering::Release);
-                let lost = " (connection lost - will relaunch on next call)";
-                let mut detail = error.detail();
-                detail.message.push_str(lost);
-                error.message.push_str(lost);
-                error.data.get_or_insert_with(Default::default).detail = Some(detail);
-            }
-        }
         Ok((response, page))
     }
 
     async fn ensure_browser(
         &self,
     ) -> Result<Result<(), eoka_protocol::sidecar::ServerError>, ErrorData> {
+        // The engine forgets a browser whose connection closed (and answers
+        // `browser_lost`), so a closed engine is the only relaunch signal; a
+        // slow or hung page on a live connection never costs the other tabs.
         let mut engine = self.engine.lock().await;
-        if self
-            .unhealthy
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            eprintln!("[eoka-mcp] browser unhealthy, relaunching...");
-            let _ = Box::pin(engine.handle_as(None, Operation::Close)).await;
-        }
         if !engine.is_open() {
             let proxy = proxy_from_env().map_err(internal)?;
             return Ok(Box::pin(engine.launch_with(launch_spec(self.headless, proxy))).await);
