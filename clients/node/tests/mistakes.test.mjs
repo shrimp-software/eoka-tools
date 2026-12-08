@@ -23,7 +23,7 @@ const scenarios = {
   },
   fillMissingWireTimeout: {
     budgetMs: 4000,
-    call: async ({ page }) => await page.fill('#missing', 'x', { actionOptions: { timeout_ms: 2000 } }),
+    call: async ({ page }) => await page.fill('#missing', 'x', { timeoutMs: 2000 }),
   },
   fillMissingDefault: {
     budgetMs: 8000,
@@ -32,11 +32,11 @@ const scenarios = {
   },
   clickMissing: {
     budgetMs: 4000,
-    call: async ({ page }) => await page.click('#missing', { timeoutMs: 2000, actionOptions: { expect: visible('#nope') } }),
+    call: async ({ page }) => await page.click('#missing', { timeoutMs: 2000, expect: visible('#nope') }),
   },
   clickDisabled: {
     budgetMs: 4000,
-    call: async ({ page }) => await page.click('#off', { timeoutMs: 2000, actionOptions: { expect: visible('#nope') } }),
+    call: async ({ page }) => await page.click('#off', { timeoutMs: 2000, expect: visible('#nope') }),
   },
   fillReadonly: {
     budgetMs: 4000,
@@ -44,11 +44,11 @@ const scenarios = {
   },
   unmetExpectation: {
     budgetMs: 4000,
-    call: async ({ page }) => await page.click('#real', { timeoutMs: 2000, actionOptions: { expect: neverUrl } }),
+    call: async ({ page }) => await page.click('#real', { timeoutMs: 2000, expect: neverUrl }),
   },
   strictActionOptions: {
     budgetMs: 4000,
-    call: async ({ page }) => await page.click('#real', { actionOptions: { expect: saved, timeoutMs: 2000 } }),
+    call: async ({ page }) => await page.click('#real', { expect: saved, timeout_ms: 2000 }),
   },
   getTextMissing: {
     budgetMs: 2000,
@@ -171,7 +171,7 @@ const rows = [
   },
   {
     id: 'K7',
-    title: 'a camelCase key inside actionOptions is a configuration error before dispatch',
+    title: 'a snake_case action option is a configuration error before dispatch',
     scenario: 'strictActionOptions',
     check(outcome) {
       const error = rejection(outcome);
@@ -184,7 +184,7 @@ const rows = [
   },
   {
     id: 'K7',
-    title: 'a camelCase key inside actionOptions never clicks the page',
+    title: 'a snake_case action option never clicks the page',
     scenario: 'strictActionOptions',
     async check(outcome) {
       await delay(500);
@@ -250,7 +250,7 @@ const rows = [
   },
   {
     id: 'K11',
-    title: 'redaction never cuts into a neighbouring word when the deadline is given as actionOptions.timeout_ms',
+    title: 'redaction never cuts into a neighbouring word when the deadline is given as timeoutMs',
     scenario: 'fillMissingWireTimeout',
     describe: describeFailureTexts,
     check: expectCleanRedaction,

@@ -115,6 +115,10 @@ function operationEvidence(record: OperationRecord, expectedId?: string): void {
   }
 }
 
+function abortName(reason: unknown): string {
+  return reason instanceof Error && reason.name === 'TimeoutError' ? 'TimeoutError' : 'AbortError';
+}
+
 export class SidecarTransport implements InvokeClient {
   private readonly pending = new Map<number, Pending>();
   private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -287,7 +291,11 @@ export class SidecarTransport implements InvokeClient {
       const deadline = timeoutMs === undefined ? undefined : performance.now() + timeoutMs;
       const details: ErrorDetails = { operationId, requestState: 'not_sent' };
       if (this.closing || this.failure || (this.quiescing && !cleanup)) throw new TransportError('Closed', 'Sidecar transport is closed', { ...details, cause: this.failure });
-      if (options.signal?.aborted) throw new TransportError('Aborted', 'Request aborted before dispatch', { ...details, cause: options.signal.reason });
+      if (options.signal?.aborted) {
+        const aborted = new TransportError('Aborted', 'Request aborted before dispatch', { ...details, cause: options.signal.reason });
+        aborted.name = abortName(options.signal.reason);
+        throw aborted;
+      }
       if (timeoutMs === 0) throw new TransportError('DeadlineExceeded', 'Request deadline expired before dispatch', details);
       if (!Object.hasOwn(contracts, method) || (this.greeting && !this.supported.has(method))) throw new TransportError('UnsupportedMethod', `Sidecar does not support ${method}`, details);
       if (this.nextId > Number.MAX_SAFE_INTEGER) throw new TransportError('RequestIdExhausted', 'Safe request IDs have been exhausted', details);
@@ -373,6 +381,7 @@ export class SidecarTransport implements InvokeClient {
     entry.reject = undefined;
     entry.resolve = undefined;
     const error = new TransportError(code, entry.sent ? `${reason} after possible dispatch; the action was not rolled back` : `${reason} before dispatch`, { ...this.details(entry), cause });
+    if (code === 'Aborted') error.name = abortName(cause);
     reject(error);
     if (!entry.sent) {
       entry.completion?.reject(error);

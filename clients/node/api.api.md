@@ -181,8 +181,6 @@ export interface AgentObserveOptions extends CallOptions {
 export interface AgentStepOptions extends AgentObserveOptions {
     // (undocumented)
     actionTimeoutMs?: number;
-    // Warning: (ae-forgotten-export) The symbol "Destination" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     destination?: Destination;
     // (undocumented)
@@ -347,6 +345,21 @@ export interface CaptchaInjection {
     updatedCount: number;
 }
 
+// Warning: (ae-forgotten-export) The symbol "Declared" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
+
+// Warning: (ae-forgotten-export) The symbol "catalogMethods" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type CatalogMethod = (typeof catalogMethods)[number];
+
+// Warning: (ae-forgotten-export) The symbol "catalogOperations" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type CatalogOperations = ReturnType<typeof catalogOperations>;
+
 // @public (undocumented)
 export interface ChromePlatformRelease {
     // (undocumented)
@@ -368,7 +381,7 @@ export interface ChromeRelease {
 }
 
 // @public (undocumented)
-export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write' | 'script_step_failed' | 'verified_complete';
+export type ClientErrorCode = 'Aborted' | 'BrowserNotInstalled' | 'CleanupFailed' | 'CleanupUncertain' | 'Closed' | 'Configuration' | 'DeadlineExceeded' | 'EOF' | 'FetchBodyUnavailable' | 'ForcedKill' | 'InstallationAborted' | 'InstallationFailed' | 'InstallationTimeout' | 'IntegrityMismatch' | 'Operation' | 'OperationRunning' | 'PendingLimit' | 'Process' | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain' | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup' | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write' | 'script_step_failed';
 
 // @public
 export interface CloudflareOptions {
@@ -389,6 +402,9 @@ export interface ConnectOptions extends BrowserOptions {
 
 // @public (undocumented)
 export function css(selector: string): LocatorObject;
+
+// @public (undocumented)
+export type Destination = ("current" | "new_tab" | "current_or_new");
 
 // @public (undocumented)
 export type DetailCode = ("element_not_found" | "element_not_visible" | "timeout" | "retry_exhausted" | "cdp_error" | "invalid_page" | "invalid_params" | "unknown_method" | "internal" | "protocol_mismatch" | "message_too_large" | "server_busy" | "shutting_down" | "cancelled" | "action" | "operation" | "screenshot_too_large" | "file_output" | "recording_unsupported" | "recording_not_found" | "recording_conflict" | "recording_already_active" | "recording_invalid_state" | "recording_failed" | "dialog_open" | "navigation_pending" | "page_unresponsive" | "navigation_timeout" | "no_dialog" | "action_timeout" | "launch_failed" | "chrome_not_found" | "invalid_url" | "result_too_large" | "decode_failed" | "action_failed" | "input_state" | "unsupported_input" | "invalid_input_value" | "target_unavailable" | "target_stale" | "target_crashed" | "ambiguous_target" | "actionability_changed" | "history_unavailable" | "expectation_required" | "expectation_already_satisfied" | "invalid_expectation" | "invalid_timeout" | "invalid_argument" | "ambiguous_destination" | "navigation_failed" | "navigation_aborted" | "value_mismatch" | "download_busy" | "download_unsupported" | "unsupported" | "precondition_failed" | "busy" | "invalid_state" | "cleanup_uncertain" | "transport" | "serialization" | "io" | "patching" | "no_browser_open" | "no_active_tab" | "session_unavailable" | "invalid_input" | "unknown_command" | "feature_unavailable" | "unsupported_operation" | "transport_error" | "eoka_error" | "daemon_busy" | "daemon_unresponsive" | "reply_timeout" | "frame_transport_error" | "session_mode_conflict" | "session_configuration_conflict" | "caller_left" | "batch_error" | "agent_error" | "observation_transport_error" | "operation_pending" | "not_dispatched" | "outcome_unknown" | "operation_transport_error" | "operation_error" | "invalid_action" | "runtime_interrupted" | "cleanup_failed" | "network_recorder_failed" | "network_recorder_idle" | "network_entry_not_found" | "network_wait_timeout" | "intercept_rule_not_found" | "file_url_blocked" | "state_file_unreadable" | "wasm_memory_unavailable" | "fetch_failed" | "fetch_binary_body" | "fetch_body_truncated" | "file_start" | "file_stop" | "file_read" | "file_write" | "file_flush" | "file_close" | "file_publish" | "file_cancel" | "file_disconnect" | "download_admission_failed" | "download_canceled" | "download_cleanup_failed" | "download_destination_exists" | "download_event_loss" | "download_failed" | "download_interrupted" | "download_invalid_event" | "download_invalid_file" | "download_io_error" | "download_multiple_files" | "download_no_space" | "download_not_found" | "download_not_started" | "download_owned_elsewhere" | "download_setup_canceled" | "download_setup_failed" | "download_size_mismatch" | "download_store_failed" | "download_target_disabled" | "download_target_hidden" | "download_target_not_found" | "download_target_resolution_failed" | "download_target_stale" | "download_transport_error" | "download_trigger_failed" | "download_wait_busy" | "download_wait_timeout" | "datadome_blocked" | "datadome_ip_banned" | "datadome_failed" | "datadome_timeout" | "datadome_browser_error" | "datadome_puzzle_error" | "datadome_cleanup_failed" | "datadome_interception_unavailable" | "datadome_transport_error");
@@ -479,6 +495,9 @@ export interface ExactOptions {
 }
 
 // @public (undocumented)
+export function expectAll(...conditions: Expectation[]): Expectation;
+
+// @public (undocumented)
 export type Expectation = ({
     "kind": "document_ready";
 } | {
@@ -526,11 +545,48 @@ export type Expectation = ({
 export function expectation(condition: Expectation): Expectation;
 
 // @public (undocumented)
+export function expectChecked(target: LocatorInput, checked?: boolean): Expectation;
+
+// @public (undocumented)
+export function expectDocumentReady(): Expectation;
+
+// @public (undocumented)
+export function expectDownloadStarted(): Expectation;
+
+// @public (undocumented)
+export function expectEnabled(target: LocatorInput, enabled?: boolean): Expectation;
+
+// @public (undocumented)
+export function expectFocused(target: LocatorInput): Expectation;
+
+// @public (undocumented)
+export function expectHidden(target: LocatorInput): Expectation;
+
+// @public (undocumented)
 export type ExpectingOptions = PerformOptions & {
-    actionOptions: ActionOptions & {
-        expect: Expectation;
-    };
+    expect: Expectation;
 };
+
+// @public (undocumented)
+export function expectSelected(target: LocatorInput, ...values: string[]): Expectation;
+
+// @public (undocumented)
+export function expectText(target: LocatorInput, value: string): Expectation;
+
+// @public (undocumented)
+export function expectTextContains(target: LocatorInput, value: string): Expectation;
+
+// @public (undocumented)
+export function expectURL(value: string): Expectation;
+
+// @public (undocumented)
+export function expectURLContains(value: string): Expectation;
+
+// @public (undocumented)
+export function expectValue(target: LocatorInput, value: string): Expectation;
+
+// @public (undocumented)
+export function expectVisible(target: LocatorInput): Expectation;
 
 // @public (undocumented)
 export interface FetchOptions {
@@ -571,6 +627,14 @@ export type HelloResult = {
     "methods": Array<string>;
     "protocol": HelloResult__ProtocolVersion;
     "serverVersion": string;
+};
+
+// @public (undocumented)
+export type InputMode = ("sequential" | "bulk" | "human");
+
+// @public (undocumented)
+export type InputOptions = PerformOptions & {
+    inputMode?: InputMode;
 };
 
 // @public (undocumented)
@@ -981,6 +1045,8 @@ export type OperationState = ("running" | "finished" | "interrupted" | "expired"
 
 // @public (undocumented)
 export class Page implements InvokeClient {
+    // (undocumented)
+    [Symbol.asyncDispose](): Promise<void>;
     constructor(client: InvokeClient, id: string);
     // (undocumented)
     back(options?: PerformOptions): Promise<ActionReceipt>;
@@ -1024,9 +1090,7 @@ export class Page implements InvokeClient {
     // (undocumented)
     fetchBounded(url: string, fetchOptions?: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult>;
     // (undocumented)
-    fill(target: LocatorInput, value: string, options?: PerformOptions & {
-        inputMode?: InputMode;
-    }): Promise<ActionReceipt>;
+    fill(target: LocatorInput, value: string, options?: InputOptions): Promise<ActionReceipt>;
     // (undocumented)
     focus(target: LocatorInput, options?: PerformOptions): Promise<ActionReceipt>;
     // (undocumented)
@@ -1069,7 +1133,6 @@ export class Page implements InvokeClient {
     observe(options?: AgentObserveOptions): Promise<AgentObservation>;
     // (undocumented)
     operation(id: string): Operation;
-    // Warning: (ae-forgotten-export) The symbol "CatalogOperations" needs to be exported by the entry point index.d.ts
     readonly ops: CatalogOperations;
     // (undocumented)
     perform(action: Action, options?: PerformOptions): Promise<Operation>;
@@ -1154,13 +1217,19 @@ export interface PageWaitOptions extends CallOptions {
 // @public (undocumented)
 export interface PerformOptions {
     // (undocumented)
-    actionOptions?: ActionOptions;
+    destination?: Destination;
+    // (undocumented)
+    expect?: Expectation;
+    // (undocumented)
+    missingTargetMs?: number;
     // (undocumented)
     operationId?: string;
     // (undocumented)
     signal?: AbortSignal;
     // (undocumented)
     timeoutMs?: number;
+    // (undocumented)
+    waitForTarget?: boolean;
 }
 
 // @public (undocumented)
@@ -1802,7 +1871,6 @@ export interface WaitOptions extends CallOptions {
 // dist/generated/protocol.d.ts:5520:5 - (ae-forgotten-export) The symbol "MethodWasmInfoResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5521:5 - (ae-forgotten-export) The symbol "MethodWasmReadResult" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:5522:5 - (ae-forgotten-export) The symbol "MethodWasmWriteResult" needs to be exported by the entry point index.d.ts
-// dist/page.d.ts:158:9 - (ae-forgotten-export) The symbol "InputMode" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

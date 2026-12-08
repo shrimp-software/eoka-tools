@@ -19,6 +19,10 @@ import {
   placeholder,
   role,
   text,
+  expectAll,
+  expectText,
+  expectURLContains,
+  expectVisible,
 } from "@cbxss/eoka";
 import type {
   Action,
@@ -96,10 +100,13 @@ export const actionOptions: ActionOptions = { expect: expectation, timeout_ms: 5
 export const wireActionOptions: WireActionOptions = { expect: expectation };
 export const performOptions: PerformOptions = {
   operationId: "7f2e1450-f1bd-4a5e-b111-215a5d873e26",
-  actionOptions: { expect: expectation, timeout_ms: 5000 },
+  expect: expectVisible(label("Name")),
   timeoutMs: 6000,
+  missingTargetMs: 2000,
+  destination: "current",
+  waitForTarget: true,
 };
-export const reusedOptions: PerformOptions[] = [{ actionOptions }, { actionOptions: wireActionOptions }];
+export const reusedOptions: PerformOptions[] = [{ expect: expectAll(expectURLContains("/done"), expectText("#status", "Saved")) }, { expect: expectation }];
 export const waitOptions: WaitOptions = { waitTimeoutMs: 1000, timeoutMs: 2000 };
 export const callOptions: CallOptions = { signal: new AbortController().signal, timeoutMs: 2000 };
 export const details: ErrorDetails = { operationId: performOptions.operationId! };
@@ -145,7 +152,7 @@ export async function usePage(page: Page): Promise<{ receipt: ActionReceipt; rec
   void [retainedBytes, omission];
   return { receipt, record, evaluation };
 }
-export const textClickOptions: TextClickOptions = { exact: true, actionOptions: { expect: expectation }, timeoutMs: 5000 };
+export const textClickOptions: TextClickOptions = { exact: true, expect: expectation, timeoutMs: 5000 };
 export const mouseButton: MouseButton = "right";
 export const mouseButtonOptions: MouseButtonOptions = { button: mouseButton, ...callOptions };
 export const turnstileOptions: SolveTurnstileOptions = { solveTimeoutMs: 60000, timeoutMs: 75000 };
@@ -154,16 +161,16 @@ export const captchaOptions: SolveCaptchaOptions = { apiKey: "key", websiteUrl: 
 export async function useInputHelpers(page: Page): Promise<{ receipts: ActionReceipt[]; turnstile: TurnstileResult; injection: CaptchaInjection }> {
   const receipts: ActionReceipt[] = [
     await page.clickText("Sign in", textClickOptions),
-    await page.humanClick("#submit", { ...performOptions, actionOptions: { expect: expectation } }),
-    await page.humanClick(locator, { actionOptions: { expect: expectation } }),
-    await page.doubleClick(css("#row"), { actionOptions: { expect: { kind: "visible", target: role("dialog", { name: "Edit" }) } } }),
+    await page.humanClick("#submit", { ...performOptions, expect: expectation }),
+    await page.humanClick(locator, { expect: expectation }),
+    await page.doubleClick(css("#row"), { expect: { kind: "visible", target: role("dialog", { name: "Edit" }) } }),
     await page.upload(label("Avatar"), "./avatar.png"),
     await page.focus(placeholder("Search")),
     await page.scrollIntoView(text("Footer", { exact: true })),
     await page.back(),
     await page.forward(performOptions),
     await page.reload(),
-    await page.humanClickText("Next", { actionOptions: { expect: expectation } }),
+    await page.humanClickText("Next", { expect: expectation }),
     await page.humanFill("#name", "Ada"),
     await page.humanFill(locator, "Ada", performOptions),
   ];

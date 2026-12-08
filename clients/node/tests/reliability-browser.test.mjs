@@ -28,7 +28,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
     const filled = await page.step({ kind: 'fill', target: field, value: 'aé😀' });
     assert.equal(filled.status, 'verified_complete');
     assert.equal(await page.evaluate('()=>window.events'), 3);
-    await page.pressKey('Tab', { actionOptions: { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } } });
+    await page.pressKey('Tab', { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } });
     assert.equal(await page.evaluate('()=>window.blurred'), true);
     for (let count = 0; count < 2; count++) {
       assert.equal(await page.evaluate('value=>{const local=value;return Object.hasOwn(local,"__proto__")}', [JSON.parse('{"__proto__":42}')]), true);

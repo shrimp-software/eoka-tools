@@ -16,12 +16,18 @@ export { detectPlatform, selectPlatform } from "./platform.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
 export { css, text, label, placeholder, role, locator, expectation } from "./locators.js";
+export {
+  expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
+  expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
+} from "./expectations.js";
 export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions } from "./locators.js";
+export type { CatalogOperations, CatalogMethod, CatalogInput } from "./generated/catalog.js";
 export type {
   ActionOptions,
   PageFunction,
   PerformOptions,
   ExpectingOptions,
+  InputOptions,
   PageWaitOptions,
   AgentStepOptions,
   AgentObserveOptions,
@@ -83,6 +89,8 @@ export type {
   RecordingFailure,
   RecordingFailureStage,
   DispatchState,
+  Destination,
+  InputMode,
   DetailCode,
   ErrorCode,
   ErrorData,

@@ -83,7 +83,7 @@ const scenarios = {
     browser: 'clearing',
     async run({ browser, url }) {
       const page = await browser.newPage(url);
-      const click = await settle(async () => await page.click('#danger', { timeoutMs: 8000, actionOptions: { expect: deleted } }), 3000);
+      const click = await settle(async () => await page.click('#danger', { timeoutMs: 8000, expect: deleted }), 3000);
       const accepted = await settle(async () => await page.ops.dialogAccept(), 5000);
       const text = await settle(async () => await page.getText('#s'), 5000);
       return { click, accepted, text };

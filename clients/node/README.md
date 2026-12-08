@@ -34,7 +34,7 @@ A browser that is never closed keeps Chrome and your Node.js process running. On
 await page.goto("https://example.com/login");
 await page.fill("#email", "ada@example.com");
 await page.click("button[type=submit]", {
-  actionOptions: { expect: { kind: "url", value: "/home", contains: true } },
+  expect: { kind: "url", value: "/home", contains: true },
 });
 
 await page.waitForText("Welcome");
@@ -49,8 +49,16 @@ import { label, role, text } from "@cbxss/eoka";
 
 await page.fill(label("Email"), "ada@example.com");
 await page.click(role("button", { name: "Sign in" }), {
-  actionOptions: { expect: { kind: "visible", target: text("Welcome") } },
+  expect: { kind: "visible", target: text("Welcome") },
 });
+```
+
+Build expectations with `expectText`, `expectTextContains`, `expectURL`, `expectURLContains`, `expectValue`, `expectVisible`, `expectHidden`, `expectFocused`, `expectEnabled`, `expectChecked`, `expectSelected`, `expectDocumentReady`, `expectDownloadStarted` and `expectAll`, or write the object yourself (`{ kind: "visible", target: "#done" }`):
+
+```js
+import { expectAll, expectText, expectURLContains } from "@cbxss/eoka";
+
+await page.click("#save", { expect: expectAll(expectURLContains("/saved"), expectText("#status", "Saved")) });
 ```
 
 An action resolves only after its result is verified. `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit` and `drag` need an `expect` that describes the result, and their options type requires it, so leaving it out is a compile error in TypeScript.
@@ -108,13 +116,15 @@ await page.fill("#email", "ada@example.com", { timeoutMs: 5000 });
 
 When that time runs out the call rejects with `code: "action_timeout"` and a message that gives the reason, such as `fill "#email" timed out after 5000 ms: target not found. The page received no input.` If the input was sent but `expect` was not met, the message says so. The action is not undone, so check the page before you act again.
 
-The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. `actionOptions.timeout_ms` is the same server deadline under its protocol name. Set it together with `timeoutMs` only when you want a different local deadline; both are then used exactly as given. Unknown keys in `actionOptions` are rejected before anything is sent.
+The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent.
 
 For every other call, `timeoutMs` is a local deadline for that call, and server-side waits have their own option (`waitTimeoutMs`, `resolveTimeoutMs`). A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
 
 ### Parallel calls
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
+
+An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting stops waiting, not the action: if `requestState` is `may_have_been_sent`, recover it with `page.operation(error.operationId).wait()` or stop it with `.cancel()`. `Page` and `Browser` support `await using`.
 
 ## Dialogs and stalled pages
 
@@ -133,7 +143,7 @@ The message keeps the server's own text, including the dialog's message or the p
 ```js
 try {
   await page.click("#delete", {
-    actionOptions: { expect: { kind: "hidden", target: "#row" } },
+    expect: { kind: "hidden", target: "#row" },
   });
 } catch (error) {
   if (!isEokaError(error, "dialog_open")) throw error;
@@ -262,7 +272,7 @@ try {
 import { isEokaError } from "@cbxss/eoka";
 
 try {
-  await page.click("#save", { actionOptions: { expect: { kind: "text", target: "#status", value: "Saved" } } });
+  await page.click("#save", { expect: { kind: "text", target: "#status", value: "Saved" } });
 } catch (error) {
   if (!isEokaError(error, "action_timeout")) throw error;
   console.log(error.requestState, error.receipt?.dispatch);

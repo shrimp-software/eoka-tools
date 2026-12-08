@@ -24,12 +24,16 @@ export type PageFunction<R = unknown> = (...args: any[]) => R;
 
 export interface PerformOptions {
   operationId?: string;
-  actionOptions?: ActionOptions;
   signal?: AbortSignal;
+  expect?: Expectation;
   timeoutMs?: number;
+  missingTargetMs?: number;
+  destination?: Destination;
+  waitForTarget?: boolean;
 }
 
-export type ExpectingOptions = PerformOptions & { actionOptions: ActionOptions & { expect: Expectation } };
+export type ExpectingOptions = PerformOptions & { expect: Expectation };
+export type InputOptions = PerformOptions & { inputMode?: InputMode };
 
 export interface PageWaitOptions extends CallOptions {
   waitTimeoutMs?: number;
@@ -88,7 +92,7 @@ export type ScriptTrace = MethodResults['script.show'];
 export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps' | 'maxWidth' | 'maxHeight'> & CallOptions & { recordingId?: string };
 
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const actionOptionKeys = Object.keys(bundle.types.ActionOptions.properties);
+const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget', 'inputMode', 'exact'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
 const defaultMissingTargetMs = 5_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
@@ -121,22 +125,29 @@ function comparable(name: string): string {
 function rejectUnknownActionOptions(options: object, operationId: string): void {
   for (const key of Object.keys(options)) {
     if (actionOptionKeys.includes(key)) continue;
+    if (key === 'actionOptions') {
+      throw new ConfigurationError('actionOptions was removed in 0.30.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
+    }
     const intended = actionOptionKeys.find(name => comparable(name) === comparable(key));
     throw new ConfigurationError(
-      `Unknown actionOptions key "${key}"${intended === undefined ? '.' : `; did you mean "${intended}"?`} Valid keys: ${actionOptionKeys.join(', ')}.`,
+      `Unknown action option "${key}"${intended === undefined ? '.' : `; did you mean "${intended}"?`} Valid options: ${actionOptionKeys.join(', ')}.`,
       { operationId, requestState: 'not_sent' },
     );
   }
 }
 
-function actionBudget(options: PerformOptions): { actionMs: number | undefined; localMs: number; settleMs: number } {
-  const localMs = options.timeoutMs === undefined ? undefined : duration(options.timeoutMs, 0, 'timeoutMs');
-  const requested = options.actionOptions?.timeout_ms;
-  if (requested !== undefined && (typeof requested !== 'number' || !Number.isFinite(requested) || requested < 0)) {
-    return { actionMs: undefined, localMs: localMs ?? defaultActionTimeoutMs + serverGraceMs, settleMs: 0 };
-  }
-  if (requested !== undefined && localMs !== undefined) return { actionMs: requested, localMs, settleMs: 0 };
-  const actionMs = requested ?? (localMs === undefined ? defaultActionTimeoutMs : Math.ceil(localMs));
+function wireOptions(options: PerformOptions, timeoutMs: number | undefined, missingTargetMs: number | undefined): ActionOptions | undefined {
+  const wire: ActionOptions = {};
+  if (options.expect != null) wire.expect = expectation(options.expect);
+  if (timeoutMs !== undefined) wire.timeout_ms = timeoutMs;
+  if (missingTargetMs !== undefined) wire.missing_target_ms = missingTargetMs;
+  if (options.destination !== undefined) wire.destination = options.destination;
+  if (options.waitForTarget !== undefined) wire.wait_for_target = options.waitForTarget;
+  return Object.keys(wire).length === 0 ? undefined : wire;
+}
+
+function actionBudget(options: PerformOptions): { actionMs: number; localMs: number; settleMs: number } {
+  const actionMs = options.timeoutMs === undefined ? defaultActionTimeoutMs : Math.ceil(duration(options.timeoutMs, 0, 'timeoutMs'));
   return { actionMs, localMs: actionMs === 0 ? 0 : Math.min(maximumTimer, actionMs + serverGraceMs), settleMs: serverGraceMs / 2 };
 }
 
@@ -197,17 +208,22 @@ export class Page implements InvokeClient {
 
   async perform(action: Action, options: PerformOptions = {}): Promise<Operation> {
     const id = options.operationId ?? randomUUID();
-    if (options.actionOptions != null && typeof options.actionOptions === 'object') rejectUnknownActionOptions(options.actionOptions, id);
-    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag' || action.kind === 'insert_text') && options.actionOptions?.expect == null) {
-      throw new OperationError('expectation_required', 'This action requires actionOptions.expect before dispatch.', id, undefined, { requestState: 'not_sent' });
+    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
+    return this.start(action, options, id, options.timeoutMs, options.missingTargetMs, undefined);
+  }
+
+  private async start(action: Action, options: PerformOptions, id: string, timeoutMs: number | undefined, missingTargetMs: number | undefined, localMs: number | undefined): Promise<Operation> {
+    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag' || action.kind === 'insert_text') && options.expect == null) {
+      throw new OperationError('expectation_required', 'This action requires an expect option before dispatch.', id, undefined, { requestState: 'not_sent' });
     }
     try {
       const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
-      if (options.actionOptions !== undefined) {
-        const expect = options.actionOptions.expect;
-        params.options = expect == null ? options.actionOptions : { ...options.actionOptions, expect: expectation(expect) };
-      }
-      const record = await this.invoke('actions.perform', params, callOptions({ ...options, operationId: id }));
+      const wire = wireOptions(options, timeoutMs, missingTargetMs);
+      if (wire !== undefined) params.options = wire;
+      const call: CallOptions = { operationId: id };
+      if (options.signal !== undefined) call.signal = options.signal;
+      if (localMs !== undefined) call.timeoutMs = localMs;
+      const record = await this.invoke('actions.perform', params, call);
       return new Operation(this.client, id, record);
     } catch (error) {
       throw operationFailure(error, id);
@@ -215,14 +231,12 @@ export class Page implements InvokeClient {
   }
 
   private async verified(action: Action, options: PerformOptions = {}): Promise<ActionReceipt> {
+    const id = options.operationId ?? randomUUID();
+    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
-    const chosen = options.timeoutMs !== undefined || options.actionOptions?.timeout_ms !== undefined;
-    const missingTargetMs = chosen && options.actionOptions?.missing_target_ms === undefined && budget.actionMs !== undefined
-      ? { missing_target_ms: Math.max(defaultMissingTargetMs, budget.actionMs) }
-      : {};
-    const actionOptions = budget.actionMs === undefined ? options.actionOptions : { ...options.actionOptions, timeout_ms: budget.actionMs, ...missingTargetMs };
-    const operation = await this.perform(action, { ...options, ...(actionOptions === undefined ? {} : { actionOptions }), timeoutMs: budget.localMs });
+    const missingTargetMs = options.missingTargetMs ?? (options.timeoutMs === undefined ? undefined : Math.max(defaultMissingTargetMs, budget.actionMs));
+    const operation = await this.start(action, options, id, budget.actionMs, missingTargetMs, budget.localMs);
     let record = operation.record;
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw actionDeadlineElapsed(operation.id, record);
@@ -235,8 +249,8 @@ export class Page implements InvokeClient {
     if (record.state !== 'finished' || record.outcome !== 'verified_complete' || record.receipt?.outcome !== 'verified_complete' || record.error_code != null) {
       const details: ErrorDetails = { requestState: 'acknowledged' };
       if (record.error != null) details.cause = new EokaError(record.error.code, record.error.message, { operationId: operation.id, data: record.error });
-      throw new OperationError(record.error_code ?? (record.state === 'running' ? 'OperationRunning' : record.outcome),
-        actionFailureMessage(action, actionOptions?.expect, budget.actionMs, record), operation.id, record, details);
+      const code = record.error_code ?? (record.state === 'running' ? 'OperationRunning' : record.outcome === 'verified_complete' ? 'Operation' : record.outcome);
+      throw new OperationError(code, actionFailureMessage(action, options.expect, budget.actionMs, record), operation.id, record, details);
     }
     return record.receipt;
   }
@@ -245,7 +259,7 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'navigate', url }, options);
   }
 
-  fill(target: LocatorInput, value: string, options: PerformOptions & { inputMode?: InputMode } = {}): Promise<ActionReceipt> {
+  fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<ActionReceipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options);
   }
 
@@ -598,6 +612,8 @@ export class Page implements InvokeClient {
       throw new EokaError('CleanupFailed', `The tab closed but cleanup failed: ${closed.cleanupError}`, { requestState: 'acknowledged', data: closed });
     }
   }
+
+  [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }
 
 traceCallSites(Page.prototype);

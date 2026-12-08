@@ -10,7 +10,7 @@ export type ClientErrorCode =
   | 'ProcessExit' | 'Protocol' | 'ReleaseNotPrepared' | 'RequestIdExhausted' | 'RuntimeCleanup' | 'RuntimeCleanupUncertain'
   | 'ServerPackageMismatch' | 'ServerPackageMissing' | 'ShutdownTimeout' | 'ShutdownWrite' | 'Spawn' | 'StartupCleanup'
   | 'Stream' | 'Terminate' | 'UnsupportedCapability' | 'UnsupportedMethod' | 'UnsupportedPlatform' | 'Write'
-  | 'script_step_failed' | 'verified_complete';
+  | 'script_step_failed';
 
 export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
 

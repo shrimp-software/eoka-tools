@@ -36,8 +36,8 @@ for (const [name, args] of [
   test(`${name} refuses missing expectations before any request`, async () => {
     let sent = 0;
     const page = new Page({ invoke: async () => { sent++; } }, 'tab');
-    for (const actionOptions of [undefined, {}, { expect: null }]) {
-      await assert.rejects(page[name](...args, { operationId: id, actionOptions }), (error) => {
+    for (const options of [{}, { expect: undefined }, { expect: null }]) {
+      await assert.rejects(page[name](...args, { operationId: id, ...options }), (error) => {
         assert.ok(error instanceof OperationError);
         assert.equal(error.code, 'expectation_required');
         assert.equal(error.operationId, id);
@@ -90,7 +90,7 @@ test('perform returns admission only and Operation.wait exposes the latest runni
     calls.push({ method, params, options });
     return method === 'actions.perform' ? admitted : stillRunning;
   } }, 'tab');
-  const operation = await page.perform({ kind: 'click', target }, { operationId: id, actionOptions: { expect } });
+  const operation = await page.perform({ kind: 'click', target }, { operationId: id, expect });
   assert.ok(operation instanceof Operation);
   assert.equal(operation.record, admitted);
   assert.equal(await operation.wait({ waitTimeoutMs: 4, timeoutMs: 50 }), stillRunning);
@@ -112,7 +112,7 @@ test('a convenience cannot resolve merely because the action was admitted', { ti
     waitStarted.resolve();
     return waiter.promise;
   } }, 'tab');
-  const action = page.click('#button', { operationId: id, actionOptions: { expect } });
+  const action = page.click('#button', { operationId: id, expect });
   action.then(() => { settled = true; });
   await waitStarted.promise;
   assert.equal(settled, false);
@@ -136,7 +136,7 @@ for (const latest of [
       calls.push(method);
       return method === 'actions.perform' ? record() : latest;
     } }, 'tab');
-    await assert.rejects(page.click('#button', { operationId: id, actionOptions: { expect } }), (error) => {
+    await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
       assert.ok(error instanceof OperationError);
       assert.equal(error.operationId, id);
       assert.equal(error.record, latest);
@@ -161,7 +161,7 @@ test('wire errors retain canonical code, data, receipt, and their original error
   const data = { operation_id: id, receipt: unknownReceipt, detail: { code: 'expectation_timeout', message: 'not observed' } };
   const source = new ServerOperationError({ code: 'Action', message: 'verification failed', data }, { requestId: 9, requestState: 'acknowledged' });
   const page = new Page({ invoke: async () => { throw source; } }, 'tab');
-  await assert.rejects(page.click('#button', { operationId: id, actionOptions: { expect } }), (error) => {
+  await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
     assert.equal(error.code, 'Action');
     assert.equal(error.message, 'verification failed');
     assert.equal(error.data, data);
@@ -189,7 +189,7 @@ for (const requestState of ['not_sent', 'may_have_been_sent']) {
         options.signal.addEventListener('abort', () => reject(new TransportError('Aborted', 'local caller aborted', { requestState })), { once: true });
       });
     } }, 'tab');
-    const action = page.click('#button', { operationId: id, signal: controller.signal, actionOptions: { expect } });
+    const action = page.click('#button', { operationId: id, signal: controller.signal, expect });
     await dispatched.promise;
     controller.abort();
     await assert.rejects(action, (error) => {
@@ -243,34 +243,13 @@ test('a lone timeoutMs becomes the server action deadline and the local deadline
     now = 180;
     return completed();
   } }, 'tab');
-  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, actionOptions: { expect } })).outcome, 'verified_complete');
+  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, expect })).outcome, 'verified_complete');
   assert.equal(calls.length, 2);
-});
-
-test('timeoutMs and actionOptions.timeout_ms given together are both respected as written', async (t) => {
-  let now = 100;
-  t.mock.method(performance, 'now', () => now);
-  const calls = [];
-  const page = new Page({ invoke: async (method, params, options) => {
-    calls.push(method);
-    if (method === 'actions.perform') {
-      assert.equal(params.options.timeout_ms, 50);
-      assert.equal(options.timeoutMs, 100);
-      now = 160;
-      return record();
-    }
-    assert.equal(options.timeoutMs, 40);
-    assert.equal(params.timeout_ms, 40);
-    now = 180;
-    return completed();
-  } }, 'tab');
-  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, actionOptions: { expect, timeout_ms: 50 } })).outcome, 'verified_complete');
-  assert.deepEqual(calls, ['actions.perform', 'operations.wait']);
 });
 
 for (const [name, options, actionMs, localMs] of [
   ['no timeout options use the schema default action deadline', {}, 30_000, 40_000],
-  ['a lone actionOptions.timeout_ms stretches the local deadline past it', { actionOptions: { timeout_ms: 90_000 } }, 90_000, 100_000],
+  ['timeoutMs sets the action deadline and the local deadline waits past it', { timeoutMs: 90_000 }, 90_000, 100_000],
   ['a fractional timeoutMs rounds the action deadline up', { timeoutMs: 10.5 }, 11, 10_011],
 ]) {
   test(name, async () => {
@@ -356,10 +335,10 @@ for (const [name, run, serverMessage, expected] of [
   ['a missing fill target whose value shreds the server text', page => page.fill('#missing', 'o', { operationId: id, timeoutMs: 2_000 }),
     'Time[redacted]ut: Acti[redacted]n deadline exceeded during preparati[redacted]n: target n[redacted]t f[redacted]und',
     'fill "#missing" timed out after 2000 ms: target not found. The page received no input.'],
-  ['a missing click target', page => page.click('#missing', { operationId: id, timeoutMs: 2_000, actionOptions: { expect } }),
+  ['a missing click target', page => page.click('#missing', { operationId: id, timeoutMs: 2_000, expect }),
     'Timeout: Action deadline exceeded during preparation: target not found',
     'click "#missing" timed out after 2000 ms: target not found. The page received no input.'],
-  ['a disabled click target', page => page.click('#off', { operationId: id, actionOptions: { expect, timeout_ms: 1_500 } }),
+  ['a disabled click target', page => page.click('#off', { operationId: id, expect, timeoutMs: 1_500 }),
     'Timeout: Action deadline exceeded during preparation: target disabled',
     'click "#off" timed out after 1500 ms: target disabled. The page received no input.'],
   ['a readonly fill target', page => page.fill('#ro', 'y', { operationId: id, timeoutMs: 2_000 }),
@@ -392,7 +371,7 @@ for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_hav
   test(`an unmet expectation after ${dispatch} input names what was expected and never suggests a blind repeat`, async () => {
     const latest = timedOut('click', 'Timeout: Action deadline exceeded during verification', dispatch);
     const unmet = { kind: 'url', value: '/never', contains: true };
-    await assert.rejects(failingPage(latest).click('#real', { operationId: id, timeoutMs: 2_000, actionOptions: { expect: unmet } }), (error) => {
+    await assert.rejects(failingPage(latest).click('#real', { operationId: id, timeoutMs: 2_000, expect: unmet }), (error) => {
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, `click "#real" ${wording}, but its expectation (url contains "/never") was not met within 2000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
       assert.doesNotMatch(error.message, /retry|try again|repeat/i);
@@ -418,7 +397,7 @@ test('expectation and failure descriptions cover every kind without leaking subm
   ];
   for (const [unmet, description] of cases) {
     const latest = timedOut('type', 'Timeout: Action deadline exceeded during verification', 'acknowledged');
-    await assert.rejects(failingPage(latest).type('#secret', 'hunter2', { operationId: id, actionOptions: { expect: unmet } }), (error) => {
+    await assert.rejects(failingPage(latest).type('#secret', 'hunter2', { operationId: id, expect: unmet }), (error) => {
       assert.equal(error.message, `type "#secret" was dispatched, but its expectation (${description}) was not met within 30000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
       assert.doesNotMatch(error.message, /hunter2/);
       return true;
@@ -439,19 +418,20 @@ test('expectation and failure descriptions cover every kind without leaking subm
     error: { code: 'unsupported_input', message: 'unsupported_input: target does not support this input action', retryable: false },
     receipt: receipt({ action: 'type', outcome: 'not_dispatched', dispatch: 'not_sent', verification: null }),
   });
-  await assert.rejects(failingPage(unsupported).type('#date', 'x', { operationId: id, actionOptions: { expect } }), (error) => {
+  await assert.rejects(failingPage(unsupported).type('#date', 'x', { operationId: id, expect }), (error) => {
     assert.equal(error.message, 'type "#date" failed: unsupported_input: target does not support this input action. The page received no input.');
     return true;
   });
 });
 
-test('unknown actionOptions keys are refused before any request and name the valid keys', async () => {
+test('unknown action options are refused before any request and name the valid options', async () => {
   let sent = 0;
   const page = new Page({ invoke: async () => { sent++; return completed(); } }, 'tab');
   for (const [run, pattern] of [
-    [() => page.fill('#input', 'value', { operationId: id, actionOptions: { timeoutMs: 2_000 } }), /Unknown actionOptions key "timeoutMs"; did you mean "timeout_ms"\? Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
-    [() => page.click('#button', { operationId: id, actionOptions: { expct: expect } }), /Unknown actionOptions key "expct"\. Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
-    [() => page.perform({ kind: 'reload' }, { operationId: id, actionOptions: { waitForTarget: false } }), /Unknown actionOptions key "waitForTarget"; did you mean "wait_for_target"\?/],
+    [() => page.fill('#input', 'value', { operationId: id, timeout_ms: 2_000 }), /Unknown action option "timeout_ms"; did you mean "timeoutMs"\? Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget, inputMode, exact\./],
+    [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
+    [() => page.perform({ kind: 'reload' }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
+    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.30\.0/],
   ]) {
     await assert.rejects(run(), (error) => {
       assert.ok(error instanceof ConfigurationError);
@@ -463,7 +443,7 @@ test('unknown actionOptions keys are refused before any request and name the val
     });
   }
   assert.equal(sent, 0);
-  await page.fill('#input', 'value', { operationId: id, actionOptions: { destination: 'current', expect: null, timeout_ms: 5, wait_for_target: true } });
+  await page.fill('#input', 'value', { operationId: id, destination: 'current', expect: null, timeoutMs: 5, waitForTarget: true });
   assert.equal(sent, 1);
 });
 
@@ -508,9 +488,9 @@ test('rejections from every layer carry the frame of the code that made the call
     ['ElementNotFound', () => failing.ops.getText({ selector: '#missing' })],
     ['ElementNotFound', () => failing.fill('#missing', 'x')],
     ['ElementNotFound', () => failing.operation(id).get()],
-    ['DeadlineExceeded', () => waiting.click('#button', { operationId: id, actionOptions: { expect } })],
+    ['DeadlineExceeded', () => waiting.click('#button', { operationId: id, expect })],
     ['action_timeout', () => failingPage(timedOut('fill', 'Timeout: Action deadline exceeded during preparation: target not found')).fill('#missing', 'x', { operationId: id })],
-    ['Configuration', () => failing.fill('#input', 'x', { actionOptions: { timeoutMs: 1 } })],
+    ['Configuration', () => failing.fill('#input', 'x', { timeout_ms: 1 })],
     ['expectation_required', () => failing.click('#button')],
   ]) {
     const error = await settled(call());
@@ -581,7 +561,7 @@ test('an action whose input opened a dialog says it was dispatched and how to cl
   const serverText = 'A JavaScript confirm dialog is open on this tab ("Delete it?"). Chrome answers no page commands until the dialog is accepted or dismissed, so `click` returned without a result.';
   for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_have_been_sent', 'may have been dispatched']]) {
     const latest = blockedRecord('click', 'dialog_open', serverText, dispatch);
-    await assert.rejects(failingPage(latest).click('#delete', { operationId: id, actionOptions: { expect } }), (error) => {
+    await assert.rejects(failingPage(latest).click('#delete', { operationId: id, expect }), (error) => {
       assert.ok(error instanceof OperationError);
       assert.equal(error.code, 'dialog_open');
       assert.equal(error.message, `click "#delete" ${wording}, then a dialog blocked the page before the result could be verified. ${serverText} ${dialogStep} ${inspect}`);
@@ -625,13 +605,13 @@ for (const [name, run, latest, expected] of [
   ['a navigation that got no response', page => page.goto('https://example.test/slow?token=hunter2', { operationId: id, timeoutMs: 3_000 }),
     blockedRecord('navigate', 'navigation_timeout', 'No response from https://example.test/slow after 3.0 s. The pending load was stopped, so the tab still shows the page it had before and accepts commands.'),
     'navigate "https://example.test/slow" was dispatched, but the navigation got no response. No response from https://example.test/slow after 3.0 s. The pending load was stopped, so the tab still shows the page it had before and accepts commands. Allow more time if the site is slow (timeoutMs on page.goto), or check the URL, network and proxy.'],
-  ['an action interrupted by a pending navigation', page => page.click('#next', { operationId: id, actionOptions: { expect } }),
+  ['an action interrupted by a pending navigation', page => page.click('#next', { operationId: id, expect }),
     blockedRecord('click', 'navigation_pending', 'This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so `click` returned without a result.'),
     `click "#next" was dispatched, then a pending navigation blocked the page before the result could be verified. This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so \`click\` returned without a result. ${navigationStep} ${inspect}`],
   ['an action refused by a pending navigation', page => page.fill('#name', 'Ada', { operationId: id }),
     blockedRecord('fill', 'navigation_pending', 'This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so `fill` was not started', 'not_sent'),
     `fill "#name" could not start because the page is waiting on a navigation. This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so \`fill\` was not started. ${navigationStep} The page received no input.`],
-  ['an action on a page that stopped answering', page => page.click('#busy', { operationId: id, actionOptions: { expect } }),
+  ['an action on a page that stopped answering', page => page.click('#busy', { operationId: id, expect }),
     blockedRecord('click', 'page_unresponsive', "`click` timed out and the page does not answer a liveness probe. No dialog or pending navigation is known, so the page's main thread is busy or frozen."),
     `click "#busy" was dispatched, then the page stopped answering before the result could be verified. \`click\` timed out and the page does not answer a liveness probe. No dialog or pending navigation is known, so the page's main thread is busy or frozen. ${frozenStep} ${inspect}`],
   ['an action refused because a dialog is open', page => page.hover('#menu', { operationId: id }),

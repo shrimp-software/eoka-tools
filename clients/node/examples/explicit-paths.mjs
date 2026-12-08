@@ -21,7 +21,7 @@ try {
   const receipt = await page.fill(target, "Ada", {
     operationId,
     timeoutMs: 10000,
-    actionOptions: { expect: { kind: "value", target, value: "Ada" }, timeout_ms: 5000 },
+    expect: { kind: "value", target, value: "Ada" }, timeoutMs: 5000,
   });
   console.log(JSON.stringify({ ownership: browser.ownership, browserVersion: browser.browserVersion, operationId, receipt }, null, 2));
   console.log(JSON.stringify(await page.evaluate('()=>({name: document.querySelector("#name").value})')));
