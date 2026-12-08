@@ -207,7 +207,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `operations.wait` | `id`, `timeout_ms?` | `OperationRecord` |
 | `page.capture_state` | `pageId` | `CaptureStateResult` |
 | `page.restore_state` | `pageId`, `state` | `Empty` |
-| `page.solve_captcha` | `apiDomain?`, `apiKey`, `callback?`, `captchaMode`, `captchaType`, `enterprisePayload?`, `pageId`, `websiteKey`, `websiteURL` | `SolveCaptchaResult` |
+| `page.solve_captcha` | `apiDomain?`, `apiKey`, `callback?`, `captchaMode`, `captchaType`, `enterprisePayload?`, `pageId`, `timeoutMs?`, `websiteKey`, `websiteURL` | `SolveCaptchaResult` |
 | `recording.cancel` | `recordingId` | `RecordingRecord` |
 | `recording.get` | `recordingId` | `RecordingRecord` |
 | `recording.start` | `fps?`, `maxHeight?`, `maxWidth?`, `pageId`, `path`, `recordingId` | `RecordingRecord` |

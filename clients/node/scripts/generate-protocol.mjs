@@ -33,7 +33,7 @@ const bundle = JSON.parse(input);
 
 const catalog = [...bundle.catalogMethods].sort();
 const pascal = method => method.split(/[._]/).map(part => part[0].toUpperCase() + part.slice(1)).join("");
-const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid"].map(word => [word, word.toUpperCase()]));
+const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid", "spa"].map(word => [word, word.toUpperCase()]));
 const goWords = words => words.map(word => initialisms.get(word.toLowerCase()) ?? word[0].toUpperCase() + word.slice(1)).join("");
 const goPascal = method => goWords(method.split(/[._]/));
 const goWire = code => goWords(code.match(/[A-Z][a-z0-9]*/g) ?? [code]);

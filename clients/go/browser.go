@@ -41,9 +41,12 @@ type Browser struct {
 
 // TabInfo describes one open tab.
 type TabInfo struct {
-	ID    string `json:"id"`
+	// ID is the tab's ID, for Browser.Page.
+	ID string `json:"id"`
+	// Title is the tab's document title.
 	Title string `json:"title"`
-	URL   string `json:"url"`
+	// URL is the tab's address.
+	URL string `json:"url"`
 }
 
 type options struct {
@@ -84,8 +87,10 @@ const (
 
 // BrowserSessionInfo describes the Chrome behind a Browser.
 type BrowserSessionInfo struct {
-	Ownership      BrowserOwnership `json:"ownership"`
-	BrowserVersion string           `json:"browserVersion"`
+	// Ownership is owned when eoka started Chrome (Close stops it), borrowed when it attached.
+	Ownership BrowserOwnership `json:"ownership"`
+	// BrowserVersion is Chrome's version string.
+	BrowserVersion string `json:"browserVersion"`
 }
 
 // SessionInfo reports who owns Chrome and its version.
@@ -368,33 +373,35 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	b := &Browser{cmd: cmd, t: t, processDone: make(chan struct{}), closeDone: make(chan struct{})}
 
 	if err := b.hello(ctx, method); err != nil {
-		_ = b.Close(context.Background())
-		return nil, err
+		return nil, b.abandon(err)
 	}
 	if source != serverConfigured && b.info.ServerVersion != serverReleaseVersion {
-		_ = b.Close(context.Background())
 		remedy := "delete it so the next launch downloads it again"
 		if source == serverOnPath {
 			remedy = "install the matching release on PATH, or choose a binary with WithServerPath or EOKA_SERVER_BIN"
 		}
-		return nil, codedError(CodeProtocolMismatch, fmt.Sprintf("the eoka-server at %s reports version %s, not the pinned %s; %s", binPath, b.info.ServerVersion, serverReleaseVersion, remedy))
+		return nil, b.abandon(codedError(CodeProtocolMismatch, fmt.Sprintf("the eoka-server at %s reports version %s, not the pinned %s; %s", binPath, b.info.ServerVersion, serverReleaseVersion, remedy)))
 	}
 	if _, ok := params["autoSolveCloudflare"]; ok {
 		if err := t.requireCapability("cloudflareAutoSolve"); err != nil {
-			_ = b.Close(context.Background())
-			return nil, err
+			return nil, b.abandon(err)
 		}
 	}
 	if err := t.call(ctx, method, params, &b.session); err != nil {
-		_ = b.Close(context.Background())
-		return nil, err
+		return nil, b.abandon(err)
 	}
 	if (b.session.Ownership != BrowserOwnershipOwned && b.session.Ownership != BrowserOwnershipBorrowed) || strings.TrimSpace(b.session.BrowserVersion) == "" || (method == "browser.connect" && b.session.Ownership != BrowserOwnershipBorrowed) {
-		_ = b.Close(context.Background())
-		return nil, codedError(CodeProtocolMismatch, "invalid browser session ownership or browserVersion")
+		return nil, b.abandon(codedError(CodeProtocolMismatch, "invalid browser session ownership or browserVersion"))
 	}
 
 	return b, nil
+}
+
+func (b *Browser) abandon(err error) error {
+	if cleanup := b.Close(context.Background()); errors.Is(cleanup, CodeCleanupUncertain) {
+		return errors.Join(err, cleanup)
+	}
+	return err
 }
 
 func (o *options) chromeFromEnvironment() {
@@ -536,7 +543,7 @@ type createdPage struct {
 
 func (b *Browser) createPage(ctx context.Context) (string, error) {
 	if ctx.Err() != nil {
-		return "", contextError(ctx)
+		return "", &notSent{contextError(ctx)}
 	}
 	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	created := make(chan createdPage, 1)
@@ -546,7 +553,7 @@ func (b *Browser) createPage(ctx context.Context) (string, error) {
 		}
 		err := b.t.call(callCtx, "browser.new_page", map[string]any{}, &res)
 		if err == nil && res.PageID == "" {
-			err = &Error{Class: ClassProtocol, Message: "browser.new_page returned no pageId"}
+			err = sdkError(ClassProtocol, CodeDecodeFailed, nil, "browser.new_page returned no pageId")
 		}
 		created <- createdPage{id: res.PageID, err: err}
 	}()
@@ -572,14 +579,13 @@ func (b *Browser) cleanUpAbandonedCreation(created <-chan createdPage, cancel co
 		defer timer.Stop()
 		select {
 		case page := <-created:
-			var serverError *Error
 			var unsent *notSent
 			switch {
 			case page.err == nil:
 				if err := b.closeCreatedTab(page.id); err != nil {
 					b.recordCleanupFailure(sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, err, "closing a tab created after its NewPage was abandoned"))
 				}
-			case !errors.As(page.err, &serverError) && !errors.As(page.err, &unsent):
+			case !answeredByServer(page.err) && !errors.As(page.err, &unsent):
 				b.recordCleanupFailure(sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, page.err, "an abandoned NewPage may have left a tab open"))
 			}
 		case <-timer.C:
@@ -632,7 +638,8 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 // Close ends the session and stops eoka-server, and Chrome too when eoka
 // launched it. Shutdown runs in the background with its own 45s grace period,
 // after which the process is stopped; ctx only bounds how long Close waits for
-// it. If ctx ends first, Close returns ctx.Err() while shutdown continues, and a
+// it. If ctx ends first, Close returns a CodeCancelled or CodeDeadlineExceeded
+// *Error that matches ctx.Err() with errors.Is while shutdown continues, and a
 // later Close (for example with context.Background()) waits for it to finish
 // and returns its result. It is safe to call more than once.
 func (b *Browser) Close(ctx context.Context) error {
@@ -667,8 +674,8 @@ func (b *Browser) close(grace time.Duration) {
 	}()
 	select {
 	case <-b.processDone:
-		if b.closeErr == nil {
-			b.closeErr = b.processErr
+		if b.closeErr == nil && b.processErr != nil {
+			b.closeErr = sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, b.processErr, "eoka-server exited with an error")
 		}
 	case <-ctx.Done():
 		b.killProcess()

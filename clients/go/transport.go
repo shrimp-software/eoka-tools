@@ -333,7 +333,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	}
 	if t.nextID.Load() >= maxRequestID {
 		t.mu.Unlock()
-		return &notSent{errors.New("eoka: safe request IDs exhausted; restart the sidecar explicitly")}
+		return &notSent{codedError(CodeInternal, "safe request IDs exhausted; restart the sidecar explicitly")}
 	}
 	id := t.nextID.Add(1)
 	call := &pendingCall{response: make(chan *rpcResponse, 1)}
@@ -343,14 +343,18 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 
 	data, err := json.Marshal(rpcRequest{ID: id, Method: method, Params: params})
 	if err == nil && len(data) > limit {
-		err = &Error{Class: ClassMessageTooLarge, Message: "request exceeds negotiated message limit"}
+		err = codedError(CodeMessageTooLarge, fmt.Sprintf("the %s request exceeds the negotiated message limit of %d bytes", method, limit))
 	}
 	if err != nil {
 		t.mu.Lock()
 		delete(t.pending, id)
 		t.freeSlotLocked()
 		t.mu.Unlock()
-		return &notSent{fmt.Errorf("eoka: encoding request: %w", err)}
+		var coded *Error
+		if errors.As(err, &coded) {
+			return &notSent{coded}
+		}
+		return &notSent{sdkError(ClassInvalidParams, CodeInvalidParams, err, "encoding the %s request", method)}
 	}
 	data = append(data, '\n')
 	select {

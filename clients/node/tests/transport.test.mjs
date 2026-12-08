@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { SidecarTransport } from '../dist/transport.js';
-import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError } from '../dist/errors.js';
+import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, isEokaError } from '../dist/errors.js';
 import { protocolVersion } from '../dist/generated/protocol.js';
 
 const serverPath = fileURLToPath(new URL('../fixtures/wire/transport-peer.mjs', import.meta.url));
@@ -430,7 +430,7 @@ test('bounded teardown escalates only its owned sidecar and reports uncertainty'
   t.after(() => transport.close().catch(() => {}));
   const close = transport.close();
   assert.equal(transport.close(), close);
-  await assert.rejects(close, error => error.code === 'ForcedKill' && /cleanup is uncertain/.test(error.message));
+  await assert.rejects(close, error => error.code === 'ForcedKill' && error.class === 'CleanupUncertain' && isEokaError(error, 'CleanupUncertain') && /cleanup is uncertain/.test(error.message));
   assert.equal(transport.child.signalCode, 'SIGKILL');
   clean(transport);
 });

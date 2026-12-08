@@ -291,6 +291,12 @@ func TestPageSolveCaptchaReturnsSolverUserAgent(t *testing.T) {
 		if method != "page.solve_captcha" {
 			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
+		var sent struct {
+			TimeoutMS int64 `json:"timeoutMs"`
+		}
+		if err := json.Unmarshal(params, &sent); err != nil || sent.TimeoutMS != 600000 {
+			t.Errorf("solve timeoutMs = %d, want the 10 minute default", sent.TimeoutMS)
+		}
 		return map[string]any{"injection": map[string]any{
 			"kind":            "recaptcha",
 			"updated_count":   1,
@@ -310,6 +316,12 @@ func TestPageSolveCaptchaReturnsSolverUserAgent(t *testing.T) {
 	}
 	if injection.SolverUserAgent != "Mozilla/5.0 solver" {
 		t.Fatalf("solver UA = %q", injection.SolverUserAgent)
+	}
+	if _, err := page.SolveCaptcha(context.Background(), CaptchaOptions{Timeout: 11 * time.Minute}); !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("an 11 minute solve = %v", err)
+	}
+	if got := requestedServerWait("page.solve_captcha", map[string]any{"timeoutMs": int64(600000)}); got != 10*time.Minute {
+		t.Fatalf("server wait = %s", got)
 	}
 }
 
