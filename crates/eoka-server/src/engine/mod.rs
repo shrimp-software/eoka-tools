@@ -106,6 +106,7 @@ pub struct Engine {
     recordings: crate::recordings::RecordingManager,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
+    browser_lost: bool,
 }
 
 impl Engine {
@@ -144,6 +145,7 @@ impl Engine {
             recordings: Default::default(),
             patch_binary: None,
             runner: None,
+            browser_lost: false,
         }
     }
 
@@ -237,6 +239,21 @@ impl Engine {
         self.recordings.is_active()
     }
 
+    async fn forget_lost_browser(&mut self) -> bool {
+        let lost = self
+            .state
+            .as_ref()
+            .is_some_and(|state| !state.is_connected());
+        if lost {
+            eprintln!(
+                "[eoka] Chrome exited or its connection dropped; the next open relaunches it"
+            );
+            self.release().await;
+            self.browser_lost = true;
+        }
+        lost
+    }
+
     async fn ensure_browser(&mut self) -> Result<(), ServerError> {
         if self.state.is_some() {
             return Ok(());
@@ -318,6 +335,7 @@ impl Engine {
             );
         }
         self.state = Some(state);
+        self.browser_lost = false;
         Ok(())
     }
 
@@ -331,11 +349,13 @@ impl Engine {
     }
 
     fn require_state(&self) -> Result<&BrowserState, ServerError> {
-        self.state.as_ref().ok_or_else(no_browser)
+        let lost = self.browser_lost;
+        self.state.as_ref().ok_or_else(|| missing_browser(lost))
     }
 
     fn require_state_mut(&mut self) -> Result<&mut BrowserState, ServerError> {
-        self.state.as_mut().ok_or_else(no_browser)
+        let lost = self.browser_lost;
+        self.state.as_mut().ok_or_else(|| missing_browser(lost))
     }
 
     fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
@@ -371,12 +391,21 @@ impl Engine {
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
+        self.forget_lost_browser().await;
         let guard = self.guard();
-        if let Some(refusal) = guard.refuse(cmd, args, policy).await {
-            return Err(refusal);
+        let answer = if let Some(refusal) = guard.refuse(cmd, args, policy).await {
+            Err(refusal)
+        } else {
+            let answer = Box::pin(self.handle_command(request, args)).await;
+            if answer.is_err() && self.forget_lost_browser().await {
+                return answer.map_err(lost_mid_command);
+            }
+            self.guard().diagnose(cmd, args, policy, answer).await
+        };
+        if self.browser_lost && self.state.is_none() {
+            return answer.map_err(explain_lost_browser);
         }
-        let answer = Box::pin(self.handle_command(request, args)).await;
-        self.guard().diagnose(cmd, args, policy, answer).await
+        answer
     }
 
     async fn handle_command(&mut self, request: Request, args: &Value) -> Answer {
@@ -554,6 +583,43 @@ fn unknown_command(cmd: &str) -> ServerError {
         eoka_protocol::DetailCode::UnknownCommand,
         format!("Unknown command: {cmd}"),
     )
+}
+
+const BROWSER_LOST: &str = "Chrome exited or its connection dropped (it crashed or was killed), so its tabs are gone. Open a URL to relaunch it.";
+
+fn explain_lost_browser(error: ServerError) -> ServerError {
+    let code = error.detail().code;
+    let missing = [
+        eoka_protocol::DetailCode::NoBrowserOpen,
+        eoka_protocol::DetailCode::NoActiveTab,
+    ]
+    .iter()
+    .any(|missing| code == missing.as_str());
+    if missing {
+        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
+    } else {
+        error
+    }
+}
+
+fn lost_mid_command(mut error: ServerError) -> ServerError {
+    let context = error.detail().context;
+    let mut detail = eoka_protocol::ErrorDetail::coded(
+        eoka_protocol::DetailCode::BrowserLost,
+        format!("{BROWSER_LOST} The command failed with: {}", error.message),
+    );
+    detail.context = context;
+    error.message.clone_from(&detail.message);
+    error.data.get_or_insert_with(Default::default).detail = Some(detail);
+    error
+}
+
+fn missing_browser(lost: bool) -> ServerError {
+    if lost {
+        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
+    } else {
+        no_browser()
+    }
 }
 
 fn no_browser() -> ServerError {

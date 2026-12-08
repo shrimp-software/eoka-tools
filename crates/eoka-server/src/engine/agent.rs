@@ -7,10 +7,7 @@ pub(super) enum AgentCall {
 
 impl Engine {
     pub(super) async fn handle_agent(&mut self, call: AgentCall) -> Answer {
-        let state = self
-            .state
-            .as_ref()
-            .ok_or_else(|| agent_error("Open a browser page first"))?;
+        let state = self.require_state()?;
         let page = state
             .current_tab()
             .ok_or_else(|| agent_error("Open a tab first"))?

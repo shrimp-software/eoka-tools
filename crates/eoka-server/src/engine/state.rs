@@ -60,6 +60,13 @@ impl crate::agent::AttachTab for BrowserState {
 }
 
 impl BrowserState {
+    pub fn is_connected(&self) -> bool {
+        self.tabs
+            .pages()
+            .first()
+            .is_none_or(|page| !page.session().transport().is_closed())
+    }
+
     pub async fn launched(
         flags: LaunchFlags,
         copy_profile_from: Option<&std::path::Path>,
