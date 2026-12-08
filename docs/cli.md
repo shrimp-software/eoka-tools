@@ -260,7 +260,7 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_MCP_TOOLS` | eoka-mcp | Tools the MCP server lists, separated by `,`: `core` (default, about 25 tools), `standard` (every tool but the opt-in ones), `all`, or tool names added to `core` |
 | `EOKA_MCP_ALL_TOOLS` | eoka-mcp | List every tool, opt-in ones included, like `EOKA_MCP_TOOLS=all` (any value but `0` or `false`) |
 | `EOKA_HEADLESS` | eoka-mcp | Launch the MCP browser headless (default); `0` or `false` launches it headed |
-| `EOKA_PROFILE_DIR` | eoka-protocol | Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`) |
+| `EOKA_PROFILE_DIR` | eoka-protocol | Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`, `%LOCALAPPDATA%\eoka\profiles` on Windows) |
 | `EOKA_STATE_DIR` | eoka-server | Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory) |
 | `EOKA_MCP_FILE_ROOTS` | eoka-mcp | Folders the MCP server may read and write local files in, separated like `PATH` (default `~/Downloads/eoka`, created on start); `*` lifts the limit. Paths outside them, uploads included, are refused |
 | `EOKA_ALLOW_FILE_URLS` | eoka-server | Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts |
