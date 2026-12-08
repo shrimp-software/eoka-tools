@@ -98,9 +98,9 @@ impl BrowserState {
                         .map_err(|error| {
                             ServerError::coded(DetailCode::LaunchFailed, error.to_string())
                         })?;
-                    let server = forwarder.server().to_owned();
+                    let located = proxy.located(forwarder.server().to_owned());
                     proxy_forwarder = Some(forwarder);
-                    Some(eoka::Proxy::new(server))
+                    Some(located)
                 }
                 _ => Some(proxy.into()),
             },
