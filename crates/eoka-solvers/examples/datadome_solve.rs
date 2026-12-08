@@ -101,7 +101,7 @@ async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
         return Err("proof failed: navigation did not restore the requested page".into());
     }
     if page.frames().await?.iter().any(|f| {
-        url::Url::parse(&f.url).is_ok_and(|u| {
+        url::Url::parse(&f.info.url).is_ok_and(|u| {
             u.host_str().is_some_and(|h| {
                 h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
             })

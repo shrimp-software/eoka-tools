@@ -4,7 +4,13 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T, E = Error> = std::result::Result<T, E>;
 
 pub async fn auth_frame(page: &eoka::Page) -> Result<Option<eoka::FrameInfo>> {
-    select_auth_frame(page.frames().await?)
+    select_auth_frame(
+        page.frames()
+            .await?
+            .into_iter()
+            .map(|frame| frame.info)
+            .collect(),
+    )
 }
 
 fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> Result<Option<eoka::FrameInfo>> {

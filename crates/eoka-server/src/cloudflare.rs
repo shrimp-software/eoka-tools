@@ -50,12 +50,12 @@ pub async fn solve_turnstile(
             .frames()
             .await?
             .into_iter()
-            .find(|frame| frame.url.contains(CHALLENGE_FRAME));
+            .find(|frame| frame.info.url.contains(CHALLENGE_FRAME));
         match frame {
             Some(frame) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 let click = page
-                    .locator(eoka::LocatorSpec::css(CHECKBOX).in_frame(&frame.id))
+                    .locator(eoka::LocatorSpec::css(CHECKBOX).in_frame(&frame.info.id))
                     .click()
                     .timeout(remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)))
                     .into_future();

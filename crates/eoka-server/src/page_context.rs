@@ -22,7 +22,7 @@ pub async fn capture(page: &Page) -> Option<PageContext> {
 }
 
 async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
-    let Ok(sessions) = page.frame_sessions().await else {
+    let Ok(sessions) = page.frames().await else {
         return (Vec::new(), false);
     };
     let reads: Vec<_> = sessions

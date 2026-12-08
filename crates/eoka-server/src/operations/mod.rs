@@ -648,9 +648,9 @@ async fn recorded_frames(page: &Page) -> Vec<eoka_protocol::FrameSummary> {
         Ok(Ok(frames)) => frames
             .into_iter()
             .map(|frame| eoka_protocol::FrameSummary {
-                id: frame.id.into(),
-                url: frame.url,
-                name: frame.name,
+                id: frame.info.id.into(),
+                url: frame.info.url,
+                name: frame.info.name,
             })
             .collect(),
         _ => Vec::new(),

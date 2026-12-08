@@ -226,7 +226,7 @@ impl Transfer {
                 )
             })?
             .into_iter()
-            .map(|frame| frame.id)
+            .map(|frame| frame.info.id)
             .collect();
         self.action_status = ActionStatus::MayHaveExecuted;
         let trigger = self.trigger.run(&self.page, &self.job, self.start_timeout);
@@ -401,7 +401,7 @@ async fn belongs_to_page(page: &Page, frame_id: &str) -> bool {
     if page
         .frames()
         .await
-        .is_ok_and(|frames| frames.iter().any(|frame| frame.id == frame_id))
+        .is_ok_and(|frames| frames.iter().any(|frame| frame.info.id == frame_id))
     {
         return true;
     }

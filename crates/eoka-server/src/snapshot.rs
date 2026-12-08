@@ -287,7 +287,7 @@ async fn collect(page: &Page, include_all: bool, text: bool) -> Result<SnapshotR
     let mut ref_counter = 0;
     let top = frame_tree(page.session(), None).await?;
     walk_frame(&top, None, include_all, text, &mut ref_counter, &mut result);
-    let frames = match page.frame_sessions().await {
+    let frames = match page.frames().await {
         Ok(frames) => frames,
         Err(error) => {
             result

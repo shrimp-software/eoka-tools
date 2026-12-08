@@ -40,7 +40,7 @@ async fn nested_local_slider_and_block_notice() {
                 .await
                 .unwrap()
                 .iter()
-                .any(|f| f.url.contains("/captcha/"))
+                .any(|f| f.info.url.contains("/captcha/"))
             {
                 break;
             }
@@ -118,7 +118,7 @@ async fn adversarial_fixture(mode: &str) {
             .await
             .unwrap()
             .iter()
-            .any(|f| f.url.contains("/captcha/"))
+            .any(|f| f.info.url.contains("/captcha/"))
         {
             break;
         }
@@ -171,7 +171,7 @@ async fn adversarial_fixture(mode: &str) {
             .await
             .unwrap()
             .iter()
-            .all(|f| !f.url.contains("/captcha/")));
+            .all(|f| !f.info.url.contains("/captcha/")));
         assert!(page
             .cookies()
             .await

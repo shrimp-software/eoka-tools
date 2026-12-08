@@ -165,23 +165,23 @@ impl DataDomeSolver {
             let frames = page.frames().await?;
             let Some(frame) = frames
                 .iter()
-                .find(|f| detect::classify_url(&f.url) != Detection::NotPresent)
+                .find(|f| detect::classify_url(&f.info.url) != Detection::NotPresent)
                 .cloned()
             else {
                 return Ok(SolveOutcome::Failed);
             };
-            if detect::classify_url(&frame.url) == Detection::IpBanned {
+            if detect::classify_url(&frame.info.url) == Detection::IpBanned {
                 return Ok(SolveOutcome::IpBanned);
             }
             let text: String = page
                 .eval(BODY_TEXT_JS)
-                .frame(eoka::Frame::Id(frame.id.clone()))
+                .frame(eoka::Frame::Id(frame.info.id.clone()))
                 .await?;
             if is_block_notice(&text) {
                 return Ok(SolveOutcome::Blocked);
             }
-            let lineage = lineage(&frames, &frame.id);
-            if let Some(drag) = slider::simple_geometry(page, &frame.id).await? {
+            let lineage = lineage(&frames, &frame.info.id);
+            if let Some(drag) = slider::simple_geometry(page, &frame.info.id).await? {
                 perform_drag(drag).await?;
                 if let Some(outcome) = self.wait_for_completion(page, &baseline, &lineage).await? {
                     return Ok(outcome);
@@ -191,7 +191,7 @@ impl DataDomeSolver {
 
             let mut puzzle = None;
             for _ in 0..5 {
-                if let Some(p) = extract::extract(page, &frame.id).await? {
+                if let Some(p) = extract::extract(page, &frame.info.id).await? {
                     puzzle = Some(p);
                     break;
                 }
@@ -217,7 +217,8 @@ impl DataDomeSolver {
                     gap.score
                 )));
             }
-            perform_drag(slider::image_geometry(page, &frame.id, &puzzle, &gap).await?).await?;
+            perform_drag(slider::image_geometry(page, &frame.info.id, &puzzle, &gap).await?)
+                .await?;
             if let Some(outcome) = self.wait_for_completion(page, &baseline, &lineage).await? {
                 return Ok(outcome);
             }
@@ -278,25 +279,30 @@ async fn observe(
     let frames = page.frames().await?;
     let challenge_present = frames
         .iter()
-        .any(|f| detect::classify_url(&f.url) != Detection::NotPresent);
+        .any(|f| detect::classify_url(&f.info.url) != Detection::NotPresent);
     let top_text: String = page.eval(BODY_TEXT_JS).no_await().await?;
     if is_block_notice(&top_text) {
         return Ok(Observation::Settled(SolveOutcome::Blocked));
     }
     for frame in frames.iter().filter(|f| {
-        lineage.contains(&f.id) || detect::classify_url(&f.url) != Detection::NotPresent
+        lineage.contains(&f.info.id) || detect::classify_url(&f.info.url) != Detection::NotPresent
     }) {
-        if detect::classify_url(&frame.url) == Detection::IpBanned {
+        if detect::classify_url(&frame.info.url) == Detection::IpBanned {
             return Ok(Observation::Settled(SolveOutcome::IpBanned));
         }
         let text: String = match page
             .eval(BODY_TEXT_JS)
-            .frame(eoka::Frame::Id(frame.id.clone()))
+            .frame(eoka::Frame::Id(frame.info.id.clone()))
             .await
         {
             Ok(text) => text,
             Err(error) => {
-                if page.frames().await?.iter().any(|f| f.id == frame.id) {
+                if page
+                    .frames()
+                    .await?
+                    .iter()
+                    .any(|f| f.info.id == frame.info.id)
+                {
                     return Err(error.into());
                 }
                 continue;
@@ -312,12 +318,12 @@ async fn observe(
 }
 
 /// `frame`'s ancestors from its parent to the root, then `frame` itself.
-fn lineage(frames: &[eoka::FrameInfo], frame: &eoka::FrameId) -> Vec<eoka::FrameId> {
+fn lineage(frames: &[eoka::FrameSession], frame: &eoka::FrameId) -> Vec<eoka::FrameId> {
     let mut chain = vec![frame.clone()];
     while let Some(parent) = chain
         .last()
-        .and_then(|id| frames.iter().find(|f| f.id == *id))
-        .and_then(|f| f.parent_id.clone())
+        .and_then(|id| frames.iter().find(|f| f.info.id == *id))
+        .and_then(|f| f.info.parent_id.clone())
     {
         if chain.contains(&parent) {
             break;
