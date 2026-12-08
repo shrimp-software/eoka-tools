@@ -203,7 +203,7 @@ func TestTransportSafeIDExhaustion(t *testing.T) {
 	}
 }
 
-func TestTransportBoundsOutstandingCancelledRequests(t *testing.T) {
+func TestTransportWaitsForAnInFlightSlot(t *testing.T) {
 	tr, requests, replies := wireTransport(t)
 	tr.mu.Lock()
 	tr.inFlightLimit = 1
@@ -216,17 +216,28 @@ func TestTransportBoundsOutstandingCancelledRequests(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	ctx = callContext(t)
-	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, ClassServerBusy) {
-		t.Fatalf("outstanding request bound error = %v", err)
+	short, stop := context.WithTimeout(callContext(t), 50*time.Millisecond)
+	defer stop()
+	if err := tr.call(short, "browser.tabs", map[string]any{}, nil); !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, new(*notSent)) {
+		t.Fatalf("call past a full in-flight bound = %v", err)
 	}
-	go func() { done <- tr.call(ctx, "server.shutdown", map[string]any{}, nil) }()
+	waiting := make(chan error, 1)
+	go func() { waiting <- tr.call(callContext(t), "browser.tabs", map[string]any{}, nil) }()
+	go func() { done <- tr.call(callContext(t), "server.shutdown", map[string]any{}, nil) }()
 	shutdown := wireRequest(t, requests)
 	if shutdown.Method != "server.shutdown" {
 		t.Fatalf("shutdown blocked by in-flight bound: %+v", shutdown)
 	}
 	_, _ = fmt.Fprintf(replies, "{\"id\":%d,\"result\":{}}\n{\"id\":%d,\"result\":{}}\n", request.ID, shutdown.ID)
 	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	tabs := wireRequest(t, requests)
+	if tabs.Method != "browser.tabs" {
+		t.Fatalf("queued call sent as %+v", tabs)
+	}
+	_, _ = fmt.Fprintf(replies, "{\"id\":%d,\"result\":{}}\n", tabs.ID)
+	if err := <-waiting; err != nil {
 		t.Fatal(err)
 	}
 }

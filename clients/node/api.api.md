@@ -176,7 +176,7 @@ export interface AgentObserveOptions extends CallOptions {
 }
 
 // @public (undocumented)
-export interface AgentStepOptions extends AgentObserveOptions {
+export interface AgentStepOptions extends CallOptions {
     // (undocumented)
     actionTimeoutMs?: number;
     // (undocumented)
@@ -184,9 +184,9 @@ export interface AgentStepOptions extends AgentObserveOptions {
     // (undocumented)
     expect?: Expectation;
     // (undocumented)
-    mode?: AgentMode;
+    maxControls?: number;
     // (undocumented)
-    observationTimeoutMs?: number;
+    mode?: AgentMode;
 }
 
 // @public (undocumented)

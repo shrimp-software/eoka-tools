@@ -2101,7 +2101,9 @@ func ParseLocator(line string) Locator
     ParseLocator reads the one-line form used by the CLI, scripts and
     AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
     "id:" followed by the value, where "role:button:Save" names the role and
-    accessible name. A line without a known prefix is a CSS selector.
+    accessible name. A line without a known prefix is a CSS selector. A text,
+    label or role line ending in " (exact)" is an exact match, so ParseLocator
+    reads back what Locator.String writes.
 
 func Placeholder(text string) Locator
     Placeholder targets the input whose placeholder matches.
@@ -2132,8 +2134,9 @@ func (l Locator) Named(name string) Locator
     sending.
 
 func (l Locator) String() string
-    String returns the one-line form, such as "css:#save", "text:Sign in" or
-    "role:button:Save", with " (exact)" appended for an exact match.
+    String returns the one-line form, such as "css:#save", "text:Sign in"
+    or "role:button:Save", with " (exact)" appended for an exact match.
+    ParseLocator reads it back.
 
 type MouseButton string
     MouseButton names a mouse button for MouseDown and MouseUp.

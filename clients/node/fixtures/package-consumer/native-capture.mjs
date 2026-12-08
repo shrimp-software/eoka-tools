@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { Browser, RecordingError, releaseManifest } from '@cbxss/eoka';
+import { Browser, RecordingError } from '@cbxss/eoka';
+import { releaseManifest } from '@cbxss/eoka/internal';
 
 const directory = resolve('captures');
 await mkdir(directory);

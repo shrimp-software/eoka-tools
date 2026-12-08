@@ -95,6 +95,7 @@ type transport struct {
 	closeErr      error
 	messageLimit  int
 	inFlightLimit int
+	slotFreed     chan struct{}
 	methods       map[string]bool
 	capabilities  map[string]bool
 
@@ -113,6 +114,7 @@ func newTransport(w io.WriteCloser, r io.Reader) *transport {
 		abandoned:      make(map[int64]struct{}),
 		messageLimit:   maxMessageBytes,
 		inFlightLimit:  maxInFlight,
+		slotFreed:      make(chan struct{}),
 		defaultTimeout: defaultCallTimeout,
 		writes:         make(chan queuedRequest, maxInFlight+1),
 		done:           make(chan struct{}),
@@ -197,12 +199,14 @@ func (t *transport) handleLine(line []byte) bool {
 	call, ok := t.pending[resp.ID]
 	if ok && call.sent {
 		delete(t.pending, resp.ID)
+		t.freeSlotLocked()
 		call.response <- &resp
 		t.mu.Unlock()
 		return true
 	}
 	if _, cancelled := t.abandoned[resp.ID]; cancelled {
 		delete(t.abandoned, resp.ID)
+		t.freeSlotLocked()
 		t.mu.Unlock()
 		return true
 	}
@@ -306,9 +310,22 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		t.mu.Unlock()
 		return &Error{Class: ClassUnknownMethod, Message: "server does not advertise " + method}
 	}
-	if len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
+	for len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
+		freed := t.slotFreed
 		t.mu.Unlock()
-		return &Error{Class: ClassServerBusy, Message: "negotiated in-flight limit reached"}
+		select {
+		case <-freed:
+		case <-t.done:
+			return &notSent{t.closed()}
+		case <-ctx.Done():
+			return &notSent{contextError(ctx)}
+		}
+		t.mu.Lock()
+		if t.closeErr != nil {
+			err := t.closeErr
+			t.mu.Unlock()
+			return &notSent{err}
+		}
 	}
 	if t.nextID.Load() >= maxRequestID {
 		t.mu.Unlock()
@@ -327,6 +344,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	if err != nil {
 		t.mu.Lock()
 		delete(t.pending, id)
+		t.freeSlotLocked()
 		t.mu.Unlock()
 		return &notSent{fmt.Errorf("eoka: encoding request: %w", err)}
 	}
@@ -366,9 +384,16 @@ func (t *transport) abandon(id int64, call *pendingCall) {
 		delete(t.pending, id)
 		if call.sent {
 			t.abandoned[id] = struct{}{}
+		} else {
+			t.freeSlotLocked()
 		}
 	}
 	t.mu.Unlock()
+}
+
+func (t *transport) freeSlotLocked() {
+	close(t.slotFreed)
+	t.slotFreed = make(chan struct{})
 }
 
 func requestedServerWait(params any) time.Duration {

@@ -56,7 +56,8 @@ async function consumer(config) {
   const { setTimeout: delay } = await import('node:timers/promises');
   const { promisify } = await import('node:util');
   const exec = promisify(execFile);
-  const { Browser, detectPlatform, installBrowser, releaseManifest } = await import('@cbxss/eoka');
+  const { Browser, installBrowser } = await import('@cbxss/eoka');
+  const { detectPlatform, releaseManifest } = await import('@cbxss/eoka/internal');
   const pin = releaseManifest.server.platforms[detectPlatform()];
   const binary = join(dirname(createRequire(import.meta.url).resolve(`${pin.packageName}/package.json`)), pin.executablePath);
   const bytes = await readFile(binary);

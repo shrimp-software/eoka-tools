@@ -88,3 +88,18 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 		t.Errorf("Click marshals to %s", action)
 	}
 }
+
+func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
+	for _, locator := range []Locator{
+		CSS("#a"), CSS("a:hover"), Text("Go"), Text("Go").Exact(), Label("Email").Exact(),
+		Role("button"), Role("button").Named("Save"), Role("button").Named("OK").Exact(),
+		Placeholder("Search"), ID("q"),
+	} {
+		parsed := ParseLocator(locator.String())
+		want, _ := json.Marshal(locator)
+		got, err := json.Marshal(parsed)
+		if err != nil || string(got) != string(want) {
+			t.Errorf("ParseLocator(%q) = %s (%v), want %s", locator.String(), got, err, want)
+		}
+	}
+}

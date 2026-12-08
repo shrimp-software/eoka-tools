@@ -52,12 +52,12 @@ export interface AgentObserveOptions extends CallOptions {
   maxControls?: number;
 }
 
-export interface AgentStepOptions extends AgentObserveOptions {
+export interface AgentStepOptions extends CallOptions {
+  maxControls?: number;
   destination?: Destination;
   expect?: Expectation;
   mode?: AgentMode;
   actionTimeoutMs?: number;
-  observationTimeoutMs?: number;
 }
 
 export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
@@ -574,19 +574,17 @@ export class Page implements InvokeClient {
   }
 
   async step(action: AgentAction, options: AgentStepOptions = {}): Promise<AgentStepResult> {
-    const { operationId = randomUUID(), observationTimeoutMs, maxControls, actionTimeoutMs, expect, mode, destination, ...localOptions } = options;
+    const { operationId = randomUUID(), maxControls, actionTimeoutMs, expect, mode, destination } = options;
     try {
+      const { serverMs, call } = serverWait(options, 'observationTimeoutMs');
       const params: MethodParams['agent.step'] = { pageId: this.id, action: withFillValue(action), operation_id: operationId };
       if (expect !== undefined) params.expect = expect;
       if (mode !== undefined) params.mode = mode;
       if (destination !== undefined) params.destination = destination;
       if (actionTimeoutMs !== undefined) params.action_timeout_ms = actionTimeoutMs;
-      if (observationTimeoutMs !== undefined) params.timeout_ms = observationTimeoutMs;
+      if (serverMs !== undefined) params.timeout_ms = serverMs;
       if (maxControls !== undefined) params.max_controls = maxControls;
-      const callOptions: CallOptions = localOptions;
-      callOptions.operationId = operationId;
-      const result = await this.invoke('agent.step', params, callOptions);
-      return result;
+      return await this.invoke('agent.step', params, { ...call, operationId });
     } catch (error) {
       throw operationFailure(error, operationId);
     }
