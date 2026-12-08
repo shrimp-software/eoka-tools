@@ -771,6 +771,36 @@ mod tests {
     }
 
     #[test]
+    fn extra_info_after_loading_finished_still_reaches_the_entry() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        store.apply(
+            "s",
+            "Network.requestWillBeSent",
+            &json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/api"}}),
+        );
+        store.apply(
+            "s",
+            "Network.loadingFinished",
+            &json!({"requestId": "r", "timestamp": 2.0, "encodedDataLength": 1}),
+        );
+        store.apply(
+            "s",
+            "Network.requestWillBeSentExtraInfo",
+            &json!({"requestId": "r", "headers": {"Cookie": "sid=1"}}),
+        );
+        store.apply(
+            "s",
+            "Network.responseReceivedExtraInfo",
+            &json!({"requestId": "r", "statusCode": 200, "headers": {"Set-Cookie": "a=b"}}),
+        );
+        let entry = store.entries.values().next().unwrap();
+        assert!(entry.complete);
+        assert_eq!(entry.request_headers["Cookie"], "sid=1");
+        assert_eq!(entry.response_headers["Set-Cookie"], "a=b");
+    }
+
+    #[test]
     fn events_fill_one_entry_per_hop_and_queue_its_body() {
         let mut store = NetworkStore::default();
         store.start("s".into(), "t".into(), NetworkConfig::default());

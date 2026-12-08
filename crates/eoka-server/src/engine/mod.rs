@@ -377,6 +377,7 @@ impl Engine {
             session: self.session_name.clone(),
             mode,
             configuration_fingerprint: self.spec.configuration_fingerprint(),
+            setting_fingerprints: self.spec.setting_fingerprints(),
             command_limit_ms: None,
             activity: None,
         }

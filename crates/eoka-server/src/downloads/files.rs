@@ -11,6 +11,12 @@ pub struct Destination {
 impl Destination {
     pub fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
         let path = Path::new(output);
+        if output.ends_with(std::path::is_separator) || path.is_dir() {
+            return Err(failure(
+                "invalid_input",
+                "Output is a directory; pass a new file path inside it, such as DIR/report.csv",
+            ));
+        }
         let parent = path
             .parent()
             .ok_or_else(|| failure("invalid_input", "Output needs a parent directory"))?;
@@ -381,6 +387,17 @@ mod tests {
             io_failure(Error::from(ErrorKind::PermissionDenied)).code,
             "download_io_error"
         );
+    }
+
+    #[test]
+    fn a_directory_output_is_refused_before_anything_is_created() {
+        let root = tempfile::tempdir().unwrap();
+        let missing = format!("{}/new/", root.path().display());
+        for output in [root.path().to_str().unwrap(), missing.as_str()] {
+            let error = Destination::prepare(output, "test", None).err().unwrap();
+            assert_eq!(error.code, "invalid_input", "{output}");
+        }
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
     #[cfg(unix)]

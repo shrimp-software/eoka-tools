@@ -464,6 +464,8 @@ with these differences:
   daemon the caller left; actions that already started are not cancelled.
 - **Hello.** The reply carries `protocol`, `serverVersion`, `session`, `mode`
   (`headless`, `headed` or `connect`), `configurationFingerprint`,
+  `settingFingerprints` (one hash per launch setting; a client refuses with
+  `session_configuration_conflict` only when a setting it names differs),
   `commandLimitMs` and `activity` (the running command, the queue and any
   page blocker). A hello with another protocol major is refused with
   `protocol_mismatch`, and a connection that does not start with a JSON frame

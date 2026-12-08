@@ -357,6 +357,36 @@ fn typed_values_become_params_and_passwords_are_never_written() {
 }
 
 #[test]
+fn a_typed_value_inside_an_expectation_becomes_its_param() {
+    let mut recorder = Recorder::default();
+    recorder.record(
+        None,
+        &navigate("https://shop.test/"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        None,
+        &fill(css("#name"), "Ada"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.record(
+        None,
+        &click(css("#go")),
+        &expect(json!({"kind":"visible","target":{"query":{"kind":"text","text":"Order placed for Ada, Adam's friend (Ada)"}}})), &[],
+    );
+    let saved = save(&recorder.steps(), &options("order"), remedies()).unwrap();
+    assert!(
+        saved
+            .yaml
+            .contains("Order placed for ${name}, Adam's friend (${name})"),
+        "{}",
+        saved.yaml
+    );
+}
+
+#[test]
 fn the_trace_redacts_typed_text() {
     let mut recorder = Recorder::default();
     for step in login_trace() {
