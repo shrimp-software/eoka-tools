@@ -387,6 +387,7 @@ impl Engine {
             ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
         })?;
         let cmd = request.cmd();
+        crate::file_policy::ensure_request_allowed(cmd, args)?;
         match request {
             Request::AgentObserve(observe) => {
                 self.handle_agent(agent::AgentCall::Observe(observe)).await
