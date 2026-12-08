@@ -109,7 +109,9 @@ fn a_saved_script_is_an_eoka_runner_config_with_required_params() {
         .actions
         .iter()
         .find_map(|action| match action {
-            eoka_runner::Action::Perform(perform) if perform.request.action.kind() == eoka::ActionKind::Type => {
+            eoka_runner::Action::Perform(perform)
+                if perform.request.action.kind() == eoka::ActionKind::Type =>
+            {
                 Some(perform.request.clone())
             }
             _ => None,

@@ -1062,27 +1062,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -2788,27 +2773,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -4151,27 +4121,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -5992,27 +5947,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -7508,27 +7448,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -10847,27 +10772,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -12035,27 +11945,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -13372,27 +13267,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -15049,27 +14929,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -18874,27 +18739,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -19553,27 +19403,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -20219,27 +20054,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -20898,27 +20718,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -21577,27 +21382,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -23501,27 +23291,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -25714,27 +25489,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -26897,27 +26657,12 @@
               },
               {
                 "const": "type",
-                "description": "Type into a target.",
-                "type": "string"
-              },
-              {
-                "const": "insert_text",
-                "description": "Type into the focused element.",
+                "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
                 "type": "string"
               },
               {
                 "const": "select",
-                "description": "Select options by value or label.",
-                "type": "string"
-              },
-              {
-                "const": "select_option",
-                "description": "Select one option by value.",
-                "type": "string"
-              },
-              {
-                "const": "select_text",
-                "description": "Select one option by its visible text.",
+                "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
                 "type": "string"
               },
               {
@@ -29831,27 +29576,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
@@ -30696,27 +30426,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
@@ -31845,27 +31560,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
@@ -33941,27 +33641,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
@@ -35072,27 +34757,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
@@ -36111,27 +35781,12 @@
             },
             {
               "const": "type",
-              "description": "Type into a target.",
-              "type": "string"
-            },
-            {
-              "const": "insert_text",
-              "description": "Type into the focused element.",
+              "description": "Type into a target, or into the focused element without one.\nReceipts of eoka 0.26 and earlier said `insert_text` for the latter.",
               "type": "string"
             },
             {
               "const": "select",
-              "description": "Select options by value or label.",
-              "type": "string"
-            },
-            {
-              "const": "select_option",
-              "description": "Select one option by value.",
-              "type": "string"
-            },
-            {
-              "const": "select_text",
-              "description": "Select one option by its visible text.",
+              "description": "Select options by value or label. Receipts of eoka 0.26 and\nearlier said `select_option` or `select_text`.",
               "type": "string"
             },
             {
