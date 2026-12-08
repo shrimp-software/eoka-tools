@@ -40,7 +40,7 @@ if _, err := page.Fill(ctx, eoka.Label("User"), "bob"); err != nil {
     log.Fatal(err)
 }
 receipt, err := page.Click(ctx, eoka.Role("button").Named("Save"),
-    eoka.Expect(eoka.ExpectText("#status", "Saved")),
+    eoka.ExpectText(eoka.CSS("#status"), "Saved"),
     eoka.Timeout(10*time.Second),
 )
 if err != nil {
@@ -48,8 +48,11 @@ if err != nil {
 }
 fmt.Println(receipt.Outcome, receipt.Elapsed())
 
-text, err := page.Text(ctx)
 png, err := page.Screenshot(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(len(png))
 ```
 
 `Fetch(ctx, url, FetchOptions{...})` runs `fetch` in the page and fails with
@@ -106,19 +109,32 @@ the resulting server.
 
 ## Locators and actions
 
-A target is an `eoka.Locator`. A plain string is a CSS selector (`"#email"`,
-`"button[type=submit]"`); the constructors build the other kinds: `CSS`,
-`Text("Sign in")`, `Role("button").Named("Save")`, `Label("Email")`,
-`Placeholder("Search")` and `ID("q")`. A string is always CSS, even one that
-starts with `label:` or `text:`; `ParseLocator("role:button:Save")` reads the
-one-line form the CLI and `AgentControl.Target` use, and `Locator.String`
-writes it. Expectation targets take the same `Locator`.
+A target is an `eoka.Locator`, built by `CSS("#email")`, `Text("Sign in")`,
+`Role("button").Named("Save")`, `Label("Email")`, `Placeholder("Search")` or
+`ID("q")`. `Exact()` turns off the default case-insensitive substring match of
+text, label and role names. A zero `Locator`, `Named` on a non-role locator or
+`Exact` on CSS, placeholder or ID fails with `CodeInvalidParams` before anything
+is sent. `ParseLocator("role:button:Save")` reads the one-line form the CLI and
+`AgentControl.Target` use, and `Locator.String` writes it. Expectation targets
+take the same `Locator`.
+
+`Click`, `DoubleClick`, `Type`, `PressKey`, `Submit` and `Drag` take the
+expectation that proves them as a required argument, so it can't be forgotten:
+
+```go
+page.Click(ctx, eoka.CSS("#save"), eoka.ExpectText(eoka.CSS("#status"), "Saved"))
+page.PressKey(ctx, "Enter", eoka.ExpectURLContains("/results"))
+```
+
+Passing `nil` fails with `CodeExpectationRequired` before any input. Other
+actions prove themselves (`Fill` reads the value back, `Goto` waits for the
+document) and take an optional `Expect` option.
 
 Every action method returns `(eoka.Receipt, error)` and takes functional options:
 
 | Option | Effect |
 | --- | --- |
-| `Expect(e)` | The condition that proves the action worked; required for clicks, typing, keys, submit and drag. Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
+| `Expect(e)` | An extra condition that proves the action worked (for `Do`, `Fill`, `Hover` and the rest). Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
 | `Timeout(d)` | The server's deadline for this action (default 30s, or the `ctx` deadline less a grace). |
 | `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. |
 | `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`. |
@@ -208,7 +224,7 @@ b, err := eoka.Launch(ctx,
 ```
 
 `Page.SolveTurnstile(ctx, timeout)` clicks a Cloudflare Turnstile checkbox
-until the page leaves the challenge and returns `TurnstileResult{Clicks, ElapsedMs}`;
+until the page leaves the challenge and returns `TurnstileResult{Clicks, Elapsed}`;
 a normal page returns zero clicks. A zero timeout uses 30s.
 
 `Browser.SessionInfo()` returns `BrowserSessionInfo{Ownership, BrowserVersion}`.
@@ -280,48 +296,46 @@ and DPR, not the configured launch override.
 
 ## Errors
 
-Protocol errors from `eoka-server` are `*eoka.Error`, with `Code` (the protocol
-class, such as `DialogOpen`), `Detail` (the precise reason, such as
-`dialog_open`, with its hint and context) and optional `Data` (`json.RawMessage`). `Data` retains canonical error details,
-operation IDs, action receipts and nested CDP errors without flattening them.
-Codes include `ProtocolMismatch`, `MessageTooLarge`, `ServerBusy`, `ShuttingDown`,
-`Cancelled`, `Action`, `Operation` and `Evaluation` in addition to the existing
-page errors. Local capability rejection uses `CapabilityUnavailable`:
+Failures from `eoka-server` and from argument checks are `*eoka.Error`, with
+`Class` (the protocol's coarse `eoka.ErrorClass`, such as `ClassDialogOpen`),
+`Detail` (the precise reason: an `eoka.Code` such as `CodeDialogOpen`, with its
+hint and context), `Message` and the raw `Data` (`json.RawMessage`: error
+details, operation IDs, receipts and nested CDP errors). Action failures wrap it
+in `*eoka.OperationError`.
 
-Codes are typed `eoka.Code` values and every code is itself an `error`, so
-`errors.Is` matches a code through any wrapping, including `*OperationError`.
-An error matches both its class and its detail code, so one check covers a
-condition whether a page read or an action reported it:
+`ErrorClass` and `Code` values are themselves errors, so `errors.Is` matches
+either through any wrapping. Match the `Code` for a specific condition; it is the
+same whether a page read or an action reported it:
 
 ```go
-_, err := page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
+_, err := page.Click(ctx, eoka.CSS("#save"), eoka.ExpectText(eoka.CSS("#status"), "Saved"))
 switch {
 case errors.Is(err, eoka.CodeDialogOpen):
     // a dialog is in the way
 case errors.Is(err, eoka.CodeActionTimeout):
     // the action ran out of time; check OperationError.Uncertain
-case errors.Is(err, eoka.ErrCodeInvalidParams):
+case errors.Is(err, eoka.CodeInvalidParams):
     // a local argument check failed before anything was sent
+case errors.Is(err, eoka.ErrClosed):
+    // the session ended; start a new Browser
 }
 ```
 
-`ErrCode*` constants are the server's protocol codes and `Code*` constants the
-snake_case codes an action or operation reports; both are generated from the
-protocol. Argument checks made before sending return `ErrCodeInvalidParams`.
+`Code.Hint()` gives the protocol's recovery advice and `Code.Class()` its class.
+Both sets of constants are generated from the protocol.
 
 ```go
-_, err := page.Text(ctx)
 var eErr *eoka.Error
 if errors.As(err, &eErr) {
-    fmt.Println(eErr.Code, eErr.Message, string(eErr.Data))
+    fmt.Println(eErr.Class, eErr.Code(), eErr.Code().Hint())
 }
 ```
 
 A page that cannot answer is reported promptly by servers advertising the
 `pageBlockers` capability, with its own code: `DialogOpen`
-(`ErrCodeDialogOpen`) while a JavaScript dialog is open, `NavigationPending`
-(`ErrCodeNavigationPending`) while the main frame waits for a navigation
-response, and `PageUnresponsive` (`ErrCodePageUnresponsive`) when the page
+(`ClassDialogOpen`) while a JavaScript dialog is open, `NavigationPending`
+(`ClassNavigationPending`) while the main frame waits for a navigation
+response, and `PageUnresponsive` (`ClassPageUnresponsive`) when the page
 answers nothing and neither is known. For the first two, `Data` carries
 `blocker`: `{"kind":"dialog","dialogType","message","url","elapsedMs"}` or
 `{"kind":"navigation","url","elapsedMs"}`, next to the `detail` that names the
@@ -362,7 +376,7 @@ Optional capabilities are interpreted: durable actions/recovery require
 ScreenshotOptions{Format, Quality, Clip, FullPage})` returns other formats and
 regions, and `ScreenshotToFile(ctx, path, options)` writes the image itself and
 returns an `Artifact`; use it past the 16 MiB inline limit
-(`ErrCodeScreenshotTooLarge`). `Page.Record(ctx, path, RecordOptions{FPS})`
+(`ClassScreenshotTooLarge`). `Page.Record(ctx, path, RecordOptions{FPS})`
 starts a silent MP4 recording; `Stop` returns its `Artifact`, `Status` and
 `Cancel` read or end it. These need the `screenshotOptions`, `screenshotFile`
 and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,

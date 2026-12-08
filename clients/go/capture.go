@@ -11,8 +11,11 @@ import (
 type ScreenshotFormat string
 
 const (
-	ScreenshotPNG  ScreenshotFormat = "png"
+	// ScreenshotPNG is lossless PNG, the default.
+	ScreenshotPNG ScreenshotFormat = "png"
+	// ScreenshotJPEG is JPEG at ScreenshotOptions.Quality.
 	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	// ScreenshotWebP is WebP at ScreenshotOptions.Quality.
 	ScreenshotWebP ScreenshotFormat = "webp"
 )
 
@@ -117,20 +120,25 @@ type RecordOptions struct {
 type RecordingState string
 
 const (
-	RecordingRunning    RecordingState = "running"
+	// RecordingRunning is capturing frames.
+	RecordingRunning RecordingState = "running"
+	// RecordingFinalizing has stopped capturing and is writing the file.
 	RecordingFinalizing RecordingState = "finalizing"
-	RecordingCompleted  RecordingState = "completed"
-	RecordingCancelled  RecordingState = "cancelled"
-	RecordingFailed     RecordingState = "failed"
+	// RecordingCompleted wrote its file.
+	RecordingCompleted RecordingState = "completed"
+	// RecordingCancelled stopped without a file.
+	RecordingCancelled RecordingState = "cancelled"
+	// RecordingFailed stopped with an error, reported in its Failure.
+	RecordingFailed RecordingState = "failed"
 )
 
 // RecordingFailure explains why a recording failed and what it left behind.
 type RecordingFailure struct {
-	Stage            string  `json:"stage"`
-	Code             Code    `json:"code"`
-	Message          string  `json:"message"`
-	PartialPath      *string `json:"partialPath"`
-	CleanupUncertain *bool   `json:"cleanupUncertain"`
+	Stage            string     `json:"stage"`
+	Code             ErrorClass `json:"code"`
+	Message          string     `json:"message"`
+	PartialPath      *string    `json:"partialPath"`
+	CleanupUncertain *bool      `json:"cleanupUncertain"`
 }
 
 // RecordingRecord is the server's record of a recording.
@@ -214,7 +222,7 @@ func (r *Recording) call(ctx context.Context, method string) (RecordingRecord, e
 
 func (record RecordingRecord) failure(id string) error {
 	if record.Failure != nil {
-		return &Error{Code: record.Failure.Code, Message: record.Failure.Message}
+		return &Error{Class: record.Failure.Code, Message: record.Failure.Message}
 	}
-	return &Error{Code: ErrCodeRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
+	return &Error{Class: ClassRecordingInvalidState, Message: fmt.Sprintf("recording %s is %s; no completed artifact was published", id, record.State)}
 }

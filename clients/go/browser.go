@@ -104,9 +104,6 @@ type ConnectOption interface {
 	applyConnect(*options)
 }
 
-// Option is LaunchOption, kept for older code.
-type Option = LaunchOption
-
 type launchOption func(*options)
 
 func (f launchOption) applyLaunch(o *options) { f(o) }
@@ -357,7 +354,7 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 	if (b.session.Ownership != BrowserOwnershipOwned && b.session.Ownership != BrowserOwnershipBorrowed) || strings.TrimSpace(b.session.BrowserVersion) == "" || (method == "browser.connect" && b.session.Ownership != BrowserOwnershipBorrowed) {
 		_ = b.Close(context.Background())
-		return nil, &Error{Code: ErrCodeProtocolMismatch, Message: "invalid browser session ownership or browserVersion"}
+		return nil, &Error{Class: ClassProtocolMismatch, Message: "invalid browser session ownership or browserVersion"}
 	}
 
 	return b, nil
@@ -500,7 +497,7 @@ func (b *Browser) createPage(ctx context.Context) (string, error) {
 		}
 		err := b.t.call(callCtx, "browser.new_page", map[string]any{}, &res)
 		if err == nil && res.PageID == "" {
-			err = &Error{Code: ErrCodeProtocol, Message: "browser.new_page returned no pageId"}
+			err = &Error{Class: ClassProtocol, Message: "browser.new_page returned no pageId"}
 		}
 		created <- createdPage{id: res.PageID, err: err}
 	}()

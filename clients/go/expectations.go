@@ -25,6 +25,7 @@ func (e *Expectation) Kind() string {
 	return kind
 }
 
+// MarshalJSON encodes the expectation in the wire form; nil encodes as null.
 func (e *Expectation) MarshalJSON() ([]byte, error) {
 	if e == nil {
 		return []byte("null"), nil
@@ -32,6 +33,7 @@ func (e *Expectation) MarshalJSON() ([]byte, error) {
 	return json.Marshal(e.fields)
 }
 
+// UnmarshalJSON reads an expectation in the wire form.
 func (e *Expectation) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &e.fields)
 }

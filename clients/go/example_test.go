@@ -46,7 +46,7 @@ func ExamplePage_Click() {
 		log.Fatal(err)
 	}
 	receipt, err := page.Click(ctx, eoka.Role("button").Named("Sign in"),
-		eoka.Expect(eoka.ExpectURLContains("/home")),
+		eoka.ExpectURLContains("/home"),
 		eoka.Timeout(10*time.Second),
 	)
 	if err != nil {
@@ -67,7 +67,7 @@ func ExampleOperationError() {
 		log.Fatal(err)
 	}
 
-	_, err = page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
+	_, err = page.Click(ctx, eoka.CSS("#save"), eoka.ExpectText(eoka.CSS("#status"), "Saved"))
 	var opErr *eoka.OperationError
 	switch {
 	case err == nil:

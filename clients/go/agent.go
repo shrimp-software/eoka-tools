@@ -27,6 +27,7 @@ type AgentObserveOptions struct {
 	Timeout time.Duration `json:"-"`
 }
 
+// MarshalJSON encodes the options in the wire form, durations in milliseconds.
 func (o AgentObserveOptions) MarshalJSON() ([]byte, error) {
 	type fields AgentObserveOptions
 	return json.Marshal(struct {
@@ -48,6 +49,7 @@ type AgentStepRequest struct {
 	MaxControls   int           `json:"max_controls,omitempty"`
 }
 
+// MarshalJSON encodes the request in the wire form, durations in milliseconds.
 func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
 	type fields AgentStepRequest
 	return json.Marshal(struct {

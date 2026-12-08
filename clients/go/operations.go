@@ -26,18 +26,24 @@ type ActionOptions struct {
 	Destination Destination
 	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
 	Timeout time.Duration
-	Expect  *Expectation
+	// MissingTarget is how long a target that matches nothing may stay missing
+	// before the action fails; zero keeps the server default of 5s.
+	MissingTarget time.Duration
+	// Expect is the condition that proves the action worked.
+	Expect *Expectation
 	// WaitForTarget false fails at once when the target is missing.
 	WaitForTarget *bool
 }
 
+// MarshalJSON encodes the options in the wire form, durations in milliseconds.
 func (o ActionOptions) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Destination   Destination  `json:"destination,omitempty"`
-		TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
-		Expect        *Expectation `json:"expect,omitempty"`
-		WaitForTarget *bool        `json:"wait_for_target,omitempty"`
-	}{o.Destination, durationMS(o.Timeout), o.Expect, o.WaitForTarget})
+		Destination     Destination  `json:"destination,omitempty"`
+		TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
+		MissingTargetMS uint64       `json:"missing_target_ms,omitempty"`
+		Expect          *Expectation `json:"expect,omitempty"`
+		WaitForTarget   *bool        `json:"wait_for_target,omitempty"`
+	}{o.Destination, durationMS(o.Timeout), durationMS(o.MissingTarget), o.Expect, o.WaitForTarget})
 }
 
 func durationMS(d time.Duration) uint64 {
@@ -96,6 +102,7 @@ type OperationError struct {
 	Receipt     *Receipt
 }
 
+// Error names the operation, says when its outcome is unknown, and gives the cause.
 func (e *OperationError) Error() string {
 	if e.Uncertain {
 		return fmt.Sprintf("operation %s: outcome unknown: %v", e.OperationID, e.Err)
@@ -103,6 +110,7 @@ func (e *OperationError) Error() string {
 	return fmt.Sprintf("operation %s: %v", e.OperationID, e.Err)
 }
 
+// Unwrap returns the cause, so errors.Is matches its Code and ErrorClass.
 func (e *OperationError) Unwrap() error {
 	return e.Err
 }
@@ -158,11 +166,11 @@ func verifiedCompletion(id string, record OperationRecord) (Receipt, error) {
 	switch {
 	case code != "":
 	case record.State == OperationRunningState:
-		code = ErrCodeOperationRunning
+		code = CodeOperationRunning
 	default:
 		code = Code(record.Outcome)
 	}
-	failure := &Error{Code: code, Message: fmt.Sprintf("operation is %s with outcome %s; verified completion was not established", record.State, record.Outcome)}
+	failure := codedError(code, fmt.Sprintf("operation is %s with outcome %s; verified completion was not established", record.State, record.Outcome))
 	if record.Error != nil {
 		failure.Message = record.Error.Message
 		failure.Detail = record.Error
@@ -200,7 +208,7 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 		return record, &OperationError{OperationID: id, Err: invalidArgument("Perform needs an action")}
 	}
 	if actionsRequiringExpectation[action.Kind()] && config.options.Expect.Kind() == "" {
-		return record, &OperationError{OperationID: id, Err: &Error{Code: CodeExpectationRequired, Message: action.Kind() + " requires an expectation (eoka.Expect) before dispatch"}}
+		return record, &OperationError{OperationID: id, Err: codedError(CodeExpectationRequired, action.Kind()+" requires an expectation (eoka.Expect) before dispatch")}
 	}
 	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": config.options}, &record)
 	if err != nil {

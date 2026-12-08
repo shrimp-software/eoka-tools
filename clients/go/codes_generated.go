@@ -3,113 +3,113 @@
 package eoka
 
 const (
-	// ErrCodeElementNotFound is the protocol error class "ElementNotFound". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeElementNotFound Code = "ElementNotFound"
+	// ClassElementNotFound is the protocol error class "ElementNotFound". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassElementNotFound ErrorClass = "ElementNotFound"
 
-	// ErrCodeElementNotVisible is the protocol error class "ElementNotVisible". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeElementNotVisible Code = "ElementNotVisible"
+	// ClassElementNotVisible is the protocol error class "ElementNotVisible". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassElementNotVisible ErrorClass = "ElementNotVisible"
 
-	// ErrCodeTimeout is the protocol error class "Timeout". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeTimeout Code = "Timeout"
+	// ClassTimeout is the protocol error class "Timeout". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassTimeout ErrorClass = "Timeout"
 
-	// ErrCodeRetryExhausted is the protocol error class "RetryExhausted". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRetryExhausted Code = "RetryExhausted"
+	// ClassRetryExhausted is the protocol error class "RetryExhausted". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRetryExhausted ErrorClass = "RetryExhausted"
 
-	// ErrCodeCDP is the protocol error class "Cdp". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeCDP Code = "Cdp"
+	// ClassCDP is the protocol error class "Cdp". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassCDP ErrorClass = "Cdp"
 
-	// ErrCodeInvalidPage is the protocol error class "InvalidPage". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInvalidPage Code = "InvalidPage"
+	// ClassInvalidPage is the protocol error class "InvalidPage". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInvalidPage ErrorClass = "InvalidPage"
 
-	// ErrCodeInvalidParams is the protocol error class "InvalidParams". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInvalidParams Code = "InvalidParams"
+	// ClassInvalidParams is the protocol error class "InvalidParams". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInvalidParams ErrorClass = "InvalidParams"
 
-	// ErrCodeUnknownMethod is the protocol error class "UnknownMethod". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeUnknownMethod Code = "UnknownMethod"
+	// ClassUnknownMethod is the protocol error class "UnknownMethod". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassUnknownMethod ErrorClass = "UnknownMethod"
 
-	// ErrCodeInternal is the protocol error class "Internal". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInternal Code = "Internal"
+	// ClassInternal is the protocol error class "Internal". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInternal ErrorClass = "Internal"
 
-	// ErrCodeProtocolMismatch is the protocol error class "ProtocolMismatch". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeProtocolMismatch Code = "ProtocolMismatch"
+	// ClassProtocolMismatch is the protocol error class "ProtocolMismatch". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassProtocolMismatch ErrorClass = "ProtocolMismatch"
 
-	// ErrCodeMessageTooLarge is the protocol error class "MessageTooLarge". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeMessageTooLarge Code = "MessageTooLarge"
+	// ClassMessageTooLarge is the protocol error class "MessageTooLarge". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassMessageTooLarge ErrorClass = "MessageTooLarge"
 
-	// ErrCodeServerBusy is the protocol error class "ServerBusy". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeServerBusy Code = "ServerBusy"
+	// ClassServerBusy is the protocol error class "ServerBusy". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassServerBusy ErrorClass = "ServerBusy"
 
-	// ErrCodeShuttingDown is the protocol error class "ShuttingDown". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeShuttingDown Code = "ShuttingDown"
+	// ClassShuttingDown is the protocol error class "ShuttingDown". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassShuttingDown ErrorClass = "ShuttingDown"
 
-	// ErrCodeCancelled is the protocol error class "Cancelled". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeCancelled Code = "Cancelled"
+	// ClassCancelled is the protocol error class "Cancelled". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassCancelled ErrorClass = "Cancelled"
 
-	// ErrCodeAction is the protocol error class "Action". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeAction Code = "Action"
+	// ClassAction is the protocol error class "Action". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassAction ErrorClass = "Action"
 
-	// ErrCodeOperation is the protocol error class "Operation". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeOperation Code = "Operation"
+	// ClassOperation is the protocol error class "Operation". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassOperation ErrorClass = "Operation"
 
-	// ErrCodeScreenshotTooLarge is the protocol error class "ScreenshotTooLarge". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeScreenshotTooLarge Code = "ScreenshotTooLarge"
+	// ClassScreenshotTooLarge is the protocol error class "ScreenshotTooLarge". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassScreenshotTooLarge ErrorClass = "ScreenshotTooLarge"
 
-	// ErrCodeFileOutput is the protocol error class "FileOutput". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeFileOutput Code = "FileOutput"
+	// ClassFileOutput is the protocol error class "FileOutput". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassFileOutput ErrorClass = "FileOutput"
 
-	// ErrCodeRecordingUnsupported is the protocol error class "RecordingUnsupported". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingUnsupported Code = "RecordingUnsupported"
+	// ClassRecordingUnsupported is the protocol error class "RecordingUnsupported". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingUnsupported ErrorClass = "RecordingUnsupported"
 
-	// ErrCodeRecordingNotFound is the protocol error class "RecordingNotFound". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingNotFound Code = "RecordingNotFound"
+	// ClassRecordingNotFound is the protocol error class "RecordingNotFound". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingNotFound ErrorClass = "RecordingNotFound"
 
-	// ErrCodeRecordingConflict is the protocol error class "RecordingConflict". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingConflict Code = "RecordingConflict"
+	// ClassRecordingConflict is the protocol error class "RecordingConflict". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingConflict ErrorClass = "RecordingConflict"
 
-	// ErrCodeRecordingAlreadyActive is the protocol error class "RecordingAlreadyActive". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingAlreadyActive Code = "RecordingAlreadyActive"
+	// ClassRecordingAlreadyActive is the protocol error class "RecordingAlreadyActive". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingAlreadyActive ErrorClass = "RecordingAlreadyActive"
 
-	// ErrCodeRecordingInvalidState is the protocol error class "RecordingInvalidState". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingInvalidState Code = "RecordingInvalidState"
+	// ClassRecordingInvalidState is the protocol error class "RecordingInvalidState". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingInvalidState ErrorClass = "RecordingInvalidState"
 
-	// ErrCodeRecordingFailed is the protocol error class "RecordingFailed". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingFailed Code = "RecordingFailed"
+	// ClassRecordingFailed is the protocol error class "RecordingFailed". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingFailed ErrorClass = "RecordingFailed"
 
-	// ErrCodeDialogOpen is the protocol error class "DialogOpen". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeDialogOpen Code = "DialogOpen"
+	// ClassDialogOpen is the protocol error class "DialogOpen". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassDialogOpen ErrorClass = "DialogOpen"
 
-	// ErrCodeNavigationPending is the protocol error class "NavigationPending". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeNavigationPending Code = "NavigationPending"
+	// ClassNavigationPending is the protocol error class "NavigationPending". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassNavigationPending ErrorClass = "NavigationPending"
 
-	// ErrCodePageUnresponsive is the protocol error class "PageUnresponsive". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodePageUnresponsive Code = "PageUnresponsive"
+	// ClassPageUnresponsive is the protocol error class "PageUnresponsive". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassPageUnresponsive ErrorClass = "PageUnresponsive"
 )
 
 const (
@@ -711,4 +711,156 @@ var codeHints = map[Code]string{
 	CodeDatadomeCleanupFailed:           "Interception cleanup did not finish. Restart the session before more DataDome work.",
 	CodeDatadomeInterceptionUnavailable: "Request interception is in use or unavailable. Remove other interception before solving DataDome.",
 	CodeDatadomeTransportError:          "The reply was lost. Observe the page before trying again.",
+}
+
+var codeClasses = map[Code]ErrorClass{
+	CodeElementNotFound:                 ClassElementNotFound,
+	CodeElementNotVisible:               ClassElementNotVisible,
+	CodeTimeout:                         ClassTimeout,
+	CodeRetryExhausted:                  ClassRetryExhausted,
+	CodeCDPError:                        ClassCDP,
+	CodeInvalidPage:                     ClassInvalidPage,
+	CodeInvalidParams:                   ClassInvalidParams,
+	CodeUnknownMethod:                   ClassUnknownMethod,
+	CodeInternal:                        ClassInternal,
+	CodeProtocolMismatch:                ClassProtocolMismatch,
+	CodeMessageTooLarge:                 ClassMessageTooLarge,
+	CodeServerBusy:                      ClassServerBusy,
+	CodeShuttingDown:                    ClassShuttingDown,
+	CodeCancelled:                       ClassCancelled,
+	CodeAction:                          ClassAction,
+	CodeOperation:                       ClassOperation,
+	CodeScreenshotTooLarge:              ClassScreenshotTooLarge,
+	CodeFileOutput:                      ClassFileOutput,
+	CodeRecordingUnsupported:            ClassRecordingUnsupported,
+	CodeRecordingNotFound:               ClassRecordingNotFound,
+	CodeRecordingConflict:               ClassRecordingConflict,
+	CodeRecordingAlreadyActive:          ClassRecordingAlreadyActive,
+	CodeRecordingInvalidState:           ClassRecordingInvalidState,
+	CodeRecordingFailed:                 ClassRecordingFailed,
+	CodeDialogOpen:                      ClassDialogOpen,
+	CodeNavigationPending:               ClassNavigationPending,
+	CodePageUnresponsive:                ClassPageUnresponsive,
+	CodeNavigationTimeout:               ClassTimeout,
+	CodeNoDialog:                        ClassCDP,
+	CodeActionTimeout:                   ClassTimeout,
+	CodeLaunchFailed:                    ClassInternal,
+	CodeChromeNotFound:                  ClassInternal,
+	CodeInvalidURL:                      ClassInternal,
+	CodeResultTooLarge:                  ClassMessageTooLarge,
+	CodeDecodeFailed:                    ClassInternal,
+	CodeActionFailed:                    ClassAction,
+	CodeInputState:                      ClassInternal,
+	CodeUnsupportedInput:                ClassInvalidParams,
+	CodeInvalidInputValue:               ClassInvalidParams,
+	CodeTargetUnavailable:               ClassOperation,
+	CodeTargetStale:                     ClassOperation,
+	CodeTargetCrashed:                   ClassOperation,
+	CodeAmbiguousTarget:                 ClassInvalidParams,
+	CodeActionabilityChanged:            ClassOperation,
+	CodeHistoryUnavailable:              ClassOperation,
+	CodeExpectationRequired:             ClassInvalidParams,
+	CodeExpectationAlreadySatisfied:     ClassInvalidParams,
+	CodeInvalidExpectation:              ClassInvalidParams,
+	CodeInvalidTimeout:                  ClassInvalidParams,
+	CodeInvalidArgument:                 ClassInvalidParams,
+	CodeAmbiguousDestination:            ClassOperation,
+	CodeNavigationFailed:                ClassInternal,
+	CodeNavigationAborted:               ClassOperation,
+	CodeValueMismatch:                   ClassInternal,
+	CodeDownloadBusy:                    ClassOperation,
+	CodeDownloadUnsupported:             ClassOperation,
+	CodeUnsupported:                     ClassOperation,
+	CodePreconditionFailed:              ClassOperation,
+	CodeBusy:                            ClassOperation,
+	CodeInvalidState:                    ClassOperation,
+	CodeCleanupUncertain:                ClassOperation,
+	CodeTransport:                       ClassInternal,
+	CodeSerialization:                   ClassInternal,
+	CodeIo:                              ClassInternal,
+	CodePatching:                        ClassInternal,
+	CodeNoBrowserOpen:                   ClassOperation,
+	CodeNoActiveTab:                     ClassOperation,
+	CodeSessionUnavailable:              ClassOperation,
+	CodeInvalidInput:                    ClassInvalidParams,
+	CodeUnknownCommand:                  ClassUnknownMethod,
+	CodeFeatureUnavailable:              ClassUnknownMethod,
+	CodeUnsupportedOperation:            ClassOperation,
+	CodeTransportError:                  ClassInternal,
+	CodeEokaError:                       ClassInternal,
+	CodeDaemonBusy:                      ClassServerBusy,
+	CodeDaemonUnresponsive:              ClassInternal,
+	CodeReplyTimeout:                    ClassOperation,
+	CodeFrameTransportError:             ClassOperation,
+	CodeSessionModeConflict:             ClassInvalidParams,
+	CodeSessionConfigurationConflict:    ClassInvalidParams,
+	CodeCallerLeft:                      ClassCancelled,
+	CodeBatchError:                      ClassOperation,
+	CodeAgentError:                      ClassOperation,
+	CodeObservationTransportError:       ClassOperation,
+	CodeOperationPending:                ClassOperation,
+	CodeNotDispatched:                   ClassOperation,
+	CodeOutcomeUnknown:                  ClassOperation,
+	CodeOperationTransportError:         ClassOperation,
+	CodeOperationError:                  ClassOperation,
+	CodeInvalidAction:                   ClassInvalidParams,
+	CodeRuntimeInterrupted:              ClassOperation,
+	CodeCleanupFailed:                   ClassOperation,
+	CodeNetworkRecorderFailed:           ClassOperation,
+	CodeNetworkRecorderIdle:             ClassOperation,
+	CodeNetworkEntryNotFound:            ClassOperation,
+	CodeNetworkWaitTimeout:              ClassTimeout,
+	CodeInterceptRuleNotFound:           ClassOperation,
+	CodeFileURLBlocked:                  ClassInvalidParams,
+	CodeStateFileUnreadable:             ClassInvalidParams,
+	CodeWasmMemoryUnavailable:           ClassOperation,
+	CodeFetchFailed:                     ClassOperation,
+	CodeFetchBinaryBody:                 ClassInvalidParams,
+	CodeFetchBodyTruncated:              ClassMessageTooLarge,
+	CodeFileStart:                       ClassFileOutput,
+	CodeFileStop:                        ClassFileOutput,
+	CodeFileRead:                        ClassFileOutput,
+	CodeFileWrite:                       ClassFileOutput,
+	CodeFileFlush:                       ClassFileOutput,
+	CodeFileClose:                       ClassFileOutput,
+	CodeFilePublish:                     ClassFileOutput,
+	CodeFileCancel:                      ClassFileOutput,
+	CodeFileDisconnect:                  ClassFileOutput,
+	CodeDownloadAdmissionFailed:         ClassOperation,
+	CodeDownloadCanceled:                ClassCancelled,
+	CodeDownloadCleanupFailed:           ClassOperation,
+	CodeDownloadDestinationExists:       ClassOperation,
+	CodeDownloadEventLoss:               ClassOperation,
+	CodeDownloadFailed:                  ClassOperation,
+	CodeDownloadInterrupted:             ClassOperation,
+	CodeDownloadInvalidEvent:            ClassOperation,
+	CodeDownloadInvalidFile:             ClassOperation,
+	CodeDownloadIoError:                 ClassOperation,
+	CodeDownloadMultipleFiles:           ClassOperation,
+	CodeDownloadNoSpace:                 ClassOperation,
+	CodeDownloadNotFound:                ClassOperation,
+	CodeDownloadNotStarted:              ClassOperation,
+	CodeDownloadOwnedElsewhere:          ClassOperation,
+	CodeDownloadSetupCanceled:           ClassCancelled,
+	CodeDownloadSetupFailed:             ClassOperation,
+	CodeDownloadSizeMismatch:            ClassOperation,
+	CodeDownloadStoreFailed:             ClassOperation,
+	CodeDownloadTargetDisabled:          ClassOperation,
+	CodeDownloadTargetHidden:            ClassOperation,
+	CodeDownloadTargetNotFound:          ClassOperation,
+	CodeDownloadTargetResolutionFailed:  ClassOperation,
+	CodeDownloadTargetStale:             ClassOperation,
+	CodeDownloadTransportError:          ClassOperation,
+	CodeDownloadTriggerFailed:           ClassOperation,
+	CodeDownloadWaitBusy:                ClassOperation,
+	CodeDownloadWaitTimeout:             ClassTimeout,
+	CodeDatadomeBlocked:                 ClassOperation,
+	CodeDatadomeIPBanned:                ClassOperation,
+	CodeDatadomeFailed:                  ClassOperation,
+	CodeDatadomeTimeout:                 ClassTimeout,
+	CodeDatadomeBrowserError:            ClassOperation,
+	CodeDatadomePuzzleError:             ClassOperation,
+	CodeDatadomeCleanupFailed:           ClassOperation,
+	CodeDatadomeInterceptionUnavailable: ClassOperation,
+	CodeDatadomeTransportError:          ClassOperation,
 }

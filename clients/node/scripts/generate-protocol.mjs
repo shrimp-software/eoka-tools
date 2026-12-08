@@ -87,7 +87,6 @@ const wireCodes = bundle.types.ErrorCode.enum;
 const detailCodes = bundle.types.DetailCode.enum;
 const detailName = code => `Code${goWords(code.split("_"))}`;
 const goCodeColumn = (names) => Math.max(...names.map(name => name.length)) + 1;
-const wireWidth = goCodeColumn(wireCodes.map(code => `ErrCode${code}`));
 const detailWidth = goCodeColumn(detailCodes.map(detailName));
 const detailInfo = new Map(bundle.detailCodes.map(entry => [entry.code, entry]));
 const goSentence = text => text.replace(/\s+/g, " ").trim();
@@ -96,7 +95,7 @@ const goCodes = `${header.replace("operation catalog", "schema bundle")}
 package eoka
 
 const (
-${wireCodes.map(code => `\t// ErrCode${goWire(code)} is the protocol error class ${JSON.stringify(code)}. Error.Code holds a class;\n\t// Error.Detail.Code holds the precise Code* reason.\n\tErrCode${goWire(code)} Code = ${JSON.stringify(code)}`).join("\n\n")}
+${wireCodes.map(code => `\t// Class${goWire(code)} is the protocol error class ${JSON.stringify(code)}. Error.Class holds a\n\t// class; Error.Detail.Code holds the precise Code* reason.\n\tClass${goWire(code)} ErrorClass = ${JSON.stringify(code)}`).join("\n\n")}
 )
 
 const (
@@ -108,6 +107,10 @@ ${detailCodes.map(code => {
 
 var codeHints = map[Code]string{
 ${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}${JSON.stringify(goSentence(detailInfo.get(code).hint))},`).join("\n")}
+}
+
+var codeClasses = map[Code]ErrorClass{
+${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}Class${goWire(detailInfo.get(code).class)},`).join("\n")}
 }
 `;
 

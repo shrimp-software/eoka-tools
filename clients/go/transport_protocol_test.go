@@ -217,7 +217,7 @@ func TestTransportBoundsOutstandingCancelledRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx = callContext(t)
-	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !HasCode(err, ErrCodeServerBusy) {
+	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, ClassServerBusy) {
 		t.Fatalf("outstanding request bound error = %v", err)
 	}
 	go func() { done <- tr.call(ctx, "server.shutdown", map[string]any{}, nil) }()
@@ -240,7 +240,7 @@ func TestTransportBoundsMessages(t *testing.T) {
 		tr.mu.Lock()
 		tr.messageLimit = 128
 		tr.mu.Unlock()
-		if err := tr.call(callContext(t), "exec", map[string]any{"code": strings.Repeat("x", 128)}, nil); !HasCode(err, ErrCodeMessageTooLarge) {
+		if err := tr.call(callContext(t), "exec", map[string]any{"code": strings.Repeat("x", 128)}, nil); !errors.Is(err, ClassMessageTooLarge) {
 			t.Fatalf("oversized request error = %v", err)
 		}
 		tr.mu.Lock()
@@ -264,7 +264,7 @@ func TestTransportBoundsMessages(t *testing.T) {
 			}
 		}
 		_, _ = io.WriteString(replies, "x\n")
-		if err := <-done; !HasCode(err, ErrCodeMessageTooLarge) {
+		if err := <-done; !errors.Is(err, ClassMessageTooLarge) {
 			t.Fatalf("oversized response error = %v", err)
 		}
 	})

@@ -20,8 +20,8 @@ type Ops struct {
 func (p *Page) Ops() Ops { return Ops{p: p} }
 
 // Back calls the catalog operation "back" on this page.
-func (o Ops) Back(ctx context.Context, input BackInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Back(ctx context.Context, input BackInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -78,8 +78,8 @@ func (o Ops) ClearCookies(ctx context.Context) (string, error) {
 }
 
 // Click calls the catalog operation "click" on this page.
-func (o Ops) Click(ctx context.Context, input ClickInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Click(ctx context.Context, input ClickInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -165,8 +165,8 @@ func (o Ops) DialogDismiss(ctx context.Context) (string, error) {
 }
 
 // DoubleClick calls the catalog operation "double_click" on this page.
-func (o Ops) DoubleClick(ctx context.Context, input DoubleClickInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) DoubleClick(ctx context.Context, input DoubleClickInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -311,8 +311,8 @@ func (o Ops) Fetch(ctx context.Context, input FetchInput) (json.RawMessage, erro
 }
 
 // Fill calls the catalog operation "fill" on this page.
-func (o Ops) Fill(ctx context.Context, input FillInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Fill(ctx context.Context, input FillInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -333,8 +333,8 @@ func (o Ops) Find(ctx context.Context, input FindInput) (string, error) {
 }
 
 // Forward calls the catalog operation "forward" on this page.
-func (o Ops) Forward(ctx context.Context, input ForwardInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Forward(ctx context.Context, input ForwardInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -395,8 +395,8 @@ func (o Ops) Headers(ctx context.Context, input HeadersInput) (string, error) {
 }
 
 // Hover calls the catalog operation "hover" on this page.
-func (o Ops) Hover(ctx context.Context, input HoverInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Hover(ctx context.Context, input HoverInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -504,8 +504,8 @@ func (o Ops) JSRemove(ctx context.Context, input JSRemoveInput) (ScriptPolicy, e
 }
 
 // Key calls the catalog operation "key" on this page.
-func (o Ops) Key(ctx context.Context, input KeyInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Key(ctx context.Context, input KeyInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -668,8 +668,8 @@ func (o Ops) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, 
 }
 
 // Open calls the catalog operation "open" on this page.
-func (o Ops) Open(ctx context.Context, input OpenInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Open(ctx context.Context, input OpenInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -686,8 +686,8 @@ func (o Ops) ReleaseAllInputs(ctx context.Context) (string, error) {
 }
 
 // Reload calls the catalog operation "reload" on this page.
-func (o Ops) Reload(ctx context.Context) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Reload(ctx context.Context) (OperationRecord, error) {
+	var result OperationRecord
 	err := o.p.call(ctx, OpReload, nil, &result)
 	return result, err
 }
@@ -762,8 +762,8 @@ func (o Ops) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage, er
 }
 
 // Select calls the catalog operation "select" on this page.
-func (o Ops) Select(ctx context.Context, input SelectInput) (ActionResult, error) {
-	var result ActionResult
+func (o Ops) Select(ctx context.Context, input SelectInput) (OperationRecord, error) {
+	var result OperationRecord
 	params, err := structParams(input)
 	if err != nil {
 		return result, err
@@ -897,109 +897,11 @@ type BackInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
 	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
-}
-
-// FrameContext is part of an operation's result.
-type FrameContext struct {
-	Headings    []string `json:"headings"`
-	Messages    []string `json:"messages"`
-	TextExcerpt string   `json:"text_excerpt"`
-	Title       string   `json:"title"`
-	Truncated   bool     `json:"truncated"`
-	URL         string   `json:"url"`
-}
-
-// PageContext is part of an operation's result.
-type PageContext struct {
-	Frames      []FrameContext `json:"frames,omitempty"`
-	Headings    []string       `json:"headings"`
-	Messages    []string       `json:"messages"`
-	ReadyState  string         `json:"ready_state"`
-	TabID       string         `json:"tab_id"`
-	TextExcerpt string         `json:"text_excerpt"`
-	Title       string         `json:"title"`
-	Truncated   bool           `json:"truncated"`
-	URL         string         `json:"url"`
-}
-
-// ErrorContext is part of an operation's result.
-type ErrorContext struct {
-	ActionStatus *string      `json:"action_status,omitempty"`
-	DownloadID   *string      `json:"download_id,omitempty"`
-	OperationID  *string      `json:"operation_id,omitempty"`
-	Page         *PageContext `json:"page,omitempty"`
-	Phase        *string      `json:"phase,omitempty"`
-}
-
-// OpErrorDetail is part of an operation's result.
-type OpErrorDetail struct {
-	Code      string        `json:"code"`
-	Context   *ErrorContext `json:"context,omitempty"`
-	Hint      *string       `json:"hint,omitempty"`
-	Message   string        `json:"message"`
-	Retryable *bool         `json:"retryable,omitempty"`
-}
-
-// ActionReceipt is evidence about an action, deliberately excluding input values and page text.
-type ActionReceipt struct {
-	// Action is action kind, without submitted values.
-	Action string `json:"action"`
-	// AlreadySatisfied is whether the intrinsic result required no mutation.
-	AlreadySatisfied bool `json:"already_satisfied"`
-	// CleanupPending is whether input release is continuing after return.
-	CleanupPending bool `json:"cleanup_pending"`
-	// DestinationTargetID is page that satisfied the completion expectation, if
-	// known.
-	DestinationTargetID *string `json:"destination_target_id,omitempty"`
-	// Dispatch is evidence about primary command dispatch.
-	Dispatch json.RawMessage `json:"dispatch"`
-	// DownloadGuid is native GUID observed for a download expectation.
-	DownloadGuid *string `json:"download_guid,omitempty"`
-	// Effect is what a click without an expectation visibly did in a short window
-	// after dispatch: `navigation`, `new_tab`, `download`, `form_submit`,
-	// `same_document_navigation`, `value_change`, `dom_change` or `none`. A hint
-	// for exploration, never proof of completion; absent otherwise.
-	Effect *string `json:"effect,omitempty"`
-	// ElapsedMS is elapsed wall-clock time in milliseconds.
-	ElapsedMS uint64 `json:"elapsed_ms"`
-	// FinishedAtMS is unix time when this receipt was produced, in milliseconds.
-	FinishedAtMS uint64 `json:"finished_at_ms"`
-	// Outcome is conservative classification of the result.
-	Outcome json.RawMessage `json:"outcome"`
-	// PreparationMayHaveExecuted is whether focus, scrolling, or other preparatory
-	// input may have run.
-	PreparationMayHaveExecuted bool `json:"preparation_may_have_executed"`
-	// StartedAtMS is unix time at admission, in milliseconds.
-	StartedAtMS uint64 `json:"started_at_ms"`
-	// TargetID is chrome target identifier.
-	TargetID string `json:"target_id"`
-	// Verification is kind of completion evidence observed, without sensitive
-	// values.
-	Verification *string `json:"verification,omitempty"`
-}
-
-// ActionResult is part of an operation's result.
-type ActionResult struct {
-	Action         string         `json:"action"`
-	DispatchIntent bool           `json:"dispatch_intent"`
-	Error          *OpErrorDetail `json:"error,omitempty"`
-	ErrorCode      *string        `json:"error_code,omitempty"`
-	FinishedAtMS   *uint64        `json:"finished_at_ms,omitempty"`
-	ID             string         `json:"id"`
-	// Outcome is whether completion is proven, uncertain, or undispatched.
-	Outcome           json.RawMessage `json:"outcome"`
-	PreparationIntent bool            `json:"preparation_intent"`
-	Receipt           *ActionReceipt  `json:"receipt,omitempty"`
-	RuntimeID         string          `json:"runtime_id"`
-	StartedAtMS       uint64          `json:"started_at_ms"`
-	State             string          `json:"state"`
-	Status            string          `json:"status"`
-	TargetID          string          `json:"target_id"`
 }
 
 // CaptchaDatadomeInput is part of the captcha.datadome operation's input.
@@ -1065,8 +967,8 @@ type ClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect       json.RawMessage `json:"expect,omitempty"`
-	InterceptNav *string         `json:"intercept_nav,omitempty"`
+	Expect       *Expectation `json:"expect,omitempty"`
+	InterceptNav *string      `json:"intercept_nav,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1150,7 +1052,7 @@ type DoubleClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1168,23 +1070,23 @@ type DownloadCancelInput struct {
 
 // DownloadResult is part of an operation's result.
 type DownloadResult struct {
-	Completion        *string        `json:"completion,omitempty"`
-	CreatedAtMS       uint64         `json:"created_at_ms"`
-	Error             *OpErrorDetail `json:"error,omitempty"`
-	ID                string         `json:"id"`
-	NativeComplete    bool           `json:"native_complete,omitempty"`
-	NativeGuid        *string        `json:"native_guid,omitempty"`
-	Output            string         `json:"output"`
-	PublishedPath     *string        `json:"published_path,omitempty"`
-	ReceivedBytes     uint64         `json:"received_bytes"`
-	Sha256            *string        `json:"sha256,omitempty"`
-	SourceURL         *string        `json:"source_url,omitempty"`
-	StagingPath       *string        `json:"staging_path,omitempty"`
-	State             string         `json:"state"`
-	SuggestedFilename *string        `json:"suggested_filename,omitempty"`
-	TabID             string         `json:"tab_id"`
-	TotalBytes        *uint64        `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64         `json:"updated_at_ms"`
+	Completion        *string      `json:"completion,omitempty"`
+	CreatedAtMS       uint64       `json:"created_at_ms"`
+	Error             *ErrorDetail `json:"error,omitempty"`
+	ID                string       `json:"id"`
+	NativeComplete    bool         `json:"native_complete,omitempty"`
+	NativeGuid        *string      `json:"native_guid,omitempty"`
+	Output            string       `json:"output"`
+	PublishedPath     *string      `json:"published_path,omitempty"`
+	ReceivedBytes     uint64       `json:"received_bytes"`
+	Sha256            *string      `json:"sha256,omitempty"`
+	SourceURL         *string      `json:"source_url,omitempty"`
+	StagingPath       *string      `json:"staging_path,omitempty"`
+	State             string       `json:"state"`
+	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
+	TabID             string       `json:"tab_id"`
+	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64       `json:"updated_at_ms"`
 }
 
 // DownloadGetInput is part of the download.get operation's input.
@@ -1194,22 +1096,22 @@ type DownloadGetInput struct {
 
 // DownloadRecord is part of an operation's result.
 type DownloadRecord struct {
-	CreatedAtMS       uint64         `json:"created_at_ms"`
-	Error             *OpErrorDetail `json:"error,omitempty"`
-	ID                string         `json:"id"`
-	NativeComplete    bool           `json:"native_complete,omitempty"`
-	NativeGuid        *string        `json:"native_guid,omitempty"`
-	Output            string         `json:"output"`
-	PublishedPath     *string        `json:"published_path,omitempty"`
-	ReceivedBytes     uint64         `json:"received_bytes"`
-	Sha256            *string        `json:"sha256,omitempty"`
-	SourceURL         *string        `json:"source_url,omitempty"`
-	StagingPath       *string        `json:"staging_path,omitempty"`
-	State             string         `json:"state"`
-	SuggestedFilename *string        `json:"suggested_filename,omitempty"`
-	TabID             string         `json:"tab_id"`
-	TotalBytes        *uint64        `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64         `json:"updated_at_ms"`
+	CreatedAtMS       uint64       `json:"created_at_ms"`
+	Error             *ErrorDetail `json:"error,omitempty"`
+	ID                string       `json:"id"`
+	NativeComplete    bool         `json:"native_complete,omitempty"`
+	NativeGuid        *string      `json:"native_guid,omitempty"`
+	Output            string       `json:"output"`
+	PublishedPath     *string      `json:"published_path,omitempty"`
+	ReceivedBytes     uint64       `json:"received_bytes"`
+	Sha256            *string      `json:"sha256,omitempty"`
+	SourceURL         *string      `json:"source_url,omitempty"`
+	StagingPath       *string      `json:"staging_path,omitempty"`
+	State             string       `json:"state"`
+	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
+	TabID             string       `json:"tab_id"`
+	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64       `json:"updated_at_ms"`
 }
 
 // DownloadStartInput is part of the download.start operation's input.
@@ -1327,7 +1229,7 @@ type FillInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// InputMode is text event delivery, independent of pointer pacing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
@@ -1353,7 +1255,7 @@ type ForwardInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1407,7 +1309,7 @@ type HoverInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1495,7 +1397,7 @@ type KeyInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// Key is key to press, for example Enter, Tab, Escape, ArrowDown, or
 	// Backspace.
 	Key string `json:"key"`
@@ -1720,7 +1622,7 @@ type OpenInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect    json.RawMessage `json:"expect,omitempty"`
+	Expect    *Expectation    `json:"expect,omitempty"`
 	Headers   json.RawMessage `json:"headers,omitempty"`
 	InjectJS  *string         `json:"inject_js,omitempty"`
 	LoadState *string         `json:"load_state,omitempty"`
@@ -1787,9 +1689,9 @@ type ScriptRunInput struct {
 
 // OpScriptFailedStep is part of an operation's result.
 type OpScriptFailedStep struct {
-	Action string         `json:"action"`
-	Detail *string        `json:"detail,omitempty"`
-	Error  *OpErrorDetail `json:"error,omitempty"`
+	Action string       `json:"action"`
+	Detail *string      `json:"detail,omitempty"`
+	Error  *ErrorDetail `json:"error,omitempty"`
 	// Frame is the iframe the step acts in, as its saved address describes it.
 	Frame       *string `json:"frame,omitempty"`
 	Index       uint64  `json:"index"`
@@ -1816,6 +1718,29 @@ type OpAgentControl struct {
 	Role              string  `json:"role"`
 	Target            string  `json:"target"`
 	ValidationMessage *string `json:"validation_message,omitempty"`
+}
+
+// FrameContext is part of an operation's result.
+type FrameContext struct {
+	Headings    []string `json:"headings"`
+	Messages    []string `json:"messages"`
+	TextExcerpt string   `json:"text_excerpt"`
+	Title       string   `json:"title"`
+	Truncated   bool     `json:"truncated"`
+	URL         string   `json:"url"`
+}
+
+// PageContext is part of an operation's result.
+type PageContext struct {
+	Frames      []FrameContext `json:"frames,omitempty"`
+	Headings    []string       `json:"headings"`
+	Messages    []string       `json:"messages"`
+	ReadyState  string         `json:"ready_state"`
+	TabID       string         `json:"tab_id"`
+	TextExcerpt string         `json:"text_excerpt"`
+	Title       string         `json:"title"`
+	Truncated   bool           `json:"truncated"`
+	URL         string         `json:"url"`
 }
 
 // AgentTab is part of an operation's result.
@@ -1921,7 +1846,7 @@ type ScrollInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1937,7 +1862,7 @@ type SelectInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1991,9 +1916,9 @@ type StorageInput struct {
 
 // WaitInput is part of the wait operation's input.
 type WaitInput struct {
-	Expect json.RawMessage `json:"expect,omitempty"`
-	Load   *string         `json:"load,omitempty"`
-	MS     *uint64         `json:"ms,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
+	Load   *string      `json:"load,omitempty"`
+	MS     *uint64      `json:"ms,omitempty"`
 	// NetworkIdle is wait until no XHR or fetch request has run for this many
 	// milliseconds.
 	NetworkIdle *uint64 `json:"network_idle,omitempty"`

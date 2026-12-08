@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-const ErrCodeScriptStepFailed Code = "script_step_failed"
+// CodeScriptStepFailed is the code of a ScriptRunError: a script step failed.
+// The error also matches the failed step's own code.
+const CodeScriptStepFailed Code = "script_step_failed"
 
 const defaultScriptRunTimeout = 5 * time.Minute
 
@@ -95,23 +97,23 @@ type ScriptTrace struct {
 }
 
 // ScriptRunError is returned when a script run does not complete. It matches
-// ErrCodeScriptStepFailed and the failed step's own code with errors.Is.
+// CodeScriptStepFailed and the failed step's own code with errors.Is.
 type ScriptRunError struct {
 	Result ScriptRunResult
 }
 
-// Code returns the failed step's code, or ErrCodeScriptStepFailed.
+// Code returns the failed step's code, or CodeScriptStepFailed.
 func (e *ScriptRunError) Code() Code {
 	if step := e.Result.FailedStep; step != nil && step.Error != nil && step.Error.Code != "" {
 		return step.Error.Code
 	}
-	return ErrCodeScriptStepFailed
+	return CodeScriptStepFailed
 }
 
-// Is matches ErrCodeScriptStepFailed and the failed step's own code.
+// Is matches CodeScriptStepFailed and the failed step's own code.
 func (e *ScriptRunError) Is(target error) bool {
 	code, ok := target.(Code)
-	return ok && (code == ErrCodeScriptStepFailed || e.Code() == code)
+	return ok && (code == CodeScriptStepFailed || e.Code() == code)
 }
 
 // OperationID returns the failed step's operation ID, if it had one.
@@ -122,6 +124,7 @@ func (e *ScriptRunError) OperationID() string {
 	return ""
 }
 
+// Error names the script, the failed step and its cause.
 func (e *ScriptRunError) Error() string {
 	var message strings.Builder
 	fmt.Fprintf(&message, "eoka: %s: script %s stopped", string(e.Code()), strconv.Quote(e.Result.Name))
@@ -159,7 +162,7 @@ func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOpti
 		timeout = defaultScriptRunTimeout
 	}
 	if timeout < time.Millisecond {
-		return result, &Error{Code: ErrCodeInvalidParams, Message: "the script run timeout must be at least 1ms"}
+		return result, &Error{Class: ClassInvalidParams, Message: "the script run timeout must be at least 1ms"}
 	}
 	params := map[string]any{"yaml": yaml, "timeout_ms": timeout.Milliseconds()}
 	if len(options.Params) > 0 {

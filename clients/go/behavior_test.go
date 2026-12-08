@@ -19,19 +19,19 @@ func TestDoAppliesHumanAndInputModeToAnyAction(t *testing.T) {
 		return verifiedRecord(request.OperationID, "P1"), nil
 	})
 	ctx := callContext(t)
-	if _, err := page.Do(ctx, Click{Target: "#a"}, Human(), expectText); err != nil {
+	if _, err := page.Do(ctx, Click{Target: CSS("#a")}, Human(), expectText); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-actions; got["human"] != true {
 		t.Fatalf("Do with Human sent %v", got)
 	}
-	if _, err := page.Do(ctx, Fill{Target: "#a", Value: "x"}, Human()); err != nil {
+	if _, err := page.Do(ctx, Fill{Target: CSS("#a"), Value: "x"}, Human()); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-actions; got["input_mode"] != "human" {
 		t.Fatalf("Do Fill with Human sent %v", got)
 	}
-	if _, err := page.Do(ctx, Fill{Target: "#a", Value: "x", Mode: InputBulk}, Human()); err != nil {
+	if _, err := page.Do(ctx, Fill{Target: CSS("#a"), Value: "x", Mode: InputBulk}, Human()); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-actions; got["input_mode"] != "bulk" {
@@ -61,7 +61,7 @@ func TestEndedSessionsMatchErrClosedAndCancelledSendsAreCertain(t *testing.T) {
 	if !errors.Is(err, ErrClosed) {
 		t.Fatalf("a call after shutdown returned %v, want ErrClosed", err)
 	}
-	_, err = page.Click(callContext(t), "#a", expectText)
+	_, err = page.Click(callContext(t), CSS("#a"), expectSaved)
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || operationErr.Uncertain || !errors.Is(err, ErrClosed) {
 		t.Fatalf("a click refused before sending must not be uncertain: %v", err)
@@ -71,7 +71,7 @@ func TestEndedSessionsMatchErrClosedAndCancelledSendsAreCertain(t *testing.T) {
 	live := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		return map[string]any{}, nil
 	})
-	_, err = live.Click(cancelled, "#a", expectText)
+	_, err = live.Click(cancelled, CSS("#a"), expectSaved)
 	if !errors.As(err, &operationErr) || operationErr.Uncertain {
 		t.Fatalf("a click cancelled before sending must not be uncertain: %v", err)
 	}

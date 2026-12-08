@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -17,7 +18,7 @@ func newFakePage(t *testing.T, handle fakeHandler) *Page {
 		var p map[string]any
 		_ = json.Unmarshal(params, &p)
 		if p["pageId"] != "P1" {
-			return nil, &rpcError{Code: ErrCodeInvalidPage, Message: "bad pageId"}
+			return nil, &rpcError{Code: ClassInvalidPage, Message: "bad pageId"}
 		}
 		return handle(id, method, params)
 	})
@@ -52,22 +53,22 @@ func TestPageNoResultMethods(t *testing.T) {
 		call func() error
 	}{
 		{"action navigate", func() error { return discard(page.Goto(ctx, "https://example.com")) }},
-		{"action click", func() error { return discard(page.Click(ctx, "#go", expectText)) }},
-		{"action click human", func() error { return discard(page.Click(ctx, "#go", Human(), expectText)) }},
-		{"action click", func() error { return discard(page.Click(ctx, Text("Go"), expectText)) }},
-		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), Human(), expectText)) }},
-		{"action fill sequential", func() error { return discard(page.Fill(ctx, "#user", "bob")) }},
-		{"action fill human", func() error { return discard(page.Fill(ctx, "#user", "bob", Human())) }},
-		{"action fill bulk", func() error { return discard(page.Fill(ctx, "#user", "bob", WithInputMode(InputBulk))) }},
-		{"action type sequential", func() error { return discard(page.Type(ctx, "#user", "bob", expectText)) }},
+		{"action click", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved)) }},
+		{"action click human", func() error { return discard(page.Click(ctx, CSS("#go"), nil, Human(), expectText)) }},
+		{"action click", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved)) }},
+		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), nil, Human(), expectText)) }},
+		{"action fill sequential", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob")) }},
+		{"action fill human", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", Human())) }},
+		{"action fill bulk", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputBulk))) }},
+		{"action type sequential", func() error { return discard(page.Type(ctx, CSS("#user"), "bob", expectSaved)) }},
 		{"wait", func() error { return page.WaitFor(ctx, "#go", time.Second) }},
 		{"wait", func() error { return page.WaitForVisible(ctx, "#go", time.Second) }},
 		{"wait", func() error { return page.WaitForText(ctx, "hello", time.Second) }},
 		{"exec", func() error { return page.Execute(ctx, "1+1") }},
 		{"exec", func() error { return page.ExecuteRaw(ctx, "void 0") }},
-		{"action select_option", func() error { return discard(page.Select(ctx, "#opt", "a")) }},
-		{"action hover", func() error { return discard(page.Hover(ctx, "#go")) }},
-		{"action press_key", func() error { return discard(page.PressKey(ctx, "Enter", expectText)) }},
+		{"action select_option", func() error { return discard(page.Select(ctx, CSS("#opt"), "a")) }},
+		{"action hover", func() error { return discard(page.Hover(ctx, CSS("#go"))) }},
+		{"action press_key", func() error { return discard(page.PressKey(ctx, "Enter", expectSaved)) }},
 		{"mouse.down", func() error { return page.MouseDown(ctx, 10, 20, MouseButtonLeft) }},
 		{"mouse.move", func() error { return page.MouseMove(ctx, 20, 30) }},
 		{"mouse.up", func() error { return page.MouseUp(ctx, 20, 30, MouseButtonLeft) }},
@@ -101,7 +102,7 @@ func TestPageGetters(t *testing.T) {
 		case "exists":
 			return map[string]any{"exists": true}, nil
 		}
-		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 	})
 
 	ctx := context.Background()
@@ -159,7 +160,7 @@ func TestPageEvaluate(t *testing.T) {
 		}
 		_ = json.Unmarshal(params, &p)
 		if method != "eval" || !p.Function {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 		}
 		switch p.JS {
 		case "()=>1+1":
@@ -191,7 +192,7 @@ func TestPageEvaluate(t *testing.T) {
 func TestPageFetch(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "fetch" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		var request struct {
 			URL     string            `json:"url"`
@@ -250,7 +251,7 @@ func TestPageSolveTurnstileSendsTimeoutAndReturnsReceipt(t *testing.T) {
 	var sent map[string]any
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "captcha.turnstile" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		_ = json.Unmarshal(params, &sent)
 		return map[string]any{"clicks": 2, "elapsed_ms": 1800, "tab_id": "t"}, nil
@@ -260,7 +261,7 @@ func TestPageSolveTurnstileSendsTimeoutAndReturnsReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != (TurnstileResult{Clicks: 2, ElapsedMs: 1800}) {
+	if result != (TurnstileResult{Clicks: 2, Elapsed: 1800 * time.Millisecond}) {
 		t.Fatalf("result = %#v", result)
 	}
 	if sent["timeout_ms"] != float64(5000) || sent["pageId"] == nil {
@@ -274,7 +275,7 @@ func TestPageSolveTurnstileSendsTimeoutAndReturnsReceipt(t *testing.T) {
 func TestPageSolveCaptchaReturnsSolverUserAgent(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "page.solve_captcha" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		return map[string]any{"injection": map[string]any{
 			"kind":            "recaptcha",
@@ -316,14 +317,14 @@ func TestPageState(t *testing.T) {
 				State BrowserState `json:"state"`
 			}
 			if err := json.Unmarshal(params, &p); err != nil {
-				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: err.Error()}
+				return nil, &rpcError{Code: ClassInvalidParams, Message: err.Error()}
 			}
 			if len(p.State.Cookies) != 1 || !p.State.Cookies[0].HTTPOnly || p.State.URL != "https://example.com/account" {
-				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: "invalid state"}
+				return nil, &rpcError{Code: ClassInvalidParams, Message: "invalid state"}
 			}
 			return map[string]any{}, nil
 		}
-		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 	})
 
 	state, err := page.CaptureState(context.Background())
@@ -359,7 +360,7 @@ func TestPageScreenshot(t *testing.T) {
 	want := []byte("\x89PNGfake-image-bytes")
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "screenshot" || string(params) != `{"inline":true,"pageId":"P1"}` {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: method + " " + string(params)}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: method + " " + string(params)}
 		}
 		return map[string]any{"dataBase64": base64.StdEncoding.EncodeToString(want)}, nil
 	})
@@ -376,7 +377,7 @@ func TestPageScreenshot(t *testing.T) {
 func TestPageCloseReportsCleanupFailureAsAnError(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "browser.close_tab" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		return map[string]any{"cleanupError": "held input was not released"}, nil
 	})
@@ -388,11 +389,11 @@ func TestPageCloseReportsCleanupFailureAsAnError(t *testing.T) {
 
 func TestPageErrorPropagation(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ErrCodeElementNotVisible, Message: "not visible"}
+		return nil, &rpcError{Code: ClassElementNotVisible, Message: "not visible"}
 	})
 
-	_, err := page.Click(context.Background(), "#hidden", expectText)
-	if !HasCode(err, ErrCodeElementNotVisible) {
+	_, err := page.Click(context.Background(), CSS("#hidden"), expectSaved)
+	if !errors.Is(err, ClassElementNotVisible) {
 		t.Fatalf("expected ElementNotVisible, got %v", err)
 	}
 }
@@ -425,7 +426,7 @@ func TestPageViewportSendsCSSDimensionsAndScaleAndReset(t *testing.T) {
 				}
 			}
 		default:
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		return map[string]any{}, nil
 	})
@@ -486,10 +487,10 @@ func TestPageViewportRequiresAdvertisedMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := b.Page("P1")
-	if err := page.SetViewport(ctx, 640, 360, 2); !HasCode(err, ErrCodeUnknownMethod) {
+	if err := page.SetViewport(ctx, 640, 360, 2); !errors.Is(err, ClassUnknownMethod) {
 		t.Fatalf("unadvertised set viewport = %v", err)
 	}
-	if err := page.ResetViewport(ctx); !HasCode(err, ErrCodeUnknownMethod) {
+	if err := page.ResetViewport(ctx); !errors.Is(err, ClassUnknownMethod) {
 		t.Fatalf("unadvertised reset viewport = %v", err)
 	}
 	if dispatched.Load() != 0 {

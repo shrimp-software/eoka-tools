@@ -3,8 +3,8 @@
 // Launch starts the server and Chrome; Connect attaches to a Chrome that is
 // already running. Pages run verified actions: each one returns a Receipt only
 // once its result is proven, either by the action's own check (Fill, Goto,
-// Focus) or by an Expectation passed with Expect (Click, Type, PressKey,
-// Submit, Drag).
+// Focus) or by the Expectation that Click, Type, PressKey, Submit and Drag take
+// as a required argument.
 //
 //	browser, err := eoka.Launch(ctx)
 //	if err != nil {
@@ -19,10 +19,9 @@
 //		return err
 //	}
 //	_, err = page.Click(ctx, eoka.Role("button").Named("Sign in"),
-//		eoka.Expect(eoka.ExpectURLContains("/dashboard")))
+//		eoka.ExpectURLContains("/dashboard"))
 //
-// A plain string Locator is a CSS selector; Text, Role, Label, Placeholder and
-// ID build the other kinds.
+// CSS, Text, Role, Label, Placeholder and ID build a Locator.
 //
 // Failures are *Error or *OperationError values that match Code constants with
 // errors.Is. When OperationError.Uncertain is true the input may have reached

@@ -4,8 +4,9 @@ Package eoka drives a real Chrome through eoka-server, the eoka sidecar.
 
 Launch starts the server and Chrome; Connect attaches to a Chrome that is
 already running. Pages run verified actions: each one returns a Receipt only
-once its result is proven, either by the action's own check (Fill, Goto, Focus)
-or by an Expectation passed with Expect (Click, Type, PressKey, Submit, Drag).
+once its result is proven, either by the action's own check (Fill, Goto,
+Focus) or by the Expectation that Click, Type, PressKey, Submit and Drag take as
+a required argument.
 
     browser, err := eoka.Launch(ctx)
     if err != nil {
@@ -20,10 +21,9 @@ or by an Expectation passed with Expect (Click, Type, PressKey, Submit, Drag).
     	return err
     }
     _, err = page.Click(ctx, eoka.Role("button").Named("Sign in"),
-    	eoka.Expect(eoka.ExpectURLContains("/dashboard")))
+    	eoka.ExpectURLContains("/dashboard"))
 
-A plain string Locator is a CSS selector; Text, Role, Label, Placeholder and ID
-build the other kinds.
+CSS, Text, Role, Label, Placeholder and ID build a Locator.
 
 Failures are *Error or *OperationError values that match Code constants with
 errors.Is. When OperationError.Uncertain is true the input may have reached
@@ -405,10 +405,6 @@ FUNCTIONS
 func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error)
     EvaluateAs is Evaluate with the result decoded into T.
 
-func HasCode(err error, code Code) bool
-    HasCode reports whether err matches code as a class or a detail code.
-    It is errors.Is(err, code).
-
 func NewOperationID() string
     NewOperationID returns a random operation ID for WithOperationID.
 
@@ -445,6 +441,11 @@ func InNewTab() ActionOption
     InNewTab expects the action to open a new tab and verifies the expectation
     there.
 
+func MissingTarget(wait time.Duration) ActionOption
+    MissingTarget sets how long a target that matches nothing may stay missing
+    before the action fails (default 5s, restarted by navigation). Values <= 0
+    keep the default.
+
 func NoWaitForTarget() ActionOption
     NoWaitForTarget fails at once when the target is missing instead of waiting
     for it.
@@ -467,7 +468,11 @@ type ActionOptions struct {
 	Destination Destination
 	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
 	Timeout time.Duration
-	Expect  *Expectation
+	// MissingTarget is how long a target that matches nothing may stay missing
+	// before the action fails; zero keeps the server default of 5s.
+	MissingTarget time.Duration
+	// Expect is the condition that proves the action worked.
+	Expect *Expectation
 	// WaitForTarget false fails at once when the target is missing.
 	WaitForTarget *bool
 }
@@ -475,64 +480,7 @@ type ActionOptions struct {
     zero fields keep their defaults.
 
 func (o ActionOptions) MarshalJSON() ([]byte, error)
-
-type ActionReceipt struct {
-	// Action is action kind, without submitted values.
-	Action string `json:"action"`
-	// AlreadySatisfied is whether the intrinsic result required no mutation.
-	AlreadySatisfied bool `json:"already_satisfied"`
-	// CleanupPending is whether input release is continuing after return.
-	CleanupPending bool `json:"cleanup_pending"`
-	// DestinationTargetID is page that satisfied the completion expectation, if
-	// known.
-	DestinationTargetID *string `json:"destination_target_id,omitempty"`
-	// Dispatch is evidence about primary command dispatch.
-	Dispatch json.RawMessage `json:"dispatch"`
-	// DownloadGuid is native GUID observed for a download expectation.
-	DownloadGuid *string `json:"download_guid,omitempty"`
-	// Effect is what a click without an expectation visibly did in a short window
-	// after dispatch: `navigation`, `new_tab`, `download`, `form_submit`,
-	// `same_document_navigation`, `value_change`, `dom_change` or `none`. A hint
-	// for exploration, never proof of completion; absent otherwise.
-	Effect *string `json:"effect,omitempty"`
-	// ElapsedMS is elapsed wall-clock time in milliseconds.
-	ElapsedMS uint64 `json:"elapsed_ms"`
-	// FinishedAtMS is unix time when this receipt was produced, in milliseconds.
-	FinishedAtMS uint64 `json:"finished_at_ms"`
-	// Outcome is conservative classification of the result.
-	Outcome json.RawMessage `json:"outcome"`
-	// PreparationMayHaveExecuted is whether focus, scrolling, or other preparatory
-	// input may have run.
-	PreparationMayHaveExecuted bool `json:"preparation_may_have_executed"`
-	// StartedAtMS is unix time at admission, in milliseconds.
-	StartedAtMS uint64 `json:"started_at_ms"`
-	// TargetID is chrome target identifier.
-	TargetID string `json:"target_id"`
-	// Verification is kind of completion evidence observed, without sensitive
-	// values.
-	Verification *string `json:"verification,omitempty"`
-}
-    ActionReceipt is evidence about an action, deliberately excluding input
-    values and page text.
-
-type ActionResult struct {
-	Action         string         `json:"action"`
-	DispatchIntent bool           `json:"dispatch_intent"`
-	Error          *OpErrorDetail `json:"error,omitempty"`
-	ErrorCode      *string        `json:"error_code,omitempty"`
-	FinishedAtMS   *uint64        `json:"finished_at_ms,omitempty"`
-	ID             string         `json:"id"`
-	// Outcome is whether completion is proven, uncertain, or undispatched.
-	Outcome           json.RawMessage `json:"outcome"`
-	PreparationIntent bool            `json:"preparation_intent"`
-	Receipt           *ActionReceipt  `json:"receipt,omitempty"`
-	RuntimeID         string          `json:"runtime_id"`
-	StartedAtMS       uint64          `json:"started_at_ms"`
-	State             string          `json:"state"`
-	Status            string          `json:"status"`
-	TargetID          string          `json:"target_id"`
-}
-    ActionResult is part of an operation's result.
+    MarshalJSON encodes the options in the wire form, durations in milliseconds.
 
 type AgentControl struct {
 	Focused           bool    `json:"focused"`
@@ -586,6 +534,7 @@ type AgentObserveOptions struct {
     AgentObserveOptions filters and pages an AgentObserve snapshot.
 
 func (o AgentObserveOptions) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the options in the wire form, durations in milliseconds.
 
 type AgentStepRequest struct {
 	Destination Destination   `json:"destination,omitempty"`
@@ -602,6 +551,7 @@ type AgentStepRequest struct {
     loops.
 
 func (r AgentStepRequest) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the request in the wire form, durations in milliseconds.
 
 type AgentStepResult struct {
 	Status           string            `json:"status"`
@@ -639,7 +589,7 @@ type BackInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -819,8 +769,10 @@ type Click struct {
     Double double-clicks.
 
 func (Click) Kind() string
+    Kind returns "click".
 
 func (a Click) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Click with its "kind" for the wire.
 
 type ClickAfter struct {
 	Clicked string `json:"clicked"`
@@ -832,8 +784,8 @@ type ClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect       json.RawMessage `json:"expect,omitempty"`
-	InterceptNav *string         `json:"intercept_nav,omitempty"`
+	Expect       *Expectation `json:"expect,omitempty"`
+	InterceptNav *string      `json:"intercept_nav,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -861,120 +813,11 @@ type CloneFromInput struct {
     CloneFromInput is part of the clone_from operation's input.
 
 type Code string
-    Code identifies an eoka failure. ErrCode* constants are protocol error
-    classes and Code* constants are the precise reasons inside them. A Code is
-    itself an error, so errors.Is(err, eoka.CodeDialogOpen) matches through any
-    wrapping.
+    Code is the precise reason for a failure, such as CodeDialogOpen
+    ("dialog_open"). A Code is itself an error, so errors.Is(err,
+    eoka.CodeDialogOpen) matches through any wrapping, including
+    *OperationError.
 
-const (
-	// ErrCodeElementNotFound is the protocol error class "ElementNotFound". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeElementNotFound Code = "ElementNotFound"
-
-	// ErrCodeElementNotVisible is the protocol error class "ElementNotVisible". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeElementNotVisible Code = "ElementNotVisible"
-
-	// ErrCodeTimeout is the protocol error class "Timeout". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeTimeout Code = "Timeout"
-
-	// ErrCodeRetryExhausted is the protocol error class "RetryExhausted". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRetryExhausted Code = "RetryExhausted"
-
-	// ErrCodeCDP is the protocol error class "Cdp". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeCDP Code = "Cdp"
-
-	// ErrCodeInvalidPage is the protocol error class "InvalidPage". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInvalidPage Code = "InvalidPage"
-
-	// ErrCodeInvalidParams is the protocol error class "InvalidParams". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInvalidParams Code = "InvalidParams"
-
-	// ErrCodeUnknownMethod is the protocol error class "UnknownMethod". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeUnknownMethod Code = "UnknownMethod"
-
-	// ErrCodeInternal is the protocol error class "Internal". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeInternal Code = "Internal"
-
-	// ErrCodeProtocolMismatch is the protocol error class "ProtocolMismatch". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeProtocolMismatch Code = "ProtocolMismatch"
-
-	// ErrCodeMessageTooLarge is the protocol error class "MessageTooLarge". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeMessageTooLarge Code = "MessageTooLarge"
-
-	// ErrCodeServerBusy is the protocol error class "ServerBusy". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeServerBusy Code = "ServerBusy"
-
-	// ErrCodeShuttingDown is the protocol error class "ShuttingDown". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeShuttingDown Code = "ShuttingDown"
-
-	// ErrCodeCancelled is the protocol error class "Cancelled". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeCancelled Code = "Cancelled"
-
-	// ErrCodeAction is the protocol error class "Action". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeAction Code = "Action"
-
-	// ErrCodeOperation is the protocol error class "Operation". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeOperation Code = "Operation"
-
-	// ErrCodeScreenshotTooLarge is the protocol error class "ScreenshotTooLarge". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeScreenshotTooLarge Code = "ScreenshotTooLarge"
-
-	// ErrCodeFileOutput is the protocol error class "FileOutput". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeFileOutput Code = "FileOutput"
-
-	// ErrCodeRecordingUnsupported is the protocol error class "RecordingUnsupported". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingUnsupported Code = "RecordingUnsupported"
-
-	// ErrCodeRecordingNotFound is the protocol error class "RecordingNotFound". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingNotFound Code = "RecordingNotFound"
-
-	// ErrCodeRecordingConflict is the protocol error class "RecordingConflict". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingConflict Code = "RecordingConflict"
-
-	// ErrCodeRecordingAlreadyActive is the protocol error class "RecordingAlreadyActive". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingAlreadyActive Code = "RecordingAlreadyActive"
-
-	// ErrCodeRecordingInvalidState is the protocol error class "RecordingInvalidState". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingInvalidState Code = "RecordingInvalidState"
-
-	// ErrCodeRecordingFailed is the protocol error class "RecordingFailed". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeRecordingFailed Code = "RecordingFailed"
-
-	// ErrCodeDialogOpen is the protocol error class "DialogOpen". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeDialogOpen Code = "DialogOpen"
-
-	// ErrCodeNavigationPending is the protocol error class "NavigationPending". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeNavigationPending Code = "NavigationPending"
-
-	// ErrCodePageUnresponsive is the protocol error class "PageUnresponsive". Error.Code holds a class;
-	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodePageUnresponsive Code = "PageUnresponsive"
-)
 const (
 	// CodeElementNotFound is the "element_not_found" reason, reported in class ElementNotFound. No element matched. Check the selector against a fresh observation of the page, or wait for the element before retrying.
 	CodeElementNotFound Code = "element_not_found"
@@ -1423,20 +1266,24 @@ const (
 	// CodeDatadomeTransportError is the "datadome_transport_error" reason, reported in class Operation. The reply was lost. Observe the page before trying again.
 	CodeDatadomeTransportError Code = "datadome_transport_error"
 )
-const (
-	ErrCodeCapabilityUnavailable Code = "CapabilityUnavailable"
-	ErrCodeEvaluation            Code = "Evaluation"
-	ErrCodeProtocol              Code = "Protocol"
-	ErrCodeOperationRunning      Code = "OperationRunning"
-)
-    Codes the SDK raises itself, without a server reply.
+const CodeOperationRunning Code = "operation_running"
+    CodeOperationRunning means an action was still running when its deadline
+    ended; recover it with Browser.WaitOperation.
 
-const ErrCodeScriptStepFailed Code = "script_step_failed"
+const CodeScriptStepFailed Code = "script_step_failed"
+    CodeScriptStepFailed is the code of a ScriptRunError: a script step failed.
+    The error also matches the failed step's own code.
+
+func (c Code) Class() ErrorClass
+    Class returns the protocol error class the server reports this code in,
+    or ClassOperation for a code the protocol does not list.
+
 func (c Code) Error() string
+    Error makes a Code usable as an errors.Is target.
 
 func (c Code) Hint() string
-    Hint returns the recovery advice the protocol gives for a detail code,
-    or "" for a class or an unknown code.
+    Hint returns the recovery advice the protocol gives for a code, or "" for an
+    unknown code.
 
 type ConnectOption interface {
 	LaunchOption
@@ -1543,7 +1390,7 @@ type DoubleClickInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1566,43 +1413,43 @@ type DownloadGetInput struct {
     DownloadGetInput is part of the download.get operation's input.
 
 type DownloadRecord struct {
-	CreatedAtMS       uint64         `json:"created_at_ms"`
-	Error             *OpErrorDetail `json:"error,omitempty"`
-	ID                string         `json:"id"`
-	NativeComplete    bool           `json:"native_complete,omitempty"`
-	NativeGuid        *string        `json:"native_guid,omitempty"`
-	Output            string         `json:"output"`
-	PublishedPath     *string        `json:"published_path,omitempty"`
-	ReceivedBytes     uint64         `json:"received_bytes"`
-	Sha256            *string        `json:"sha256,omitempty"`
-	SourceURL         *string        `json:"source_url,omitempty"`
-	StagingPath       *string        `json:"staging_path,omitempty"`
-	State             string         `json:"state"`
-	SuggestedFilename *string        `json:"suggested_filename,omitempty"`
-	TabID             string         `json:"tab_id"`
-	TotalBytes        *uint64        `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64         `json:"updated_at_ms"`
+	CreatedAtMS       uint64       `json:"created_at_ms"`
+	Error             *ErrorDetail `json:"error,omitempty"`
+	ID                string       `json:"id"`
+	NativeComplete    bool         `json:"native_complete,omitempty"`
+	NativeGuid        *string      `json:"native_guid,omitempty"`
+	Output            string       `json:"output"`
+	PublishedPath     *string      `json:"published_path,omitempty"`
+	ReceivedBytes     uint64       `json:"received_bytes"`
+	Sha256            *string      `json:"sha256,omitempty"`
+	SourceURL         *string      `json:"source_url,omitempty"`
+	StagingPath       *string      `json:"staging_path,omitempty"`
+	State             string       `json:"state"`
+	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
+	TabID             string       `json:"tab_id"`
+	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64       `json:"updated_at_ms"`
 }
     DownloadRecord is part of an operation's result.
 
 type DownloadResult struct {
-	Completion        *string        `json:"completion,omitempty"`
-	CreatedAtMS       uint64         `json:"created_at_ms"`
-	Error             *OpErrorDetail `json:"error,omitempty"`
-	ID                string         `json:"id"`
-	NativeComplete    bool           `json:"native_complete,omitempty"`
-	NativeGuid        *string        `json:"native_guid,omitempty"`
-	Output            string         `json:"output"`
-	PublishedPath     *string        `json:"published_path,omitempty"`
-	ReceivedBytes     uint64         `json:"received_bytes"`
-	Sha256            *string        `json:"sha256,omitempty"`
-	SourceURL         *string        `json:"source_url,omitempty"`
-	StagingPath       *string        `json:"staging_path,omitempty"`
-	State             string         `json:"state"`
-	SuggestedFilename *string        `json:"suggested_filename,omitempty"`
-	TabID             string         `json:"tab_id"`
-	TotalBytes        *uint64        `json:"total_bytes,omitempty"`
-	UpdatedAtMS       uint64         `json:"updated_at_ms"`
+	Completion        *string      `json:"completion,omitempty"`
+	CreatedAtMS       uint64       `json:"created_at_ms"`
+	Error             *ErrorDetail `json:"error,omitempty"`
+	ID                string       `json:"id"`
+	NativeComplete    bool         `json:"native_complete,omitempty"`
+	NativeGuid        *string      `json:"native_guid,omitempty"`
+	Output            string       `json:"output"`
+	PublishedPath     *string      `json:"published_path,omitempty"`
+	ReceivedBytes     uint64       `json:"received_bytes"`
+	Sha256            *string      `json:"sha256,omitempty"`
+	SourceURL         *string      `json:"source_url,omitempty"`
+	StagingPath       *string      `json:"staging_path,omitempty"`
+	State             string       `json:"state"`
+	SuggestedFilename *string      `json:"suggested_filename,omitempty"`
+	TabID             string       `json:"tab_id"`
+	TotalBytes        *uint64      `json:"total_bytes,omitempty"`
+	UpdatedAtMS       uint64       `json:"updated_at_ms"`
 }
     DownloadResult is part of an operation's result.
 
@@ -1632,8 +1479,10 @@ type Drag struct {
     releasing.
 
 func (Drag) Kind() string
+    Kind returns "drag".
 
 func (a Drag) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Drag with its "kind" for the wire.
 
 type EmulateInput struct {
 	Desktop *bool    `json:"desktop,omitempty"`
@@ -1645,31 +1494,154 @@ type EmulateInput struct {
     EmulateInput is part of the emulate operation's input.
 
 type Error struct {
-	// Code is the protocol error class, such as ErrCodeDialogOpen.
-	Code    Code
+	// Class is the protocol error class, such as ClassDialogOpen.
+	Class ErrorClass
+	// Message is the server's or the SDK's explanation.
 	Message string
-	// Detail carries the precise reason, its hint and context, when the server sent one.
+	// Detail carries the precise reason, its hint and context, when there is one.
 	Detail *ErrorDetail
 	// Data is the raw error data: detail, receipt, operation ID, blocker or CDP error.
 	Data json.RawMessage
 }
     Error is a failure reported by eoka-server or by an argument check in this
-    package. It matches both its class and its detail code with errors.Is.
+    package. errors.Is matches it against its Class and its Detail.Code.
+
+func (e *Error) Code() Code
+    Code returns the precise reason, or "" when the error carries none.
 
 func (e *Error) Error() string
+    Error formats the error with its precise code when it has one, else its
+    class.
 
 func (e *Error) Is(target error) bool
-    Is reports whether target is a Code equal to the error's class or its detail
-    code.
+    Is reports whether target is the error's ErrorClass or its Code.
 
-type ErrorContext struct {
-	ActionStatus *string      `json:"action_status,omitempty"`
-	DownloadID   *string      `json:"download_id,omitempty"`
-	OperationID  *string      `json:"operation_id,omitempty"`
-	Page         *PageContext `json:"page,omitempty"`
-	Phase        *string      `json:"phase,omitempty"`
-}
-    ErrorContext is part of an operation's result.
+type ErrorClass string
+    ErrorClass is the protocol's coarse error class, such as ClassDialogOpen
+    or ClassInvalidParams. An ErrorClass is itself an error, so errors.Is(err,
+    eoka.ClassTimeout) matches through any wrapping.
+
+const (
+	// ClassElementNotFound is the protocol error class "ElementNotFound". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassElementNotFound ErrorClass = "ElementNotFound"
+
+	// ClassElementNotVisible is the protocol error class "ElementNotVisible". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassElementNotVisible ErrorClass = "ElementNotVisible"
+
+	// ClassTimeout is the protocol error class "Timeout". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassTimeout ErrorClass = "Timeout"
+
+	// ClassRetryExhausted is the protocol error class "RetryExhausted". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRetryExhausted ErrorClass = "RetryExhausted"
+
+	// ClassCDP is the protocol error class "Cdp". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassCDP ErrorClass = "Cdp"
+
+	// ClassInvalidPage is the protocol error class "InvalidPage". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInvalidPage ErrorClass = "InvalidPage"
+
+	// ClassInvalidParams is the protocol error class "InvalidParams". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInvalidParams ErrorClass = "InvalidParams"
+
+	// ClassUnknownMethod is the protocol error class "UnknownMethod". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassUnknownMethod ErrorClass = "UnknownMethod"
+
+	// ClassInternal is the protocol error class "Internal". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassInternal ErrorClass = "Internal"
+
+	// ClassProtocolMismatch is the protocol error class "ProtocolMismatch". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassProtocolMismatch ErrorClass = "ProtocolMismatch"
+
+	// ClassMessageTooLarge is the protocol error class "MessageTooLarge". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassMessageTooLarge ErrorClass = "MessageTooLarge"
+
+	// ClassServerBusy is the protocol error class "ServerBusy". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassServerBusy ErrorClass = "ServerBusy"
+
+	// ClassShuttingDown is the protocol error class "ShuttingDown". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassShuttingDown ErrorClass = "ShuttingDown"
+
+	// ClassCancelled is the protocol error class "Cancelled". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassCancelled ErrorClass = "Cancelled"
+
+	// ClassAction is the protocol error class "Action". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassAction ErrorClass = "Action"
+
+	// ClassOperation is the protocol error class "Operation". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassOperation ErrorClass = "Operation"
+
+	// ClassScreenshotTooLarge is the protocol error class "ScreenshotTooLarge". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassScreenshotTooLarge ErrorClass = "ScreenshotTooLarge"
+
+	// ClassFileOutput is the protocol error class "FileOutput". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassFileOutput ErrorClass = "FileOutput"
+
+	// ClassRecordingUnsupported is the protocol error class "RecordingUnsupported". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingUnsupported ErrorClass = "RecordingUnsupported"
+
+	// ClassRecordingNotFound is the protocol error class "RecordingNotFound". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingNotFound ErrorClass = "RecordingNotFound"
+
+	// ClassRecordingConflict is the protocol error class "RecordingConflict". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingConflict ErrorClass = "RecordingConflict"
+
+	// ClassRecordingAlreadyActive is the protocol error class "RecordingAlreadyActive". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingAlreadyActive ErrorClass = "RecordingAlreadyActive"
+
+	// ClassRecordingInvalidState is the protocol error class "RecordingInvalidState". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingInvalidState ErrorClass = "RecordingInvalidState"
+
+	// ClassRecordingFailed is the protocol error class "RecordingFailed". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassRecordingFailed ErrorClass = "RecordingFailed"
+
+	// ClassDialogOpen is the protocol error class "DialogOpen". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassDialogOpen ErrorClass = "DialogOpen"
+
+	// ClassNavigationPending is the protocol error class "NavigationPending". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassNavigationPending ErrorClass = "NavigationPending"
+
+	// ClassPageUnresponsive is the protocol error class "PageUnresponsive". Error.Class holds a
+	// class; Error.Detail.Code holds the precise Code* reason.
+	ClassPageUnresponsive ErrorClass = "PageUnresponsive"
+)
+const (
+	// ClassCapabilityUnavailable means the server does not offer a capability the call needs.
+	ClassCapabilityUnavailable ErrorClass = "CapabilityUnavailable"
+	// ClassEvaluation means a page script's result could not be decoded.
+	ClassEvaluation ErrorClass = "Evaluation"
+	// ClassProtocol means the server's reply broke the protocol.
+	ClassProtocol ErrorClass = "Protocol"
+)
+    Classes the SDK raises itself, without a server reply.
+
+func (c ErrorClass) Error() string
+    Error makes an ErrorClass usable as an errors.Is target.
 
 type ErrorDetail struct {
 	Code      Code            `json:"code"`
@@ -1780,8 +1752,10 @@ func (e *Expectation) Kind() string
     Kind returns the expectation's kind, such as "text", or "" for nil.
 
 func (e *Expectation) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the expectation in the wire form; nil encodes as null.
 
 func (e *Expectation) UnmarshalJSON(data []byte) error
+    UnmarshalJSON reads an expectation in the wire form.
 
 type FakeCameraInput struct {
 	File      string `json:"file"`
@@ -1828,14 +1802,16 @@ type Fill struct {
     Fill replaces the value of an input, textarea or editable element.
 
 func (Fill) Kind() string
+    Kind returns "fill".
 
 func (a Fill) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Fill with its "kind" for the wire.
 
 type FillInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// InputMode is text event delivery, independent of pointer pacing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
@@ -1861,14 +1837,16 @@ type Focus struct{ Target Locator }
     Focus focuses Target.
 
 func (Focus) Kind() string
+    Kind returns "focus".
 
 func (a Focus) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Focus with its "kind" for the wire.
 
 type ForwardInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -1927,8 +1905,10 @@ type History struct{ Delta int }
     History moves through session history: -1 is back, 1 is forward, 0 reloads.
 
 func (History) Kind() string
+    Kind returns "history".
 
 func (a History) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the History with its "kind" for the wire.
 
 type Hover struct {
 	Target Locator
@@ -1937,14 +1917,16 @@ type Hover struct {
     Hover moves the pointer over Target.
 
 func (Hover) Kind() string
+    Kind returns "hover".
 
 func (a Hover) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Hover with its "kind" for the wire.
 
 type HoverInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -2036,7 +2018,7 @@ type KeyInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// Key is key to press, for example Enter, Tab, Escape, ArrowDown, or
 	// Backspace.
 	Key string `json:"key"`
@@ -2099,11 +2081,12 @@ type LoadStateInput struct {
 }
     LoadStateInput is part of the load_state operation's input.
 
-type Locator string
-    Locator names the element an action or expectation targets. A plain string
-    is a CSS selector; Text, Role, Label, Placeholder and ID build the other
-    kinds, Named and Exact refine them, and ParseLocator reads the one-line
-    "kind:value" form.
+type Locator struct {
+	// Has unexported fields.
+}
+    Locator names the element an action or expectation targets. Build one with
+    CSS, Text, Role, Label, Placeholder, ID or ParseLocator; refine Role with
+    Named and Text, Label or Role with Exact. The zero Locator is invalid.
 
 func CSS(selector string) Locator
     CSS targets the first element matching a CSS selector.
@@ -2115,10 +2098,10 @@ func Label(text string) Locator
     Label targets the form control whose label contains text, ignoring case.
 
 func ParseLocator(line string) Locator
-    ParseLocator reads the one-line form used by the CLI and scripts: "css:",
-    "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
-    where "role:button:Save" names the role and accessible name. A line without
-    a known prefix is a CSS selector.
+    ParseLocator reads the one-line form used by the CLI, scripts and
+    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
+    "id:" followed by the value, where "role:button:Save" names the role and
+    accessible name. A line without a known prefix is a CSS selector.
 
 func Placeholder(text string) Locator
     Placeholder targets the input whose placeholder matches.
@@ -2133,26 +2116,38 @@ func Text(text string) Locator
 
 func (l Locator) Exact() Locator
     Exact makes a Text, Label or Role locator match the whole text or name
-    instead of a substring. Other locators are returned unchanged.
+    instead of a substring. On any other locator it makes the action fail with
+    CodeInvalidParams before sending.
+
+func (l Locator) IsZero() bool
+    IsZero reports whether l was never built.
 
 func (l Locator) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the protocol's locator form. A zero or misused Locator
+    fails with CodeInvalidParams.
 
 func (l Locator) Named(name string) Locator
-    Named narrows a Role locator to elements with this accessible name. Other
-    locators are returned unchanged.
+    Named narrows a Role locator to elements with this accessible name.
+    On any other locator it makes the action fail with CodeInvalidParams before
+    sending.
 
 func (l Locator) String() string
     String returns the one-line form, such as "css:#save", "text:Sign in" or
-    "role:button:Save". Exact matching has no one-line form and is not shown.
+    "role:button:Save", with " (exact)" appended for an exact match.
 
 type MouseButton string
     MouseButton names a mouse button for MouseDown and MouseUp.
 
 const (
-	MouseButtonLeft    MouseButton = "left"
-	MouseButtonMiddle  MouseButton = "middle"
-	MouseButtonRight   MouseButton = "right"
-	MouseButtonBack    MouseButton = "back"
+	// MouseButtonLeft is the primary button.
+	MouseButtonLeft MouseButton = "left"
+	// MouseButtonMiddle is the wheel button.
+	MouseButtonMiddle MouseButton = "middle"
+	// MouseButtonRight is the secondary button.
+	MouseButtonRight MouseButton = "right"
+	// MouseButtonBack is the browser-back side button.
+	MouseButtonBack MouseButton = "back"
+	// MouseButtonForward is the browser-forward side button.
 	MouseButtonForward MouseButton = "forward"
 )
 type MouseDownInput struct {
@@ -2192,8 +2187,10 @@ type Navigate struct {
     headers.
 
 func (a Navigate) Kind() string
+    Kind returns "navigate", or "navigate_with_headers" when Headers is set.
 
 func (a Navigate) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Navigate with its "kind" for the wire.
 
 type NetworkBodySummary struct {
 	Base64  bool    `json:"base64"`
@@ -2389,15 +2386,6 @@ type OpAgentObservation struct {
 }
     OpAgentObservation is part of an operation's result.
 
-type OpErrorDetail struct {
-	Code      string        `json:"code"`
-	Context   *ErrorContext `json:"context,omitempty"`
-	Hint      *string       `json:"hint,omitempty"`
-	Message   string        `json:"message"`
-	Retryable *bool         `json:"retryable,omitempty"`
-}
-    OpErrorDetail is part of an operation's result.
-
 type OpScreenshotClip struct {
 	Height float64 `json:"height"`
 	Width  float64 `json:"width"`
@@ -2407,9 +2395,9 @@ type OpScreenshotClip struct {
     OpScreenshotClip is part of the screenshot operation's input.
 
 type OpScriptFailedStep struct {
-	Action string         `json:"action"`
-	Detail *string        `json:"detail,omitempty"`
-	Error  *OpErrorDetail `json:"error,omitempty"`
+	Action string       `json:"action"`
+	Detail *string      `json:"detail,omitempty"`
+	Error  *ErrorDetail `json:"error,omitempty"`
 	// Frame is the iframe the step acts in, as its saved address describes it.
 	Frame       *string `json:"frame,omitempty"`
 	Index       uint64  `json:"index"`
@@ -2487,7 +2475,7 @@ type OpenInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect    json.RawMessage `json:"expect,omitempty"`
+	Expect    *Expectation    `json:"expect,omitempty"`
 	Headers   json.RawMessage `json:"headers,omitempty"`
 	InjectJS  *string         `json:"inject_js,omitempty"`
 	LoadState *string         `json:"load_state,omitempty"`
@@ -2512,8 +2500,11 @@ type OperationError struct {
     Browser.WaitOperation before retrying.
 
 func (e *OperationError) Error() string
+    Error names the operation, says when its outcome is unknown, and gives the
+    cause.
 
 func (e *OperationError) Unwrap() error
+    Unwrap returns the cause, so errors.Is matches its Code and ErrorClass.
 
 type OperationRecord struct {
 	Error             *ErrorDetail   `json:"error"`
@@ -2559,7 +2550,7 @@ type Ops struct {
     Get it with Page.Ops. Prefer Page's own verified methods where one exists:
     catalog actions return their record without verifying the outcome.
 
-func (o Ops) Back(ctx context.Context, input BackInput) (ActionResult, error)
+func (o Ops) Back(ctx context.Context, input BackInput) (OperationRecord, error)
     Back calls the catalog operation "back" on this page.
 
 func (o Ops) CaptchaDatadome(ctx context.Context, input CaptchaDatadomeInput) (CaptchaDatadomeResult, error)
@@ -2578,7 +2569,7 @@ func (o Ops) CaptchaTurnstile(ctx context.Context, input CaptchaTurnstileInput) 
 func (o Ops) ClearCookies(ctx context.Context) (string, error)
     ClearCookies calls the catalog operation "clear_cookies" on this page.
 
-func (o Ops) Click(ctx context.Context, input ClickInput) (ActionResult, error)
+func (o Ops) Click(ctx context.Context, input ClickInput) (OperationRecord, error)
     Click calls the catalog operation "click" on this page.
 
 func (o Ops) ClickShadow(ctx context.Context, input ClickShadowInput) (ShadowClick, error)
@@ -2605,7 +2596,7 @@ func (o Ops) DialogAccept(ctx context.Context, input DialogAcceptInput) (string,
 func (o Ops) DialogDismiss(ctx context.Context) (string, error)
     DialogDismiss calls the catalog operation "dialog.dismiss" on this page.
 
-func (o Ops) DoubleClick(ctx context.Context, input DoubleClickInput) (ActionResult, error)
+func (o Ops) DoubleClick(ctx context.Context, input DoubleClickInput) (OperationRecord, error)
     DoubleClick calls the catalog operation "double_click" on this page.
 
 func (o Ops) DownloadCancel(ctx context.Context, input DownloadCancelInput) (DownloadResult, error)
@@ -2647,13 +2638,13 @@ func (o Ops) FakeCamera(ctx context.Context, input FakeCameraInput) (string, err
 func (o Ops) Fetch(ctx context.Context, input FetchInput) (json.RawMessage, error)
     Fetch calls the catalog operation "fetch" on this page.
 
-func (o Ops) Fill(ctx context.Context, input FillInput) (ActionResult, error)
+func (o Ops) Fill(ctx context.Context, input FillInput) (OperationRecord, error)
     Fill calls the catalog operation "fill" on this page.
 
 func (o Ops) Find(ctx context.Context, input FindInput) (string, error)
     Find calls the catalog operation "find" on this page.
 
-func (o Ops) Forward(ctx context.Context, input ForwardInput) (ActionResult, error)
+func (o Ops) Forward(ctx context.Context, input ForwardInput) (OperationRecord, error)
     Forward calls the catalog operation "forward" on this page.
 
 func (o Ops) FrameEval(ctx context.Context, input FrameEvalInput) (string, error)
@@ -2671,7 +2662,7 @@ func (o Ops) GetText(ctx context.Context, input GetTextInput) (string, error)
 func (o Ops) Headers(ctx context.Context, input HeadersInput) (string, error)
     Headers calls the catalog operation "headers" on this page.
 
-func (o Ops) Hover(ctx context.Context, input HoverInput) (ActionResult, error)
+func (o Ops) Hover(ctx context.Context, input HoverInput) (OperationRecord, error)
     Hover calls the catalog operation "hover" on this page.
 
 func (o Ops) Info(ctx context.Context) (PageInfo, error)
@@ -2704,7 +2695,7 @@ func (o Ops) JSMode(ctx context.Context, input JSModeInput) (ScriptPolicy, error
 func (o Ops) JSRemove(ctx context.Context, input JSRemoveInput) (ScriptPolicy, error)
     JSRemove calls the catalog operation "js.remove" on this page.
 
-func (o Ops) Key(ctx context.Context, input KeyInput) (ActionResult, error)
+func (o Ops) Key(ctx context.Context, input KeyInput) (OperationRecord, error)
     Key calls the catalog operation "key" on this page.
 
 func (o Ops) KeyDown(ctx context.Context, input KeyDownInput) (string, error)
@@ -2755,14 +2746,14 @@ func (o Ops) NetworkWait(ctx context.Context, input NetworkWaitInput) (NetworkMa
 func (o Ops) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, error)
     Observe calls the catalog operation "observe" on this page.
 
-func (o Ops) Open(ctx context.Context, input OpenInput) (ActionResult, error)
+func (o Ops) Open(ctx context.Context, input OpenInput) (OperationRecord, error)
     Open calls the catalog operation "open" on this page.
 
 func (o Ops) ReleaseAllInputs(ctx context.Context) (string, error)
     ReleaseAllInputs calls the catalog operation "release_all_inputs" on this
     page.
 
-func (o Ops) Reload(ctx context.Context) (ActionResult, error)
+func (o Ops) Reload(ctx context.Context) (OperationRecord, error)
     Reload calls the catalog operation "reload" on this page.
 
 func (o Ops) SaveState(ctx context.Context, input SaveStateInput) (string, error)
@@ -2786,7 +2777,7 @@ func (o Ops) ScriptShow(ctx context.Context) (OpScriptTrace, error)
 func (o Ops) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage, error)
     Scroll calls the catalog operation "scroll" on this page.
 
-func (o Ops) Select(ctx context.Context, input SelectInput) (ActionResult, error)
+func (o Ops) Select(ctx context.Context, input SelectInput) (OperationRecord, error)
     Select calls the catalog operation "select" on this page.
 
 func (o Ops) SetCookie(ctx context.Context, input SetCookieInput) (string, error)
@@ -2825,9 +2816,6 @@ func (o Ops) WasmRead(ctx context.Context, input WasmReadInput) (string, error)
 func (o Ops) WasmWrite(ctx context.Context, input WasmWriteInput) (string, error)
     WasmWrite calls the catalog operation "wasm.write" on this page.
 
-type Option = LaunchOption
-    Option is LaunchOption, kept for older code.
-
 type Outcome string
     Outcome says whether an action's completion was proven.
 
@@ -2864,10 +2852,10 @@ func (p *Page) ClearScript(ctx context.Context) (int, error)
     ClearScript clears the page's recorded actions and returns how many it
     dropped.
 
-func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
-    Click clicks target. It requires Expect, the condition that proves the click
-    worked; without one it fails with CodeExpectationRequired before sending
-    anything.
+func (p *Page) Click(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
+    Click clicks target and waits until expect, the condition that proves the
+    click worked, holds. A nil expect fails with CodeExpectationRequired before
+    sending anything.
 
 func (p *Page) Close(ctx context.Context) error
     Close closes the tab.
@@ -2879,11 +2867,13 @@ func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (
     Do runs action and returns its receipt once completion is verified. Failures
     are *OperationError; check Uncertain before retrying.
 
-func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
-    DoubleClick double-clicks target. It requires Expect.
+func (p *Page) DoubleClick(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
+    DoubleClick double-clicks target. It waits until expect holds; a nil expect
+    fails before sending.
 
-func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error)
-    Drag drags target by dx, dy pixels. It requires Expect.
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, expect *Expectation, options ...ActionOption) (Receipt, error)
+    Drag drags target by dx, dy pixels. It waits until expect holds; a nil
+    expect fails before sending.
 
 func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error)
     Evaluate calls a JavaScript function source, such as "(a, b) => a + b",
@@ -2962,8 +2952,9 @@ func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOpti
     Perform starts action and returns its record without waiting for completion
     proof. Most callers want Do.
 
-func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error)
-    PressKey presses key in the focused element. It requires Expect.
+func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error)
+    PressKey presses key in the focused element. It waits until expect holds;
+    a nil expect fails before sending.
 
 func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
     Record starts recording the page to a video file at path.
@@ -3019,8 +3010,9 @@ func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (Turns
     SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
     waiting up to timeout (1ms-120s; zero keeps the default).
 
-func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
-    Submit submits target's form. It requires Expect.
+func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
+    Submit submits target's form. It waits until expect holds; a nil expect
+    fails before sending.
 
 func (p *Page) Text(ctx context.Context) (string, error)
     Text returns the page's visible text.
@@ -3028,8 +3020,9 @@ func (p *Page) Text(ctx context.Context) (string, error)
 func (p *Page) Title(ctx context.Context) (string, error)
     Title returns the document title.
 
-func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error)
-    Type types text into the focused editable target. It requires Expect.
+func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Expectation, options ...ActionOption) (Receipt, error)
+    Type types text into the focused editable target. It waits until expect
+    holds; a nil expect fails before sending.
 
 func (p *Page) URL(ctx context.Context) (string, error)
     URL returns the page's current URL.
@@ -3080,8 +3073,10 @@ type PressKey struct{ Key string }
     PressKey presses one key, such as "Enter" or "Control+A".
 
 func (PressKey) Kind() string
+    Kind returns "press_key".
 
 func (a PressKey) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the PressKey with its "kind" for the wire.
 
 type ProtocolVersion struct {
 	Major uint32 `json:"major"`
@@ -3149,11 +3144,11 @@ func (r *Recording) Stop(ctx context.Context) (Artifact, error)
     Stop finishes the recording and returns the video file.
 
 type RecordingFailure struct {
-	Stage            string  `json:"stage"`
-	Code             Code    `json:"code"`
-	Message          string  `json:"message"`
-	PartialPath      *string `json:"partialPath"`
-	CleanupUncertain *bool   `json:"cleanupUncertain"`
+	Stage            string     `json:"stage"`
+	Code             ErrorClass `json:"code"`
+	Message          string     `json:"message"`
+	PartialPath      *string    `json:"partialPath"`
+	CleanupUncertain *bool      `json:"cleanupUncertain"`
 }
     RecordingFailure explains why a recording failed and what it left behind.
 
@@ -3171,11 +3166,16 @@ type RecordingState string
     RecordingState is the lifecycle state of a recording.
 
 const (
-	RecordingRunning    RecordingState = "running"
+	// RecordingRunning is capturing frames.
+	RecordingRunning RecordingState = "running"
+	// RecordingFinalizing has stopped capturing and is writing the file.
 	RecordingFinalizing RecordingState = "finalizing"
-	RecordingCompleted  RecordingState = "completed"
-	RecordingCancelled  RecordingState = "cancelled"
-	RecordingFailed     RecordingState = "failed"
+	// RecordingCompleted wrote its file.
+	RecordingCompleted RecordingState = "completed"
+	// RecordingCancelled stopped without a file.
+	RecordingCancelled RecordingState = "cancelled"
+	// RecordingFailed stopped with an error, reported in its Failure.
+	RecordingFailed RecordingState = "failed"
 )
 type SPAInfo struct {
 	CanNavigate bool   `json:"can_navigate"`
@@ -3208,8 +3208,11 @@ type ScreenshotFormat string
     ScreenshotFormat is a screenshot image format.
 
 const (
-	ScreenshotPNG  ScreenshotFormat = "png"
+	// ScreenshotPNG is lossless PNG, the default.
+	ScreenshotPNG ScreenshotFormat = "png"
+	// ScreenshotJPEG is JPEG at ScreenshotOptions.Quality.
 	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	// ScreenshotWebP is WebP at ScreenshotOptions.Quality.
 	ScreenshotWebP ScreenshotFormat = "webp"
 )
 type ScreenshotInput struct {
@@ -3269,15 +3272,16 @@ type ScriptRunError struct {
 	Result ScriptRunResult
 }
     ScriptRunError is returned when a script run does not complete. It matches
-    ErrCodeScriptStepFailed and the failed step's own code with errors.Is.
+    CodeScriptStepFailed and the failed step's own code with errors.Is.
 
 func (e *ScriptRunError) Code() Code
-    Code returns the failed step's code, or ErrCodeScriptStepFailed.
+    Code returns the failed step's code, or CodeScriptStepFailed.
 
 func (e *ScriptRunError) Error() string
+    Error names the script, the failed step and its cause.
 
 func (e *ScriptRunError) Is(target error) bool
-    Is matches ErrCodeScriptStepFailed and the failed step's own code.
+    Is matches CodeScriptStepFailed and the failed step's own code.
 
 func (e *ScriptRunError) OperationID() string
     OperationID returns the failed step's operation ID, if it had one.
@@ -3388,7 +3392,7 @@ type ScrollInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -3404,8 +3408,10 @@ type ScrollIntoView struct{ Target Locator }
     ScrollIntoView scrolls Target into the viewport.
 
 func (ScrollIntoView) Kind() string
+    Kind returns "scroll_into_view".
 
 func (a ScrollIntoView) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the ScrollIntoView with its "kind" for the wire.
 
 type Select struct {
 	Target Locator
@@ -3414,14 +3420,16 @@ type Select struct {
     Select chooses options of a select element by value.
 
 func (Select) Kind() string
+    Kind returns "select".
 
 func (a Select) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Select with its "kind" for the wire.
 
 type SelectInput struct {
 	// Expect is a condition that is false now and true after the action, for
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
-	Expect json.RawMessage `json:"expect,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
 	OperationID *string `json:"operation_id,omitempty"`
@@ -3441,8 +3449,10 @@ type SelectOption struct {
     SelectOption chooses one option of a select element by value.
 
 func (SelectOption) Kind() string
+    Kind returns "select_option".
 
 func (a SelectOption) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the SelectOption with its "kind" for the wire.
 
 type ServerInfo struct {
 	Protocol      ProtocolVersion `json:"protocol"`
@@ -3512,8 +3522,10 @@ type Submit struct{ Target Locator }
     Submit submits the form that contains Target.
 
 func (Submit) Kind() string
+    Kind returns "submit".
 
 func (a Submit) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Submit with its "kind" for the wire.
 
 type TabInfo struct {
 	ID    string `json:"id"`
@@ -3529,8 +3541,10 @@ type TransportLimits struct {
     TransportLimits are the server's message size and concurrency limits.
 
 type TurnstileResult struct {
-	Clicks    int   `json:"clicks"`
-	ElapsedMs int64 `json:"elapsedMs"`
+	// Clicks is how many times the checkbox was clicked.
+	Clicks int
+	// Elapsed is how long solving took.
+	Elapsed time.Duration
 }
     TurnstileResult reports how a Turnstile challenge was solved.
 
@@ -3542,8 +3556,10 @@ type Type struct {
     Type types Text into the focused editable Target without clearing it first.
 
 func (a Type) Kind() string
+    Kind returns "type", or "insert_text" when Target is zero.
 
 func (a Type) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Type with its "kind" for the wire.
 
 type Upload struct {
 	Target Locator
@@ -3552,13 +3568,15 @@ type Upload struct {
     Upload sets the files of a file input. Paths are read by eoka-server.
 
 func (Upload) Kind() string
+    Kind returns "upload".
 
 func (a Upload) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the Upload with its "kind" for the wire.
 
 type WaitInput struct {
-	Expect json.RawMessage `json:"expect,omitempty"`
-	Load   *string         `json:"load,omitempty"`
-	MS     *uint64         `json:"ms,omitempty"`
+	Expect *Expectation `json:"expect,omitempty"`
+	Load   *string      `json:"load,omitempty"`
+	MS     *uint64      `json:"ms,omitempty"`
 	// NetworkIdle is wait until no XHR or fetch request has run for this many
 	// milliseconds.
 	NetworkIdle *uint64 `json:"network_idle,omitempty"`

@@ -19,10 +19,15 @@ type Page struct {
 type MouseButton string
 
 const (
-	MouseButtonLeft    MouseButton = "left"
-	MouseButtonMiddle  MouseButton = "middle"
-	MouseButtonRight   MouseButton = "right"
-	MouseButtonBack    MouseButton = "back"
+	// MouseButtonLeft is the primary button.
+	MouseButtonLeft MouseButton = "left"
+	// MouseButtonMiddle is the wheel button.
+	MouseButtonMiddle MouseButton = "middle"
+	// MouseButtonRight is the secondary button.
+	MouseButtonRight MouseButton = "right"
+	// MouseButtonBack is the browser-back side button.
+	MouseButtonBack MouseButton = "back"
+	// MouseButtonForward is the browser-forward side button.
 	MouseButtonForward MouseButton = "forward"
 )
 
@@ -81,6 +86,10 @@ func (p *Page) Invoke(ctx context.Context, method string, params map[string]any,
 	return p.call(ctx, method, params, result)
 }
 
+func expecting(expect *Expectation, options []ActionOption) []ActionOption {
+	return append([]ActionOption{Expect(expect)}, options...)
+}
+
 func (p *Page) call(ctx context.Context, method string, params map[string]any, result any) error {
 	scoped := make(map[string]any, len(params)+1)
 	for key, value := range params {
@@ -113,15 +122,16 @@ func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (R
 	return p.Do(ctx, Navigate{URL: url}, options...)
 }
 
-// Click clicks target. It requires Expect, the condition that proves the click
-// worked; without one it fails with CodeExpectationRequired before sending anything.
-func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Click{Target: target}, options...)
+// Click clicks target and waits until expect, the condition that proves the
+// click worked, holds. A nil expect fails with CodeExpectationRequired before
+// sending anything.
+func (p *Page) Click(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Click{Target: target}, expecting(expect, options)...)
 }
 
-// DoubleClick double-clicks target. It requires Expect.
-func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Click{Target: target, Double: true}, options...)
+// DoubleClick double-clicks target. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) DoubleClick(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Click{Target: target, Double: true}, expecting(expect, options)...)
 }
 
 // Hover moves the pointer over target and verifies it is hovered.
@@ -134,9 +144,9 @@ func (p *Page) Fill(ctx context.Context, target Locator, value string, options .
 	return p.Do(ctx, Fill{Target: target, Value: value}, options...)
 }
 
-// Type types text into the focused editable target. It requires Expect.
-func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Type{Target: target, Text: text}, options...)
+// Type types text into the focused editable target. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Type{Target: target, Text: text}, expecting(expect, options)...)
 }
 
 // Select chooses one option of a select element by value.
@@ -154,19 +164,19 @@ func (p *Page) Upload(ctx context.Context, target Locator, files []string, optio
 	return p.Do(ctx, Upload{Target: target, Files: files}, options...)
 }
 
-// PressKey presses key in the focused element. It requires Expect.
-func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, PressKey{Key: key}, options...)
+// PressKey presses key in the focused element. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) PressKey(ctx context.Context, key string, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, PressKey{Key: key}, expecting(expect, options)...)
 }
 
-// Submit submits target's form. It requires Expect.
-func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Submit{Target: target}, options...)
+// Submit submits target's form. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Submit{Target: target}, expecting(expect, options)...)
 }
 
-// Drag drags target by dx, dy pixels. It requires Expect.
-func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, options...)
+// Drag drags target by dx, dy pixels. It waits until expect holds; a nil expect fails before sending.
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, expect *Expectation, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, expecting(expect, options)...)
 }
 
 // Focus focuses target and verifies it has focus.
@@ -343,10 +353,10 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
-		return FetchResponse{}, &Error{Code: CodeFetchBodyTruncated, Message: fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes)}
+		return FetchResponse{}, codedError(CodeFetchBodyTruncated, fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes))
 	}
 	if response.BodyOmitted != nil && *response.BodyOmitted == "binary" {
-		return FetchResponse{}, &Error{Code: CodeFetchBinaryBody, Message: "the fetch response body is binary and was omitted"}
+		return FetchResponse{}, codedError(CodeFetchBinaryBody, "the fetch response body is binary and was omitted")
 	}
 	return FetchResponse{
 		URL:     response.URL,
@@ -359,8 +369,10 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 
 // TurnstileResult reports how a Turnstile challenge was solved.
 type TurnstileResult struct {
-	Clicks    int   `json:"clicks"`
-	ElapsedMs int64 `json:"elapsedMs"`
+	// Clicks is how many times the checkbox was clicked.
+	Clicks int
+	// Elapsed is how long solving took.
+	Elapsed time.Duration
 }
 
 // SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
@@ -378,7 +390,7 @@ func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (Turns
 		ElapsedMs int64 `json:"elapsed_ms"`
 	}
 	err := p.call(ctx, OpCaptchaTurnstile, params, &solved)
-	return TurnstileResult{Clicks: solved.Clicks, ElapsedMs: solved.ElapsedMs}, err
+	return TurnstileResult{Clicks: solved.Clicks, Elapsed: time.Duration(solved.ElapsedMs) * time.Millisecond}, err
 }
 
 // SolveCaptcha solves a captcha with a third-party service and injects the token.

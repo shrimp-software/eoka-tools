@@ -6,13 +6,16 @@ import (
 	"time"
 )
 
-// Locator names the element an action or expectation targets. A plain string
-// is a CSS selector; Text, Role, Label, Placeholder and ID build the other kinds,
-// Named and Exact refine them, and ParseLocator reads the one-line
-// "kind:value" form.
-type Locator string
-
-const locatorMark = "\x00"
+// Locator names the element an action or expectation targets. Build one with
+// CSS, Text, Role, Label, Placeholder, ID or ParseLocator; refine Role with
+// Named and Text, Label or Role with Exact. The zero Locator is invalid.
+type Locator struct {
+	css      string
+	line     string
+	query    locatorQuery
+	misuse   string
+	hasValue bool
+}
 
 type locatorQuery struct {
 	Kind     string `json:"kind"`
@@ -24,10 +27,10 @@ type locatorQuery struct {
 }
 
 // CSS targets the first element matching a CSS selector.
-func CSS(selector string) Locator { return Locator(selector) }
+func CSS(selector string) Locator { return Locator{css: selector, hasValue: true} }
 
-// Text targets the element whose visible text contains text, ignoring case and preferring
-// interactive elements. Use Exact for a whole-text match.
+// Text targets the element whose visible text contains text, ignoring case and
+// preferring interactive elements. Use Exact for a whole-text match.
 func Text(text string) Locator { return queried(locatorQuery{Kind: "text", Text: text}) }
 
 // Label targets the form control whose label contains text, ignoring case.
@@ -37,38 +40,40 @@ func Label(text string) Locator { return queried(locatorQuery{Kind: "label", Tex
 func Placeholder(text string) Locator { return queried(locatorQuery{Kind: "placeholder", Text: text}) }
 
 // ID targets the element with this id attribute.
-func ID(id string) Locator { return marked("id:" + id) }
+func ID(id string) Locator { return Locator{line: "id:" + id, hasValue: true} }
 
 // Role targets an element by ARIA role, such as "button" or "dialog". Add an
 // accessible name with Named.
 func Role(role string) Locator { return queried(locatorQuery{Kind: "role", Role: role}) }
 
-// Named narrows a Role locator to elements with this accessible name. Other
-// locators are returned unchanged.
+// Named narrows a Role locator to elements with this accessible name. On any
+// other locator it makes the action fail with CodeInvalidParams before sending.
 func (l Locator) Named(name string) Locator {
-	query, ok := l.query()
-	if !ok || query.Kind != "role" {
+	if l.query.Kind != "role" {
+		l.misuse = "Named applies only to Role locators, not " + l.String()
 		return l
 	}
-	query.Name = name
-	return queried(query)
+	l.query.Name = name
+	return l
 }
 
 // Exact makes a Text, Label or Role locator match the whole text or name
-// instead of a substring. Other locators are returned unchanged.
+// instead of a substring. On any other locator it makes the action fail with
+// CodeInvalidParams before sending.
 func (l Locator) Exact() Locator {
-	query, ok := l.query()
-	if !ok || query.Kind == "placeholder" {
-		return l
+	switch l.query.Kind {
+	case "text", "label", "role":
+		l.query.Exact = true
+	default:
+		l.misuse = "Exact applies only to Text, Label and Role locators, not " + l.String()
 	}
-	query.Exact = true
-	return queried(query)
+	return l
 }
 
-// ParseLocator reads the one-line form used by the CLI and scripts:
-// "css:", "text:", "role:", "label:", "placeholder:" or "id:" followed by the
-// value, where "role:button:Save" names the role and accessible name. A line
-// without a known prefix is a CSS selector.
+// ParseLocator reads the one-line form used by the CLI, scripts and
+// AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
+// "id:" followed by the value, where "role:button:Save" names the role and
+// accessible name. A line without a known prefix is a CSS selector.
 func ParseLocator(line string) Locator {
 	kind, value, found := strings.Cut(line, ":")
 	if !found {
@@ -95,50 +100,49 @@ func ParseLocator(line string) Locator {
 	return CSS(line)
 }
 
-func marked(line string) Locator { return Locator(locatorMark + line) }
+func queried(query locatorQuery) Locator { return Locator{query: query, hasValue: true} }
 
-func queried(query locatorQuery) Locator {
-	data, _ := json.Marshal(query)
-	return marked(string(data))
-}
-
-func (l Locator) query() (locatorQuery, bool) {
-	var query locatorQuery
-	encoded, ok := strings.CutPrefix(string(l), locatorMark)
-	if !ok || !strings.HasPrefix(encoded, "{") || json.Unmarshal([]byte(encoded), &query) != nil {
-		return query, false
-	}
-	return query, true
-}
+// IsZero reports whether l was never built.
+func (l Locator) IsZero() bool { return !l.hasValue }
 
 // String returns the one-line form, such as "css:#save", "text:Sign in" or
-// "role:button:Save". Exact matching has no one-line form and is not shown.
+// "role:button:Save", with " (exact)" appended for an exact match.
 func (l Locator) String() string {
-	if query, ok := l.query(); ok {
-		switch query.Kind {
-		case "role":
-			if query.Name != "" {
-				return "role:" + query.Role + ":" + query.Name
-			}
-			return "role:" + query.Role
-		default:
-			return query.Kind + ":" + query.Text
-		}
+	var line string
+	switch {
+	case !l.hasValue:
+		return "(zero Locator)"
+	case l.query.Kind == "role" && l.query.Name != "":
+		line = "role:" + l.query.Role + ":" + l.query.Name
+	case l.query.Kind == "role":
+		line = "role:" + l.query.Role
+	case l.query.Kind != "":
+		line = l.query.Kind + ":" + l.query.Text
+	case l.line != "":
+		line = l.line
+	default:
+		line = "css:" + l.css
 	}
-	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
-		return line
+	if l.query.Exact {
+		line += " (exact)"
 	}
-	return "css:" + string(l)
+	return line
 }
 
+// MarshalJSON encodes the protocol's locator form. A zero or misused Locator
+// fails with CodeInvalidParams.
 func (l Locator) MarshalJSON() ([]byte, error) {
-	if query, ok := l.query(); ok {
-		return json.Marshal(map[string]any{"query": query})
+	switch {
+	case !l.hasValue:
+		return nil, invalidArgument("a target Locator is empty; build one with eoka.CSS, eoka.Text, eoka.Role or eoka.Label")
+	case l.misuse != "":
+		return nil, invalidArgument("%s", l.misuse)
+	case l.query.Kind != "":
+		return json.Marshal(map[string]any{"query": l.query})
+	case l.line != "":
+		return json.Marshal(l.line)
 	}
-	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
-		return json.Marshal(line)
-	}
-	return json.Marshal(map[string]any{"query": locatorQuery{Kind: "css", Selector: string(l)}})
+	return json.Marshal(map[string]any{"query": locatorQuery{Kind: "css", Selector: l.css}})
 }
 
 // Destination says which tab may satisfy an action's expectation.
@@ -245,30 +249,57 @@ type Drag struct {
 	DX, DY float64
 }
 
+// Kind returns "navigate", or "navigate_with_headers" when Headers is set.
 func (a Navigate) Kind() string {
 	if len(a.Headers) != 0 {
 		return "navigate_with_headers"
 	}
 	return "navigate"
 }
+
+// Kind returns "history".
 func (History) Kind() string { return "history" }
-func (Click) Kind() string   { return "click" }
-func (Hover) Kind() string   { return "hover" }
-func (Fill) Kind() string    { return "fill" }
+
+// Kind returns "click".
+func (Click) Kind() string { return "click" }
+
+// Kind returns "hover".
+func (Hover) Kind() string { return "hover" }
+
+// Kind returns "fill".
+func (Fill) Kind() string { return "fill" }
+
+// Kind returns "type", or "insert_text" when Target is zero.
 func (a Type) Kind() string {
-	if a.Target == "" {
+	if a.Target.IsZero() {
 		return "insert_text"
 	}
 	return "type"
 }
-func (Select) Kind() string         { return "select" }
-func (SelectOption) Kind() string   { return "select_option" }
-func (Upload) Kind() string         { return "upload" }
-func (PressKey) Kind() string       { return "press_key" }
-func (Submit) Kind() string         { return "submit" }
-func (Focus) Kind() string          { return "focus" }
+
+// Kind returns "select".
+func (Select) Kind() string { return "select" }
+
+// Kind returns "select_option".
+func (SelectOption) Kind() string { return "select_option" }
+
+// Kind returns "upload".
+func (Upload) Kind() string { return "upload" }
+
+// Kind returns "press_key".
+func (PressKey) Kind() string { return "press_key" }
+
+// Kind returns "submit".
+func (Submit) Kind() string { return "submit" }
+
+// Kind returns "focus".
+func (Focus) Kind() string { return "focus" }
+
+// Kind returns "scroll_into_view".
 func (ScrollIntoView) Kind() string { return "scroll_into_view" }
-func (Drag) Kind() string           { return "drag" }
+
+// Kind returns "drag".
+func (Drag) Kind() string { return "drag" }
 
 func (Navigate) isAction()       {}
 func (History) isAction()        {}
@@ -316,7 +347,7 @@ func actionFields(action Action) map[string]any {
 		fields["input_mode"] = orSequential(a.Mode)
 	case Type:
 		fields["text"] = a.Text
-		if a.Target != "" {
+		if !a.Target.IsZero() {
 			fields["target"] = a.Target
 			fields["input_mode"] = orSequential(a.Mode)
 		}
@@ -345,20 +376,47 @@ func actionFields(action Action) map[string]any {
 	return fields
 }
 
-func (a Navigate) MarshalJSON() ([]byte, error)       { return json.Marshal(actionFields(a)) }
-func (a History) MarshalJSON() ([]byte, error)        { return json.Marshal(actionFields(a)) }
-func (a Click) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
-func (a Hover) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
-func (a Fill) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
-func (a Type) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
-func (a Select) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a SelectOption) MarshalJSON() ([]byte, error)   { return json.Marshal(actionFields(a)) }
-func (a Upload) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a PressKey) MarshalJSON() ([]byte, error)       { return json.Marshal(actionFields(a)) }
-func (a Submit) MarshalJSON() ([]byte, error)         { return json.Marshal(actionFields(a)) }
-func (a Focus) MarshalJSON() ([]byte, error)          { return json.Marshal(actionFields(a)) }
+// MarshalJSON encodes the Navigate with its "kind" for the wire.
+func (a Navigate) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the History with its "kind" for the wire.
+func (a History) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Click with its "kind" for the wire.
+func (a Click) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Hover with its "kind" for the wire.
+func (a Hover) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Fill with its "kind" for the wire.
+func (a Fill) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Type with its "kind" for the wire.
+func (a Type) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Select with its "kind" for the wire.
+func (a Select) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the SelectOption with its "kind" for the wire.
+func (a SelectOption) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Upload with its "kind" for the wire.
+func (a Upload) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the PressKey with its "kind" for the wire.
+func (a PressKey) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Submit with its "kind" for the wire.
+func (a Submit) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Focus with its "kind" for the wire.
+func (a Focus) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the ScrollIntoView with its "kind" for the wire.
 func (a ScrollIntoView) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
-func (a Drag) MarshalJSON() ([]byte, error)           { return json.Marshal(actionFields(a)) }
+
+// MarshalJSON encodes the Drag with its "kind" for the wire.
+func (a Drag) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
 
 func orSequential(mode InputMode) InputMode {
 	if mode == "" {
@@ -398,6 +456,9 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	if o.Timeout > 0 {
 		c.options.Timeout = o.Timeout
 	}
+	if o.MissingTarget > 0 {
+		c.options.MissingTarget = o.MissingTarget
+	}
 	if o.Expect != nil {
 		c.options.Expect = o.Expect
 	}
@@ -418,6 +479,17 @@ func Timeout(timeout time.Duration) ActionOption {
 	return actionOption(func(c *actionConfig) {
 		if timeout > 0 {
 			c.options.Timeout = timeout
+		}
+	})
+}
+
+// MissingTarget sets how long a target that matches nothing may stay missing
+// before the action fails (default 5s, restarted by navigation). Values <= 0
+// keep the default.
+func MissingTarget(wait time.Duration) ActionOption {
+	return actionOption(func(c *actionConfig) {
+		if wait > 0 {
+			c.options.MissingTarget = wait
 		}
 	})
 }

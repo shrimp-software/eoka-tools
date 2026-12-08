@@ -30,6 +30,8 @@ const sentence = text => {
   return trimmed === "" ? "" : trimmed[0].toLowerCase() + trimmed.slice(1);
 };
 
+const handWritten = { ActionResult: "OperationRecord", ActionReceipt: "Receipt", ErrorDetail: "ErrorDetail" };
+
 export function generateGoOperations({ bundle, catalog, goPascal, reserved, header }) {
   const types = new Map();
   const order = [];
@@ -98,12 +100,13 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
   }
 
   function struct(title, schema, root, context) {
+    if (!context.input && Object.hasOwn(handWritten, title)) return handWritten[title];
     const required = new Set(schema.required ?? []);
     const fields = Object.entries(schema.properties ?? {})
       .filter(([name]) => !(context.input && name === "pageId"))
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, property]) => {
-        let type = goType(property, root, { ...context, title: `${title}_${name}` });
+        let type = name === "expect" ? "*Expectation" : goType(property, root, { ...context, title: `${title}_${name}` });
         const optional = !required.has(name);
         if (context.input && optional && !type.startsWith("*") && !type.startsWith("[]") && !type.startsWith("map[") && type !== "json.RawMessage" && type !== "string") type = `*${type}`;
         const tag = `\`json:"${name}${optional ? ",omitempty" : ""}"\``;

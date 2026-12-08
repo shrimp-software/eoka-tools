@@ -12,7 +12,7 @@ import (
 func TestTransportRoundTrip(t *testing.T) {
 	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "browser.tabs" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: "unexpected method " + method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: "unexpected method " + method}
 		}
 		return map[string]any{"tabs": []TabInfo{{ID: "abc", Title: "Example", URL: "https://example.com"}}}, nil
 	})
@@ -33,7 +33,7 @@ func TestTransportRoundTrip(t *testing.T) {
 
 func TestTransportErrorMapping(t *testing.T) {
 	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ErrCodeElementNotFound, Message: `no element matches selector "#go"`}
+		return nil, &rpcError{Code: ClassElementNotFound, Message: `no element matches selector "#go"`}
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -48,14 +48,14 @@ func TestTransportErrorMapping(t *testing.T) {
 	if !errors.As(err, &typed) {
 		t.Fatalf("expected *eoka.Error, got %T: %v", err, err)
 	}
-	if typed.Code != ErrCodeElementNotFound {
-		t.Fatalf("unexpected code: %s", typed.Code)
+	if typed.Class != ClassElementNotFound {
+		t.Fatalf("unexpected code: %s", typed.Class)
 	}
-	if !HasCode(err, ErrCodeElementNotFound) {
-		t.Fatal("HasCode(err, ErrCodeElementNotFound) = false, want true")
+	if !errors.Is(err, ClassElementNotFound) {
+		t.Fatal("errors.Is(err, ClassElementNotFound) = false, want true")
 	}
-	if HasCode(err, ErrCodeTimeout) {
-		t.Fatal("HasCode(err, ErrCodeTimeout) = true, want false")
+	if errors.Is(err, ClassTimeout) {
+		t.Fatal("errors.Is(err, ClassTimeout) = true, want false")
 	}
 }
 

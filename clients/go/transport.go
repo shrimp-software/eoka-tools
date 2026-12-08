@@ -62,7 +62,7 @@ type rpcRequest struct {
 }
 
 type rpcError struct {
-	Code    Code            `json:"code"`
+	Code    ErrorClass      `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
@@ -135,7 +135,7 @@ func (t *transport) readLoop() {
 				payload = part[:len(part)-1]
 			}
 			if len(line)+len(payload) > limit {
-				t.fail(&Error{Code: ErrCodeMessageTooLarge, Message: "response exceeds negotiated message limit"})
+				t.fail(&Error{Class: ClassMessageTooLarge, Message: "response exceeds negotiated message limit"})
 				return
 			}
 			line = append(line, payload...)
@@ -274,7 +274,7 @@ func (t *transport) requireCapability(capability string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.capabilities[capability] {
-		return &Error{Code: ErrCodeCapabilityUnavailable, Message: "server does not advertise " + capability}
+		return &Error{Class: ClassCapabilityUnavailable, Message: "server does not advertise " + capability}
 	}
 	return nil
 }
@@ -304,11 +304,11 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	}
 	if t.methods != nil && !t.methods[method] {
 		t.mu.Unlock()
-		return &Error{Code: ErrCodeUnknownMethod, Message: "server does not advertise " + method}
+		return &Error{Class: ClassUnknownMethod, Message: "server does not advertise " + method}
 	}
 	if len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
 		t.mu.Unlock()
-		return &Error{Code: ErrCodeServerBusy, Message: "negotiated in-flight limit reached"}
+		return &Error{Class: ClassServerBusy, Message: "negotiated in-flight limit reached"}
 	}
 	if t.nextID.Load() >= maxRequestID {
 		t.mu.Unlock()
@@ -322,7 +322,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 
 	data, err := json.Marshal(rpcRequest{ID: id, Method: method, Params: params})
 	if err == nil && len(data) > limit {
-		err = &Error{Code: ErrCodeMessageTooLarge, Message: "request exceeds negotiated message limit"}
+		err = &Error{Class: ClassMessageTooLarge, Message: "request exceeds negotiated message limit"}
 	}
 	if err != nil {
 		t.mu.Lock()

@@ -3,6 +3,7 @@ package eoka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,21 +33,21 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.Fill(ctx, "#name", "aé😀"); err != nil {
+	if _, err := page.Fill(ctx, CSS("#name"), "aé😀"); err != nil {
 		t.Fatal(err)
 	}
 	count, err := EvaluateAs[int](ctx, page, "()=>window.events")
 	if err != nil || count != 3 {
 		t.Fatalf("sequential input: %d %v", count, err)
 	}
-	if _, err := page.Fill(ctx, "#name", "bulk", WithInputMode(InputBulk)); err != nil {
+	if _, err := page.Fill(ctx, CSS("#name"), "bulk", WithInputMode(InputBulk)); err != nil {
 		t.Fatal(err)
 	}
 	count, err = EvaluateAs[int](ctx, page, "()=>window.events")
 	if err != nil || count != 4 {
 		t.Fatalf("bulk replacement must emit one input event: %d %v", count, err)
 	}
-	if _, err := page.Fill(ctx, "#name", "ok", Human()); err != nil {
+	if _, err := page.Fill(ctx, CSS("#name"), "ok", Human()); err != nil {
 		t.Fatal(err)
 	}
 	value, err := EvaluateAs[string](ctx, page, "()=>document.querySelector('#name').value")
@@ -56,7 +57,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if _, err := page.Fill(ctx, Label("Name"), "Ada"); err != nil {
 		t.Fatalf("fill by label: %v", err)
 	}
-	receipt, err := page.Click(ctx, Role("button").Named("Save"), Expect(ExpectText(CSS("#status"), "Saved Ada")))
+	receipt, err := page.Click(ctx, Role("button").Named("Save"), ExpectText(CSS("#status"), "Saved Ada"))
 	if err != nil || receipt.Outcome != OutcomeVerifiedComplete || receipt.Dispatch != DispatchAcknowledged {
 		t.Fatalf("click by role: %+v %v", receipt, err)
 	}
@@ -84,10 +85,10 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err := page.Execute(ctx, "()=>{const b=document.createElement('button');b.id='go';b.textContent='go';b.onclick=()=>{b.textContent='done'};document.body.append(b)}"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.Click(ctx, "#go"); !HasCode(err, CodeExpectationRequired) {
+	if _, err := page.Click(ctx, CSS("#go"), nil); !errors.Is(err, CodeExpectationRequired) {
 		t.Fatalf("click without expectation: %v", err)
 	}
-	if _, err := page.Click(ctx, "#go", ActionOptions{Expect: ExpectText("#go", "done")}); err != nil {
+	if _, err := page.Click(ctx, CSS("#go"), nil, ActionOptions{Expect: ExpectText(CSS("#go"), "done")}); err != nil {
 		t.Fatalf("verified click: %v", err)
 	}
 	if _, err := browser.NewPage(ctx, "http://127.0.0.1:1/", ActionOptions{Timeout: 5 * time.Second}); err == nil {

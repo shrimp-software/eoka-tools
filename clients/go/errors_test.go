@@ -9,43 +9,43 @@ import (
 )
 
 func TestCodesMatchWithErrorsIs(t *testing.T) {
-	server := fmt.Errorf("click: %w", &Error{Code: ErrCodeDialogOpen, Message: "an alert is open"})
-	if !errors.Is(server, ErrCodeDialogOpen) {
+	server := fmt.Errorf("click: %w", &Error{Class: ClassDialogOpen, Message: "an alert is open"})
+	if !errors.Is(server, ClassDialogOpen) {
 		t.Fatal("errors.Is should match a wrapped server error by its code")
 	}
-	if errors.Is(server, ErrCodeNavigationPending) {
+	if errors.Is(server, ClassNavigationPending) {
 		t.Fatal("errors.Is matched a different code")
 	}
-	action := &OperationError{OperationID: "op", Err: &Error{Code: CodeActionTimeout, Message: "late"}}
-	if !errors.Is(action, CodeActionTimeout) || !HasCode(action, CodeActionTimeout) {
+	action := &OperationError{OperationID: "op", Err: codedError(CodeActionTimeout, "late")}
+	if !errors.Is(action, CodeActionTimeout) || !errors.Is(action, CodeActionTimeout) {
 		t.Fatal("errors.Is and HasCode should reach the code inside an OperationError")
 	}
-	blocked := serverError(ErrCodeDialogOpen, "an alert is open", json.RawMessage(`{"detail":{"code":"dialog_open","message":"an alert is open"}}`))
-	if !errors.Is(blocked, CodeDialogOpen) || !errors.Is(blocked, ErrCodeDialogOpen) || blocked.Detail.Message != "an alert is open" {
+	blocked := serverError(ClassDialogOpen, "an alert is open", json.RawMessage(`{"detail":{"code":"dialog_open","message":"an alert is open"}}`))
+	if !errors.Is(blocked, CodeDialogOpen) || !errors.Is(blocked, ClassDialogOpen) || blocked.Detail.Message != "an alert is open" {
 		t.Fatal("a server error should match its class and its detail code")
 	}
 	if Text("Go").String() != "text:Go" || CSS("#a").String() != "css:#a" || Role("button").Named("Save").String() != "role:button:Save" || ID("q").String() != "id:q" {
 		t.Fatal("Locator.String should give the one-line form")
 	}
 	script := &ScriptRunError{}
-	if !errors.Is(script, ErrCodeScriptStepFailed) {
+	if !errors.Is(script, CodeScriptStepFailed) {
 		t.Fatal("a ScriptRunError without a failed step should match script_step_failed")
 	}
 }
 
 func TestLocalValidationErrorsCarryInvalidParams(t *testing.T) {
 	_, err := Launch(context.Background(), WithViewport(0, 10), WithServerPath("/nonexistent"))
-	if !errors.Is(err, ErrCodeInvalidParams) {
+	if !errors.Is(err, ClassInvalidParams) {
 		t.Fatalf("Launch with a zero viewport returned %v, want InvalidParams", err)
 	}
 	_, err = Connect(context.Background(), "http://localhost:9222", WithServerPath("/nonexistent"))
-	if !errors.Is(err, ErrCodeInvalidParams) {
+	if !errors.Is(err, ClassInvalidParams) {
 		t.Fatalf("Connect with an http endpoint returned %v, want InvalidParams", err)
 	}
 }
 
 func TestErrorMessagesNameTheCodeOnce(t *testing.T) {
-	err := &OperationError{OperationID: "op", Err: &Error{Code: ErrCodeInvalidParams, Message: "bad locator"}}
+	err := &OperationError{OperationID: "op", Err: &Error{Class: ClassInvalidParams, Message: "bad locator"}}
 	if got := err.Error(); got != "operation op: eoka: InvalidParams: bad locator" {
 		t.Fatalf("Error() = %q", got)
 	}
@@ -56,10 +56,10 @@ func TestErrorMessagesNameTheCodeOnce(t *testing.T) {
 
 func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 	for locator, want := range map[Locator]string{
-		"#email":                           `{"query":{"kind":"css","selector":"#email"}}`,
-		"a:hover":                          `{"query":{"kind":"css","selector":"a:hover"}}`,
 		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
-		"label:first-child":                `{"query":{"kind":"css","selector":"label:first-child"}}`,
+		CSS("a:hover"):                     `{"query":{"kind":"css","selector":"a:hover"}}`,
+		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
+		CSS("label:first-child"):           `{"query":{"kind":"css","selector":"label:first-child"}}`,
 		ParseLocator("text:Go"):            `{"query":{"kind":"text","text":"Go"}}`,
 		ParseLocator("css:a"):              `{"query":{"kind":"css","selector":"a"}}`,
 		ParseLocator("#a"):                 `{"query":{"kind":"css","selector":"#a"}}`,
@@ -71,13 +71,16 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 		Role("dialog"):                     `{"query":{"kind":"role","role":"dialog"}}`,
 		Label("Email"):                     `{"query":{"kind":"label","text":"Email"}}`,
 		Placeholder("Search"):              `{"query":{"kind":"placeholder","text":"Search"}}`,
-		Placeholder("Search").Exact():      `{"query":{"kind":"placeholder","text":"Search"}}`,
-		CSS("#a").Named("x"):               `{"query":{"kind":"css","selector":"#a"}}`,
 		ID("q"):                            `"id:q"`,
 	} {
 		got, err := json.Marshal(locator)
 		if err != nil || string(got) != want {
 			t.Errorf("%s marshals to %s (%v), want %s", locator, got, err, want)
+		}
+	}
+	for _, misuse := range []Locator{Placeholder("Search").Exact(), CSS("#a").Named("x"), {}} {
+		if _, err := json.Marshal(misuse); !errors.Is(err, CodeInvalidParams) {
+			t.Errorf("%s marshals without invalid_params: %v", misuse, err)
 		}
 	}
 	action, _ := json.Marshal(Click{Target: Text("Go"), Human: true})
