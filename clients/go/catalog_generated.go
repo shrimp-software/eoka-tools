@@ -132,20 +132,20 @@ const (
 	// OpInterceptRemove is the catalog method "intercept.remove", for Page.Invoke.
 	OpInterceptRemove = "intercept.remove"
 
-	// OpJsAllow is the catalog method "js.allow", for Page.Invoke.
-	OpJsAllow = "js.allow"
+	// OpJSAllow is the catalog method "js.allow", for Page.Invoke.
+	OpJSAllow = "js.allow"
 
-	// OpJsBlock is the catalog method "js.block", for Page.Invoke.
-	OpJsBlock = "js.block"
+	// OpJSBlock is the catalog method "js.block", for Page.Invoke.
+	OpJSBlock = "js.block"
 
-	// OpJsList is the catalog method "js.list", for Page.Invoke.
-	OpJsList = "js.list"
+	// OpJSList is the catalog method "js.list", for Page.Invoke.
+	OpJSList = "js.list"
 
-	// OpJsMode is the catalog method "js.mode", for Page.Invoke.
-	OpJsMode = "js.mode"
+	// OpJSMode is the catalog method "js.mode", for Page.Invoke.
+	OpJSMode = "js.mode"
 
-	// OpJsRemove is the catalog method "js.remove", for Page.Invoke.
-	OpJsRemove = "js.remove"
+	// OpJSRemove is the catalog method "js.remove", for Page.Invoke.
+	OpJSRemove = "js.remove"
 
 	// OpKey is the catalog method "key", for Page.Invoke.
 	OpKey = "key"
@@ -310,11 +310,11 @@ var CatalogMethods = []string{
 	OpInterceptList,
 	OpInterceptLog,
 	OpInterceptRemove,
-	OpJsAllow,
-	OpJsBlock,
-	OpJsList,
-	OpJsMode,
-	OpJsRemove,
+	OpJSAllow,
+	OpJSBlock,
+	OpJSList,
+	OpJSMode,
+	OpJSRemove,
 	OpKey,
 	OpKeyDown,
 	OpKeyUp,

@@ -161,10 +161,7 @@ func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (
 	if err := p.b.t.requireCapability("nativeRecording"); err != nil {
 		return nil, err
 	}
-	id, err := NewOperationID()
-	if err != nil {
-		return nil, err
-	}
+	id := NewOperationID()
 	params := map[string]any{"recordingId": id, "path": absolute}
 	for name, value := range map[string]int{"fps": options.FPS, "maxWidth": options.MaxWidth, "maxHeight": options.MaxHeight} {
 		if value < 0 {

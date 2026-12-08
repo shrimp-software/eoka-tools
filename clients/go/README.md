@@ -39,7 +39,7 @@ if err != nil {
 if _, err := page.Fill(ctx, eoka.Label("User"), "bob"); err != nil {
     log.Fatal(err)
 }
-receipt, err := page.Click(ctx, eoka.Role("button", "Save"),
+receipt, err := page.Click(ctx, eoka.Role("button").Named("Save"),
     eoka.Expect(eoka.ExpectText("#status", "Saved")),
     eoka.Timeout(10*time.Second),
 )
@@ -108,7 +108,7 @@ the resulting server.
 
 A target is an `eoka.Locator`. A plain string is a CSS selector (`"#email"`,
 `"button[type=submit]"`); the constructors build the other kinds: `CSS`,
-`Text("Sign in")`, `Role("button", "Save")`, `Label("Email")`,
+`Text("Sign in")`, `Role("button").Named("Save")`, `Label("Email")`,
 `Placeholder("Search")` and `ID("q")`. A string is always CSS, even one that
 starts with `label:` or `text:`; `ParseLocator("role:button:Save")` reads the
 one-line form the CLI and `AgentControl.Target` use, and `Locator.String`
@@ -369,13 +369,30 @@ and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,
 including recording ID, terminal record, failure stage, retained partial path
 and cleanup uncertainty.
 
+`page.Ops()` has a typed method for every `eoka` CLI operation, generated from
+the protocol schema: cookies, storage, dialogs, console and page errors,
+network recording and interception, downloads, JavaScript policy and more.
+
+```go
+cookies, err := page.Ops().Cookies(ctx)
+answer := "Ada"
+_, err = page.Ops().DialogAccept(ctx, eoka.DialogAcceptInput{PromptText: &answer})
+log, err := page.Ops().Console(ctx, eoka.ConsoleInput{})
+```
+
+Optional input fields are pointers or `omitempty`. Catalog actions such as
+`Ops().Reload` return their record without verifying the outcome; `Page.Reload`
+is the verified form.
+
 `Page.Invoke(ctx, method, params, &result)` calls any page-scoped server method
-by name and adds the page ID. The server serves every `eoka` CLI operation this
+by name and adds the page ID, without changing your map. The server serves every `eoka` CLI operation this
 way under its catalog name. The generated `Op*` constants name them (`OpConsole`, `OpCookies`,
 `OpNetworkRecordStart`), and `CatalogMethods` lists them all.
 
 `Operation` and `WaitOperation` recover an action's record after a lost
 response; `WaitOperation` with a zero timeout uses the server's 30s default.
+Calls on a closed session, or after eoka-server exits, fail with errors that
+match `eoka.ErrClosed`.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.
 
 ## Shutdown

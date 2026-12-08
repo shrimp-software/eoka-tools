@@ -24,7 +24,7 @@ func TestCodesMatchWithErrorsIs(t *testing.T) {
 	if !errors.Is(blocked, CodeDialogOpen) || !errors.Is(blocked, ErrCodeDialogOpen) || blocked.Detail.Message != "an alert is open" {
 		t.Fatal("a server error should match its class and its detail code")
 	}
-	if Text("Go").String() != "text:Go" || CSS("#a").String() != "css:#a" {
+	if Text("Go").String() != "text:Go" || CSS("#a").String() != "css:#a" || Role("button").Named("Save").String() != "role:button:Save" || ID("q").String() != "id:q" {
 		t.Fatal("Locator.String should give the one-line form")
 	}
 	script := &ScriptRunError{}
@@ -56,19 +56,24 @@ func TestErrorMessagesNameTheCodeOnce(t *testing.T) {
 
 func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 	for locator, want := range map[Locator]string{
-		"#email":                `{"query":{"kind":"css","selector":"#email"}}`,
-		"a:hover":               `{"query":{"kind":"css","selector":"a:hover"}}`,
-		CSS("#email"):           `{"query":{"kind":"css","selector":"#email"}}`,
-		"label:first-child":     `{"query":{"kind":"css","selector":"label:first-child"}}`,
-		ParseLocator("text:Go"): `"text:Go"`,
-		ParseLocator("css:a"):   `{"query":{"kind":"css","selector":"a"}}`,
-		ParseLocator("#a"):      `{"query":{"kind":"css","selector":"#a"}}`,
-		Text("Sign in"):         `"text:Sign in"`,
-		Role("button", "Save"):  `"role:button:Save"`,
-		Role("dialog"):          `"role:dialog"`,
-		Label("Email"):          `"label:Email"`,
-		Placeholder("Search"):   `"placeholder:Search"`,
-		ID("q"):                 `"id:q"`,
+		"#email":                           `{"query":{"kind":"css","selector":"#email"}}`,
+		"a:hover":                          `{"query":{"kind":"css","selector":"a:hover"}}`,
+		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
+		"label:first-child":                `{"query":{"kind":"css","selector":"label:first-child"}}`,
+		ParseLocator("text:Go"):            `{"query":{"kind":"text","text":"Go"}}`,
+		ParseLocator("css:a"):              `{"query":{"kind":"css","selector":"a"}}`,
+		ParseLocator("#a"):                 `{"query":{"kind":"css","selector":"#a"}}`,
+		ParseLocator("role:button:Save"):   `{"query":{"kind":"role","role":"button","name":"Save"}}`,
+		Text("Sign in"):                    `{"query":{"kind":"text","text":"Sign in"}}`,
+		Text("Sign in").Exact():            `{"query":{"kind":"text","text":"Sign in","exact":true}}`,
+		Role("button").Named("Save"):       `{"query":{"kind":"role","role":"button","name":"Save"}}`,
+		Role("button").Named("OK").Exact(): `{"query":{"kind":"role","role":"button","name":"OK","exact":true}}`,
+		Role("dialog"):                     `{"query":{"kind":"role","role":"dialog"}}`,
+		Label("Email"):                     `{"query":{"kind":"label","text":"Email"}}`,
+		Placeholder("Search"):              `{"query":{"kind":"placeholder","text":"Search"}}`,
+		Placeholder("Search").Exact():      `{"query":{"kind":"placeholder","text":"Search"}}`,
+		CSS("#a").Named("x"):               `{"query":{"kind":"css","selector":"#a"}}`,
+		ID("q"):                            `"id:q"`,
 	} {
 		got, err := json.Marshal(locator)
 		if err != nil || string(got) != want {
@@ -76,7 +81,7 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 		}
 	}
 	action, _ := json.Marshal(Click{Target: Text("Go"), Human: true})
-	if string(action) != `{"human":true,"kind":"click","target":"text:Go"}` {
+	if string(action) != `{"human":true,"kind":"click","target":{"query":{"kind":"text","text":"Go"}}}` {
 		t.Errorf("Click marshals to %s", action)
 	}
 }

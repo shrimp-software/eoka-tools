@@ -56,7 +56,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if _, err := page.Fill(ctx, Label("Name"), "Ada"); err != nil {
 		t.Fatalf("fill by label: %v", err)
 	}
-	receipt, err := page.Click(ctx, Role("button", "Save"), Expect(ExpectText(CSS("#status"), "Saved Ada")))
+	receipt, err := page.Click(ctx, Role("button").Named("Save"), Expect(ExpectText(CSS("#status"), "Saved Ada")))
 	if err != nil || receipt.Outcome != OutcomeVerifiedComplete || receipt.Dispatch != DispatchAcknowledged {
 		t.Fatalf("click by role: %+v %v", receipt, err)
 	}

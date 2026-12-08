@@ -45,7 +45,7 @@ func ExamplePage_Click() {
 	if _, err := page.Fill(ctx, eoka.Label("Email"), "ada@example.com"); err != nil {
 		log.Fatal(err)
 	}
-	receipt, err := page.Click(ctx, eoka.Role("button", "Sign in"),
+	receipt, err := page.Click(ctx, eoka.Role("button").Named("Sign in"),
 		eoka.Expect(eoka.ExpectURLContains("/home")),
 		eoka.Timeout(10*time.Second),
 	)

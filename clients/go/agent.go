@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+// AgentMode chooses how AgentStep treats its action.
+type AgentMode string
+
+const (
+	// AgentExplore runs the action without an expectation and reports what it saw.
+	AgentExplore AgentMode = "explore"
+	// AgentVerify requires the step's expectation, like Page.Do. It is the default.
+	AgentVerify AgentMode = "verify"
+)
+
 // AgentObserveOptions filters and pages an AgentObserve snapshot.
 type AgentObserveOptions struct {
 	// Cursor continues from a previous observation's NextCursor.
@@ -27,10 +37,10 @@ func (o AgentObserveOptions) MarshalJSON() ([]byte, error) {
 
 // AgentStepRequest runs one action and then observes the page, for agent loops.
 type AgentStepRequest struct {
-	Destination string        `json:"destination,omitempty"`
+	Destination Destination   `json:"destination,omitempty"`
 	OperationID string        `json:"operation_id,omitempty"`
 	Action      Action        `json:"action"`
-	Mode        string        `json:"mode,omitempty"`
+	Mode        AgentMode     `json:"mode,omitempty"`
 	Expect      *Expectation  `json:"expect,omitempty"`
 	Timeout     time.Duration `json:"-"`
 	// ActionTimeout bounds the action within the step.
@@ -103,11 +113,7 @@ func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (A
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error) {
 	var result AgentStepResult
 	if request.OperationID == "" {
-		id, err := NewOperationID()
-		if err != nil {
-			return result, err
-		}
-		request.OperationID = id
+		request.OperationID = NewOperationID()
 	}
 	result.OperationID = request.OperationID
 	if err := p.admitOperation(ctx, request.OperationID); err != nil {

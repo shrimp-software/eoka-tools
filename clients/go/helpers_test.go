@@ -75,7 +75,7 @@ func fakeServerInfo() ServerInfo {
 			"eval", "exec", "fetch", "page.solve_captcha", "captcha.turnstile",
 			"page.capture_state", "page.restore_state", "screenshot",
 			"mouse.down", "mouse.move", "mouse.up",
-			"key.down", "key.up", "release_all_inputs", "emulate",
+			"key.down", "key.up", "release_all_inputs", "emulate", "cookies", "dialog.accept",
 			"script.save", "script.run", "script.show", "script.clear",
 			"recording.start", "recording.get", "recording.stop", "recording.cancel",
 		},

@@ -300,7 +300,7 @@ func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
 		timeouts <- request.Timeout
 		return map[string]any{}, nil
 	})
-	ctx := callContext(t)
+	ctx := context.Background()
 	for _, call := range []func() error{
 		func() error { return page.WaitFor(ctx, "#a", 0) },
 		func() error { return page.WaitForVisible(ctx, "#a", 0) },
@@ -312,6 +312,13 @@ func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
 	}
 	if err := page.WaitFor(ctx, "#a", 1500*time.Millisecond); err != nil || <-timeouts != 1500 {
 		t.Fatalf("explicit wait timeout: %v", err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if err := page.WaitFor(bounded, "#a", 0); err != nil {
+		t.Fatal(err)
+	} else if got := <-timeouts; got < 58000 || got > 59000 {
+		t.Fatalf("zero wait timeout under a 60s ctx sent %v, want about 59000", got)
 	}
 	if err := page.WaitFor(ctx, "#a", -time.Second); err == nil {
 		t.Fatal("negative wait timeout accepted")

@@ -48,7 +48,7 @@ func run() error {
 	if _, err := page.Fill(ctx, "input#user", "bob"); err != nil {
 		return fmt.Errorf("fill: %w", err)
 	}
-	receipt, err := page.Click(ctx, eoka.Role("button", "Save"), eoka.Expect(eoka.ExpectText("#status", "Saved")))
+	receipt, err := page.Click(ctx, eoka.Role("button").Named("Save"), eoka.Expect(eoka.ExpectText("#status", "Saved")))
 	if err != nil {
 		return fmt.Errorf("click: %w", err)
 	}

@@ -19,9 +19,9 @@ const (
 	// Error.Detail.Code holds the precise Code* reason.
 	ErrCodeRetryExhausted Code = "RetryExhausted"
 
-	// ErrCodeCdp is the protocol error class "Cdp". Error.Code holds a class;
+	// ErrCodeCDP is the protocol error class "Cdp". Error.Code holds a class;
 	// Error.Detail.Code holds the precise Code* reason.
-	ErrCodeCdp Code = "Cdp"
+	ErrCodeCDP Code = "Cdp"
 
 	// ErrCodeInvalidPage is the protocol error class "InvalidPage". Error.Code holds a class;
 	// Error.Detail.Code holds the precise Code* reason.
@@ -125,8 +125,8 @@ const (
 	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
 	CodeRetryExhausted Code = "retry_exhausted"
 
-	// CodeCdpError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
-	CodeCdpError Code = "cdp_error"
+	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	CodeCDPError Code = "cdp_error"
 
 	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
 	CodeInvalidPage Code = "invalid_page"
@@ -209,8 +209,8 @@ const (
 	// CodeChromeNotFound is the "chrome_not_found" reason, reported in class Internal. Install Chrome or Chromium, or pass its executable path explicitly.
 	CodeChromeNotFound Code = "chrome_not_found"
 
-	// CodeInvalidUrl is the "invalid_url" reason, reported in class Internal. Pass an absolute URL with a scheme, such as https://example.com/.
-	CodeInvalidUrl Code = "invalid_url"
+	// CodeInvalidURL is the "invalid_url" reason, reported in class Internal. Pass an absolute URL with a scheme, such as https://example.com/.
+	CodeInvalidURL Code = "invalid_url"
 
 	// CodeResultTooLarge is the "result_too_large" reason, reported in class MessageTooLarge. Return less data from the script, or raise its size limit.
 	CodeResultTooLarge Code = "result_too_large"
@@ -404,8 +404,8 @@ const (
 	// CodeInterceptRuleNotFound is the "intercept_rule_not_found" reason, reported in class Operation. No intercept rule has this ID. List the intercept rules to find current IDs.
 	CodeInterceptRuleNotFound Code = "intercept_rule_not_found"
 
-	// CodeFileUrlBlocked is the "file_url_blocked" reason, reported in class InvalidParams. Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.
-	CodeFileUrlBlocked Code = "file_url_blocked"
+	// CodeFileURLBlocked is the "file_url_blocked" reason, reported in class InvalidParams. Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.
+	CodeFileURLBlocked Code = "file_url_blocked"
 
 	// CodeStateFileUnreadable is the "state_file_unreadable" reason, reported in class InvalidParams. Pass the path of a state file that a save-state command wrote.
 	CodeStateFileUnreadable Code = "state_file_unreadable"
@@ -536,8 +536,8 @@ const (
 	// CodeDatadomeBlocked is the "datadome_blocked" reason, reported in class Operation. DataDome still blocks the page. Change the session's network identity before trying again.
 	CodeDatadomeBlocked Code = "datadome_blocked"
 
-	// CodeDatadomeIpBanned is the "datadome_ip_banned" reason, reported in class Operation. DataDome banned this IP address. Use a different proxy before trying again.
-	CodeDatadomeIpBanned Code = "datadome_ip_banned"
+	// CodeDatadomeIPBanned is the "datadome_ip_banned" reason, reported in class Operation. DataDome banned this IP address. Use a different proxy before trying again.
+	CodeDatadomeIPBanned Code = "datadome_ip_banned"
 
 	// CodeDatadomeFailed is the "datadome_failed" reason, reported in class Operation. The DataDome challenge was not solved. Inspect the page before trying again.
 	CodeDatadomeFailed Code = "datadome_failed"
@@ -566,7 +566,7 @@ var codeHints = map[Code]string{
 	CodeElementNotVisible:               "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
 	CodeTimeout:                         "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
 	CodeRetryExhausted:                  "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
-	CodeCdpError:                        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+	CodeCDPError:                        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
 	CodeInvalidPage:                     "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
 	CodeInvalidParams:                   "Fix the parameter the message names; the same request fails again unchanged.",
 	CodeUnknownMethod:                   "Use a method the server lists in its hello reply or tool manifest.",
@@ -594,7 +594,7 @@ var codeHints = map[Code]string{
 	CodeActionTimeout:                   "The action missed its deadline. Check the receipt for dispatch and observe the page before retrying with a longer timeout.",
 	CodeLaunchFailed:                    "Chrome did not start. Check the executable, sandbox and free disk space, then launch again.",
 	CodeChromeNotFound:                  "Install Chrome or Chromium, or pass its executable path explicitly.",
-	CodeInvalidUrl:                      "Pass an absolute URL with a scheme, such as https://example.com/.",
+	CodeInvalidURL:                      "Pass an absolute URL with a scheme, such as https://example.com/.",
 	CodeResultTooLarge:                  "Return less data from the script, or raise its size limit.",
 	CodeDecodeFailed:                    "Chrome returned data that could not be decoded. Retry the command.",
 	CodeActionFailed:                    "Inspect the action receipt to see whether input landed before repeating the action.",
@@ -659,7 +659,7 @@ var codeHints = map[Code]string{
 	CodeNetworkEntryNotFound:            "No recorded network entry has this ID. List the network log to find current IDs.",
 	CodeNetworkWaitTimeout:              "No matching request was recorded before the deadline. Check the pattern against the network log, then wait again.",
 	CodeInterceptRuleNotFound:           "No intercept rule has this ID. List the intercept rules to find current IDs.",
-	CodeFileUrlBlocked:                  "Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.",
+	CodeFileURLBlocked:                  "Use an http(s) URL, or set EOKA_ALLOW_FILE_URLS=1 to allow file: URLs.",
 	CodeStateFileUnreadable:             "Pass the path of a state file that a save-state command wrote.",
 	CodeWasmMemoryUnavailable:           "No WebAssembly memory was found, or the range is outside it. Inspect the page's modules with wasm info, or pass the memory expression explicitly.",
 	CodeFetchFailed:                     "The request failed in the page. Check the URL and the page's network access, then retry.",
@@ -703,7 +703,7 @@ var codeHints = map[Code]string{
 	CodeDownloadWaitBusy:                "Another wait is already watching this job. Get the job instead of waiting again.",
 	CodeDownloadWaitTimeout:             "The download is still running. Wait on the job again or get its state.",
 	CodeDatadomeBlocked:                 "DataDome still blocks the page. Change the session's network identity before trying again.",
-	CodeDatadomeIpBanned:                "DataDome banned this IP address. Use a different proxy before trying again.",
+	CodeDatadomeIPBanned:                "DataDome banned this IP address. Use a different proxy before trying again.",
 	CodeDatadomeFailed:                  "The DataDome challenge was not solved. Inspect the page before trying again.",
 	CodeDatadomeTimeout:                 "The DataDome challenge was not solved before the deadline. Inspect the page before trying again.",
 	CodeDatadomeBrowserError:            "The browser failed while solving DataDome. Observe the page before trying again.",

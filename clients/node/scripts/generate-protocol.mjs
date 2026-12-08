@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { generateProtocol, stableJson } from "./schema-to-typescript.mjs";
+import { generateGoOperations } from "./go-catalog.mjs";
+import { readdirSync, readFileSync } from "node:fs";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const repositoryRoot = resolve(packageRoot, "../..");
@@ -31,6 +33,10 @@ const bundle = JSON.parse(input);
 
 const catalog = [...bundle.catalogMethods].sort();
 const pascal = method => method.split(/[._]/).map(part => part[0].toUpperCase() + part.slice(1)).join("");
+const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid"].map(word => [word, word.toUpperCase()]));
+const goWords = words => words.map(word => initialisms.get(word.toLowerCase()) ?? word[0].toUpperCase() + word.slice(1)).join("");
+const goPascal = method => goWords(method.split(/[._]/));
+const goWire = code => goWords(code.match(/[A-Z][a-z0-9]*/g) ?? [code]);
 const camel = method => pascal(method).replace(/^./, first => first.toLowerCase());
 const needsInput = method => (bundle.methods[method].params.required ?? []).some(name => name !== "pageId");
 const header = "// Generated from the eoka operation catalog by scripts/generate-protocol.mjs. Do not edit.";
@@ -68,18 +74,18 @@ const goCatalog = `${header}
 package eoka
 
 const (
-${catalog.map(method => `\t// Op${pascal(method)} is the catalog method ${JSON.stringify(method)}, for Page.Invoke.\n\tOp${pascal(method)} = ${JSON.stringify(method)}`).join("\n\n")}
+${catalog.map(method => `\t// Op${goPascal(method)} is the catalog method ${JSON.stringify(method)}, for Page.Invoke.\n\tOp${goPascal(method)} = ${JSON.stringify(method)}`).join("\n\n")}
 )
 
 // CatalogMethods lists every catalog method this SDK was generated against.
 var CatalogMethods = []string{
-${catalog.map(method => `\tOp${pascal(method)},`).join("\n")}
+${catalog.map(method => `\tOp${goPascal(method)},`).join("\n")}
 }
 `;
 
 const wireCodes = bundle.types.ErrorCode.enum;
 const detailCodes = bundle.types.DetailCode.enum;
-const detailName = code => `Code${code.split("_").map(part => part[0].toUpperCase() + part.slice(1)).join("")}`;
+const detailName = code => `Code${goWords(code.split("_"))}`;
 const goCodeColumn = (names) => Math.max(...names.map(name => name.length)) + 1;
 const wireWidth = goCodeColumn(wireCodes.map(code => `ErrCode${code}`));
 const detailWidth = goCodeColumn(detailCodes.map(detailName));
@@ -90,7 +96,7 @@ const goCodes = `${header.replace("operation catalog", "schema bundle")}
 package eoka
 
 const (
-${wireCodes.map(code => `\t// ErrCode${code} is the protocol error class ${JSON.stringify(code)}. Error.Code holds a class;\n\t// Error.Detail.Code holds the precise Code* reason.\n\t${`ErrCode${code}`} Code = ${JSON.stringify(code)}`).join("\n\n")}
+${wireCodes.map(code => `\t// ErrCode${goWire(code)} is the protocol error class ${JSON.stringify(code)}. Error.Code holds a class;\n\t// Error.Detail.Code holds the precise Code* reason.\n\tErrCode${goWire(code)} Code = ${JSON.stringify(code)}`).join("\n\n")}
 )
 
 const (
@@ -123,6 +129,12 @@ import type { MethodName } from "./protocol.js";
 export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string, number>> } = ${JSON.stringify(serverWaits, null, 2)};
 `;
 
+const goDirectory = resolve(packageRoot, "../go");
+const reserved = new Set(readdirSync(goDirectory)
+  .filter(file => file.endsWith(".go") && !file.endsWith("_test.go") && !file.endsWith("_generated.go"))
+  .flatMap(file => [...readFileSync(resolve(goDirectory, file), "utf8").matchAll(/^(?:type|func|var|const)\s+([A-Z]\w*)|^\t([A-Z]\w*)\s+(?:[A-Z]\w*\s+)?=/gm)].map(match => match[1] ?? match[2])));
+const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved, header });
+
 const artifacts = [
   ["src/generated/protocol.ts", generateProtocol(bundle)],
   ["src/generated/schema-bundle.json", `${JSON.stringify(stableJson(bundle), null, 2)}\n`],
@@ -130,6 +142,7 @@ const artifacts = [
   ["src/generated/waits.ts", nodeWaits],
   ["../go/catalog_generated.go", goCatalog],
   ["../go/codes_generated.go", goCodes],
+  ["../go/ops_generated.go", goOperations],
 ];
 const docPath = resolve(repositoryRoot, "docs/protocol.md");
 const [docStart, docEnd] = ["<!-- generated:methods -->", "<!-- /generated:methods -->"];

@@ -8,53 +8,123 @@ import (
 
 // Locator names the element an action or expectation targets. A plain string
 // is a CSS selector; Text, Role, Label, Placeholder and ID build the other kinds,
-// and ParseLocator reads the one-line "kind:value" form.
+// Named and Exact refine them, and ParseLocator reads the one-line
+// "kind:value" form.
 type Locator string
 
 const locatorMark = "\x00"
 
+type locatorQuery struct {
+	Kind     string `json:"kind"`
+	Selector string `json:"selector,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Role     string `json:"role,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Exact    bool   `json:"exact,omitempty"`
+}
+
 // CSS targets the first element matching a CSS selector.
 func CSS(selector string) Locator { return Locator(selector) }
 
-// Text targets the element whose visible text matches, preferring interactive elements.
-func Text(text string) Locator { return marked("text:" + text) }
+// Text targets the element whose visible text contains text, ignoring case and preferring
+// interactive elements. Use Exact for a whole-text match.
+func Text(text string) Locator { return queried(locatorQuery{Kind: "text", Text: text}) }
 
-// Label targets the form control labelled with text.
-func Label(text string) Locator { return marked("label:" + text) }
+// Label targets the form control whose label contains text, ignoring case.
+func Label(text string) Locator { return queried(locatorQuery{Kind: "label", Text: text}) }
 
 // Placeholder targets the input whose placeholder matches.
-func Placeholder(text string) Locator { return marked("placeholder:" + text) }
+func Placeholder(text string) Locator { return queried(locatorQuery{Kind: "placeholder", Text: text}) }
 
 // ID targets the element with this id attribute.
 func ID(id string) Locator { return marked("id:" + id) }
 
-// Role targets an element by ARIA role and, optionally, accessible name.
-func Role(role string, name ...string) Locator {
-	if len(name) == 0 || name[0] == "" {
-		return marked("role:" + role)
+// Role targets an element by ARIA role, such as "button" or "dialog". Add an
+// accessible name with Named.
+func Role(role string) Locator { return queried(locatorQuery{Kind: "role", Role: role}) }
+
+// Named narrows a Role locator to elements with this accessible name. Other
+// locators are returned unchanged.
+func (l Locator) Named(name string) Locator {
+	query, ok := l.query()
+	if !ok || query.Kind != "role" {
+		return l
 	}
-	return marked("role:" + role + ":" + strings.Join(name, " "))
+	query.Name = name
+	return queried(query)
+}
+
+// Exact makes a Text, Label or Role locator match the whole text or name
+// instead of a substring. Other locators are returned unchanged.
+func (l Locator) Exact() Locator {
+	query, ok := l.query()
+	if !ok || query.Kind == "placeholder" {
+		return l
+	}
+	query.Exact = true
+	return queried(query)
 }
 
 // ParseLocator reads the one-line form used by the CLI and scripts:
 // "css:", "text:", "role:", "label:", "placeholder:" or "id:" followed by the
-// value. A line without a known prefix is a CSS selector.
+// value, where "role:button:Save" names the role and accessible name. A line
+// without a known prefix is a CSS selector.
 func ParseLocator(line string) Locator {
-	if selector, ok := strings.CutPrefix(line, "css:"); ok {
-		return CSS(selector)
+	kind, value, found := strings.Cut(line, ":")
+	if !found {
+		return CSS(line)
 	}
-	for _, prefix := range []string{"text:", "role:", "label:", "placeholder:", "id:"} {
-		if strings.HasPrefix(line, prefix) {
-			return marked(line)
+	switch kind {
+	case "css":
+		return CSS(value)
+	case "text":
+		return Text(value)
+	case "label":
+		return Label(value)
+	case "placeholder":
+		return Placeholder(value)
+	case "id":
+		return ID(value)
+	case "role":
+		role, name, named := strings.Cut(value, ":")
+		if named {
+			return Role(role).Named(name)
 		}
+		return Role(role)
 	}
 	return CSS(line)
 }
 
 func marked(line string) Locator { return Locator(locatorMark + line) }
 
-// String returns the one-line form, such as "css:#save" or "text:Sign in".
+func queried(query locatorQuery) Locator {
+	data, _ := json.Marshal(query)
+	return marked(string(data))
+}
+
+func (l Locator) query() (locatorQuery, bool) {
+	var query locatorQuery
+	encoded, ok := strings.CutPrefix(string(l), locatorMark)
+	if !ok || !strings.HasPrefix(encoded, "{") || json.Unmarshal([]byte(encoded), &query) != nil {
+		return query, false
+	}
+	return query, true
+}
+
+// String returns the one-line form, such as "css:#save", "text:Sign in" or
+// "role:button:Save". Exact matching has no one-line form and is not shown.
 func (l Locator) String() string {
+	if query, ok := l.query(); ok {
+		switch query.Kind {
+		case "role":
+			if query.Name != "" {
+				return "role:" + query.Role + ":" + query.Name
+			}
+			return "role:" + query.Role
+		default:
+			return query.Kind + ":" + query.Text
+		}
+	}
 	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
 		return line
 	}
@@ -62,11 +132,26 @@ func (l Locator) String() string {
 }
 
 func (l Locator) MarshalJSON() ([]byte, error) {
+	if query, ok := l.query(); ok {
+		return json.Marshal(map[string]any{"query": query})
+	}
 	if line, ok := strings.CutPrefix(string(l), locatorMark); ok {
 		return json.Marshal(line)
 	}
-	return json.Marshal(map[string]any{"query": map[string]any{"kind": "css", "selector": string(l)}})
+	return json.Marshal(map[string]any{"query": locatorQuery{Kind: "css", Selector: string(l)}})
 }
+
+// Destination says which tab may satisfy an action's expectation.
+type Destination string
+
+const (
+	// DestinationCurrent checks only the tab the action ran in. It is the default.
+	DestinationCurrent Destination = "current"
+	// DestinationNewTab checks a new tab the action opened.
+	DestinationNewTab Destination = "new_tab"
+	// DestinationCurrentOrNew checks this tab or one new tab the action opened.
+	DestinationCurrentOrNew Destination = "current_or_new"
+)
 
 // InputMode chooses how Fill and Type enter text.
 type InputMode string
@@ -339,12 +424,12 @@ func Timeout(timeout time.Duration) ActionOption {
 
 // InNewTab expects the action to open a new tab and verifies the expectation there.
 func InNewTab() ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.Destination = "new_tab" })
+	return actionOption(func(c *actionConfig) { c.options.Destination = DestinationNewTab })
 }
 
 // InCurrentOrNewTab verifies the expectation in this tab or a tab the action opened.
 func InCurrentOrNewTab() ActionOption {
-	return actionOption(func(c *actionConfig) { c.options.Destination = "current_or_new" })
+	return actionOption(func(c *actionConfig) { c.options.Destination = DestinationCurrentOrNew })
 }
 
 // NoWaitForTarget fails at once when the target is missing instead of waiting for it.
@@ -370,6 +455,28 @@ func WithInputMode(mode InputMode) ActionOption {
 // record with Browser.Operation after a lost reply. IDs come from NewOperationID.
 func WithOperationID(id string) ActionOption {
 	return actionOption(func(c *actionConfig) { c.operationID = id })
+}
+
+func (c actionConfig) shape(action Action) Action {
+	switch a := action.(type) {
+	case Click:
+		a.Human = a.Human || c.human
+		return a
+	case Hover:
+		a.Human = a.Human || c.human
+		return a
+	case Fill:
+		if a.Mode == "" {
+			a.Mode = c.inputMode()
+		}
+		return a
+	case Type:
+		if a.Mode == "" {
+			a.Mode = c.inputMode()
+		}
+		return a
+	}
+	return action
 }
 
 func (c actionConfig) inputMode() InputMode {

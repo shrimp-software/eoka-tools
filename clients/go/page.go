@@ -82,11 +82,12 @@ func (p *Page) Invoke(ctx context.Context, method string, params map[string]any,
 }
 
 func (p *Page) call(ctx context.Context, method string, params map[string]any, result any) error {
-	if params == nil {
-		params = map[string]any{}
+	scoped := make(map[string]any, len(params)+1)
+	for key, value := range params {
+		scoped[key] = value
 	}
-	params["pageId"] = p.id
-	return p.b.t.call(ctx, method, params, result)
+	scoped["pageId"] = p.id
+	return p.b.t.call(ctx, method, scoped, result)
 }
 
 // SetViewport emulates a viewport size and device scale factor.
@@ -115,32 +116,27 @@ func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (R
 // Click clicks target. It requires Expect, the condition that proves the click
 // worked; without one it fails with CodeExpectationRequired before sending anything.
 func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Click{Target: target, Human: config.human}, config)
+	return p.Do(ctx, Click{Target: target}, options...)
 }
 
 // DoubleClick double-clicks target. It requires Expect.
 func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Click{Target: target, Human: config.human, Double: true}, config)
+	return p.Do(ctx, Click{Target: target, Double: true}, options...)
 }
 
 // Hover moves the pointer over target and verifies it is hovered.
 func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Hover{Target: target, Human: config.human}, config)
+	return p.Do(ctx, Hover{Target: target}, options...)
 }
 
 // Fill replaces target's value and verifies the field holds it.
 func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Fill{Target: target, Value: value, Mode: config.inputMode()}, config)
+	return p.Do(ctx, Fill{Target: target, Value: value}, options...)
 }
 
 // Type types text into the focused editable target. It requires Expect.
 func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error) {
-	config := configure(options)
-	return p.do(ctx, Type{Target: target, Text: text, Mode: config.inputMode()}, config)
+	return p.Do(ctx, Type{Target: target, Text: text}, options...)
 }
 
 // Select chooses one option of a select element by value.
@@ -266,7 +262,8 @@ func (p *Page) Exists(ctx context.Context, selector string) (bool, error) {
 	return res.Exists, err
 }
 
-// WaitFor waits until a CSS selector matches an element, up to timeout (zero means 30s).
+// WaitFor waits until a CSS selector matches an element, up to timeout. Zero
+// waits until shortly before ctx's deadline, or 30s without one.
 func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error {
 	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"}, timeout)
 }
@@ -287,6 +284,10 @@ func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.
 	}
 	if timeout == 0 {
 		timeout = defaultWaitTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining := time.Until(deadline)
+			timeout = max(time.Millisecond, remaining-min(time.Second, remaining/10))
+		}
 	}
 	condition["timeout"] = max(1, timeout.Milliseconds())
 	return p.call(ctx, OpWait, condition, nil)

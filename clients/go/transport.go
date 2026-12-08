@@ -21,7 +21,11 @@ const defaultCallTimeout = 120 * time.Second
 
 var serverWaitFields = []string{"timeout_ms", "timeout", "action_timeout_ms", "start_timeout_ms", "ms", "settle_ms"}
 
-var errTransportClosed = errors.New("eoka: transport closed")
+// ErrClosed matches every error from a session that has ended: after Close,
+// or when eoka-server exited or sent a malformed reply. Start a new Browser.
+var ErrClosed = errors.New("eoka: session closed")
+
+var errTransportClosed = ErrClosed
 
 type transportFailure struct {
 	err error
@@ -32,6 +36,22 @@ func (e *transportFailure) Error() string {
 }
 
 func (e *transportFailure) Unwrap() error {
+	return e.err
+}
+
+func (e *transportFailure) Is(target error) bool {
+	return target == ErrClosed
+}
+
+type notSent struct {
+	err error
+}
+
+func (e *notSent) Error() string {
+	return e.err.Error()
+}
+
+func (e *notSent) Unwrap() error {
 	return e.err
 }
 
@@ -280,7 +300,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	if t.closeErr != nil {
 		err := t.closeErr
 		t.mu.Unlock()
-		return err
+		return &notSent{err}
 	}
 	if t.methods != nil && !t.methods[method] {
 		t.mu.Unlock()
@@ -292,7 +312,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	}
 	if t.nextID.Load() >= maxRequestID {
 		t.mu.Unlock()
-		return errors.New("eoka: safe request IDs exhausted; restart the sidecar explicitly")
+		return &notSent{errors.New("eoka: safe request IDs exhausted; restart the sidecar explicitly")}
 	}
 	id := t.nextID.Add(1)
 	call := &pendingCall{response: make(chan *rpcResponse, 1)}
@@ -308,16 +328,16 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		t.mu.Lock()
 		delete(t.pending, id)
 		t.mu.Unlock()
-		return fmt.Errorf("eoka: encoding request: %w", err)
+		return &notSent{fmt.Errorf("eoka: encoding request: %w", err)}
 	}
 	data = append(data, '\n')
 	select {
 	case t.writes <- queuedRequest{id: id, call: call, data: data}:
 	case <-t.done:
-		return t.closed()
+		return &notSent{t.closed()}
 	case <-ctx.Done():
 		t.abandon(id, call)
-		return contextError(ctx)
+		return &notSent{contextError(ctx)}
 	}
 
 	select {

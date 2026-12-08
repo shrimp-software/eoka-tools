@@ -22,8 +22,8 @@ var actionsRequiringExpectation = map[string]bool{
 // ActionOptions sets several action options at once. It is an ActionOption;
 // zero fields keep their defaults.
 type ActionOptions struct {
-	// Destination is "current" (default), "new_tab" or "current_or_new".
-	Destination string
+	// Destination is where the expectation may be satisfied; empty means DestinationCurrent.
+	Destination Destination
 	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
 	Timeout time.Duration
 	Expect  *Expectation
@@ -33,7 +33,7 @@ type ActionOptions struct {
 
 func (o ActionOptions) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Destination   string       `json:"destination,omitempty"`
+		Destination   Destination  `json:"destination,omitempty"`
 		TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
 		Expect        *Expectation `json:"expect,omitempty"`
 		WaitForTarget *bool        `json:"wait_for_target,omitempty"`
@@ -129,11 +129,10 @@ func contextError(ctx context.Context) error {
 
 func operationError(id string, record OperationRecord, err error) error {
 	var serverError *Error
-	operationErr := &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: !errors.As(err, &serverError), Err: err}
-	var transportErr *transportFailure
-	if errors.As(err, &transportErr) {
-		operationErr.Uncertain = true
-	}
+	var unsent *notSent
+	var lost *transportFailure
+	uncertain := (!errors.As(err, &serverError) || errors.As(err, &lost)) && !errors.As(err, &unsent)
+	operationErr := &OperationError{OperationID: id, Record: record, Receipt: record.Receipt, Uncertain: uncertain, Err: err}
 	if serverError != nil {
 		var data struct {
 			Receipt *Receipt `json:"receipt"`
@@ -173,14 +172,12 @@ func verifiedCompletion(id string, record OperationRecord) (Receipt, error) {
 }
 
 // NewOperationID returns a random operation ID for WithOperationID.
-func NewOperationID() (string, error) {
+func NewOperationID() string {
 	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return "", err
-	}
+	_, _ = rand.Read(id[:])
 	id[6] = (id[6] & 0x0f) | 0x40
 	id[8] = (id[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), nil
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
 // Perform starts action and returns its record without waiting for completion
@@ -190,14 +187,11 @@ func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOpti
 }
 
 func (p *Page) perform(ctx context.Context, action Action, config actionConfig) (OperationRecord, error) {
+	action = config.shape(action)
 	var record OperationRecord
 	id := config.operationID
 	if id == "" {
-		generated, err := NewOperationID()
-		if err != nil {
-			return record, err
-		}
-		id = generated
+		id = NewOperationID()
 	}
 	if err := p.admitOperation(ctx, id); err != nil {
 		return record, err
@@ -298,11 +292,7 @@ func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (
 
 func (p *Page) do(ctx context.Context, action Action, config actionConfig) (Receipt, error) {
 	if config.operationID == "" {
-		id, err := NewOperationID()
-		if err != nil {
-			return Receipt{}, err
-		}
-		config.operationID = id
+		config.operationID = NewOperationID()
 	}
 	id := config.operationID
 	budget := newActionBudget(ctx, &config.options)
