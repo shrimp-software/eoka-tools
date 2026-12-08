@@ -74,10 +74,7 @@ impl Engine {
         let session = self.require_tab()?.page.session().clone();
         let recorder = self.network_recorder()?;
         if clear {
-            let _ = recorder
-                .clear()
-                .await
-                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
+            recorder.clear().await;
         }
         recorder
             .start(&session, config)
@@ -91,12 +88,7 @@ impl Engine {
         let Some(recorder) = self.network.clone() else {
             return Reply::json(self.network_idle());
         };
-        Reply::json(
-            recorder
-                .stop()
-                .await
-                .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-        )
+        Reply::json(recorder.stop().await)
     }
 
     pub(super) async fn cmd_network_record_status(&mut self) -> Answer {
@@ -174,12 +166,7 @@ impl Engine {
 
     pub(super) async fn cmd_network_clear(&mut self) -> Answer {
         match self.network.as_ref() {
-            Some(recorder) => Reply::json(
-                recorder
-                    .clear()
-                    .await
-                    .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
-            ),
+            Some(recorder) => Reply::json(recorder.clear().await),
             None => Reply::json(eoka_protocol::NetworkCleared {
                 cleared: true,
                 meta: self.network_empty_meta(),

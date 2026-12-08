@@ -230,7 +230,7 @@ impl Engine {
     async fn stop_session_services(&mut self) {
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
-            let _ = recorder.stop().await;
+            recorder.stop().await;
         }
         self.disable_all_fetch_sessions().await;
     }
