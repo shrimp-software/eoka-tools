@@ -36,7 +36,7 @@ import type {
   PlatformId,
   JsonValue,
   LaunchOptions,
-  LocatorSpec,
+  LocatorObject,
   MethodResults,
   OperationRecord,
   PageBlocker,
@@ -90,11 +90,11 @@ export const connectOptions: ConnectOptions = {
   browserWSEndpoint: "ws://127.0.0.1:9222/devtools/browser/example",
   defaultTimeoutMs: null,
 };
-export const locator: LocatorSpec = { query: { kind: "css", selector: "#name" } };
+export const locator: LocatorObject = { query: { kind: "css", selector: "#name" } };
 export const expectation: Expectation = { kind: "value", target: locator, value: "Ada" };
 export const action: Action = { kind: "fill", target: locator, value: "Ada" };
 export const actionOptions: PerformOptions = { expect: expectation, timeoutMs: 5000, destination: "current", waitForTarget: true };
-export const wireActionOptions: WireActionOptions = { expect: expectation };
+export const wireActionOptions: WireActionOptions = { expect: { kind: "value", target: { query: { kind: "css", selector: "#name" }, frame_id: "F1" }, value: "Ada" } };
 export const performOptions: PerformOptions = {
   operationId: "7f2e1450-f1bd-4a5e-b111-215a5d873e26",
   expect: expectVisible(label("Name")),

@@ -272,8 +272,16 @@ func TestPageSolveTurnstileSendsTimeoutAndReturnsReceipt(t *testing.T) {
 	}
 	long, stop := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer stop()
-	if _, err := page.SolveTurnstile(long); err != nil || sent["timeout_ms"] != float64(120000) {
-		t.Fatalf("SolveTurnstile under a long ctx sent %v: %v", sent["timeout_ms"], err)
+	if _, err := page.SolveTurnstile(long); err != nil || sent["timeout_ms"] != float64(30000) {
+		t.Fatalf("SolveTurnstile under a long ctx sent %v, want the 30s default: %v", sent["timeout_ms"], err)
+	}
+	if _, err := page.SolveTurnstile(long, Timeout(2*time.Minute)); err != nil || sent["timeout_ms"] != float64(120000) {
+		t.Fatalf("SolveTurnstile with Timeout(2m) sent %v: %v", sent["timeout_ms"], err)
+	}
+	for _, timeout := range []time.Duration{0, -time.Second, 3 * time.Minute} {
+		if _, err := page.SolveTurnstile(long, Timeout(timeout)); !errors.Is(err, CodeInvalidParams) {
+			t.Fatalf("SolveTurnstile with Timeout(%s): %v", timeout, err)
+		}
 	}
 }
 
@@ -519,7 +527,7 @@ func TestAgentCallsTakeTheirWaitFromContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := page.AgentStep(ctx, AgentStepRequest{Action: History{Delta: 0}}); err != nil {
+	if _, err := page.AgentStep(ctx, AgentStepRequest{Action: History{Delta: -1}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := (<-waits).(float64); !ok || got < 4000 || got >= 5000 {

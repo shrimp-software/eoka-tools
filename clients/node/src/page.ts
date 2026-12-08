@@ -9,11 +9,12 @@ import { callOptions, type CallOptions, type InvokeClient } from './client.js';
 import { positiveTimeout, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ProtocolError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
-  Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, Artifact, BrowserState, Expectation, LocatorSpec, MethodName,
+  ActionOptions as WireActionOptions, AgentMode, Artifact, BrowserState, Expectation as WireExpectation, MethodName,
   MethodParams, MethodResults, InputMode, Destination, ScreenshotClip, ScreenshotFormat,
 } from './generated/protocol.js';
 import { Operation, OperationError, operationFailure } from './operations.js';
-import { expectation, locator, type LocatorInput } from './locators.js';
+import { callOptionKeys, checkOptionKeys } from './options.js';
+import { locator, wireAction, wireAgentAction, wireExpectation, type Action, type AgentAction, type Expectation, type LocatorInput, type LocatorObject } from './locators.js';
 import { toObservation, toOperationRecord, toRunResult, toStepResult, toTrace, type AgentObservation, type ScriptRunResult, type ScriptTrace, type AgentStepResult, type FrameInfo, type OperationRecord, type Receipt } from './records.js';
 import { Recording, RecordingError, recordingFailure, requireCaptureCapability, validateRecordingRecord } from './recording.js';
 
@@ -86,9 +87,23 @@ export interface AgentStepOptions extends CallOptions {
 }
 
 /** Where `clickShadow` clicked: the frame, the selector and viewport coordinates. */
-export interface ShadowClickResult { frameId: string; selector: string; x: number; y: number }
+export interface ShadowClickResult {
+  /** The frame the element was in. */
+  frameId: string;
+  /** The selector that matched. */
+  selector: string;
+  /** Viewport x of the click, in CSS pixels. */
+  x: number;
+  /** Viewport y of the click, in CSS pixels. */
+  y: number;
+}
 /** How a Turnstile challenge was passed: checkbox clicks and elapsed milliseconds. */
-export interface TurnstileResult { clicks: number; elapsedMs: number }
+export interface TurnstileResult {
+  /** Checkbox clicks it took; 0 when the page had no challenge. */
+  clicks: number;
+  /** How long solving took, in milliseconds. */
+  elapsedMs: number;
+}
 /** Options for `solveTurnstile`. `timeoutMs` is how long the server tries, 1 to 120000 ms (default 30000). */
 export type SolveTurnstileOptions = CallOptions;
 /** A mouse button for `mouseDown` and `mouseUp`. */
@@ -99,41 +114,130 @@ export interface MouseButtonOptions extends CallOptions { button?: MouseButton }
 export type TextClickOptions = ExpectingOptions & { exact?: boolean };
 /** Anti-Captcha credentials and the reCAPTCHA site details for `solveCaptcha`. */
 export interface SolveCaptchaOptions extends CallOptions {
+  /** The Anti-Captcha API key. */
   apiKey: string;
+  /** The page URL the challenge is on. */
   websiteUrl: string;
+  /** The reCAPTCHA site key. */
   websiteKey: string;
+  /** The solving service mode; the one supported mode is the default. */
   captchaMode?: 'anti_captcha_proxyless';
+  /** The challenge type; the one supported type is the default. */
   captchaType?: 'recaptcha_v2_enterprise';
+  /** The enterprise payload (`s` and friends) the site passes to reCAPTCHA. */
   enterprisePayload?: unknown;
+  /** The reCAPTCHA domain, such as `recaptcha.net`, when not google.com. */
   apiDomain?: string;
+  /** The page's callback function name to call with the token. */
   callback?: string;
 }
 /** What `solveCaptcha` injected into the page. */
 export interface CaptchaInjection {
-  kind: string; updatedCount: number; created: string[]; callbacks: string[]; errors: string[]; solverUserAgent?: string;
+  /** How the token was delivered. */
+  kind: string;
+  /** Existing response fields that got the token. */
+  updatedCount: number;
+  /** Response fields created for the token. */
+  created: string[];
+  /** Callbacks that were called with the token. */
+  callbacks: string[];
+  /** Problems met while injecting. */
+  errors: string[];
+  /** The user agent the solver used, when it reported one; use it for the rest of the session. */
+  solverUserAgent?: string;
 }
 /** Request options for `fetch`, run inside the page with its cookies. */
-export interface FetchOptions { method?: string; headers?: Record<string, string>; body?: string | null; redirect?: 'follow' | 'manual' | 'error' }
+export interface FetchOptions {
+  /** HTTP method (default GET). */
+  method?: string;
+  /** Request headers. */
+  headers?: Record<string, string>;
+  /** Request body. */
+  body?: string | null;
+  /** Redirect handling, as in the Fetch API (default follow). */
+  redirect?: 'follow' | 'manual' | 'error';
+}
 /** Request options for `fetchBounded`, with the most body bytes to keep. */
-export interface BoundedFetchOptions extends FetchOptions { maxBytes?: number }
+export interface BoundedFetchOptions extends FetchOptions {
+  /** The most body bytes to keep; the rest is dropped and `truncated` is set. */
+  maxBytes?: number;
+}
 /** A whole response read by `fetch`. */
-export interface FetchResult { url: string; status: number; ok: boolean; headers: Record<string, string>; body: string }
+export interface FetchResult {
+  /** The final URL, after redirects. */
+  url: string;
+  /** The HTTP status. */
+  status: number;
+  /** Whether the status is 200 to 299. */
+  ok: boolean;
+  /** Response headers, names lowercased. */
+  headers: Record<string, string>;
+  /** The response body as text. */
+  body: string;
+}
 /** A response read by `fetchBounded`; `truncated` says whether the body was cut. */
 export interface BoundedFetchResult {
-  url: string; status: number; statusText: string; type: string; redirected: boolean;
-  headers: Record<string, string>; body: string; truncated: boolean; bytesRead: number; bodyOmitted?: string | null;
+  /** The final URL, after redirects. */
+  url: string;
+  /** The HTTP status. */
+  status: number;
+  /** The HTTP status text. */
+  statusText: string;
+  /** The Fetch API response type, such as `basic`, `cors` or `opaque`. */
+  type: string;
+  /** Whether the request was redirected. */
+  redirected: boolean;
+  /** Response headers, names lowercased. */
+  headers: Record<string, string>;
+  /** The kept part of the body as text. */
+  body: string;
+  /** Whether the body was cut at `maxBytes`. */
+  truncated: boolean;
+  /** How many body bytes were read. */
+  bytesRead: number;
+  /** Why the body was left out, such as an opaque or binary response. */
+  bodyOmitted?: string | null;
 }
 /** Viewport size and device emulation for `setViewport`. */
-export interface ViewportOptions { width: number; height: number; deviceScaleFactor?: number }
+export interface ViewportOptions {
+  /** Width in CSS pixels. */
+  width: number;
+  /** Height in CSS pixels. */
+  height: number;
+  /** Device pixel ratio (default 1). */
+  deviceScaleFactor?: number;
+}
 /** Screenshot format, quality, clip and full-page options. */
-export interface ScreenshotOptions { format?: ScreenshotFormat | null; quality?: number | null; clip?: ScreenshotClip | null; fullPage?: boolean | null }
+export interface ScreenshotOptions {
+  /** Image format (default png). */
+  format?: ScreenshotFormat | null;
+  /** JPEG or WebP quality, 0 to 100. */
+  quality?: number | null;
+  /** The document region to capture, in CSS pixels; conflicts with `fullPage`. */
+  clip?: ScreenshotClip | null;
+  /** Capture the whole scrollable page instead of the viewport. */
+  fullPage?: boolean | null;
+}
 /** Screenshot options plus the file path to write. */
 export type ScreenshotFileOptions = ScreenshotOptions & { path: string } & CallOptions;
+/** The file `screenshotToFile` wrote: its path, MIME type and `size` in bytes. */
 export type ScreenshotFile = Artifact & { size: number };
 /** Options for `saveScript`: the script name, first step and whether typed values stay inline. */
-export interface ScriptSaveOptions extends CallOptions { name?: string; fromStep?: number; inlineValues?: boolean; allowUnstable?: boolean }
+export interface ScriptSaveOptions extends CallOptions {
+  /** The script name (default "Recorded flow"). */
+  name?: string;
+  /** The first recorded step to save, numbered as `showScript` lists them (default 1). */
+  fromStep?: number;
+  /** Write filled and typed text literally, passwords included. Off by default: each typed value becomes a required param. */
+  inlineValues?: boolean;
+  /** Save steps whose target has no replayable locator. Off by default: such steps are refused with the reason. */
+  allowUnstable?: boolean;
+}
 /** Options for `runScript`: values for the script's params. `timeoutMs` bounds the run on the server. */
-export interface ScriptRunOptions extends CallOptions { params?: Record<string, string> }
+export interface ScriptRunOptions extends CallOptions {
+  /** Values for the script's params, by name. */
+  params?: Record<string, string>;
+}
 /** The saved eoka-runner YAML and the params it needs. */
 export type ScriptSaveResult = MethodResults['script.save'];
 /** Options for `record`: output path, frame rate, size limits and an optional recording ID. */
@@ -147,6 +251,7 @@ const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
 const defaultBoundedFetchBytes = 8192;
+const fetchOptionKeys = ['method', 'headers', 'body', 'redirect'];
 const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
 
 function solveDeadline(value: number, name: string): number {
@@ -158,37 +263,25 @@ function solveDeadline(value: number, name: string): number {
 
 function withFillValue(action: AgentAction): AgentAction {
   const fields = action as unknown as Record<string, unknown>;
-  if (fields.kind !== 'fill' || fields.value !== undefined || fields.text === undefined) return action;
+  if (fields == null || fields.kind !== 'fill' || fields.value !== undefined || fields.text === undefined) return action;
   const { text, ...rest } = fields;
   return { ...rest, value: text } as unknown as AgentAction;
 }
 
-function textLocator(text: string, exact: boolean | undefined): LocatorSpec {
+function textLocator(text: string, exact: boolean | undefined): LocatorObject {
   return { query: exact === undefined ? { kind: 'text', text } : { kind: 'text', text, exact } };
 }
 
-function comparable(name: string): string {
-  return name.replace(/[^a-z0-9]/gi, '').toLowerCase();
-}
-
 function rejectUnknownActionOptions(options: object, operationId: string, extra: readonly string[] = []): void {
-  const valid = [...actionOptionKeys, ...extra];
-  for (const key of Object.keys(options)) {
-    if (valid.includes(key)) continue;
-    if (key === 'actionOptions') {
-      throw new ConfigurationError('actionOptions was removed in 0.31.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
-    }
-    const intended = valid.find(name => comparable(name) === comparable(key));
-    throw new ConfigurationError(
-      `Unknown action option "${key}"${intended === undefined ? '.' : `; did you mean "${intended}"?`} Valid options: ${valid.join(', ')}.`,
-      { operationId, requestState: 'not_sent' },
-    );
+  if (options !== null && typeof options === 'object' && Object.hasOwn(options, 'actionOptions')) {
+    throw new ConfigurationError('actionOptions was removed in 0.31.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
   }
+  checkOptionKeys(options, [...actionOptionKeys, ...extra], 'action', operationId);
 }
 
 function wireOptions(options: PerformOptions, timeoutMs: number | undefined, missingTargetMs: number | undefined): ActionOptions | undefined {
   const wire: ActionOptions = {};
-  if (options.expect != null) wire.expect = expectation(options.expect);
+  if (options.expect != null) wire.expect = wireExpectation(options.expect);
   if (timeoutMs !== undefined) wire.timeout_ms = timeoutMs;
   if (missingTargetMs !== undefined) wire.missing_target_ms = missingTargetMs;
   if (options.destination !== undefined) wire.destination = options.destination;
@@ -243,17 +336,28 @@ export class Page implements InvokeClient {
    */
   readonly ops: CatalogOperations;
 
+  /**
+   * Wraps an existing tab. Applications get pages from `Browser.newPage`,
+   * `Browser.pages` or `Browser.page`; tests can pass a fake `InvokeClient`.
+   */
   constructor(client: InvokeClient, id: string) {
     this.client = client;
     this.id = id;
     this.ops = catalogOperations(this);
   }
 
+  /** Whether the connected eoka-server offers this protocol method. */
   supports(method: string): boolean { return this.client.supports?.(method) === true; }
+  /** Whether the connected eoka-server negotiated this capability, such as `nativeRecording`. */
   hasCapability(name: string): boolean { return this.client.hasCapability?.(name) === true; }
 
   /** Sends a raw protocol request scoped to this page. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
+    try {
+      checkOptionKeys(options, callOptionKeys, method, options?.operationId);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     return this.client.invoke(method, params, options);
   }
 
@@ -280,7 +384,7 @@ export class Page implements InvokeClient {
       throw new OperationError('expectation_required', 'This action requires an expect option before dispatch.', id, undefined, { requestState: 'not_sent' });
     }
     try {
-      const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action };
+      const params: MethodParams['actions.perform'] = { pageId: this.id, operation_id: id, action: wireAction(action) };
       const wire = wireOptions(options, timeoutMs, missingTargetMs);
       if (wire !== undefined) params.options = wire;
       const call: CallOptions = { operationId: id };
@@ -298,7 +402,7 @@ export class Page implements InvokeClient {
    * like the shorthand methods; `perform` is the unverified form. Click, type,
    * press_key, submit and drag need `expect`.
    */
-  do(action: Action, options: PerformOptions = {}): Promise<Receipt> {
+  async do(action: Action, options: PerformOptions = {}): Promise<Receipt> {
     return this.verified(action, options ?? {});
   }
 
@@ -346,104 +450,104 @@ export class Page implements InvokeClient {
   }
 
   /** Navigates to `url` and resolves once the new document loads. */
-  goto(url: string, options?: PerformOptions): Promise<Receipt> {
+  async goto(url: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'navigate', url }, options);
   }
 
   /** Replaces the value of an input, textarea or editable element and checks the value took. */
-  fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+  async fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
+    return this.verified({ kind: 'fill', target: locator(target), value, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
   }
 
   /** Selects options by their `value` attribute (several for a multiple select) and checks the selection. */
-  select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
+  async select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }
 
   /** Moves the pointer over the target and checks it is hovered. */
-  hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
+  async hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'hover', target: locator(target) }, options);
   }
 
   /** Clicks the target. `expect` is required: the condition that proves the click worked. */
-  click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
+  async click(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target) }, options);
   }
 
   /** Clicks the element whose text matches, preferring buttons and links. */
-  clickText(text: string, options: TextClickOptions): Promise<Receipt> {
+  async clickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
   /** Clicks along a human pointer path with human timing. */
-  humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
+  async humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), human: true }, options);
   }
 
   /** Clicks the element whose text matches, along a human pointer path. */
-  humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
+  async humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
     return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
   }
 
   /** Fills with human key rhythm (`inputMode: "human"`). Allow about 240 ms a character. */
-  humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, input_mode: 'human' }, options);
+  async humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
+    return this.verified({ kind: 'fill', target: locator(target), value, inputMode: 'human' }, options);
   }
 
   /** Types text into the target without clearing it first. `expect` is required. */
-  type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
-    return this.verified({ kind: 'type', target: locator(target), text, input_mode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+  async type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
+    return this.verified({ kind: 'type', target: locator(target), text, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
   }
 
   /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */
-  pressKey(key: string, options: ExpectingOptions): Promise<Receipt> {
+  async pressKey(key: string, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'press_key', key }, options);
   }
 
   /** Submits the form the target belongs to. `expect` is required. */
-  submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
+  async submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'submit', target: locator(target) }, options);
   }
 
   /** Drags the target by `dx`, `dy` pixels. `expect` is required. */
-  drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt> {
+  async drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'drag', target: locator(target), dx, dy }, options);
   }
 
   /** Double-clicks the target. `expect` is required. */
-  doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
+  async doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), double: true }, options);
   }
 
   /** Sets the files of a file input and checks them. */
-  upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt> {
+  async upload(target: LocatorInput, files: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'upload', target: locator(target), files: (typeof files === 'string' ? [files] : files).map(file => resolve(file)) }, options);
   }
 
   /** Focuses the target and checks it has focus. */
-  focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
+  async focus(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'focus', target: locator(target) }, options);
   }
 
   /** Scrolls the target into view and checks it is in the viewport. */
-  scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
+  async scrollIntoView(target: LocatorInput, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'scroll_into_view', target: locator(target) }, options);
   }
 
   /** Goes back one history entry and waits for the document. */
-  back(options?: PerformOptions): Promise<Receipt> {
+  async back(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'back' }, options);
   }
 
   /** Goes forward one history entry and waits for the document. */
-  forward(options?: PerformOptions): Promise<Receipt> {
+  async forward(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'forward' }, options);
   }
 
   /** Reloads the page and waits for the new document. */
-  reload(options?: PerformOptions): Promise<Receipt> {
+  async reload(options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'reload' }, options);
   }
 
@@ -520,14 +624,14 @@ export class Page implements InvokeClient {
   }
 
   /** Waits until the target matches a visible element. */
-  waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void> {
+  async waitForVisible(target: LocatorInput, options?: PageWaitOptions): Promise<void> {
     return this.waitUntil({ kind: 'visible', target: locator(target) }, options);
   }
 
   /** Waits until an expectation holds, such as `expectText(text("Total"), "42")`. */
   async waitUntil(expect: Expectation, options?: PageWaitOptions): Promise<void> {
     if (expect == null) throw new ConfigurationError('waitUntil needs an expectation', { requestState: 'not_sent' });
-    await this.wait({ expect: expectation(expect) }, options);
+    await this.wait({ expect: wireExpectation(expect) }, options);
   }
 
   /** Waits until the page shows `text`. */
@@ -535,14 +639,16 @@ export class Page implements InvokeClient {
     return this.wait({ text }, options);
   }
 
-  private async wait(condition: { selector: string; state: 'attached' } | { text: string } | { expect: Expectation }, options: PageWaitOptions = {}): Promise<void> {
+  private async wait(condition: { selector: string; state: 'attached' } | { text: string } | { expect: WireExpectation }, options: PageWaitOptions = {}): Promise<void> {
     const { serverMs = defaultWaitMs, call } = serverWait(options, 'waitTimeoutMs');
+    checkOptionKeys(options, callOptionKeys, 'wait');
     if (call.timeoutMs === undefined) call.timeoutMs = serverMs + serverGraceMs;
     await this.invoke('wait', { ...condition, pageId: this.id, timeout: serverMs }, call);
   }
 
   /** Calls a function in the page with JSON arguments and resolves with its JSON result. Arguments and result are at most 1 MiB. */
   evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
+  /** Calls a function given as source text, such as `"(a, b) => a + b"`, and resolves with its JSON result. */
   evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
   async evaluate(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<unknown> {
     return this.invoke('eval', { pageId: this.id, code: functionSource(fn, 'page.evaluate'), function: true, arguments: args }, options);
@@ -553,7 +659,9 @@ export class Page implements InvokeClient {
     return await this.invoke('eval', { pageId: this.id, code: js, raw: true, json: true }, options) as JsonValue;
   }
 
+  /** Calls a function in the page for its side effects and discards the result. */
   execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
+  /** Calls a function given as source text, such as `"(n) => { window.count = n; }"`, and discards the result. */
   execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
   /** Calls a function in the page for its side effects and discards the result. */
   async execute(fn: string | PageFunction, args: unknown[] = [], options?: CallOptions): Promise<void> {
@@ -578,6 +686,7 @@ export class Page implements InvokeClient {
     selector: string,
     options: { frameId?: string } & CallOptions = {},
   ): Promise<ShadowClickResult> {
+    checkOptionKeys(options, ['frameId', ...callOptionKeys, 'resolveTimeoutMs'], 'clickShadow');
     const { frameId } = options;
     const { serverMs: resolveTimeoutMs, call: callOptions } = serverWait(options, 'resolveTimeoutMs');
     const click = await this.invoke('click_shadow', {
@@ -591,6 +700,7 @@ export class Page implements InvokeClient {
 
   /** Passes a Cloudflare Turnstile challenge on this page, if there is one. Best effort; not a general CAPTCHA solver. */
   async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
+    checkOptionKeys(options, [...callOptionKeys, 'solveTimeoutMs'], 'solveTurnstile');
     const solveMs = solveDeadline(options.timeoutMs ?? turnstileTimeout.default, 'timeoutMs');
     const { call } = serverWait(options, 'solveTimeoutMs');
     const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...call, timeoutMs: solveMs + serverGraceMs });
@@ -627,6 +737,7 @@ export class Page implements InvokeClient {
 
   /** Runs `fetch` in the page, with its cookies and origin, and returns the whole response. Fails when the body cannot be returned whole. */
   async fetch(url: string, fetchOptions: FetchOptions = {}, options?: CallOptions): Promise<FetchResult> {
+    checkOptionKeys(fetchOptions, fetchOptionKeys, 'fetch request');
     const response = fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, maximumFetchBytes), options));
     if (response.truncated || response.bodyOmitted === 'binary') {
       throw new EokaError('FetchBodyUnavailable', `The response body ${response.truncated ? `exceeds ${maximumFetchBytes} bytes` : 'is binary'}; use fetchBounded to inspect it.`, { requestState: 'acknowledged', data: response });
@@ -637,11 +748,13 @@ export class Page implements InvokeClient {
 
   /** Runs `fetch` in the page and returns at most `maxBytes` of the body, saying whether it was cut. */
   async fetchBounded(url: string, fetchOptions: BoundedFetchOptions = {}, options?: CallOptions): Promise<BoundedFetchResult> {
+    checkOptionKeys(fetchOptions, [...fetchOptionKeys, 'maxBytes'], 'fetchBounded request');
     return fetchResponse(await this.invoke('fetch', fetchParams(this.id, url, fetchOptions, fetchOptions.maxBytes ?? defaultBoundedFetchBytes), options));
   }
 
   /** A screenshot of the page as image bytes (PNG by default). */
   async screenshot(options: ScreenshotOptions & CallOptions = {}): Promise<Buffer> {
+    checkOptionKeys(options, ['format', 'quality', 'clip', 'fullPage', ...callOptionKeys], 'screenshot');
     requireCaptureCapability(this.client, 'screenshot', 'screenshotOptions');
     const { signal, timeoutMs, operationId, ...capture } = options;
     const shot = await this.invoke('screenshot', { ...captureParams(this.id, capture), inline: true }, callOptions(options)) as { dataBase64: string };
@@ -650,6 +763,7 @@ export class Page implements InvokeClient {
 
   /** Writes a screenshot to `path` and returns the file. */
   async screenshotToFile(options: ScreenshotFileOptions): Promise<ScreenshotFile> {
+    checkOptionKeys(options, ['path', 'format', 'quality', 'clip', 'fullPage', ...callOptionKeys], 'screenshotToFile');
     requireCaptureCapability(this.client, 'screenshot', 'screenshotFile');
     const { signal, timeoutMs, operationId, path, ...capture } = options;
     return await this.invoke('screenshot', { ...captureParams(this.id, capture), output: resolve(path) }, callOptions(options)) as ScreenshotFile;
@@ -657,6 +771,7 @@ export class Page implements InvokeClient {
 
   /** Starts a native video recording of this page. Stop it with `Recording.stop`. */
   async record(options: RecordOptions): Promise<Recording> {
+    checkOptionKeys(options, ['path', 'fps', 'maxWidth', 'maxHeight', 'recordingId', ...callOptionKeys], 'record', options?.recordingId);
     const id = options.recordingId ?? randomUUID();
     let path: string | undefined;
     try {
@@ -679,6 +794,7 @@ export class Page implements InvokeClient {
 
   /** Sets the viewport size and device emulation. */
   async setViewport(viewport: ViewportOptions, options?: CallOptions): Promise<void> {
+    checkOptionKeys(viewport, ['width', 'height', 'deviceScaleFactor'], 'setViewport');
     const { width, height, deviceScaleFactor = 1 } = viewport;
     await this.invoke('emulate', { pageId: this.id, width, height, dpr: deviceScaleFactor, desktop: true }, options);
   }
@@ -692,6 +808,7 @@ export class Page implements InvokeClient {
   async observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
     const { maxControls, cursor, role, name } = options;
     const { serverMs, call: localOptions } = serverWait(options, 'observationTimeoutMs');
+    checkOptionKeys(options, ['cursor', 'role', 'name', 'maxControls', ...callOptionKeys], 'observe');
     const params: MethodParams['agent.observe'] = { pageId: this.id };
     if (cursor !== undefined) params.cursor = cursor;
     if (role !== undefined) params.role = role;
@@ -706,8 +823,9 @@ export class Page implements InvokeClient {
     const { operationId = randomUUID(), maxControls, actionTimeoutMs, expect, mode, destination } = options;
     try {
       const { serverMs, call } = serverWait(options, 'observationTimeoutMs');
-      const params: MethodParams['agent.step'] = { pageId: this.id, action: withFillValue(action), operation_id: operationId };
-      if (expect !== undefined) params.expect = expect;
+      checkOptionKeys(options, ['maxControls', 'actionTimeoutMs', 'expect', 'mode', 'destination', ...callOptionKeys], 'step', operationId);
+      const params: MethodParams['agent.step'] = { pageId: this.id, action: wireAgentAction(withFillValue(action)), operation_id: operationId };
+      if (expect !== undefined) params.expect = wireExpectation(expect);
       if (mode !== undefined) params.mode = mode;
       if (destination !== undefined) params.destination = destination;
       if (actionTimeoutMs !== undefined) params.action_timeout_ms = actionTimeoutMs;
@@ -741,6 +859,7 @@ export class Page implements InvokeClient {
   async runScript(yaml: string, options: ScriptRunOptions = {}): Promise<ScriptRunResult> {
     const { params: values } = options;
     const { serverMs, call: localOptions } = serverWait(options, 'runTimeoutMs');
+    checkOptionKeys(options, ['params', ...callOptionKeys], 'runScript');
     const params: MethodParams['script.run'] = { pageId: this.id, yaml };
     if (values !== undefined) params.params = values;
     if (serverMs !== undefined) params.timeout_ms = serverMs;

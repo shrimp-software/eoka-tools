@@ -6,122 +6,22 @@
 
 import { Buffer as Buffer_2 } from 'node:buffer';
 
-// @public (undocumented)
-export type Action = ({
-    "delta": number;
-    "kind": "history";
-} | {
-    "kind": "select_option";
-    "target": Action__LocatorSpec;
-    "value": string;
-} | {
-    "headers": Record<string, string>;
-    "kind": "navigate_with_headers";
-    "url": string;
-} | {
-    "dx": number;
-    "dy": number;
-    "kind": "drag";
-    "target": Action__LocatorSpec;
-} | {
-    "kind": "insert_text";
-    "text": string;
-} | {
-    "kind": "select_text";
-    "target": Action__LocatorSpec;
-    "text": string;
-} | {
-    "double"?: boolean;
-    "human"?: boolean;
-    "kind": "click";
-    "target": Action__LocatorSpec;
-} | {
-    "input_mode"?: Action__InputMode;
-    "kind": "fill";
-    "target": Action__LocatorSpec;
-    "value": string;
-} | {
-    "input_mode"?: Action__InputMode;
-    "kind": "type";
-    "target": Action__LocatorSpec;
-    "text": string;
-} | {
-    "kind": "select";
-    "target": Action__LocatorSpec;
-    "values": Array<string>;
-} | {
-    "files": Array<string>;
-    "kind": "upload";
-    "target": Action__LocatorSpec;
-} | {
-    "key": string;
-    "kind": "press_key";
-} | {
-    "kind": "submit";
-    "target": Action__LocatorSpec;
-} | {
-    "human"?: boolean;
-    "kind": "hover";
-    "target": Action__LocatorSpec;
-} | {
-    "kind": "focus";
-    "target": Action__LocatorSpec;
-} | {
-    "kind": "scroll_into_view";
-    "target": Action__LocatorSpec;
-} | {
-    "kind": "navigate";
-    "referrer"?: (string | null);
-    "url": string;
-} | {
-    "kind": "reload";
-} | {
-    "kind": "back";
-} | {
-    "kind": "forward";
-});
+// Warning: (ae-forgotten-export) The symbol "Action_2" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type Action = Action_2 extends infer A ? A extends unknown ? {
+    [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: K extends 'target' ? LocatorInput : A[K];
+} : never : never;
 
 // @public (undocumented)
 export type ActionOutcome = ("not_dispatched" | "outcome_unknown" | "verified_complete");
 
-// @public (undocumented)
-export type AgentAction = ({
-    "kind": "click";
-    "target": string;
-} | {
-    "input_mode"?: AgentAction__InputMode;
-    "kind": "fill";
-    "target": string;
-    "value": string;
-} | {
-    "input_mode"?: AgentAction__InputMode;
-    "kind": "type";
-    "target": string;
-    "text": string;
-} | {
-    "kind": "focus";
-    "target": string;
-} | {
-    "kind": "select";
-    "target": string;
-    "value": string;
-} | {
-    "kind": "hover";
-    "target": string;
-} | {
-    "kind": "scroll_into_view";
-    "target": string;
-} | {
-    "key": string;
-    "kind": "press_key";
-} | {
-    "kind": "navigate";
-    "url": string;
-} | {
-    "kind": "back";
-} | {
-    "kind": "forward";
-});
+// Warning: (ae-forgotten-export) The symbol "AgentAction_2" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type AgentAction = AgentAction_2 extends infer A ? A extends unknown ? {
+    [K in keyof A as K extends 'input_mode' ? 'inputMode' : K]: A[K];
+} : never : never;
 
 // @public
 export interface AgentControl {
@@ -221,31 +121,20 @@ export type ArtifactContainer = "mp4";
 
 // @public
 export interface BoundedFetchOptions extends FetchOptions {
-    // (undocumented)
     maxBytes?: number;
 }
 
 // @public
 export interface BoundedFetchResult {
-    // (undocumented)
     body: string;
-    // (undocumented)
     bodyOmitted?: string | null;
-    // (undocumented)
     bytesRead: number;
-    // (undocumented)
     headers: Record<string, string>;
-    // (undocumented)
     redirected: boolean;
-    // (undocumented)
     status: number;
-    // (undocumented)
     statusText: string;
-    // (undocumented)
     truncated: boolean;
-    // (undocumented)
     type: string;
-    // (undocumented)
     url: string;
 }
 
@@ -314,17 +203,11 @@ export interface CallOptions {
 
 // @public
 export interface CaptchaInjection {
-    // (undocumented)
     callbacks: string[];
-    // (undocumented)
     created: string[];
-    // (undocumented)
     errors: string[];
-    // (undocumented)
     kind: string;
-    // (undocumented)
     solverUserAgent?: string;
-    // (undocumented)
     updatedCount: number;
 }
 
@@ -479,7 +362,6 @@ export class EokaError extends Error {
     readonly receipt?: Receipt | undefined;
     readonly requestId?: number | undefined;
     readonly requestState?: RequestState | undefined;
-    // (undocumented)
     stderr?: string | undefined;
 }
 
@@ -501,21 +383,6 @@ export interface ErrorContext {
     readonly phase?: string;
 }
 
-// @public (undocumented)
-export type ErrorData = {
-    "blocker"?: (ErrorData__PageBlocker | null);
-    "cdp"?: (ErrorData__CdpErrorDetail | null);
-    "detail"?: (ErrorData__ErrorDetail | null);
-    "operation_id"?: (string | null);
-    "partialPath"?: (string | null);
-    "path"?: (string | null);
-    "receipt"?: (ErrorData__ActionReceipt | null);
-    "recording"?: (ErrorData__RecordingRecord | null);
-    "recordingId"?: (string | null);
-    "result"?: unknown;
-    "source"?: (ErrorData__ServerError | null);
-};
-
 // @public
 export interface ErrorDetail {
     readonly code: DetailCode;
@@ -527,21 +394,13 @@ export interface ErrorDetail {
 
 // @public
 export interface ErrorDetails {
-    // (undocumented)
     blocker?: PageBlocker | undefined;
-    // (undocumented)
     cause?: unknown;
-    // (undocumented)
     data?: unknown;
-    // (undocumented)
     detailCode?: DetailCode | undefined;
-    // (undocumented)
     operationId?: string | undefined;
-    // (undocumented)
     receipt?: Receipt | undefined;
-    // (undocumented)
     requestId?: number | undefined;
-    // (undocumented)
     requestState?: RequestState | undefined;
     stderr?: string | undefined;
 }
@@ -555,49 +414,19 @@ export interface ExactOptions {
 // @public
 export function expectAll(...conditions: Expectation[]): Expectation;
 
-// @public (undocumented)
-export type Expectation = ({
-    "kind": "document_ready";
-} | {
-    "conditions": Array<Expectation>;
-    "kind": "all";
-} | {
-    "enabled": boolean;
-    "kind": "enabled";
-    "target": Expectation__LocatorSpec;
-} | {
-    "kind": "download_started";
-} | {
-    "kind": "focused";
-    "target": Expectation__LocatorSpec;
-} | {
-    "contains"?: boolean;
-    "kind": "url";
-    "value": string;
-} | {
-    "kind": "visible";
-    "target": Expectation__LocatorSpec;
-} | {
-    "kind": "hidden";
-    "target": Expectation__LocatorSpec;
-} | {
-    "contains"?: boolean;
-    "kind": "text";
-    "target": Expectation__LocatorSpec;
-    "value": string;
-} | {
-    "kind": "value";
-    "target": Expectation__LocatorSpec;
-    "value": string;
-} | {
-    "checked": boolean;
-    "kind": "checked";
-    "target": Expectation__LocatorSpec;
-} | {
-    "kind": "selected";
-    "target": Expectation__LocatorSpec;
-    "values": Array<string>;
-});
+// Warning: (ae-forgotten-export) The symbol "Expectation_2" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type Expectation = Expectation_2 extends infer E ? E extends {
+    kind: 'all';
+} ? {
+    kind: 'all';
+    conditions: Expectation[];
+} : E extends {
+    target: unknown;
+} ? {
+    [K in keyof E]: K extends 'target' ? LocatorInput : E[K];
+} : E : never;
 
 // @public
 export function expectation(condition: Expectation): Expectation;
@@ -648,29 +477,23 @@ export function expectVisible(target: LocatorInput): Expectation;
 
 // @public
 export interface FetchOptions {
-    // (undocumented)
     body?: string | null;
-    // (undocumented)
     headers?: Record<string, string>;
-    // (undocumented)
     method?: string;
-    // (undocumented)
     redirect?: 'follow' | 'manual' | 'error';
 }
 
 // @public
 export interface FetchResult {
-    // (undocumented)
     body: string;
-    // (undocumented)
     headers: Record<string, string>;
-    // (undocumented)
     ok: boolean;
-    // (undocumented)
     status: number;
-    // (undocumented)
     url: string;
 }
+
+// @public
+export function formatLocator(target: LocatorInput): string;
 
 // @public
 export interface FrameInfo {
@@ -793,7 +616,11 @@ export function locator(target: LocatorInput): LocatorObject;
 export type LocatorInput = string | LocatorObject;
 
 // @public
-export type LocatorObject = Exclude<LocatorSpec, string>;
+export interface LocatorObject {
+    readonly frameId?: string;
+    readonly index?: number;
+    readonly query: LocatorQuery;
+}
 
 // @public (undocumented)
 export type LocatorQuery = ({
@@ -822,11 +649,6 @@ export type LocatorQuery = ({
     "id": number;
     "kind": "backend_node";
 });
-
-// Warning: (ae-forgotten-export) The symbol "LocatorSpec__LocatorObject" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type LocatorSpec = (string | LocatorSpec__LocatorObject);
 
 // @public (undocumented)
 export type MethodName = keyof MethodParams;
@@ -1127,12 +949,9 @@ export class Page implements InvokeClient {
     doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
     drag(target: LocatorInput, dx: number, dy: number, options: ExpectingOptions): Promise<Receipt>;
     evaluate<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<Jsonified<Awaited<ReturnType<F>>>>;
-    // (undocumented)
     evaluate(fn: string, args?: unknown[], options?: CallOptions): Promise<JsonValue>;
     evaluateRaw(js: string, options?: CallOptions): Promise<JsonValue>;
-    // (undocumented)
     execute<F extends PageFunction>(fn: F, args?: Parameters<F>, options?: CallOptions): Promise<void>;
-    // (undocumented)
     execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
     executeRaw(js: string, options?: CallOptions): Promise<void>;
     exists(selector: string, options?: CallOptions): Promise<boolean>;
@@ -1145,7 +964,6 @@ export class Page implements InvokeClient {
     getAttribute(selector: string, name: string, options?: CallOptions): Promise<string | null>;
     getText(selector: string, options?: CallOptions): Promise<string>;
     goto(url: string, options?: PerformOptions): Promise<Receipt>;
-    // (undocumented)
     hasCapability(name: string): boolean;
     hover(target: LocatorInput, options?: PerformOptions): Promise<Receipt>;
     humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
@@ -1181,7 +999,6 @@ export class Page implements InvokeClient {
     solveTurnstile(options?: SolveTurnstileOptions): Promise<TurnstileResult>;
     step(action: AgentAction, options?: AgentStepOptions): Promise<AgentStepResult>;
     submit(target: LocatorInput, options: ExpectingOptions): Promise<Receipt>;
-    // (undocumented)
     supports(method: string): boolean;
     text(options?: CallOptions): Promise<string>;
     title(options?: CallOptions): Promise<string>;
@@ -1214,6 +1031,9 @@ export type PageFunction<R = unknown> = (...args: any[]) => R;
 
 // @public
 export type PageWaitOptions = CallOptions;
+
+// @public
+export function parseLocator(line: string): LocatorObject;
 
 // @public
 export interface PerformOptions {
@@ -1296,17 +1116,11 @@ export class Recording {
 // @public
 export class RecordingError extends EokaError {
     constructor(code: string, message: string, recordingId: string, record?: RecordingRecord, details?: ErrorDetails, path?: string);
-    // (undocumented)
     readonly cleanupUncertain: boolean | undefined;
-    // (undocumented)
     readonly failure: RecordingFailure | undefined;
-    // (undocumented)
     readonly partialPath: string | undefined;
-    // (undocumented)
     readonly path: string | undefined;
-    // (undocumented)
     readonly record: RecordingRecord | undefined;
-    // (undocumented)
     readonly recordingId: string;
 }
 
@@ -1363,7 +1177,7 @@ export type ScreenshotClip = {
     "y": number;
 };
 
-// @public (undocumented)
+// @public
 export type ScreenshotFile = Artifact & {
     size: number;
 };
@@ -1378,13 +1192,9 @@ export type ScreenshotFormat = ("png" | "jpeg" | "webp");
 
 // @public
 export interface ScreenshotOptions {
-    // (undocumented)
     clip?: ScreenshotClip | null;
-    // (undocumented)
     format?: ScreenshotFormat | null;
-    // (undocumented)
     fullPage?: boolean | null;
-    // (undocumented)
     quality?: number | null;
 }
 
@@ -1404,7 +1214,6 @@ export class ScriptRunError extends EokaError {
 
 // @public
 export interface ScriptRunOptions extends CallOptions {
-    // (undocumented)
     params?: Record<string, string>;
 }
 
@@ -1424,13 +1233,9 @@ export interface ScriptRunResult {
 
 // @public
 export interface ScriptSaveOptions extends CallOptions {
-    // (undocumented)
     allowUnstable?: boolean;
-    // (undocumented)
     fromStep?: number;
-    // (undocumented)
     inlineValues?: boolean;
-    // (undocumented)
     name?: string;
 }
 
@@ -1486,33 +1291,21 @@ export class ServerOperationError extends EokaError {
 
 // @public
 export interface ShadowClickResult {
-    // (undocumented)
     frameId: string;
-    // (undocumented)
     selector: string;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface SolveCaptchaOptions extends CallOptions {
-    // (undocumented)
     apiDomain?: string;
-    // (undocumented)
     apiKey: string;
-    // (undocumented)
     callback?: string;
-    // (undocumented)
     captchaMode?: 'anti_captcha_proxyless';
-    // (undocumented)
     captchaType?: 'recaptcha_v2_enterprise';
-    // (undocumented)
     enterprisePayload?: unknown;
-    // (undocumented)
     websiteKey: string;
-    // (undocumented)
     websiteUrl: string;
 }
 
@@ -1549,19 +1342,14 @@ export type TransportLimits = {
 
 // @public
 export interface TurnstileResult {
-    // (undocumented)
     clicks: number;
-    // (undocumented)
     elapsedMs: number;
 }
 
 // @public
 export interface ViewportOptions {
-    // (undocumented)
     deviceScaleFactor?: number;
-    // (undocumented)
     height: number;
-    // (undocumented)
     width: number;
 }
 
@@ -1570,18 +1358,8 @@ export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //
-// dist/generated/protocol.d.ts:6:5 - (ae-forgotten-export) The symbol "Action__LocatorSpec" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:30:5 - (ae-forgotten-export) The symbol "Action__InputMode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:212:5 - (ae-forgotten-export) The symbol "AgentAction__InputMode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:409:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:416:5 - (ae-forgotten-export) The symbol "BrowserState__SessionCookie" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:451:5 - (ae-forgotten-export) The symbol "ErrorData__PageBlocker" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:452:5 - (ae-forgotten-export) The symbol "ErrorData__CdpErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:453:5 - (ae-forgotten-export) The symbol "ErrorData__ErrorDetail" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:457:5 - (ae-forgotten-export) The symbol "ErrorData__ActionReceipt" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:458:5 - (ae-forgotten-export) The symbol "ErrorData__RecordingRecord" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:461:5 - (ae-forgotten-export) The symbol "ErrorData__ServerError" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:605:5 - (ae-forgotten-export) The symbol "Expectation__LocatorSpec" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:672:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:681:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:683:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts

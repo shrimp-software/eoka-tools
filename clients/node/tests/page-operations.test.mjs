@@ -649,7 +649,8 @@ test('a blocker passed in error details wins over one found in the data', () => 
 });
 
 test('canonical locator identity and intrinsic conveniences remain unchanged', async () => {
-  const locator = { query: { kind: 'role', role: 'button' }, frame_id: 'frame', index: 2 };
+  const locator = { query: { kind: 'role', role: 'button' }, frameId: 'frame', index: 2 };
+  const wire = { query: { kind: 'role', role: 'button' }, frame_id: 'frame', index: 2 };
   const actions = [];
   const page = new Page({ invoke: async (method, params) => {
     assert.equal(method, 'actions.perform');
@@ -659,9 +660,11 @@ test('canonical locator identity and intrinsic conveniences remain unchanged', a
   await page.fill(locator, 'text');
   await page.select('#select', ['a', 'b']);
   await page.hover(locator);
-  assert.equal(actions[0].target, locator);
+  assert.deepEqual(actions[0].target, wire);
   assert.deepEqual(actions[1], { kind: 'select', target: { query: { kind: 'css', selector: '#select' } }, values: ['a', 'b'] });
-  assert.equal(actions[2].target, locator);
+  assert.deepEqual(actions[2].target, wire);
+  await assert.rejects(page.hover(wire), (error) => error.requestState === 'not_sent' && /takes frameId, not frame_id/.test(error.message));
+  await assert.rejects(page.do({ kind: 'fill', target: '#a', value: 'x', input_mode: 'bulk' }), (error) => /takes inputMode, not input_mode/.test(error.message));
 });
 
 test('cancel returns its actual record, which can still be running and unknown', async () => {
@@ -789,11 +792,11 @@ test('OperationError.uncertain is false only when input surely never landed or t
   assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'outcome_unknown' })), { requestState: 'acknowledged' }).uncertain, true);
 });
 
-test('nth and inFrame add index and frame_id to any locator', async () => {
+test('nth and inFrame add index and frameId to any locator', async () => {
   const { nth, inFrame, css, role } = await import('../dist/index.js');
   assert.deepEqual(nth('li', 2), { query: { kind: 'css', selector: 'li' }, index: 2 });
-  assert.deepEqual(inFrame(nth(role('button', { name: 'Save' }), 0), 'F1'), { query: { kind: 'role', role: 'button', name: 'Save' }, index: 0, frame_id: 'F1' });
-  assert.deepEqual(inFrame(css('#a'), 'F2'), { query: { kind: 'css', selector: '#a' }, frame_id: 'F2' });
+  assert.deepEqual(inFrame(nth(role('button', { name: 'Save' }), 0), 'F1'), { query: { kind: 'role', role: 'button', name: 'Save' }, index: 0, frameId: 'F1' });
+  assert.deepEqual(inFrame(css('#a'), 'F2'), { query: { kind: 'css', selector: '#a' }, frameId: 'F2' });
   assert.throws(() => nth('li', -1), ConfigurationError);
 });
 

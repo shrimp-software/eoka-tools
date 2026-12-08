@@ -1,4 +1,4 @@
-import type { Action, Expectation } from './generated/protocol.js';
+import type { Action, Expectation } from './locators.js';
 import type { OperationRecord } from './records.js';
 import { fields, type Fields } from './object.js';
 import { blockedPage, inspectBeforeContinuing, nodeNextStep, sentence } from './page-blockers.js';

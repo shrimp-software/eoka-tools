@@ -1,6 +1,7 @@
 package eoka
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -76,8 +77,9 @@ type FetchResponse struct {
 const maxFetchBytes = 16 * 1024 * 1024
 
 const (
-	defaultWaitTimeout  = 30 * time.Second
-	maxTurnstileTimeout = 2 * time.Minute
+	defaultWaitTimeout   = 30 * time.Second
+	defaultShadowTimeout = 10 * time.Second
+	maxTurnstileTimeout  = 2 * time.Minute
 )
 
 // ID returns the tab's ID.
@@ -277,42 +279,47 @@ func (p *Page) Exists(ctx context.Context, selector string) (bool, error) {
 }
 
 // WaitFor waits until a CSS selector matches an element. Like every wait it
-// runs until shortly before ctx's deadline, or for 30s when ctx has none.
-func (p *Page) WaitFor(ctx context.Context, selector string) error {
-	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"})
+// runs for its Timeout (default 30s), ending sooner when ctx's deadline comes
+// first.
+func (p *Page) WaitFor(ctx context.Context, selector string, options ...WaitOption) error {
+	return p.wait(ctx, map[string]any{"selector": selector, "state": "attached"}, options)
 }
 
 // WaitForVisible waits until target matches a visible element.
-func (p *Page) WaitForVisible(ctx context.Context, target Locator) error {
-	return p.WaitUntil(ctx, ExpectVisible(target))
+func (p *Page) WaitForVisible(ctx context.Context, target Locator, options ...WaitOption) error {
+	return p.WaitUntil(ctx, ExpectVisible(target), options...)
 }
 
 // WaitUntil waits until expect holds on the page. A nil expect fails with
 // CodeInvalidParams before sending.
-func (p *Page) WaitUntil(ctx context.Context, expect *Expectation) error {
+func (p *Page) WaitUntil(ctx context.Context, expect *Expectation, options ...WaitOption) error {
 	if expect == nil {
 		return invalidArgument("WaitUntil needs an expectation")
 	}
-	return p.wait(ctx, map[string]any{"expect": expect})
+	return p.wait(ctx, map[string]any{"expect": expect}, options)
 }
 
 // WaitForText waits until the page shows text.
-func (p *Page) WaitForText(ctx context.Context, text string) error {
-	return p.wait(ctx, map[string]any{"text": text})
+func (p *Page) WaitForText(ctx context.Context, text string, options ...WaitOption) error {
+	return p.wait(ctx, map[string]any{"text": text}, options)
 }
 
-func (p *Page) wait(ctx context.Context, condition map[string]any) error {
-	condition["timeout"] = max(1, serverWait(ctx, defaultWaitTimeout, maxOperationWait).Milliseconds())
+func (p *Page) wait(ctx context.Context, condition map[string]any, options []WaitOption) error {
+	budget, err := waitBudget(ctx, options, defaultWaitTimeout, maxOperationWait)
+	if err != nil {
+		return err
+	}
+	condition["timeout"] = max(1, budget.Milliseconds())
 	return p.call(ctx, opWait, condition, nil)
 }
 
-func serverWait(ctx context.Context, fallback, limit time.Duration) time.Duration {
+func serverWait(ctx context.Context, budget time.Duration) time.Duration {
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		return fallback
+		return budget
 	}
 	remaining := time.Until(deadline)
-	return min(limit, max(time.Millisecond, remaining-min(time.Second, remaining/10)))
+	return min(budget, max(time.Millisecond, remaining-min(time.Second, remaining/10)))
 }
 
 // Evaluate calls a JavaScript function source, such as "(a, b) => a + b", with
@@ -387,16 +394,20 @@ type TurnstileResult struct {
 	Elapsed time.Duration
 }
 
-// SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
-// trying until shortly before ctx's deadline (at most 120s), or for 30s when
-// ctx has none.
-func (p *Page) SolveTurnstile(ctx context.Context) (TurnstileResult, error) {
-	params := map[string]any{"timeout_ms": serverWait(ctx, defaultWaitTimeout, maxTurnstileTimeout).Milliseconds()}
+// SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page
+// for its Timeout (default 30s, at most 120s), ending sooner when ctx's
+// deadline comes first.
+func (p *Page) SolveTurnstile(ctx context.Context, options ...WaitOption) (TurnstileResult, error) {
+	budget, err := waitBudget(ctx, options, defaultWaitTimeout, maxTurnstileTimeout)
+	if err != nil {
+		return TurnstileResult{}, err
+	}
+	params := map[string]any{"timeout_ms": budget.Milliseconds()}
 	var solved struct {
 		Clicks    int   `json:"clicks"`
 		ElapsedMs int64 `json:"elapsed_ms"`
 	}
-	err := p.call(ctx, opCaptchaTurnstile, params, &solved)
+	err = p.call(ctx, opCaptchaTurnstile, params, &solved)
 	return TurnstileResult{Clicks: solved.Clicks, Elapsed: time.Duration(solved.ElapsedMs) * time.Millisecond}, err
 }
 
@@ -562,4 +573,55 @@ func fetchParams(url string, options FetchOptions) map[string]any {
 		params["redirect"] = options.Redirect
 	}
 	return params
+}
+
+// FrameInfo is one frame of a page, from Page.Frames.
+type FrameInfo struct {
+	// ID is the frame ID, for Locator.InFrame and ClickShadowOptions.FrameID.
+	ID string `json:"id"`
+	// URL is the frame's URL.
+	URL string `json:"url"`
+	// Name is the frame's name attribute, empty when it has none.
+	Name string `json:"name,omitempty"`
+}
+
+// Frames lists every frame of the page, cross-origin iframes included.
+func (p *Page) Frames(ctx context.Context) ([]FrameInfo, error) {
+	var frames []FrameInfo
+	err := p.call(ctx, opFrames, map[string]any{}, &frames)
+	return frames, err
+}
+
+// ClickShadowOptions narrows and bounds Page.ClickShadow.
+type ClickShadowOptions struct {
+	// FrameID searches only this frame (from Page.Frames); empty searches the
+	// main frame.
+	FrameID string
+	// Timeout bounds the search for the selector (default 10s). A sooner ctx
+	// deadline shortens it; a negative Timeout fails with CodeInvalidParams.
+	Timeout time.Duration
+}
+
+// ShadowClick says where Page.ClickShadow clicked, in viewport coordinates.
+type ShadowClick struct {
+	FrameID  string  `json:"frame_id"`
+	Selector string  `json:"selector"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+}
+
+// ClickShadow clicks the first match of a CSS selector searched through every
+// shadow root, closed ones included, with human movement. It is a primitive:
+// nothing verifies what the click did.
+func (p *Page) ClickShadow(ctx context.Context, selector string, options ClickShadowOptions) (ShadowClick, error) {
+	var click ShadowClick
+	if options.Timeout < 0 {
+		return click, invalidArgument("ClickShadowOptions.Timeout must not be negative, got %s", options.Timeout)
+	}
+	params := map[string]any{"selector": selector, "timeout_ms": serverWait(ctx, cmp.Or(options.Timeout, defaultShadowTimeout)).Milliseconds()}
+	if options.FrameID != "" {
+		params["frame_id"] = options.FrameID
+	}
+	err := p.call(ctx, opClickShadow, params, &click)
+	return click, err
 }

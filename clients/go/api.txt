@@ -79,8 +79,9 @@ func Expect(expectation *Expectation) ActionOption
     result.
 
 func Human() ActionOption
-    Human makes clicks and hovers follow a human pointer path and makes Fill and
-    Type use InputHuman, unless WithInputMode says otherwise.
+    Human makes clicks and hovers follow a human pointer path and makes Fill
+    and Type use InputHuman, unless WithInputMode says otherwise. On any other
+    action it fails with CodeInvalidParams before anything is sent.
 
 func InCurrentOrNewTab() ActionOption
     InCurrentOrNewTab verifies the expectation in this tab or a tab the action
@@ -92,20 +93,16 @@ func InNewTab() ActionOption
 
 func MissingTarget(wait time.Duration) ActionOption
     MissingTarget sets how long a target that matches nothing may stay missing
-    before the action fails (default 5s, restarted by navigation). Values <= 0
-    keep the default.
+    before the action fails (default 5s, restarted by navigation). A duration <=
+    0 makes the action fail with CodeInvalidParams before anything is sent.
 
 func NoWaitForTarget() ActionOption
     NoWaitForTarget fails at once when the target is missing instead of waiting
     for it.
 
-func Timeout(timeout time.Duration) ActionOption
-    Timeout bounds the whole action, from locating the target to verification.
-    Zero or a negative duration keeps the default of 30s or the context
-    deadline.
-
 func WithInputMode(mode InputMode) ActionOption
-    WithInputMode sets how Fill and Type enter text.
+    WithInputMode sets how Fill and Type enter text. On any other action it
+    fails with CodeInvalidParams before anything is sent.
 
 func WithOperationID(id string) ActionOption
     WithOperationID sets the operation ID, so a caller can recover the
@@ -115,10 +112,12 @@ func WithOperationID(id string) ActionOption
 type ActionOptions struct {
 	// Destination is where the expectation may be satisfied; empty means DestinationCurrent.
 	Destination Destination
-	// Timeout bounds the action; zero means 30s. A ctx that ends sooner shortens it.
+	// Timeout bounds the action; zero means 30s. A ctx that ends sooner
+	// shortens it. A negative Timeout fails with CodeInvalidParams.
 	Timeout time.Duration
 	// MissingTarget is how long a target that matches nothing may stay missing
-	// before the action fails; zero keeps the server default of 5s.
+	// before the action fails; zero keeps the server default of 5s. A negative
+	// MissingTarget fails with CodeInvalidParams.
 	MissingTarget time.Duration
 	// Expect is the condition that proves the action worked.
 	Expect *Expectation
@@ -196,6 +195,11 @@ type AgentStepRequest struct {
 
 func (r AgentStepRequest) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the request in the wire form, durations in milliseconds.
+    Action must be one that agent.step accepts: Click (not Human or Double),
+    Fill, Type with a Target, Focus, Select with one value, SelectOption, Hover,
+    ScrollIntoView, PressKey, Navigate without Referrer or Headers, and History
+    -1 or 1. Targets travel in their one-line form, so Exact, Nth and InFrame do
+    not apply; anything else fails with CodeInvalidParams before sending.
 
 type AgentStepResult struct {
 	Status           string            `json:"status"`
@@ -268,6 +272,9 @@ func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOpti
 func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error)
     Operation returns the current record of an operation.
 
+func (b *Browser) Operations(ctx context.Context, options OperationListOptions) ([]OperationRecord, error)
+    Operations lists the operations the server remembers, newest first.
+
 func (b *Browser) Page(pageID string) *Page
     Page returns a handle for an existing tab ID, such as one from Tabs.
 
@@ -280,9 +287,9 @@ func (b *Browser) SessionInfo() BrowserSessionInfo
 func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error)
     Tabs lists the open tabs.
 
-func (b *Browser) WaitOperation(ctx context.Context, id string) (OperationRecord, error)
-    WaitOperation waits until an operation is no longer running, until shortly
-    before ctx's deadline, or for 30s when ctx has none.
+func (b *Browser) WaitOperation(ctx context.Context, id string, options ...WaitOption) (OperationRecord, error)
+    WaitOperation waits until an operation is no longer running, for its Timeout
+    (default 30s), ending sooner when ctx's deadline comes first.
 
 type BrowserOwnership string
     BrowserOwnership says whether Close also ends Chrome.
@@ -347,6 +354,16 @@ func (Click) Kind() string
 
 func (a Click) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the Click with its "kind" for the wire.
+
+type ClickShadowOptions struct {
+	// FrameID searches only this frame (from Page.Frames); empty searches the
+	// main frame.
+	FrameID string
+	// Timeout bounds the search for the selector (default 10s). A sooner ctx
+	// deadline shortens it; a negative Timeout fails with CodeInvalidParams.
+	Timeout time.Duration
+}
+    ClickShadowOptions narrows and bounds Page.ClickShadow.
 
 type Code string
     Code is the precise reason for a failure, such as CodeDialogOpen
@@ -1153,6 +1170,16 @@ func (Focus) Kind() string
 func (a Focus) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the Focus with its "kind" for the wire.
 
+type FrameInfo struct {
+	// ID is the frame ID, for Locator.InFrame and ClickShadowOptions.FrameID.
+	ID string `json:"id"`
+	// URL is the frame's URL.
+	URL string `json:"url"`
+	// Name is the frame's name attribute, empty when it has none.
+	Name string `json:"name,omitempty"`
+}
+    FrameInfo is one frame of a page, from Page.Frames.
+
 type History struct{ Delta int }
     History moves through session history: -1 is back, 1 is forward, 0 reloads.
 
@@ -1195,6 +1222,7 @@ func WithDeviceScaleFactor(scale float64) LaunchOption
 
 func WithExecutablePath(path string) LaunchOption
     WithExecutablePath uses this Chrome binary instead of discovering one.
+    Without it, Launch uses EOKA_CHROME_PATH when set, as the Node SDK does.
 
 func WithHeadless(headless bool) LaunchOption
     WithHeadless runs Chrome without a window. It is the default.
@@ -1343,6 +1371,15 @@ func (e *OperationError) Error() string
 func (e *OperationError) Unwrap() error
     Unwrap returns the cause, so errors.Is matches its Code and ErrorClass.
 
+type OperationListOptions struct {
+	// Limit caps how many records come back; zero uses the server's default.
+	Limit int
+	// Before lists only operations started before this time; zero lists from
+	// the newest.
+	Before time.Time
+}
+    OperationListOptions pages Browser.Operations.
+
 type OperationRecord struct {
 	Error             *ErrorDetail   `json:"error"`
 	ID                string         `json:"id"`
@@ -1399,13 +1436,13 @@ type Page struct {
 
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error)
     AgentObserve returns the page's interactive controls, for agents choosing
-    the next action. The observation ends just before the ctx deadline (50ms to
-    60s), or after 3s when ctx has none.
+    the next action. It waits up to 3s for the page to settle, less when ctx's
+    deadline comes sooner (never under 50ms).
 
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
     AgentStep performs request.Action and observes the page afterwards in one
-    call. The step answers just before the ctx deadline (50ms to 60s), or after
-    10s when ctx has none.
+    call. It answers within 10s, sooner when ctx's deadline comes first (never
+    under 50ms).
 
 func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
     Back goes back one history entry and verifies the navigation.
@@ -1422,6 +1459,11 @@ func (p *Page) Click(ctx context.Context, target Locator, expect *Expectation, o
     Click clicks target and waits until expect, the condition that proves the
     click worked, holds. A nil expect fails with CodeExpectationRequired before
     sending anything.
+
+func (p *Page) ClickShadow(ctx context.Context, selector string, options ClickShadowOptions) (ShadowClick, error)
+    ClickShadow clicks the first match of a CSS selector searched through every
+    shadow root, closed ones included, with human movement. It is a primitive:
+    nothing verifies what the click did.
 
 func (p *Page) Close(ctx context.Context) error
     Close closes the tab.
@@ -1473,6 +1515,9 @@ func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOptio
 
 func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error)
     Forward goes forward one history entry and verifies the navigation.
+
+func (p *Page) Frames(ctx context.Context) ([]FrameInfo, error)
+    Frames lists every frame of the page, cross-origin iframes included.
 
 func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value string, ok bool, err error)
     GetAttribute returns an attribute of the first element matching a CSS
@@ -1535,8 +1580,8 @@ func (p *Page) RestoreState(ctx context.Context, state BrowserState) error
     RestoreState restores a state from CaptureState.
 
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error)
-    RunScript runs a YAML script on this page. The run ends just before
-    the ctx deadline, or after 5m when ctx has none. A failed step returns
+    RunScript runs a YAML script on this page for options.Timeout (default 5m),
+    ending sooner when ctx's deadline comes first. A failed step returns
     *ScriptRunError along with the partial result.
 
 func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (ScriptSaveResult, error)
@@ -1570,10 +1615,10 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
     SolveCaptcha solves a captcha with a third-party service and injects the
     token.
 
-func (p *Page) SolveTurnstile(ctx context.Context) (TurnstileResult, error)
-    SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
-    trying until shortly before ctx's deadline (at most 120s), or for 30s when
-    ctx has none.
+func (p *Page) SolveTurnstile(ctx context.Context, options ...WaitOption) (TurnstileResult, error)
+    SolveTurnstile clicks through a Cloudflare Turnstile challenge on the
+    page for its Timeout (default 30s, at most 120s), ending sooner when ctx's
+    deadline comes first.
 
 func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
     Submit submits target's form. It waits until expect holds; a nil expect
@@ -1595,17 +1640,18 @@ func (p *Page) URL(ctx context.Context) (string, error)
 func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error)
     Upload sets the files of a file input.
 
-func (p *Page) WaitFor(ctx context.Context, selector string) error
+func (p *Page) WaitFor(ctx context.Context, selector string, options ...WaitOption) error
     WaitFor waits until a CSS selector matches an element. Like every wait it
-    runs until shortly before ctx's deadline, or for 30s when ctx has none.
+    runs for its Timeout (default 30s), ending sooner when ctx's deadline comes
+    first.
 
-func (p *Page) WaitForText(ctx context.Context, text string) error
+func (p *Page) WaitForText(ctx context.Context, text string, options ...WaitOption) error
     WaitForText waits until the page shows text.
 
-func (p *Page) WaitForVisible(ctx context.Context, target Locator) error
+func (p *Page) WaitForVisible(ctx context.Context, target Locator, options ...WaitOption) error
     WaitForVisible waits until target matches a visible element.
 
-func (p *Page) WaitUntil(ctx context.Context, expect *Expectation) error
+func (p *Page) WaitUntil(ctx context.Context, expect *Expectation, options ...WaitOption) error
     WaitUntil waits until expect holds on the page. A nil expect fails with
     CodeInvalidParams before sending.
 
@@ -1790,8 +1836,11 @@ func (e *ScriptRunError) OperationID() string
 
 type ScriptRunOptions struct {
 	Params map[string]string
+	// Timeout bounds the run (default 5m). A sooner ctx deadline shortens it;
+	// a negative Timeout fails with CodeInvalidParams before sending.
+	Timeout time.Duration
 }
-    ScriptRunOptions supplies parameter values and a deadline to RunScript.
+    ScriptRunOptions supplies parameter values and a budget to RunScript.
 
 type ScriptRunResult struct {
 	Status           string              `json:"status"`
@@ -1911,6 +1960,14 @@ type SessionCookie struct {
 }
     SessionCookie is a cookie in a captured BrowserState.
 
+type ShadowClick struct {
+	FrameID  string  `json:"frame_id"`
+	Selector string  `json:"selector"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+}
+    ShadowClick says where Page.ClickShadow clicked, in viewport coordinates.
+
 type Submit struct{ Target Locator }
     Submit submits the form that contains Target.
 
@@ -1926,6 +1983,17 @@ type TabInfo struct {
 	URL   string `json:"url"`
 }
     TabInfo describes one open tab.
+
+type TimeoutOption time.Duration
+    TimeoutOption is the budget Timeout returns. It is both an ActionOption and
+    a WaitOption.
+
+func Timeout(timeout time.Duration) TimeoutOption
+    Timeout sets the budget of an action or a wait. An action's budget covers
+    locating the target through verification (default 30s); a wait's covers the
+    whole wait (default 30s, 5m for RunScript's ScriptRunOptions). A sooner ctx
+    deadline shortens the budget and never lengthens it. A duration <= 0 fails
+    with CodeInvalidParams before anything is sent.
 
 type TransportLimits struct {
 	MaxMessageBytes int `json:"maxMessageBytes"`
@@ -1965,6 +2033,12 @@ func (Upload) Kind() string
 
 func (a Upload) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the Upload with its "kind" for the wire.
+
+type WaitOption interface {
+	// Has unexported methods.
+}
+    WaitOption configures a wait: WaitUntil, WaitForVisible, WaitForText,
+    SolveTurnstile and Browser.WaitOperation. Timeout is the wait option.
 
 package ops // import "github.com/shrimp-software/eoka-tools/clients/go/ops"
 

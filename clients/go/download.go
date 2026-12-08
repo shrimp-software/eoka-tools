@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const serverReleaseVersion = "0.35.0"
+const serverReleaseVersion = "0.36.0"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
@@ -94,7 +94,7 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 	}
 	dest := filepath.Join(cacheDir, "eoka", "eoka-server-"+serverReleaseVersion+"-"+suffix)
 
-	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() {
+	if cachedBinaryVerified(dest) {
 		return dest, nil
 	}
 
@@ -124,7 +124,23 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 	if err := installExecutable(dest, data); err != nil {
 		return "", fmt.Errorf("eoka: installing downloaded binary: %w", err)
 	}
+	if err := os.WriteFile(dest+".sha256", []byte(gotSum+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("eoka: recording the downloaded binary's checksum: %w", err)
+	}
 	return dest, nil
+}
+
+func cachedBinaryVerified(dest string) bool {
+	want, err := os.ReadFile(dest + ".sha256")
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]) == strings.TrimSpace(string(want))
 }
 
 func installExecutable(dest string, data []byte) error {

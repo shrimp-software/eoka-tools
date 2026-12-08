@@ -15,13 +15,20 @@ export function requireCaptureCapability(client: InvokeClient, method: string, c
 
 /** A recording that failed or could not be controlled. `record` is its last known record. */
 export class RecordingError extends EokaError {
+  /** The recording's ID. */
   readonly recordingId: string;
+  /** The recording's last known record. */
   readonly record: RecordingRecord | undefined;
+  /** The server's account of the failure: stage, code and message. */
   readonly failure: RecordingFailure | undefined;
+  /** The video path the recording was writing to. */
   readonly path: string | undefined;
+  /** A partly written file left behind, when there is one. */
   readonly partialPath: string | undefined;
+  /** Whether cleanup after the failure may not have finished. */
   readonly cleanupUncertain: boolean | undefined;
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(code: string, message: string, recordingId: string, record?: RecordingRecord, details: ErrorDetails = {}, path?: string) {
     super(code, message, details);
     this.recordingId = recordingId;
@@ -80,6 +87,7 @@ export class Recording {
   private readonly client: InvokeClient;
   private latest: RecordingRecord | undefined;
 
+  /** Addresses a recording by ID. Applications get one from `page.record` or `Browser.recording(id)`. */
   constructor(client: InvokeClient, id: string, record?: RecordingRecord) {
     this.client = client;
     this.id = id;

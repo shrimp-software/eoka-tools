@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { Browser } from '../dist/index.js';
+import { randomUUID } from 'node:crypto';
+import { Browser, Page, TransportError } from '../dist/index.js';
 
 test('real browser preserves sequential input, scoped references, exceptions and popup destinations', {
   skip: !process.env.EOKA_RELIABILITY_SERVER,
@@ -49,6 +50,21 @@ test('real browser preserves sequential input, scoped references, exceptions and
     assert.equal(clicked.status, 'verified_complete');
     assert.notEqual(clicked.observation.tabId, page.id);
     assert.equal(await browser.page(clicked.observation.tabId).evaluate('()=>document.querySelector("#ready").disabled'), false);
+
+    const lossy = new Page({
+      supports: method => browser.supports(method),
+      hasCapability: name => browser.hasCapability(name),
+      invoke: async (method, params, options) => {
+        const result = await browser.invoke(method, params, options);
+        if (method === 'actions.perform') throw new TransportError('Transport', 'the reply to actions.perform was lost', { requestState: 'may_have_been_sent' });
+        return result;
+      },
+    }, page.id);
+    const operationId = randomUUID();
+    await assert.rejects(lossy.fill('#name', 'Lin', { operationId }), error => error.operationId === operationId && error.uncertain === true);
+    const recovered = await page.operation(operationId).wait({ timeoutMs: 10000 });
+    assert.equal(recovered.outcome, 'verified_complete');
+    assert.equal(await page.evaluate('()=>document.querySelector("#name").value'), 'Lin');
   } finally {
     try {
       if (browser) await browser.close();

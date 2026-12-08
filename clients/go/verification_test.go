@@ -332,7 +332,7 @@ func TestAbandonedNewPageClosesTheLateTab(t *testing.T) {
 	}
 }
 
-func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
+func TestWaitsTakeTheirTimeoutAndCtxOnlyShortensIt(t *testing.T) {
 	timeouts := make(chan float64, 4)
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		var request struct {
@@ -356,8 +356,19 @@ func TestWaitsUseTheDefaultTimeoutForZero(t *testing.T) {
 	defer cancel()
 	if err := page.WaitFor(bounded, "#a"); err != nil {
 		t.Fatal(err)
+	} else if got := <-timeouts; got != 30000 {
+		t.Fatalf("wait under a 60s ctx sent %v, want the 30s default", got)
+	}
+	if err := page.WaitUntil(bounded, ExpectVisible(CSS("#a")), Timeout(2*time.Minute)); err != nil {
+		t.Fatal(err)
 	} else if got := <-timeouts; got < 58000 || got > 59000 {
-		t.Fatalf("wait under a 60s ctx sent %v, want about 59000", got)
+		t.Fatalf("Timeout(2m) under a 60s ctx sent %v, want about 59000", got)
+	}
+	if err := page.WaitForText(ctx, "a", Timeout(90*time.Second)); err != nil || <-timeouts != 90000 {
+		t.Fatalf("Timeout(90s) without a ctx deadline: %v", err)
+	}
+	if err := page.WaitFor(ctx, "#a", Timeout(0)); !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("Timeout(0) on a wait: %v", err)
 	}
 	short, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
@@ -408,6 +419,57 @@ func TestDefaultDeadlineCoversRequestedServerWaits(t *testing.T) {
 	for _, c := range cases {
 		if got := requestedServerWait(c.method, c.params); got != c.want {
 			t.Fatalf("requestedServerWait(%s, %v) = %s, want %s", c.method, c.params, got, c.want)
+		}
+	}
+}
+
+func TestMisusedActionOptionsFailBeforeDispatch(t *testing.T) {
+	var sent atomic.Int32
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		sent.Add(1)
+		return verifiedRecord(operationIDOf(params), "P1"), nil
+	})
+	ctx := callContext(t)
+	calls := map[string]func() error{
+		"Timeout zero":             func() error { return discard(page.Fill(ctx, CSS("#a"), "x", Timeout(0))) },
+		"Timeout negative":         func() error { return discard(page.Fill(ctx, CSS("#a"), "x", Timeout(-time.Second))) },
+		"MissingTarget zero":       func() error { return discard(page.Hover(ctx, CSS("#a"), MissingTarget(0))) },
+		"options negative timeout": func() error { return discard(page.Hover(ctx, CSS("#a"), ActionOptions{Timeout: -1})) },
+		"options negative missing": func() error { return discard(page.Hover(ctx, CSS("#a"), ActionOptions{MissingTarget: -1})) },
+		"Human on Select":          func() error { return discard(page.Select(ctx, CSS("#s"), "a", Human())) },
+		"Human on Goto":            func() error { return discard(page.Goto(ctx, "https://example.com", Human())) },
+		"input mode on Click": func() error {
+			return discard(page.Click(ctx, CSS("#a"), ExpectVisible(CSS("#b")), WithInputMode(InputBulk)))
+		},
+		"input mode on Perform": func() error {
+			_, err := page.Perform(ctx, Focus{Target: CSS("#a")}, WithInputMode(InputHuman))
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		var operationErr *OperationError
+		if !errors.Is(err, CodeInvalidParams) || !errors.As(err, &operationErr) || operationErr.Uncertain {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := page.b.NewPage(ctx, "https://example.com", Human()); !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("NewPage with Human: %v", err)
+	}
+	if sent.Load() != 0 {
+		t.Fatalf("%d misused calls reached the server", sent.Load())
+	}
+	for name, call := range map[string]func() error{
+		"Human click": func() error { return discard(page.Click(ctx, CSS("#a"), ExpectVisible(CSS("#b")), Human())) },
+		"Human fill":  func() error { return discard(page.Fill(ctx, CSS("#a"), "x", Human())) },
+		"Bulk type": func() error {
+			return discard(page.Type(ctx, CSS("#a"), "x", ExpectVisible(CSS("#b")), WithInputMode(InputBulk)))
+		},
+		"zero options":  func() error { return discard(page.Hover(ctx, CSS("#a"), ActionOptions{})) },
+		"short timeout": func() error { return discard(page.Hover(ctx, CSS("#a"), Timeout(time.Millisecond))) },
+	} {
+		if err := call(); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
 }

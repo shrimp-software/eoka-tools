@@ -1,3 +1,4 @@
+import { callOptionKeys, checkOptionKeys } from './options.js';
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { serverWait } from './duration.js';
@@ -13,6 +14,7 @@ export class OperationError extends EokaError {
   /** The operation's record at the time of the failure. */
   readonly record: OperationRecord | undefined;
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(code: string, message: string, operationId: string, record?: OperationRecord, details: ErrorDetails = {}) {
     const errorDetails: ErrorDetails = { ...details, operationId };
     if (details.receipt === undefined && record?.receipt != null) errorDetails.receipt = record.receipt;
@@ -50,6 +52,7 @@ export class Operation {
   private readonly client: InvokeClient;
   private latest: OperationRecord | undefined;
 
+  /** Addresses an operation by ID. Applications get one from `page.perform` or `page.operation(id)`. */
   constructor(client: InvokeClient, id: string, record?: OperationRecord) {
     this.client = client;
     this.id = id;
@@ -69,6 +72,7 @@ export class Operation {
   /** Waits for the operation to end (or `timeoutMs` to pass) and returns its record. */
   async wait(options: WaitOptions = {}): Promise<OperationRecord> {
     const { serverMs, call } = serverWait(options, 'waitTimeoutMs');
+    checkOptionKeys(options, callOptionKeys, 'operation wait', this.id);
     const params: MethodParams['operations.wait'] = { id: this.id };
     if (serverMs !== undefined) params.timeout_ms = serverMs;
     return this.refresh('operations.wait', params, { ...call, operationId: this.id });

@@ -26,10 +26,12 @@ var actionsRequiringExpectation = map[string]bool{
 type ActionOptions struct {
 	// Destination is where the expectation may be satisfied; empty means DestinationCurrent.
 	Destination Destination
-	// Timeout bounds the action; zero means 30s. A ctx that ends sooner shortens it.
+	// Timeout bounds the action; zero means 30s. A ctx that ends sooner
+	// shortens it. A negative Timeout fails with CodeInvalidParams.
 	Timeout time.Duration
 	// MissingTarget is how long a target that matches nothing may stay missing
-	// before the action fails; zero keeps the server default of 5s.
+	// before the action fails; zero keeps the server default of 5s. A negative
+	// MissingTarget fails with CodeInvalidParams.
 	MissingTarget time.Duration
 	// Expect is the condition that proves the action worked.
 	Expect *Expectation
@@ -212,6 +214,9 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 	if action == nil {
 		return record, &OperationError{OperationID: id, Err: invalidArgument("Perform needs an action")}
 	}
+	if config.misuse != "" {
+		return record, &OperationError{OperationID: id, Err: invalidArgument("%s", config.misuse)}
+	}
 	if actionsRequiringExpectation[action.Kind()] && config.options.Expect.Kind() == "" {
 		return record, &OperationError{OperationID: id, Err: codedError(CodeExpectationRequired, action.Kind()+" requires an expectation (eoka.Expect) before dispatch")}
 	}
@@ -227,10 +232,14 @@ func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, er
 	return b.operationCall(ctx, "durableActions", "operations.get", map[string]any{"id": id})
 }
 
-// WaitOperation waits until an operation is no longer running, until shortly
-// before ctx's deadline, or for 30s when ctx has none.
-func (b *Browser) WaitOperation(ctx context.Context, id string) (OperationRecord, error) {
-	params := map[string]any{"id": id, "timeout_ms": durationMS(serverWait(ctx, defaultWaitTimeout, maxOperationWait))}
+// WaitOperation waits until an operation is no longer running, for its
+// Timeout (default 30s), ending sooner when ctx's deadline comes first.
+func (b *Browser) WaitOperation(ctx context.Context, id string, options ...WaitOption) (OperationRecord, error) {
+	budget, err := waitBudget(ctx, options, defaultWaitTimeout, maxOperationWait)
+	if err != nil {
+		return OperationRecord{}, err
+	}
+	params := map[string]any{"id": id, "timeout_ms": durationMS(budget)}
 	return b.operationCall(ctx, "durableActions", "operations.wait", params)
 }
 
@@ -341,4 +350,33 @@ func (p *Page) run(budget actionBudget, action Action, config actionConfig) (Rec
 		record = next
 	}
 	return verifiedCompletion(id, record)
+}
+
+// OperationListOptions pages Browser.Operations.
+type OperationListOptions struct {
+	// Limit caps how many records come back; zero uses the server's default.
+	Limit int
+	// Before lists only operations started before this time; zero lists from
+	// the newest.
+	Before time.Time
+}
+
+// Operations lists the operations the server remembers, newest first.
+func (b *Browser) Operations(ctx context.Context, options OperationListOptions) ([]OperationRecord, error) {
+	if options.Limit < 0 {
+		return nil, invalidArgument("OperationListOptions.Limit must not be negative, got %d", options.Limit)
+	}
+	if err := b.t.requireCapability("durableActions"); err != nil {
+		return nil, err
+	}
+	params := map[string]any{}
+	if options.Limit > 0 {
+		params["limit"] = options.Limit
+	}
+	if !options.Before.IsZero() {
+		params["before_ms"] = options.Before.UnixMilli()
+	}
+	var records []OperationRecord
+	err := b.t.call(ctx, "operations.list", params, &records)
+	return records, err
 }

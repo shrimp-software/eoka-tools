@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	minAgentWait = 50 * time.Millisecond
-	maxAgentWait = time.Minute
+	minAgentWait       = 50 * time.Millisecond
+	defaultObserveWait = 3 * time.Second
+	defaultStepWait    = 10 * time.Second
 )
 
 // AgentMode chooses how AgentStep treats its action.
@@ -44,12 +45,105 @@ type AgentStepRequest struct {
 }
 
 // MarshalJSON encodes the request in the wire form, durations in milliseconds.
+// Action must be one that agent.step accepts: Click (not Human or Double),
+// Fill, Type with a Target, Focus, Select with one value, SelectOption, Hover,
+// ScrollIntoView, PressKey, Navigate without Referrer or Headers, and History
+// -1 or 1. Targets travel in their one-line form, so Exact, Nth and InFrame do
+// not apply; anything else fails with CodeInvalidParams before sending.
 func (r AgentStepRequest) MarshalJSON() ([]byte, error) {
+	action, err := agentAction(r.Action)
+	if err != nil {
+		return nil, err
+	}
 	type fields AgentStepRequest
 	return json.Marshal(struct {
 		fields
-		ActionTimeoutMS uint64 `json:"action_timeout_ms,omitempty"`
-	}{fields(r), durationMS(r.ActionTimeout)})
+		Action          map[string]any `json:"action"`
+		ActionTimeoutMS uint64         `json:"action_timeout_ms,omitempty"`
+	}{fields(r), action, durationMS(r.ActionTimeout)})
+}
+
+func agentAction(action Action) (map[string]any, error) {
+	target := func(kind string, l Locator) (map[string]any, error) {
+		if _, err := l.MarshalJSON(); err != nil {
+			return nil, err
+		}
+		if l.hasIndex || l.frameID != "" || l.query.Exact {
+			return nil, invalidArgument("agent.step targets are one-line locators, so Exact, Nth and InFrame do not apply to %s; use Page.Do", l)
+		}
+		return map[string]any{"kind": kind, "target": l.String()}, nil
+	}
+	withMode := func(fields map[string]any, mode InputMode) {
+		if mode != "" {
+			fields["input_mode"] = mode
+		}
+	}
+	switch a := action.(type) {
+	case Click:
+		if a.Human || a.Double {
+			return nil, invalidArgument("agent.step clicks once without human movement; use Page.Do for human or double clicks")
+		}
+		return target("click", a.Target)
+	case Fill:
+		fields, err := target("fill", a.Target)
+		if err == nil {
+			fields["value"] = a.Value
+			withMode(fields, a.Mode)
+		}
+		return fields, err
+	case Type:
+		if a.Target.IsZero() {
+			return nil, invalidArgument("agent.step types into a Target; Type without one is not supported here")
+		}
+		fields, err := target("type", a.Target)
+		if err == nil {
+			fields["text"] = a.Text
+			withMode(fields, a.Mode)
+		}
+		return fields, err
+	case Select:
+		if len(a.Values) != 1 {
+			return nil, invalidArgument("agent.step selects exactly one value, got %d", len(a.Values))
+		}
+		fields, err := target("select", a.Target)
+		if err == nil {
+			fields["value"] = a.Values[0]
+		}
+		return fields, err
+	case SelectOption:
+		fields, err := target("select", a.Target)
+		if err == nil {
+			fields["value"] = a.Value
+		}
+		return fields, err
+	case Focus:
+		return target("focus", a.Target)
+	case Hover:
+		if a.Human {
+			return nil, invalidArgument("agent.step hovers without human movement; use Page.Do for a human hover")
+		}
+		return target("hover", a.Target)
+	case ScrollIntoView:
+		return target("scroll_into_view", a.Target)
+	case PressKey:
+		return map[string]any{"kind": "press_key", "key": a.Key}, nil
+	case Navigate:
+		if a.Referrer != "" || len(a.Headers) != 0 {
+			return nil, invalidArgument("agent.step navigates without Referrer or Headers; use Page.Do for those")
+		}
+		return map[string]any{"kind": "navigate", "url": a.URL}, nil
+	case History:
+		switch a.Delta {
+		case -1:
+			return map[string]any{"kind": "back"}, nil
+		case 1:
+			return map[string]any{"kind": "forward"}, nil
+		}
+		return nil, invalidArgument("agent.step goes back (-1) or forward (1), not History{%d}", a.Delta)
+	case nil:
+		return nil, invalidArgument("AgentStepRequest.Action is nil")
+	}
+	return nil, invalidArgument("agent.step does not accept %s actions; use Page.Do", action.Kind())
 }
 
 // AgentControl is one interactive control in an observation. Target is a
@@ -94,22 +188,22 @@ type AgentStepResult struct {
 }
 
 // AgentObserve returns the page's interactive controls, for agents choosing
-// the next action. The observation ends just before the ctx deadline (50ms to
-// 60s), or after 3s when ctx has none.
+// the next action. It waits up to 3s for the page to settle, less when ctx's
+// deadline comes sooner (never under 50ms).
 func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error) {
 	var result AgentObservation
 	params, err := structParams(options)
 	if err != nil {
 		return result, err
 	}
-	agentWait(ctx, params)
+	agentWait(ctx, params, defaultObserveWait)
 	err = p.call(ctx, "agent.observe", params, &result)
 	return result, err
 }
 
 // AgentStep performs request.Action and observes the page afterwards in one
-// call. The step answers just before the ctx deadline (50ms to 60s), or after
-// 10s when ctx has none.
+// call. It answers within 10s, sooner when ctx's deadline comes first (never
+// under 50ms).
 func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error) {
 	var result AgentStepResult
 	if request.OperationID == "" {
@@ -123,16 +217,16 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 	if err != nil {
 		return result, err
 	}
-	agentWait(ctx, params)
+	agentWait(ctx, params, defaultStepWait)
 	if err := p.call(ctx, "agent.step", params, &result); err != nil {
 		return result, operationError(request.OperationID, OperationRecord{}, err)
 	}
 	return result, nil
 }
 
-func agentWait(ctx context.Context, params map[string]any) {
+func agentWait(ctx context.Context, params map[string]any, budget time.Duration) {
 	if _, bounded := ctx.Deadline(); bounded {
-		params["timeout_ms"] = max(minAgentWait, serverWait(ctx, 0, maxAgentWait)).Milliseconds()
+		params["timeout_ms"] = max(minAgentWait, serverWait(ctx, budget)).Milliseconds()
 	}
 }
 
