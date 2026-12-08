@@ -720,6 +720,7 @@ pub(crate) fn masked(value: &Value, page: &str, root: &str, origin: &str) -> Val
             let text = text
                 .replace(page, "<page>")
                 .replace(root, "<root>")
+                .replace("/private<root>", "<root>")
                 .replace(origin, "<origin>");
             let hex = text.len() == 32 && text.chars().all(|c| c.is_ascii_hexdigit());
             if hex {
