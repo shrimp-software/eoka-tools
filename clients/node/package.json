@@ -1,6 +1,6 @@
 {
   "name": "@cbxss/eoka",
-  "version": "0.28.19",
+  "version": "0.29.0",
   "private": true,
   "type": "module",
   "description": "Node.js SDK with pinned Chrome installation and verified eoka sidecar resolution",
@@ -37,6 +37,8 @@
     "build": "node scripts/build.mjs",
     "check": "npm run generate:check && npm run build && node scripts/typecheck.mjs && node --test tests/*.test.mjs",
     "typecheck": "npm run build && node scripts/typecheck.mjs",
+    "api": "api-extractor run --local",
+    "api:check": "api-extractor run",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:consumer": "npm run build && node --test tests/package-consumer.test.mjs",
     "stage:release": "node scripts/stage-release.mjs",
@@ -54,6 +56,7 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "7.60.2",
     "@types/node": "24.19.4",
     "typescript": "6.0.3"
   },

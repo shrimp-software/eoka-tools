@@ -33,11 +33,11 @@ func (e *Expectation) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &e.fields)
 }
 
-func ExpectText(target, value string) *Expectation {
+func ExpectText(target Locator, value string) *Expectation {
 	return expectation("text", map[string]any{"target": target, "value": value})
 }
 
-func ExpectTextContains(target, value string) *Expectation {
+func ExpectTextContains(target Locator, value string) *Expectation {
 	return expectation("text", map[string]any{"target": target, "value": value, "contains": true})
 }
 
@@ -49,31 +49,31 @@ func ExpectURLContains(fragment string) *Expectation {
 	return expectation("url", map[string]any{"value": fragment, "contains": true})
 }
 
-func ExpectValue(target, value string) *Expectation {
+func ExpectValue(target Locator, value string) *Expectation {
 	return expectation("value", map[string]any{"target": target, "value": value})
 }
 
-func ExpectVisible(target string) *Expectation {
+func ExpectVisible(target Locator) *Expectation {
 	return expectation("visible", map[string]any{"target": target})
 }
 
-func ExpectHidden(target string) *Expectation {
+func ExpectHidden(target Locator) *Expectation {
 	return expectation("hidden", map[string]any{"target": target})
 }
 
-func ExpectFocused(target string) *Expectation {
+func ExpectFocused(target Locator) *Expectation {
 	return expectation("focused", map[string]any{"target": target})
 }
 
-func ExpectEnabled(target string, enabled bool) *Expectation {
+func ExpectEnabled(target Locator, enabled bool) *Expectation {
 	return expectation("enabled", map[string]any{"target": target, "enabled": enabled})
 }
 
-func ExpectChecked(target string, checked bool) *Expectation {
+func ExpectChecked(target Locator, checked bool) *Expectation {
 	return expectation("checked", map[string]any{"target": target, "checked": checked})
 }
 
-func ExpectSelected(target string, values ...string) *Expectation {
+func ExpectSelected(target Locator, values ...string) *Expectation {
 	if values == nil {
 		values = []string{}
 	}

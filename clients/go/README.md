@@ -36,16 +36,26 @@ if err != nil {
     log.Fatal(err)
 }
 
-if err := page.Fill(ctx, "#user", "bob"); err != nil {
+if _, err := page.Fill(ctx, eoka.Label("User"), "bob"); err != nil {
     log.Fatal(err)
 }
-if err := page.Click(ctx, "#submit", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")}); err != nil {
+receipt, err := page.Click(ctx, eoka.Role("button", "Save"),
+    eoka.Expect(eoka.ExpectText("#status", "Saved")),
+    eoka.Timeout(10*time.Second),
+)
+if err != nil {
     log.Fatal(err)
 }
+fmt.Println(receipt.Outcome, receipt.Elapsed())
 
 text, err := page.Text(ctx)
 png, err := page.Screenshot(ctx)
 ```
+
+`Fetch(ctx, url, FetchOptions{...})` runs `fetch` in the page and fails with
+`CodeFetchBodyTruncated` or `CodeFetchBinaryBody` when the body can't be returned
+whole; `FetchBounded(ctx, url, options, maxBytes)` returns at most `maxBytes` and
+reports `Truncated` instead.
 
 `CaptureState` and `RestoreState` preserve a complete authenticated browser
 session. They include CDP cookies (including HttpOnly cookies), local storage,
@@ -77,7 +87,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.28.19`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.28.19).
+   [`v0.29.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.29.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -94,28 +104,49 @@ For this development checkout, run `cargo build -p eoka-server --release`
 from this repo and use `eoka.WithServerPath` or `EOKA_SERVER_BIN` to select
 the resulting server.
 
-## Verified actions
+## Locators and actions
 
-`Goto`, `Click`, `Fill`, `TypeInto`, `Select`, `Hover`, `PressKey` and the other
-convenience actions return `nil` only when the operation record is `finished`,
-its outcome and its receipt's outcome are both `verified_complete`, it carries
-no `error_code`, and the record and receipt belong to the requested operation
-and page. Anything else is an `*eoka.OperationError` whose `Err` is an
-`*eoka.Error` carrying the record's `error_code` (or `OperationRunning`, or the
-outcome), so `eoka.HasCode(err, "action_timeout")` works. `Uncertain` is false
-only for `not_dispatched`.
+A target is an `eoka.Locator`. A plain string is a CSS selector (`"#email"`,
+`"button[type=submit]"`); the constructors build the other kinds: `CSS`,
+`Text("Sign in")`, `Role("button", "Save")`, `Label("Email")`,
+`Placeholder("Search")` and `ID("q")`, or the one-line form they produce
+(`"role:button:Save"`). Expectation targets take the same `Locator`.
 
-`click`, `type`, `press_key`, `submit`, `drag` and `insert_text` fail before
-dispatch with `ErrCodeExpectationRequired` (`expectation_required`) when
-`ActionOptions.Expect` is empty, through both the convenience methods and
-`Perform`. The error is an `*eoka.OperationError` with `Uncertain` false.
+Every action method returns `(eoka.Receipt, error)` and takes functional options:
 
-`Fill` and `TypeInto` send `input_mode: "sequential"` (one native input event
-per character); `HumanFill` sends `"human"` (trusted key presses at irregular
-intervals, so raise `TimeoutMS` for long text);
-`FillWithMode`/`TypeWithMode` send the given mode, `"sequential"` when empty.
-`ActionOptions.WaitForTarget` set to `false` fails at once, without input, when
-the target is missing or not actionable.
+| Option | Effect |
+| --- | --- |
+| `Expect(e)` | The condition that proves the action worked; required for clicks, typing, keys, submit and drag. Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
+| `Timeout(d)` | The server's deadline for this action (default 30s, or the `ctx` deadline less a grace). |
+| `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. |
+| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`. |
+| `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
+| `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
+| `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |
+
+`eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
+
+The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
+`Select` (one value or label), `SelectValues`, `Upload`, `PressKey`, `Submit`,
+`Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
+an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
+`Navigate{URL, Referrer, Headers}`, `History{Delta}` and so on) and runs it with
+`Page.Do(ctx, action, options...)`, which you can call directly to run a list
+of actions. `Page.Perform` dispatches an action and returns its
+`OperationRecord` without waiting for verification.
+
+An action returns a nil error only when its operation finished, its outcome and
+its receipt's outcome are both `verified_complete`, and it carries no error
+code. The `Receipt` says what happened: `Outcome`, `Dispatch`, `Verification`,
+`Effect`, `TargetID`, `DestinationTargetID`, `DownloadGUID` and `Elapsed()`.
+Anything else is an `*eoka.OperationError` whose `Err` is an `*eoka.Error` with
+the record's code, so `errors.Is(err, eoka.CodeActionTimeout)` works.
+`Uncertain` is false only when nothing was dispatched; otherwise the input may
+have landed, and `Operation`/`WaitOperation` recover the record. Actions are
+never replayed automatically.
+
+A click, typing, key press, submit or drag without `Expect` fails before
+dispatch with `ErrCodeExpectationRequired`, with `Uncertain` false.
 
 `NewPage(ctx, url, options...)` opens an empty tab and, when `url` is not empty,
 navigates it with a verified `Goto` using `options`. If that navigation fails the
@@ -126,11 +157,11 @@ its failure.
 
 ## Deadlines
 
-A convenience action without `ActionOptions.TimeoutMS` gets a 30s server budget
+An action without `Timeout` gets a 30s server budget
 when `ctx` has no deadline, and the client waits that budget plus a 10s grace.
 With a `ctx` deadline, the server budget is the time remaining less a grace of
 up to 10s (half the remaining time for short deadlines), so the server reports
-a verified timeout before the context ends. An explicit `TimeoutMS` is sent
+a verified timeout before the context ends. An explicit `Timeout` is sent
 unchanged. A still-running operation at the deadline returns an uncertain
 `OperationError` (`OperationRunning`, or the context's deadline error).
 
@@ -218,9 +249,10 @@ ID when a page method is called. Attachment does not alter existing viewports.
 and reaps its sidecar without closing external Chrome or deleting the user profile.
 `CloseTab` and `Page.Close` remain deliberate destructive tab operations.
 
-Only `WithServerPath`, `WithStderr` and `WithNoAutoDownload` are accepted by
-`Connect`. All launch-only options are rejected before starting a sidecar, even
-when an option supplies the default value.
+`Launch` takes `LaunchOption`s and `Connect` takes `ConnectOption`s, so a
+launch-only option such as `WithHeadless` passed to `Connect` is a compile
+error. `WithServerPath`, `WithStderr`, `WithNoAutoDownload`,
+`WithDefaultTimeout` and `WithAutoSolveCloudflare` work with both.
 
 ## Page viewport control
 
@@ -252,6 +284,25 @@ operation IDs, action receipts and nested CDP errors without flattening them.
 Codes include `ProtocolMismatch`, `MessageTooLarge`, `ServerBusy`, `ShuttingDown`,
 `Cancelled`, `Action`, `Operation` and `Evaluation` in addition to the existing
 page errors. Local capability rejection uses `CapabilityUnavailable`:
+
+Codes are typed `eoka.Code` values and every code is itself an `error`, so
+`errors.Is` matches a code through any wrapping, including `*OperationError`:
+
+```go
+_, err := page.Click(ctx, "#save", eoka.Expect(eoka.ExpectText("#status", "Saved")))
+switch {
+case errors.Is(err, eoka.ErrCodeDialogOpen), errors.Is(err, eoka.CodeDialogOpen):
+    // a dialog is in the way
+case errors.Is(err, eoka.CodeActionTimeout):
+    // the action ran out of time; check OperationError.Uncertain
+case errors.Is(err, eoka.ErrCodeInvalidParams):
+    // a local argument check failed before anything was sent
+}
+```
+
+`ErrCode*` constants are the server's protocol codes and `Code*` constants the
+snake_case codes an action or operation reports; both are generated from the
+protocol. Argument checks made before sending return `ErrCodeInvalidParams`.
 
 ```go
 _, err := page.Text(ctx)
@@ -302,30 +353,24 @@ Every convenience API requires its method to be advertised before transmission.
 Optional capabilities are interpreted: durable actions/recovery require
 `durableActions`; explicit operation cancellation requires `operationCancellation`.
 
-`Page.Screenshot(ctx)` still requests default PNG and decodes the unchanged
-`{dataBase64}` result. The server bounds raw screenshots at 16 MiB and returns
-`ErrCodeScreenshotTooLarge` with direct-file guidance. Typed screenshot options,
-direct file capture and recording handles are exposed by the Node SDK, not new
-Go conveniences. Go errors preserve raw `Error.Data`, including recording ID,
-terminal record, failure stage, retained partial path and cleanup uncertainty;
-stable recording/file error constants are available for classification.
+`Page.Screenshot(ctx)` returns a viewport PNG. `ScreenshotWith(ctx,
+ScreenshotOptions{Format, Quality, Clip, FullPage})` returns other formats and
+regions, and `ScreenshotToFile(ctx, path, options)` writes the image itself and
+returns an `Artifact`; use it past the 16 MiB inline limit
+(`ErrCodeScreenshotTooLarge`). `Page.Record(ctx, path, RecordOptions{FPS})`
+starts a silent MP4 recording; `Stop` returns its `Artifact`, `Status` and
+`Cancel` read or end it. These need the `screenshotOptions`, `screenshotFile`
+and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,
+including recording ID, terminal record, failure stage, retained partial path
+and cleanup uncertainty.
 
 `Page.Invoke(ctx, method, params, &result)` calls any page-scoped server method
 by name and adds the page ID. The server serves every `eoka` CLI operation this
 way under its catalog name. The generated `Op*` constants name them (`OpConsole`, `OpCookies`,
 `OpNetworkRecordStart`), and `CatalogMethods` lists them all.
 
-Click/type/key methods accept `ActionOptions{Expect: ...}` and require a fresh
-observable completion condition, built with `ExpectText`, `ExpectTextContains`,
-`ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`,
-`ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`,
-`ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. Targets use the
-one-line locator form (`css:#status`, `text:Save`, `role:button:Save`,
-`label:Email`, `placeholder:Search`, `id:q`). `Page.Perform` generates an operation ID when
-given `""`; pass your own (for example from `NewOperationID`) to retain it before
-transmission. `Operation` and `WaitOperation` recover the record after a lost
+`Operation` and `WaitOperation` recover an action's record after a lost
 response; `WaitOperation` with a zero timeout uses the server's 30s default.
-Actions are never replayed automatically.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.
 
 ## Shutdown

@@ -70,6 +70,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Release versions are consistent
         run: node scripts/bump-release.mjs --check
+      - name: SDK API changes since the last release bump the minor
+        run: node scripts/sdk-api-gate.mjs
       - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
         if: env.RUST == 'true'
         with:
@@ -176,6 +178,10 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go build ./...
+      - name: Public API snapshot is current
+        run: |
+          go doc -all . > api.txt
+          git diff --exit-code -- api.txt || { echo "::error::clients/go/api.txt is stale; run mise run sdk-api"; exit 1; }
 
   node:
     name: Node SDK
@@ -197,6 +203,8 @@ jobs:
         run: mise run node-build
       - name: Typecheck SDK consumers
         run: mise exec -- node clients/node/scripts/typecheck.mjs
+      - name: Public API report is current
+        run: mise exec -- npm --prefix clients/node run api:check
 
   # Builds once for every browser job: the server and CLI, the Node SDK, and
   # a nextest archive of all Rust test binaries. Pull requests into main skip

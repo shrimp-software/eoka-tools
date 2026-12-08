@@ -12,6 +12,8 @@ import (
 
 var expectText = ActionOptions{Expect: ExpectText("css:#status", "Saved")}
 
+func discard(_ Receipt, err error) error { return err }
+
 func verifiedRecord(id, targetID string) map[string]any {
 	return map[string]any{"id": id, "target_id": targetID, "state": "finished", "outcome": "verified_complete", "receipt": map[string]any{"outcome": "verified_complete", "target_id": targetID}}
 }
@@ -75,10 +77,11 @@ func fakeServerInfo() ServerInfo {
 			"mouse.down", "mouse.move", "mouse.up",
 			"key.down", "key.up", "release_all_inputs", "emulate",
 			"script.save", "script.run", "script.show", "script.clear",
+			"recording.start", "recording.get", "recording.stop", "recording.cancel",
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",
-			"cloudflareAutoSolve"},
+			"cloudflareAutoSolve", "screenshotOptions", "screenshotFile", "nativeRecording"},
 		Limits: TransportLimits{MaxMessageBytes: maxMessageBytes, MaxInFlight: maxInFlight},
 	}
 }

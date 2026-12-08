@@ -5,10 +5,13 @@
 //   node scripts/bump-release.mjs <version>   write the version everywhere
 //   node scripts/bump-release.mjs --check     fail if any file drifted
 import { releaseVersion, versionDrift, writeVersion } from '../clients/node/scripts/release-versions.mjs';
+import { checkSdkVersion } from './sdk-api-gate.mjs';
 
 const [arg] = process.argv.slice(2);
 if (arg !== '--check') {
   if (!/^\d+\.\d+\.\d+$/.test(arg ?? '')) throw new Error('Usage: node scripts/bump-release.mjs <major.minor.patch> | --check');
+  const breaks = checkSdkVersion(arg);
+  if (breaks.length) throw new Error(breaks.join('\n'));
   await writeVersion(arg);
 }
 const drift = await versionDrift();

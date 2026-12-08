@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -63,11 +62,6 @@ const maxFetchBytes = 16 * 1024 * 1024
 
 const defaultWaitTimeout = 30 * time.Second
 
-const (
-	inputModeSequential = "sequential"
-	inputModeHuman      = "human"
-)
-
 func (p *Page) ID() string { return p.id }
 
 func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error {
@@ -98,36 +92,77 @@ func (p *Page) ResetViewport(ctx context.Context) error {
 	return p.call(ctx, OpEmulate, map[string]any{"reset": true}, nil)
 }
 
-func (p *Page) Goto(ctx context.Context, url string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, map[string]any{"kind": "navigate", "url": url}, options)
+func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Navigate{URL: url}, options...)
 }
 
-func (p *Page) Click(ctx context.Context, selector string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, clickAction(cssTarget(selector), false), options)
+func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	config := configure(options)
+	return p.do(ctx, Click{Target: target, Human: config.human}, config)
 }
 
-func (p *Page) ClickText(ctx context.Context, text string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, clickAction(textTarget(text), false), options)
+func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	config := configure(options)
+	return p.do(ctx, Click{Target: target, Human: config.human, Double: true}, config)
 }
 
-func (p *Page) HumanClick(ctx context.Context, selector string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, clickAction(cssTarget(selector), true), options)
+func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	config := configure(options)
+	return p.do(ctx, Hover{Target: target, Human: config.human}, config)
 }
 
-func (p *Page) HumanClickText(ctx context.Context, text string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, clickAction(textTarget(text), true), options)
+func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
+	config := configure(options)
+	return p.do(ctx, Fill{Target: target, Value: value, Mode: config.inputMode()}, config)
 }
 
-func (p *Page) Fill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, inputModeSequential), options)
+func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error) {
+	config := configure(options)
+	return p.do(ctx, Type{Target: target, Text: text, Mode: config.inputMode()}, config)
 }
 
-func (p *Page) HumanFill(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, inputModeHuman), options)
+func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, SelectOption{Target: target, Value: value}, options...)
 }
 
-func (p *Page) TypeInto(ctx context.Context, selector, text string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, typeAction(selector, text, inputModeSequential), options)
+func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Select{Target: target, Values: values}, options...)
+}
+
+func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Upload{Target: target, Files: files}, options...)
+}
+
+func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, PressKey{Key: key}, options...)
+}
+
+func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Submit{Target: target}, options...)
+}
+
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Drag{Target: target, DX: dx, DY: dy}, options...)
+}
+
+func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, Focus{Target: target}, options...)
+}
+
+func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, ScrollIntoView{Target: target}, options...)
+}
+
+func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, History{Delta: -1}, options...)
+}
+
+func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, History{Delta: 1}, options...)
+}
+
+func (p *Page) Reload(ctx context.Context, options ...ActionOption) (Receipt, error) {
+	return p.Do(ctx, History{Delta: 0}, options...)
 }
 
 func (p *Page) Text(ctx context.Context) (string, error) {
@@ -204,7 +239,7 @@ func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Durati
 
 func (p *Page) wait(ctx context.Context, condition map[string]any, timeout time.Duration) error {
 	if timeout < 0 {
-		return errors.New("eoka: wait timeout must not be negative")
+		return invalidArgument("wait timeout must not be negative")
 	}
 	if timeout == 0 {
 		timeout = defaultWaitTimeout
@@ -219,9 +254,9 @@ func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) 
 	return result, err
 }
 
-func EvaluateAs[T any](ctx context.Context, page *Page, js string) (T, error) {
+func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error) {
 	var out T
-	raw, err := page.Evaluate(ctx, js)
+	raw, err := page.Evaluate(ctx, function, arguments...)
 	if err != nil {
 		return out, err
 	}
@@ -243,19 +278,7 @@ func functionCall(function string, arguments []any) map[string]any {
 }
 
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error) {
-	params := map[string]any{"url": url}
-	if options.Method != "" {
-		params["method"] = options.Method
-	}
-	if len(options.Headers) != 0 {
-		params["headers"] = options.Headers
-	}
-	if options.Body != "" {
-		params["body"] = options.Body
-	}
-	if options.Redirect != "" {
-		params["redirect"] = options.Redirect
-	}
+	params := fetchParams(url, options)
 	params["max_body"] = maxFetchBytes
 	var response struct {
 		URL         string            `json:"url"`
@@ -269,10 +292,10 @@ func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (Fet
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
-		return FetchResponse{}, fmt.Errorf("eoka: fetch response body exceeds %d bytes", maxFetchBytes)
+		return FetchResponse{}, &Error{Code: CodeFetchBodyTruncated, Message: fmt.Sprintf("the fetch response body exceeds %d bytes", maxFetchBytes)}
 	}
 	if response.BodyOmitted != nil && *response.BodyOmitted == "binary" {
-		return FetchResponse{}, errors.New("eoka: fetch response body is binary and was omitted")
+		return FetchResponse{}, &Error{Code: CodeFetchBinaryBody, Message: "the fetch response body is binary and was omitted"}
 	}
 	return FetchResponse{
 		URL:     response.URL,
@@ -358,18 +381,6 @@ func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	return data, nil
 }
 
-func (p *Page) Select(ctx context.Context, selector, value string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, map[string]any{"kind": "select_option", "target": cssTarget(selector), "value": value}, options)
-}
-
-func (p *Page) Hover(ctx context.Context, selector string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, map[string]any{"kind": "hover", "target": cssTarget(selector)}, options)
-}
-
-func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, map[string]any{"kind": "press_key", "key": key}, options)
-}
-
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error {
 	return p.call(ctx, OpMouseDown, map[string]any{"x": x, "y": y, "button": button}, nil)
 }
@@ -408,37 +419,43 @@ func (p *Page) ExecuteRaw(ctx context.Context, js string) error {
 	return p.call(ctx, OpExec, map[string]any{"code": js, "raw": true}, nil)
 }
 
-func (p *Page) FillWithMode(ctx context.Context, selector, value, inputMode string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, fillAction(selector, value, inputMode), options)
+type BoundedFetchResponse struct {
+	URL         string            `json:"url"`
+	Status      int               `json:"status"`
+	StatusText  string            `json:"statusText"`
+	Type        string            `json:"type"`
+	Redirected  bool              `json:"redirected"`
+	Headers     map[string]string `json:"headers"`
+	Body        string            `json:"body"`
+	Truncated   bool              `json:"truncated"`
+	BytesRead   int               `json:"bytesRead"`
+	BodyOmitted *string           `json:"bodyOmitted"`
 }
 
-func (p *Page) TypeWithMode(ctx context.Context, selector, text, inputMode string, options ...ActionOptions) error {
-	return p.performAndWait(ctx, typeAction(selector, text, inputMode), options)
-}
-
-func cssTarget(selector string) map[string]any {
-	return map[string]any{"query": map[string]any{"kind": "css", "selector": selector}}
-}
-
-func textTarget(text string) map[string]any {
-	return map[string]any{"query": map[string]any{"kind": "text", "text": text}}
-}
-
-func clickAction(target map[string]any, human bool) map[string]any {
-	return map[string]any{"kind": "click", "target": target, "human": human}
-}
-
-func fillAction(selector, value, inputMode string) map[string]any {
-	return map[string]any{"kind": "fill", "target": cssTarget(selector), "value": value, "input_mode": orSequential(inputMode)}
-}
-
-func typeAction(selector, text, inputMode string) map[string]any {
-	return map[string]any{"kind": "type", "target": cssTarget(selector), "text": text, "input_mode": orSequential(inputMode)}
-}
-
-func orSequential(inputMode string) string {
-	if inputMode == "" {
-		return inputModeSequential
+func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error) {
+	var response BoundedFetchResponse
+	if maxBytes < 0 || maxBytes > maxFetchBytes {
+		return response, invalidArgument("fetch maxBytes must be between 0 and %d", maxFetchBytes)
 	}
-	return inputMode
+	params := fetchParams(url, options)
+	params["max_body"] = maxBytes
+	err := p.call(ctx, OpFetch, params, &response)
+	return response, err
+}
+
+func fetchParams(url string, options FetchOptions) map[string]any {
+	params := map[string]any{"url": url}
+	if options.Method != "" {
+		params["method"] = options.Method
+	}
+	if len(options.Headers) != 0 {
+		params["headers"] = options.Headers
+	}
+	if options.Body != "" {
+		params["body"] = options.Body
+	}
+	if options.Redirect != "" {
+		params["redirect"] = options.Redirect
+	}
+	return params
 }

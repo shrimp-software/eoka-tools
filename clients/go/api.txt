@@ -1,0 +1,1211 @@
+package eoka // import "github.com/shrimp-software/eoka-tools/clients/go"
+
+
+CONSTANTS
+
+const (
+	OpBack                = "back"
+	OpCaptchaDatadome     = "captcha.datadome"
+	OpCaptchaDetect       = "captcha.detect"
+	OpCaptchaInject       = "captcha.inject"
+	OpCaptchaTurnstile    = "captcha.turnstile"
+	OpClearCookies        = "clear_cookies"
+	OpClick               = "click"
+	OpClickShadow         = "click_shadow"
+	OpCloneFrom           = "clone_from"
+	OpConsole             = "console"
+	OpContent             = "content"
+	OpCookies             = "cookies"
+	OpDeleteCookie        = "delete_cookie"
+	OpDialogAccept        = "dialog.accept"
+	OpDialogDismiss       = "dialog.dismiss"
+	OpDoubleClick         = "double_click"
+	OpDownloadCancel      = "download.cancel"
+	OpDownloadGet         = "download.get"
+	OpDownloadList        = "download.list"
+	OpDownloadStart       = "download.start"
+	OpDownloadWait        = "download.wait"
+	OpDumpStorage         = "dump_storage"
+	OpEmulate             = "emulate"
+	OpErrors              = "errors"
+	OpEval                = "eval"
+	OpExec                = "exec"
+	OpExists              = "exists"
+	OpFakeCamera          = "fake_camera"
+	OpFetch               = "fetch"
+	OpFill                = "fill"
+	OpFind                = "find"
+	OpForward             = "forward"
+	OpFrameEval           = "frame_eval"
+	OpFrames              = "frames"
+	OpGetAttribute        = "get_attribute"
+	OpGetText             = "get_text"
+	OpHeaders             = "headers"
+	OpHover               = "hover"
+	OpInfo                = "info"
+	OpInterceptAdd        = "intercept.add"
+	OpInterceptList       = "intercept.list"
+	OpInterceptLog        = "intercept.log"
+	OpInterceptRemove     = "intercept.remove"
+	OpJsAllow             = "js.allow"
+	OpJsBlock             = "js.block"
+	OpJsList              = "js.list"
+	OpJsMode              = "js.mode"
+	OpJsRemove            = "js.remove"
+	OpKey                 = "key"
+	OpKeyDown             = "key.down"
+	OpKeyUp               = "key.up"
+	OpLoadState           = "load_state"
+	OpMouseDown           = "mouse.down"
+	OpMouseMove           = "mouse.move"
+	OpMouseUp             = "mouse.up"
+	OpNetworkClear        = "network.clear"
+	OpNetworkExport       = "network.export"
+	OpNetworkLog          = "network.log"
+	OpNetworkRecordStart  = "network.record.start"
+	OpNetworkRecordStatus = "network.record.status"
+	OpNetworkRecordStop   = "network.record.stop"
+	OpNetworkShow         = "network.show"
+	OpNetworkWait         = "network.wait"
+	OpObserve             = "observe"
+	OpOpen                = "open"
+	OpReleaseAllInputs    = "release_all_inputs"
+	OpReload              = "reload"
+	OpSaveState           = "save_state"
+	OpScreenshot          = "screenshot"
+	OpScriptClear         = "script.clear"
+	OpScriptRun           = "script.run"
+	OpScriptSave          = "script.save"
+	OpScriptShow          = "script.show"
+	OpScroll              = "scroll"
+	OpSelect              = "select"
+	OpSetCookie           = "set_cookie"
+	OpSetStorage          = "set_storage"
+	OpSnapshot            = "snapshot"
+	OpSpaInfo             = "spa.info"
+	OpSpaNavigate         = "spa.navigate"
+	OpStorage             = "storage"
+	OpText                = "text"
+	OpWait                = "wait"
+	OpWasmFind            = "wasm.find"
+	OpWasmInfo            = "wasm.info"
+	OpWasmRead            = "wasm.read"
+	OpWasmWrite           = "wasm.write"
+)
+
+VARIABLES
+
+var CatalogMethods = []string{
+	OpBack,
+	OpCaptchaDatadome,
+	OpCaptchaDetect,
+	OpCaptchaInject,
+	OpCaptchaTurnstile,
+	OpClearCookies,
+	OpClick,
+	OpClickShadow,
+	OpCloneFrom,
+	OpConsole,
+	OpContent,
+	OpCookies,
+	OpDeleteCookie,
+	OpDialogAccept,
+	OpDialogDismiss,
+	OpDoubleClick,
+	OpDownloadCancel,
+	OpDownloadGet,
+	OpDownloadList,
+	OpDownloadStart,
+	OpDownloadWait,
+	OpDumpStorage,
+	OpEmulate,
+	OpErrors,
+	OpEval,
+	OpExec,
+	OpExists,
+	OpFakeCamera,
+	OpFetch,
+	OpFill,
+	OpFind,
+	OpForward,
+	OpFrameEval,
+	OpFrames,
+	OpGetAttribute,
+	OpGetText,
+	OpHeaders,
+	OpHover,
+	OpInfo,
+	OpInterceptAdd,
+	OpInterceptList,
+	OpInterceptLog,
+	OpInterceptRemove,
+	OpJsAllow,
+	OpJsBlock,
+	OpJsList,
+	OpJsMode,
+	OpJsRemove,
+	OpKey,
+	OpKeyDown,
+	OpKeyUp,
+	OpLoadState,
+	OpMouseDown,
+	OpMouseMove,
+	OpMouseUp,
+	OpNetworkClear,
+	OpNetworkExport,
+	OpNetworkLog,
+	OpNetworkRecordStart,
+	OpNetworkRecordStatus,
+	OpNetworkRecordStop,
+	OpNetworkShow,
+	OpNetworkWait,
+	OpObserve,
+	OpOpen,
+	OpReleaseAllInputs,
+	OpReload,
+	OpSaveState,
+	OpScreenshot,
+	OpScriptClear,
+	OpScriptRun,
+	OpScriptSave,
+	OpScriptShow,
+	OpScroll,
+	OpSelect,
+	OpSetCookie,
+	OpSetStorage,
+	OpSnapshot,
+	OpSpaInfo,
+	OpSpaNavigate,
+	OpStorage,
+	OpText,
+	OpWait,
+	OpWasmFind,
+	OpWasmInfo,
+	OpWasmRead,
+	OpWasmWrite,
+}
+var ErrServerBinaryNotFound = errors.New("eoka: eoka-server binary not found (set EOKA_SERVER_BIN, pass eoka.WithServerPath, or add eoka-server to PATH)")
+
+FUNCTIONS
+
+func EvaluateAs[T any](ctx context.Context, page *Page, function string, arguments ...any) (T, error)
+func HasCode(err error, code Code) bool
+func NewOperationID() (string, error)
+
+TYPES
+
+type Action interface {
+	Kind() string
+	// Has unexported methods.
+}
+
+type ActionOption interface {
+	// Has unexported methods.
+}
+
+func Expect(expectation *Expectation) ActionOption
+
+func Human() ActionOption
+
+func InCurrentOrNewTab() ActionOption
+
+func InNewTab() ActionOption
+
+func NoWaitForTarget() ActionOption
+
+func Timeout(timeout time.Duration) ActionOption
+
+func WithInputMode(mode InputMode) ActionOption
+
+func WithOperationID(id string) ActionOption
+
+type ActionOptions struct {
+	Destination   string       `json:"destination,omitempty"`
+	TimeoutMS     uint64       `json:"timeout_ms,omitempty"`
+	Expect        *Expectation `json:"expect,omitempty"`
+	WaitForTarget *bool        `json:"wait_for_target,omitempty"`
+}
+
+type AgentControl struct {
+	Focused           bool    `json:"focused"`
+	Editable          bool    `json:"editable"`
+	Readonly          bool    `json:"readonly"`
+	Required          bool    `json:"required"`
+	Invalid           bool    `json:"invalid"`
+	ValidationMessage *string `json:"validation_message"`
+	Target            string  `json:"target"`
+	Role              string  `json:"role"`
+	Name              string  `json:"name"`
+	Disabled          bool    `json:"disabled"`
+	Checked           *bool   `json:"checked"`
+	Expanded          *bool   `json:"expanded"`
+	Frame             *string `json:"frame,omitempty"`
+}
+
+type AgentObservation struct {
+	NextCursor    *string           `json:"next_cursor"`
+	TotalControls int               `json:"total_controls"`
+	ObservationID string            `json:"observation_id"`
+	TabID         string            `json:"tab_id"`
+	Page          json.RawMessage   `json:"page"`
+	Tabs          []json.RawMessage `json:"tabs"`
+	Controls      []AgentControl    `json:"controls"`
+	Truncated     bool              `json:"truncated"`
+	Warnings      []string          `json:"warnings"`
+}
+
+type AgentObserveOptions struct {
+	Cursor      string `json:"cursor,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Name        string `json:"name,omitempty"`
+	MaxControls int    `json:"max_controls,omitempty"`
+	TimeoutMS   uint64 `json:"timeout_ms,omitempty"`
+}
+
+type AgentStepRequest struct {
+	Destination     string       `json:"destination,omitempty"`
+	OperationID     string       `json:"operation_id,omitempty"`
+	Action          Action       `json:"action"`
+	Mode            string       `json:"mode,omitempty"`
+	Expect          *Expectation `json:"expect,omitempty"`
+	TimeoutMS       uint64       `json:"timeout_ms,omitempty"`
+	ActionTimeoutMS uint64       `json:"action_timeout_ms,omitempty"`
+	MaxControls     int          `json:"max_controls,omitempty"`
+}
+
+type AgentStepResult struct {
+	Status           string            `json:"status"`
+	OperationID      string            `json:"operation_id"`
+	Operation        *OperationRecord  `json:"operation"`
+	OperationError   *ErrorDetail      `json:"operation_error"`
+	Observation      *AgentObservation `json:"observation"`
+	ObservationError *string           `json:"observation_error"`
+}
+
+type Artifact struct {
+	Path      string `json:"path"`
+	Bytes     uint64 `json:"bytes"`
+	MimeType  string `json:"mimeType"`
+	Container string `json:"container,omitempty"`
+}
+
+type BoundedFetchResponse struct {
+	URL         string            `json:"url"`
+	Status      int               `json:"status"`
+	StatusText  string            `json:"statusText"`
+	Type        string            `json:"type"`
+	Redirected  bool              `json:"redirected"`
+	Headers     map[string]string `json:"headers"`
+	Body        string            `json:"body"`
+	Truncated   bool              `json:"truncated"`
+	BytesRead   int               `json:"bytesRead"`
+	BodyOmitted *string           `json:"bodyOmitted"`
+}
+
+type Browser struct {
+	// Has unexported fields.
+}
+
+func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Browser, error)
+
+func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error)
+
+func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationRecord, error)
+
+func (b *Browser) Close(ctx context.Context) error
+
+func (b *Browser) CloseTab(ctx context.Context, pageID string) error
+
+func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error)
+
+func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, error)
+
+func (b *Browser) Page(pageID string) *Page
+
+func (b *Browser) ServerInfo() ServerInfo
+
+func (b *Browser) SessionInfo() BrowserSessionInfo
+
+func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error)
+
+func (b *Browser) WaitOperation(ctx context.Context, id string, timeoutMS uint64) (OperationRecord, error)
+
+type BrowserOwnership string
+
+const (
+	BrowserOwnershipOwned    BrowserOwnership = "owned"
+	BrowserOwnershipBorrowed BrowserOwnership = "borrowed"
+)
+type BrowserSessionInfo struct {
+	Ownership      BrowserOwnership `json:"ownership"`
+	BrowserVersion string           `json:"browserVersion"`
+}
+
+type BrowserState struct {
+	Cookies        []SessionCookie   `json:"cookies"`
+	LocalStorage   map[string]string `json:"localStorage"`
+	SessionStorage map[string]string `json:"sessionStorage"`
+	UserAgent      string            `json:"userAgent"`
+	URL            string            `json:"url"`
+}
+
+type CaptchaInjection struct {
+	Kind            string   `json:"kind"`
+	UpdatedCount    int      `json:"updated_count"`
+	Created         []string `json:"created"`
+	Callbacks       []string `json:"callbacks"`
+	Errors          []string `json:"errors"`
+	SolverUserAgent string   `json:"solverUserAgent"`
+}
+
+type CaptchaOptions struct {
+	APIKey            string          `json:"-"`
+	Mode              string          `json:"-"`
+	Type              string          `json:"-"`
+	WebsiteURL        string          `json:"-"`
+	WebsiteKey        string          `json:"-"`
+	EnterprisePayload json.RawMessage `json:"-"`
+	APIDomain         string          `json:"-"`
+	Callback          string          `json:"-"`
+}
+
+type Click struct {
+	Target Locator
+	Human  bool
+	Double bool
+}
+
+func (Click) Kind() string
+
+func (a Click) MarshalJSON() ([]byte, error)
+
+type Code string
+
+const (
+	ErrCodeElementNotFound        Code = "ElementNotFound"
+	ErrCodeElementNotVisible      Code = "ElementNotVisible"
+	ErrCodeTimeout                Code = "Timeout"
+	ErrCodeRetryExhausted         Code = "RetryExhausted"
+	ErrCodeCdp                    Code = "Cdp"
+	ErrCodeInvalidPage            Code = "InvalidPage"
+	ErrCodeInvalidParams          Code = "InvalidParams"
+	ErrCodeUnknownMethod          Code = "UnknownMethod"
+	ErrCodeInternal               Code = "Internal"
+	ErrCodeProtocolMismatch       Code = "ProtocolMismatch"
+	ErrCodeMessageTooLarge        Code = "MessageTooLarge"
+	ErrCodeServerBusy             Code = "ServerBusy"
+	ErrCodeShuttingDown           Code = "ShuttingDown"
+	ErrCodeCancelled              Code = "Cancelled"
+	ErrCodeAction                 Code = "Action"
+	ErrCodeOperation              Code = "Operation"
+	ErrCodeScreenshotTooLarge     Code = "ScreenshotTooLarge"
+	ErrCodeFileOutput             Code = "FileOutput"
+	ErrCodeRecordingUnsupported   Code = "RecordingUnsupported"
+	ErrCodeRecordingNotFound      Code = "RecordingNotFound"
+	ErrCodeRecordingConflict      Code = "RecordingConflict"
+	ErrCodeRecordingAlreadyActive Code = "RecordingAlreadyActive"
+	ErrCodeRecordingInvalidState  Code = "RecordingInvalidState"
+	ErrCodeRecordingFailed        Code = "RecordingFailed"
+	ErrCodeDialogOpen             Code = "DialogOpen"
+	ErrCodeNavigationPending      Code = "NavigationPending"
+	ErrCodePageUnresponsive       Code = "PageUnresponsive"
+)
+const (
+	CodeElementNotFound                 Code = "element_not_found"
+	CodeElementNotVisible               Code = "element_not_visible"
+	CodeTimeout                         Code = "timeout"
+	CodeRetryExhausted                  Code = "retry_exhausted"
+	CodeCdpError                        Code = "cdp_error"
+	CodeInvalidPage                     Code = "invalid_page"
+	CodeInvalidParams                   Code = "invalid_params"
+	CodeUnknownMethod                   Code = "unknown_method"
+	CodeInternal                        Code = "internal"
+	CodeProtocolMismatch                Code = "protocol_mismatch"
+	CodeMessageTooLarge                 Code = "message_too_large"
+	CodeServerBusy                      Code = "server_busy"
+	CodeShuttingDown                    Code = "shutting_down"
+	CodeCancelled                       Code = "cancelled"
+	CodeAction                          Code = "action"
+	CodeOperation                       Code = "operation"
+	CodeScreenshotTooLarge              Code = "screenshot_too_large"
+	CodeFileOutput                      Code = "file_output"
+	CodeRecordingUnsupported            Code = "recording_unsupported"
+	CodeRecordingNotFound               Code = "recording_not_found"
+	CodeRecordingConflict               Code = "recording_conflict"
+	CodeRecordingAlreadyActive          Code = "recording_already_active"
+	CodeRecordingInvalidState           Code = "recording_invalid_state"
+	CodeRecordingFailed                 Code = "recording_failed"
+	CodeDialogOpen                      Code = "dialog_open"
+	CodeNavigationPending               Code = "navigation_pending"
+	CodePageUnresponsive                Code = "page_unresponsive"
+	CodeNavigationTimeout               Code = "navigation_timeout"
+	CodeNoDialog                        Code = "no_dialog"
+	CodeActionTimeout                   Code = "action_timeout"
+	CodeLaunchFailed                    Code = "launch_failed"
+	CodeChromeNotFound                  Code = "chrome_not_found"
+	CodeInvalidUrl                      Code = "invalid_url"
+	CodeResultTooLarge                  Code = "result_too_large"
+	CodeDecodeFailed                    Code = "decode_failed"
+	CodeActionFailed                    Code = "action_failed"
+	CodeInputState                      Code = "input_state"
+	CodeUnsupportedInput                Code = "unsupported_input"
+	CodeInvalidInputValue               Code = "invalid_input_value"
+	CodeTargetUnavailable               Code = "target_unavailable"
+	CodeTargetStale                     Code = "target_stale"
+	CodeTargetCrashed                   Code = "target_crashed"
+	CodeAmbiguousTarget                 Code = "ambiguous_target"
+	CodeActionabilityChanged            Code = "actionability_changed"
+	CodeHistoryUnavailable              Code = "history_unavailable"
+	CodeExpectationRequired             Code = "expectation_required"
+	CodeExpectationAlreadySatisfied     Code = "expectation_already_satisfied"
+	CodeInvalidExpectation              Code = "invalid_expectation"
+	CodeInvalidTimeout                  Code = "invalid_timeout"
+	CodeInvalidArgument                 Code = "invalid_argument"
+	CodeAmbiguousDestination            Code = "ambiguous_destination"
+	CodeNavigationFailed                Code = "navigation_failed"
+	CodeNavigationAborted               Code = "navigation_aborted"
+	CodeValueMismatch                   Code = "value_mismatch"
+	CodeDownloadBusy                    Code = "download_busy"
+	CodeDownloadUnsupported             Code = "download_unsupported"
+	CodeUnsupported                     Code = "unsupported"
+	CodePreconditionFailed              Code = "precondition_failed"
+	CodeBusy                            Code = "busy"
+	CodeInvalidState                    Code = "invalid_state"
+	CodeCleanupUncertain                Code = "cleanup_uncertain"
+	CodeTransport                       Code = "transport"
+	CodeSerialization                   Code = "serialization"
+	CodeIo                              Code = "io"
+	CodePatching                        Code = "patching"
+	CodeNoBrowserOpen                   Code = "no_browser_open"
+	CodeNoActiveTab                     Code = "no_active_tab"
+	CodeSessionUnavailable              Code = "session_unavailable"
+	CodeInvalidInput                    Code = "invalid_input"
+	CodeUnknownCommand                  Code = "unknown_command"
+	CodeFeatureUnavailable              Code = "feature_unavailable"
+	CodeUnsupportedOperation            Code = "unsupported_operation"
+	CodeTransportError                  Code = "transport_error"
+	CodeEokaError                       Code = "eoka_error"
+	CodeDaemonBusy                      Code = "daemon_busy"
+	CodeDaemonUnresponsive              Code = "daemon_unresponsive"
+	CodeReplyTimeout                    Code = "reply_timeout"
+	CodeFrameTransportError             Code = "frame_transport_error"
+	CodeSessionModeConflict             Code = "session_mode_conflict"
+	CodeSessionConfigurationConflict    Code = "session_configuration_conflict"
+	CodeCallerLeft                      Code = "caller_left"
+	CodeBatchError                      Code = "batch_error"
+	CodeAgentError                      Code = "agent_error"
+	CodeObservationTransportError       Code = "observation_transport_error"
+	CodeOperationPending                Code = "operation_pending"
+	CodeNotDispatched                   Code = "not_dispatched"
+	CodeOutcomeUnknown                  Code = "outcome_unknown"
+	CodeOperationTransportError         Code = "operation_transport_error"
+	CodeOperationError                  Code = "operation_error"
+	CodeInvalidAction                   Code = "invalid_action"
+	CodeRuntimeInterrupted              Code = "runtime_interrupted"
+	CodeCleanupFailed                   Code = "cleanup_failed"
+	CodeNetworkRecorderFailed           Code = "network_recorder_failed"
+	CodeNetworkRecorderIdle             Code = "network_recorder_idle"
+	CodeNetworkEntryNotFound            Code = "network_entry_not_found"
+	CodeNetworkWaitTimeout              Code = "network_wait_timeout"
+	CodeInterceptRuleNotFound           Code = "intercept_rule_not_found"
+	CodeFileUrlBlocked                  Code = "file_url_blocked"
+	CodeStateFileUnreadable             Code = "state_file_unreadable"
+	CodeWasmMemoryUnavailable           Code = "wasm_memory_unavailable"
+	CodeFetchFailed                     Code = "fetch_failed"
+	CodeFetchBinaryBody                 Code = "fetch_binary_body"
+	CodeFetchBodyTruncated              Code = "fetch_body_truncated"
+	CodeFileStart                       Code = "file_start"
+	CodeFileStop                        Code = "file_stop"
+	CodeFileRead                        Code = "file_read"
+	CodeFileWrite                       Code = "file_write"
+	CodeFileFlush                       Code = "file_flush"
+	CodeFileClose                       Code = "file_close"
+	CodeFilePublish                     Code = "file_publish"
+	CodeFileCancel                      Code = "file_cancel"
+	CodeFileDisconnect                  Code = "file_disconnect"
+	CodeDownloadAdmissionFailed         Code = "download_admission_failed"
+	CodeDownloadCanceled                Code = "download_canceled"
+	CodeDownloadCleanupFailed           Code = "download_cleanup_failed"
+	CodeDownloadDestinationExists       Code = "download_destination_exists"
+	CodeDownloadEventLoss               Code = "download_event_loss"
+	CodeDownloadFailed                  Code = "download_failed"
+	CodeDownloadInterrupted             Code = "download_interrupted"
+	CodeDownloadInvalidEvent            Code = "download_invalid_event"
+	CodeDownloadInvalidFile             Code = "download_invalid_file"
+	CodeDownloadIoError                 Code = "download_io_error"
+	CodeDownloadMultipleFiles           Code = "download_multiple_files"
+	CodeDownloadNoSpace                 Code = "download_no_space"
+	CodeDownloadNotFound                Code = "download_not_found"
+	CodeDownloadNotStarted              Code = "download_not_started"
+	CodeDownloadOwnedElsewhere          Code = "download_owned_elsewhere"
+	CodeDownloadSetupCanceled           Code = "download_setup_canceled"
+	CodeDownloadSetupFailed             Code = "download_setup_failed"
+	CodeDownloadSizeMismatch            Code = "download_size_mismatch"
+	CodeDownloadStoreFailed             Code = "download_store_failed"
+	CodeDownloadTargetDisabled          Code = "download_target_disabled"
+	CodeDownloadTargetHidden            Code = "download_target_hidden"
+	CodeDownloadTargetNotFound          Code = "download_target_not_found"
+	CodeDownloadTargetResolutionFailed  Code = "download_target_resolution_failed"
+	CodeDownloadTargetStale             Code = "download_target_stale"
+	CodeDownloadTransportError          Code = "download_transport_error"
+	CodeDownloadTriggerFailed           Code = "download_trigger_failed"
+	CodeDownloadWaitBusy                Code = "download_wait_busy"
+	CodeDownloadWaitTimeout             Code = "download_wait_timeout"
+	CodeDatadomeBlocked                 Code = "datadome_blocked"
+	CodeDatadomeIpBanned                Code = "datadome_ip_banned"
+	CodeDatadomeFailed                  Code = "datadome_failed"
+	CodeDatadomeTimeout                 Code = "datadome_timeout"
+	CodeDatadomeBrowserError            Code = "datadome_browser_error"
+	CodeDatadomePuzzleError             Code = "datadome_puzzle_error"
+	CodeDatadomeCleanupFailed           Code = "datadome_cleanup_failed"
+	CodeDatadomeInterceptionUnavailable Code = "datadome_interception_unavailable"
+	CodeDatadomeTransportError          Code = "datadome_transport_error"
+)
+const (
+	ErrCodeCapabilityUnavailable Code = "CapabilityUnavailable"
+	ErrCodeEvaluation            Code = "Evaluation"
+	ErrCodeProtocol              Code = "Protocol"
+	ErrCodeOperationRunning      Code = "OperationRunning"
+	ErrCodeExpectationRequired        = CodeExpectationRequired
+)
+const ErrCodeScriptStepFailed Code = "script_step_failed"
+func (c Code) Error() string
+
+type ConnectOption interface {
+	LaunchOption
+	// Has unexported methods.
+}
+
+func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption
+
+func WithDefaultTimeout(timeout time.Duration) ConnectOption
+
+func WithNoAutoDownload() ConnectOption
+
+func WithServerPath(path string) ConnectOption
+
+func WithStderr(w io.Writer) ConnectOption
+
+type CookiePartitionKey struct {
+	TopLevelSite         string `json:"top_level_site"`
+	HasCrossSiteAncestor bool   `json:"has_cross_site_ancestor"`
+}
+
+type DispatchState string
+
+const (
+	DispatchNotSent         DispatchState = "not_sent"
+	DispatchMayHaveBeenSent DispatchState = "may_have_been_sent"
+	DispatchAcknowledged    DispatchState = "acknowledged"
+)
+type Drag struct {
+	Target Locator
+	DX, DY float64
+}
+
+func (Drag) Kind() string
+
+func (a Drag) MarshalJSON() ([]byte, error)
+
+type Error struct {
+	Code    Code
+	Message string
+	Data    json.RawMessage
+}
+
+func (e *Error) Error() string
+
+func (e *Error) Is(target error) bool
+
+type ErrorDetail struct {
+	Code      Code            `json:"code"`
+	Message   string          `json:"message"`
+	Retryable *bool           `json:"retryable"`
+	Hint      *string         `json:"hint"`
+	Context   json.RawMessage `json:"context"`
+}
+
+type Expectation struct {
+	// Has unexported fields.
+}
+
+func ExpectAll(conditions ...*Expectation) *Expectation
+
+func ExpectChecked(target Locator, checked bool) *Expectation
+
+func ExpectDocumentReady() *Expectation
+
+func ExpectDownloadStarted() *Expectation
+
+func ExpectEnabled(target Locator, enabled bool) *Expectation
+
+func ExpectFocused(target Locator) *Expectation
+
+func ExpectHidden(target Locator) *Expectation
+
+func ExpectSelected(target Locator, values ...string) *Expectation
+
+func ExpectText(target Locator, value string) *Expectation
+
+func ExpectTextContains(target Locator, value string) *Expectation
+
+func ExpectURL(url string) *Expectation
+
+func ExpectURLContains(fragment string) *Expectation
+
+func ExpectValue(target Locator, value string) *Expectation
+
+func ExpectVisible(target Locator) *Expectation
+
+func (e *Expectation) Kind() string
+
+func (e *Expectation) MarshalJSON() ([]byte, error)
+
+func (e *Expectation) UnmarshalJSON(data []byte) error
+
+type FetchOptions struct {
+	Method   string
+	Headers  map[string]string
+	Body     string
+	Redirect string
+}
+
+type FetchResponse struct {
+	URL     string            `json:"url"`
+	Status  int               `json:"status"`
+	OK      bool              `json:"ok"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+}
+
+type Fill struct {
+	Target Locator
+	Value  string
+	Mode   InputMode
+}
+
+func (Fill) Kind() string
+
+func (a Fill) MarshalJSON() ([]byte, error)
+
+type Focus struct{ Target Locator }
+
+func (Focus) Kind() string
+
+func (a Focus) MarshalJSON() ([]byte, error)
+
+type History struct{ Delta int }
+
+func (History) Kind() string
+
+func (a History) MarshalJSON() ([]byte, error)
+
+type Hover struct {
+	Target Locator
+	Human  bool
+}
+
+func (Hover) Kind() string
+
+func (a Hover) MarshalJSON() ([]byte, error)
+
+type InputMode string
+
+const (
+	InputSequential InputMode = "sequential"
+	InputBulk       InputMode = "bulk"
+	InputHuman      InputMode = "human"
+)
+type LaunchOption interface {
+	// Has unexported methods.
+}
+
+func WithDeviceScaleFactor(scale float64) LaunchOption
+
+func WithExecutablePath(path string) LaunchOption
+
+func WithHeadless(headless bool) LaunchOption
+
+func WithProxy(proxyURL string) LaunchOption
+
+func WithRuntimeDir(path string) LaunchOption
+
+func WithSandbox(enabled bool) LaunchOption
+
+func WithTimezone(timezone string) LaunchOption
+
+func WithUserAgent(userAgent string) LaunchOption
+
+func WithUserDataDir(path string) LaunchOption
+
+func WithViewport(width, height int) LaunchOption
+
+func WithVisible() LaunchOption
+
+type Locator string
+
+func CSS(selector string) Locator
+
+func ID(id string) Locator
+
+func Label(text string) Locator
+
+func Placeholder(text string) Locator
+
+func Role(role string, name ...string) Locator
+
+func Text(text string) Locator
+
+func (l Locator) MarshalJSON() ([]byte, error)
+
+type MouseButton string
+
+const (
+	MouseButtonLeft    MouseButton = "left"
+	MouseButtonMiddle  MouseButton = "middle"
+	MouseButtonRight   MouseButton = "right"
+	MouseButtonBack    MouseButton = "back"
+	MouseButtonForward MouseButton = "forward"
+)
+type Navigate struct {
+	URL      string
+	Referrer string
+	Headers  map[string]string
+}
+
+func (a Navigate) Kind() string
+
+func (a Navigate) MarshalJSON() ([]byte, error)
+
+type OperationError struct {
+	OperationID string
+	Uncertain   bool
+	Record      OperationRecord
+	Err         error
+	Receipt     *Receipt
+}
+
+func (e *OperationError) Error() string
+
+func (e *OperationError) Unwrap() error
+
+type OperationRecord struct {
+	Error             *ErrorDetail   `json:"error"`
+	ID                string         `json:"id"`
+	RuntimeID         string         `json:"runtime_id"`
+	TargetID          string         `json:"target_id"`
+	State             OperationState `json:"state"`
+	Outcome           Outcome        `json:"outcome"`
+	DispatchIntent    bool           `json:"dispatch_intent"`
+	PreparationIntent bool           `json:"preparation_intent"`
+	Receipt           *Receipt       `json:"receipt"`
+	ErrorCode         Code           `json:"error_code"`
+}
+
+type OperationState string
+
+const (
+	OperationRunningState  OperationState = "running"
+	OperationFinishedState OperationState = "finished"
+)
+type Option = LaunchOption
+
+type Outcome string
+
+const (
+	OutcomeNotDispatched    Outcome = "not_dispatched"
+	OutcomeUnknown          Outcome = "outcome_unknown"
+	OutcomeVerifiedComplete Outcome = "verified_complete"
+)
+type Page struct {
+	// Has unexported fields.
+}
+
+func (p *Page) AgentObserve(ctx context.Context, options AgentObserveOptions) (AgentObservation, error)
+
+func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentStepResult, error)
+
+func (p *Page) Back(ctx context.Context, options ...ActionOption) (Receipt, error)
+
+func (p *Page) CaptureState(ctx context.Context) (BrowserState, error)
+
+func (p *Page) ClearScript(ctx context.Context) (int, error)
+
+func (p *Page) Click(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Close(ctx context.Context) error
+
+func (p *Page) Content(ctx context.Context) (string, error)
+
+func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error)
+
+func (p *Page) DoubleClick(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Drag(ctx context.Context, target Locator, dx, dy float64, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Evaluate(ctx context.Context, function string, arguments ...any) (json.RawMessage, error)
+
+func (p *Page) EvaluateRaw(ctx context.Context, js string) (json.RawMessage, error)
+
+func (p *Page) Execute(ctx context.Context, function string, arguments ...any) error
+
+func (p *Page) ExecuteRaw(ctx context.Context, js string) error
+
+func (p *Page) Exists(ctx context.Context, selector string) (bool, error)
+
+func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error)
+
+func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOptions, maxBytes int) (BoundedFetchResponse, error)
+
+func (p *Page) Fill(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Focus(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Forward(ctx context.Context, options ...ActionOption) (Receipt, error)
+
+func (p *Page) GetAttribute(ctx context.Context, selector, name string) (value string, ok bool, err error)
+
+func (p *Page) GetText(ctx context.Context, selector string) (string, error)
+
+func (p *Page) Goto(ctx context.Context, url string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Hover(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) ID() string
+
+func (p *Page) Invoke(ctx context.Context, method string, params map[string]any, result any) error
+
+func (p *Page) KeyDown(ctx context.Context, key string) error
+
+func (p *Page) KeyUp(ctx context.Context, key string) error
+
+func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error
+
+func (p *Page) MouseMove(ctx context.Context, x, y float64) error
+
+func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error
+
+func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error)
+
+func (p *Page) PressKey(ctx context.Context, key string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Record(ctx context.Context, path string, options RecordOptions) (*Recording, error)
+
+func (p *Page) ReleaseAllInputs(ctx context.Context) error
+
+func (p *Page) Reload(ctx context.Context, options ...ActionOption) (Receipt, error)
+
+func (p *Page) ResetViewport(ctx context.Context) error
+
+func (p *Page) RestoreState(ctx context.Context, state BrowserState) error
+
+func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error)
+
+func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (ScriptSaveResult, error)
+
+func (p *Page) Screenshot(ctx context.Context) ([]byte, error)
+
+func (p *Page) ScreenshotToFile(ctx context.Context, path string, options ScreenshotOptions) (Artifact, error)
+
+func (p *Page) ScreenshotWith(ctx context.Context, options ScreenshotOptions) ([]byte, error)
+
+func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) SetViewport(ctx context.Context, width, height int, scale float64) error
+
+func (p *Page) ShowScript(ctx context.Context) (ScriptTrace, error)
+
+func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (CaptchaInjection, error)
+
+func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error)
+
+func (p *Page) Submit(ctx context.Context, target Locator, options ...ActionOption) (Receipt, error)
+
+func (p *Page) Text(ctx context.Context) (string, error)
+
+func (p *Page) Title(ctx context.Context) (string, error)
+
+func (p *Page) Type(ctx context.Context, target Locator, text string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) URL(ctx context.Context) (string, error)
+
+func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error)
+
+func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error
+
+func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Duration) error
+
+func (p *Page) WaitForVisible(ctx context.Context, selector string, timeout time.Duration) error
+
+type PressKey struct{ Key string }
+
+func (PressKey) Kind() string
+
+func (a PressKey) MarshalJSON() ([]byte, error)
+
+type ProtocolVersion struct {
+	Major uint32 `json:"major"`
+	Minor uint32 `json:"minor"`
+}
+
+type Receipt struct {
+	Action                     string        `json:"action"`
+	Outcome                    Outcome       `json:"outcome"`
+	Dispatch                   DispatchState `json:"dispatch"`
+	Verification               string        `json:"verification,omitempty"`
+	Effect                     string        `json:"effect,omitempty"`
+	AlreadySatisfied           bool          `json:"already_satisfied"`
+	PreparationMayHaveExecuted bool          `json:"preparation_may_have_executed"`
+	CleanupPending             bool          `json:"cleanup_pending"`
+	TargetID                   string        `json:"target_id"`
+	DestinationTargetID        string        `json:"destination_target_id,omitempty"`
+	DownloadGUID               string        `json:"download_guid,omitempty"`
+	StartedAtMS                uint64        `json:"started_at_ms"`
+	FinishedAtMS               uint64        `json:"finished_at_ms"`
+	ElapsedMS                  uint64        `json:"elapsed_ms"`
+}
+
+func (r Receipt) Elapsed() time.Duration
+
+func (r Receipt) StartedAt() time.Time
+
+type RecordOptions struct {
+	FPS       int
+	MaxWidth  int
+	MaxHeight int
+}
+
+type Recording struct {
+	// Has unexported fields.
+}
+
+func (r *Recording) Cancel(ctx context.Context) (RecordingRecord, error)
+
+func (r *Recording) ID() string
+
+func (r *Recording) Status(ctx context.Context) (RecordingRecord, error)
+
+func (r *Recording) Stop(ctx context.Context) (Artifact, error)
+
+type RecordingFailure struct {
+	Stage            string  `json:"stage"`
+	Code             Code    `json:"code"`
+	Message          string  `json:"message"`
+	PartialPath      *string `json:"partialPath"`
+	CleanupUncertain *bool   `json:"cleanupUncertain"`
+}
+
+type RecordingRecord struct {
+	RecordingID string            `json:"recordingId"`
+	PageID      string            `json:"pageId"`
+	Path        string            `json:"path"`
+	State       RecordingState    `json:"state"`
+	Artifact    *Artifact         `json:"artifact"`
+	Failure     *RecordingFailure `json:"failure"`
+}
+
+type RecordingState string
+
+const (
+	RecordingRunning    RecordingState = "running"
+	RecordingFinalizing RecordingState = "finalizing"
+	RecordingCompleted  RecordingState = "completed"
+	RecordingCancelled  RecordingState = "cancelled"
+	RecordingFailed     RecordingState = "failed"
+)
+type ScreenshotClip struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type ScreenshotFormat string
+
+const (
+	ScreenshotPNG  ScreenshotFormat = "png"
+	ScreenshotJPEG ScreenshotFormat = "jpeg"
+	ScreenshotWebP ScreenshotFormat = "webp"
+)
+type ScreenshotOptions struct {
+	Format   ScreenshotFormat
+	Quality  int
+	Clip     *ScreenshotClip
+	FullPage bool
+}
+
+type ScriptFailedStep struct {
+	ScriptStepSummary
+	OperationID *string      `json:"operation_id"`
+	Status      string       `json:"status"`
+	Error       *ErrorDetail `json:"error"`
+}
+
+type ScriptFrame struct {
+	URL   *string `json:"url"`
+	Name  *string `json:"name"`
+	Index *int    `json:"index"`
+}
+
+type ScriptRunError struct {
+	Result ScriptRunResult
+}
+
+func (e *ScriptRunError) Code() Code
+
+func (e *ScriptRunError) Error() string
+
+func (e *ScriptRunError) Is(target error) bool
+
+func (e *ScriptRunError) OperationID() string
+
+type ScriptRunOptions struct {
+	Params  map[string]string
+	Timeout time.Duration
+}
+
+type ScriptRunResult struct {
+	Status           string              `json:"status"`
+	Name             string              `json:"name"`
+	Total            int                 `json:"total"`
+	Completed        int                 `json:"completed"`
+	Steps            []ScriptStepSummary `json:"steps"`
+	FailedStep       *ScriptFailedStep   `json:"failed_step"`
+	Remaining        []ScriptStepSummary `json:"remaining"`
+	Observation      *AgentObservation   `json:"observation"`
+	ObservationError *string             `json:"observation_error"`
+	Next             *string             `json:"next"`
+}
+
+type ScriptSaveOptions struct {
+	Name          string `json:"name,omitempty"`
+	FromStep      int    `json:"from_step,omitempty"`
+	InlineValues  bool   `json:"inline_values,omitempty"`
+	AllowUnstable bool   `json:"allow_unstable,omitempty"`
+}
+
+type ScriptSaveResult struct {
+	YAML     string   `json:"yaml"`
+	Name     string   `json:"name"`
+	URL      string   `json:"url"`
+	Steps    int      `json:"steps"`
+	Params   []string `json:"params"`
+	Warnings []string `json:"warnings"`
+}
+
+type ScriptStepSummary struct {
+	Index   int     `json:"index"`
+	Action  string  `json:"action"`
+	Locator *string `json:"locator"`
+	URL     *string `json:"url"`
+	Detail  *string `json:"detail"`
+	Frame   *string `json:"frame"`
+}
+
+type ScriptTrace struct {
+	Steps   []ScriptTraceStep `json:"steps"`
+	Dropped int               `json:"dropped"`
+}
+
+type ScriptTraceStep struct {
+	Index    int            `json:"index"`
+	Command  string         `json:"command"`
+	Step     string         `json:"step"`
+	PageURL  *string        `json:"page_url"`
+	URL      string         `json:"url"`
+	Action   map[string]any `json:"action"`
+	Options  map[string]any `json:"options"`
+	Frame    *ScriptFrame   `json:"frame"`
+	Unstable *string        `json:"unstable"`
+}
+
+type ScrollIntoView struct{ Target Locator }
+
+func (ScrollIntoView) Kind() string
+
+func (a ScrollIntoView) MarshalJSON() ([]byte, error)
+
+type Select struct {
+	Target Locator
+	Values []string
+}
+
+func (Select) Kind() string
+
+func (a Select) MarshalJSON() ([]byte, error)
+
+type SelectOption struct {
+	Target Locator
+	Value  string
+}
+
+func (SelectOption) Kind() string
+
+func (a SelectOption) MarshalJSON() ([]byte, error)
+
+type ServerInfo struct {
+	Protocol      ProtocolVersion `json:"protocol"`
+	ServerVersion string          `json:"serverVersion"`
+	CoreVersion   string          `json:"coreVersion"`
+	Methods       []string        `json:"methods"`
+	Capabilities  []string        `json:"capabilities"`
+	Limits        TransportLimits `json:"limits"`
+}
+
+type SessionCookie struct {
+	Name         string              `json:"name"`
+	Value        string              `json:"value"`
+	Domain       string              `json:"domain"`
+	Path         string              `json:"path"`
+	Secure       bool                `json:"secure"`
+	HTTPOnly     bool                `json:"http_only"`
+	SameSite     *string             `json:"same_site"`
+	Expires      *float64            `json:"expires"`
+	PartitionKey *CookiePartitionKey `json:"partition_key,omitempty"`
+}
+
+type Submit struct{ Target Locator }
+
+func (Submit) Kind() string
+
+func (a Submit) MarshalJSON() ([]byte, error)
+
+type TabInfo struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+type TransportLimits struct {
+	MaxMessageBytes int `json:"maxMessageBytes"`
+	MaxInFlight     int `json:"maxInFlight"`
+}
+
+type TurnstileResult struct {
+	Clicks    int   `json:"clicks"`
+	ElapsedMs int64 `json:"elapsedMs"`
+}
+
+type Type struct {
+	Target Locator
+	Text   string
+	Mode   InputMode
+}
+
+func (a Type) Kind() string
+
+func (a Type) MarshalJSON() ([]byte, error)
+
+type Upload struct {
+	Target Locator
+	Files  []string
+}
+
+func (Upload) Kind() string
+
+func (a Upload) MarshalJSON() ([]byte, error)
+
