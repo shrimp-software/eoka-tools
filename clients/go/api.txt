@@ -33,363 +33,7 @@ already sent keeps running in Chrome until its own deadline, so cancel it with
 Browser.CancelOperation if it must stop. After Close, or if eoka-server exits,
 calls fail with errors matching ErrClosed.
 
-CONSTANTS
-
-const (
-	// OpBack is the catalog method "back", for Page.Invoke.
-	OpBack = "back"
-
-	// OpCaptchaDatadome is the catalog method "captcha.datadome", for Page.Invoke.
-	OpCaptchaDatadome = "captcha.datadome"
-
-	// OpCaptchaDetect is the catalog method "captcha.detect", for Page.Invoke.
-	OpCaptchaDetect = "captcha.detect"
-
-	// OpCaptchaInject is the catalog method "captcha.inject", for Page.Invoke.
-	OpCaptchaInject = "captcha.inject"
-
-	// OpCaptchaTurnstile is the catalog method "captcha.turnstile", for Page.Invoke.
-	OpCaptchaTurnstile = "captcha.turnstile"
-
-	// OpClearCookies is the catalog method "clear_cookies", for Page.Invoke.
-	OpClearCookies = "clear_cookies"
-
-	// OpClick is the catalog method "click", for Page.Invoke.
-	OpClick = "click"
-
-	// OpClickShadow is the catalog method "click_shadow", for Page.Invoke.
-	OpClickShadow = "click_shadow"
-
-	// OpCloneFrom is the catalog method "clone_from", for Page.Invoke.
-	OpCloneFrom = "clone_from"
-
-	// OpConsole is the catalog method "console", for Page.Invoke.
-	OpConsole = "console"
-
-	// OpContent is the catalog method "content", for Page.Invoke.
-	OpContent = "content"
-
-	// OpCookies is the catalog method "cookies", for Page.Invoke.
-	OpCookies = "cookies"
-
-	// OpDeleteCookie is the catalog method "delete_cookie", for Page.Invoke.
-	OpDeleteCookie = "delete_cookie"
-
-	// OpDialogAccept is the catalog method "dialog.accept", for Page.Invoke.
-	OpDialogAccept = "dialog.accept"
-
-	// OpDialogDismiss is the catalog method "dialog.dismiss", for Page.Invoke.
-	OpDialogDismiss = "dialog.dismiss"
-
-	// OpDoubleClick is the catalog method "double_click", for Page.Invoke.
-	OpDoubleClick = "double_click"
-
-	// OpDownloadCancel is the catalog method "download.cancel", for Page.Invoke.
-	OpDownloadCancel = "download.cancel"
-
-	// OpDownloadGet is the catalog method "download.get", for Page.Invoke.
-	OpDownloadGet = "download.get"
-
-	// OpDownloadList is the catalog method "download.list", for Page.Invoke.
-	OpDownloadList = "download.list"
-
-	// OpDownloadStart is the catalog method "download.start", for Page.Invoke.
-	OpDownloadStart = "download.start"
-
-	// OpDownloadWait is the catalog method "download.wait", for Page.Invoke.
-	OpDownloadWait = "download.wait"
-
-	// OpDumpStorage is the catalog method "dump_storage", for Page.Invoke.
-	OpDumpStorage = "dump_storage"
-
-	// OpEmulate is the catalog method "emulate", for Page.Invoke.
-	OpEmulate = "emulate"
-
-	// OpErrors is the catalog method "errors", for Page.Invoke.
-	OpErrors = "errors"
-
-	// OpEval is the catalog method "eval", for Page.Invoke.
-	OpEval = "eval"
-
-	// OpExec is the catalog method "exec", for Page.Invoke.
-	OpExec = "exec"
-
-	// OpExists is the catalog method "exists", for Page.Invoke.
-	OpExists = "exists"
-
-	// OpFakeCamera is the catalog method "fake_camera", for Page.Invoke.
-	OpFakeCamera = "fake_camera"
-
-	// OpFetch is the catalog method "fetch", for Page.Invoke.
-	OpFetch = "fetch"
-
-	// OpFill is the catalog method "fill", for Page.Invoke.
-	OpFill = "fill"
-
-	// OpFind is the catalog method "find", for Page.Invoke.
-	OpFind = "find"
-
-	// OpForward is the catalog method "forward", for Page.Invoke.
-	OpForward = "forward"
-
-	// OpFrameEval is the catalog method "frame_eval", for Page.Invoke.
-	OpFrameEval = "frame_eval"
-
-	// OpFrames is the catalog method "frames", for Page.Invoke.
-	OpFrames = "frames"
-
-	// OpGetAttribute is the catalog method "get_attribute", for Page.Invoke.
-	OpGetAttribute = "get_attribute"
-
-	// OpGetText is the catalog method "get_text", for Page.Invoke.
-	OpGetText = "get_text"
-
-	// OpHeaders is the catalog method "headers", for Page.Invoke.
-	OpHeaders = "headers"
-
-	// OpHover is the catalog method "hover", for Page.Invoke.
-	OpHover = "hover"
-
-	// OpInfo is the catalog method "info", for Page.Invoke.
-	OpInfo = "info"
-
-	// OpInterceptAdd is the catalog method "intercept.add", for Page.Invoke.
-	OpInterceptAdd = "intercept.add"
-
-	// OpInterceptList is the catalog method "intercept.list", for Page.Invoke.
-	OpInterceptList = "intercept.list"
-
-	// OpInterceptLog is the catalog method "intercept.log", for Page.Invoke.
-	OpInterceptLog = "intercept.log"
-
-	// OpInterceptRemove is the catalog method "intercept.remove", for Page.Invoke.
-	OpInterceptRemove = "intercept.remove"
-
-	// OpJSAllow is the catalog method "js.allow", for Page.Invoke.
-	OpJSAllow = "js.allow"
-
-	// OpJSBlock is the catalog method "js.block", for Page.Invoke.
-	OpJSBlock = "js.block"
-
-	// OpJSList is the catalog method "js.list", for Page.Invoke.
-	OpJSList = "js.list"
-
-	// OpJSMode is the catalog method "js.mode", for Page.Invoke.
-	OpJSMode = "js.mode"
-
-	// OpJSRemove is the catalog method "js.remove", for Page.Invoke.
-	OpJSRemove = "js.remove"
-
-	// OpKey is the catalog method "key", for Page.Invoke.
-	OpKey = "key"
-
-	// OpKeyDown is the catalog method "key.down", for Page.Invoke.
-	OpKeyDown = "key.down"
-
-	// OpKeyUp is the catalog method "key.up", for Page.Invoke.
-	OpKeyUp = "key.up"
-
-	// OpLoadState is the catalog method "load_state", for Page.Invoke.
-	OpLoadState = "load_state"
-
-	// OpMouseDown is the catalog method "mouse.down", for Page.Invoke.
-	OpMouseDown = "mouse.down"
-
-	// OpMouseMove is the catalog method "mouse.move", for Page.Invoke.
-	OpMouseMove = "mouse.move"
-
-	// OpMouseUp is the catalog method "mouse.up", for Page.Invoke.
-	OpMouseUp = "mouse.up"
-
-	// OpNetworkClear is the catalog method "network.clear", for Page.Invoke.
-	OpNetworkClear = "network.clear"
-
-	// OpNetworkExport is the catalog method "network.export", for Page.Invoke.
-	OpNetworkExport = "network.export"
-
-	// OpNetworkLog is the catalog method "network.log", for Page.Invoke.
-	OpNetworkLog = "network.log"
-
-	// OpNetworkRecordStart is the catalog method "network.record.start", for Page.Invoke.
-	OpNetworkRecordStart = "network.record.start"
-
-	// OpNetworkRecordStatus is the catalog method "network.record.status", for Page.Invoke.
-	OpNetworkRecordStatus = "network.record.status"
-
-	// OpNetworkRecordStop is the catalog method "network.record.stop", for Page.Invoke.
-	OpNetworkRecordStop = "network.record.stop"
-
-	// OpNetworkShow is the catalog method "network.show", for Page.Invoke.
-	OpNetworkShow = "network.show"
-
-	// OpNetworkWait is the catalog method "network.wait", for Page.Invoke.
-	OpNetworkWait = "network.wait"
-
-	// OpObserve is the catalog method "observe", for Page.Invoke.
-	OpObserve = "observe"
-
-	// OpOpen is the catalog method "open", for Page.Invoke.
-	OpOpen = "open"
-
-	// OpReleaseAllInputs is the catalog method "release_all_inputs", for Page.Invoke.
-	OpReleaseAllInputs = "release_all_inputs"
-
-	// OpReload is the catalog method "reload", for Page.Invoke.
-	OpReload = "reload"
-
-	// OpSaveState is the catalog method "save_state", for Page.Invoke.
-	OpSaveState = "save_state"
-
-	// OpScreenshot is the catalog method "screenshot", for Page.Invoke.
-	OpScreenshot = "screenshot"
-
-	// OpScriptClear is the catalog method "script.clear", for Page.Invoke.
-	OpScriptClear = "script.clear"
-
-	// OpScriptRun is the catalog method "script.run", for Page.Invoke.
-	OpScriptRun = "script.run"
-
-	// OpScriptSave is the catalog method "script.save", for Page.Invoke.
-	OpScriptSave = "script.save"
-
-	// OpScriptShow is the catalog method "script.show", for Page.Invoke.
-	OpScriptShow = "script.show"
-
-	// OpScroll is the catalog method "scroll", for Page.Invoke.
-	OpScroll = "scroll"
-
-	// OpSelect is the catalog method "select", for Page.Invoke.
-	OpSelect = "select"
-
-	// OpSetCookie is the catalog method "set_cookie", for Page.Invoke.
-	OpSetCookie = "set_cookie"
-
-	// OpSetStorage is the catalog method "set_storage", for Page.Invoke.
-	OpSetStorage = "set_storage"
-
-	// OpSnapshot is the catalog method "snapshot", for Page.Invoke.
-	OpSnapshot = "snapshot"
-
-	// OpSpaInfo is the catalog method "spa.info", for Page.Invoke.
-	OpSpaInfo = "spa.info"
-
-	// OpSpaNavigate is the catalog method "spa.navigate", for Page.Invoke.
-	OpSpaNavigate = "spa.navigate"
-
-	// OpStorage is the catalog method "storage", for Page.Invoke.
-	OpStorage = "storage"
-
-	// OpText is the catalog method "text", for Page.Invoke.
-	OpText = "text"
-
-	// OpWait is the catalog method "wait", for Page.Invoke.
-	OpWait = "wait"
-
-	// OpWasmFind is the catalog method "wasm.find", for Page.Invoke.
-	OpWasmFind = "wasm.find"
-
-	// OpWasmInfo is the catalog method "wasm.info", for Page.Invoke.
-	OpWasmInfo = "wasm.info"
-
-	// OpWasmRead is the catalog method "wasm.read", for Page.Invoke.
-	OpWasmRead = "wasm.read"
-
-	// OpWasmWrite is the catalog method "wasm.write", for Page.Invoke.
-	OpWasmWrite = "wasm.write"
-)
-
 VARIABLES
-
-var CatalogMethods = []string{
-	OpBack,
-	OpCaptchaDatadome,
-	OpCaptchaDetect,
-	OpCaptchaInject,
-	OpCaptchaTurnstile,
-	OpClearCookies,
-	OpClick,
-	OpClickShadow,
-	OpCloneFrom,
-	OpConsole,
-	OpContent,
-	OpCookies,
-	OpDeleteCookie,
-	OpDialogAccept,
-	OpDialogDismiss,
-	OpDoubleClick,
-	OpDownloadCancel,
-	OpDownloadGet,
-	OpDownloadList,
-	OpDownloadStart,
-	OpDownloadWait,
-	OpDumpStorage,
-	OpEmulate,
-	OpErrors,
-	OpEval,
-	OpExec,
-	OpExists,
-	OpFakeCamera,
-	OpFetch,
-	OpFill,
-	OpFind,
-	OpForward,
-	OpFrameEval,
-	OpFrames,
-	OpGetAttribute,
-	OpGetText,
-	OpHeaders,
-	OpHover,
-	OpInfo,
-	OpInterceptAdd,
-	OpInterceptList,
-	OpInterceptLog,
-	OpInterceptRemove,
-	OpJSAllow,
-	OpJSBlock,
-	OpJSList,
-	OpJSMode,
-	OpJSRemove,
-	OpKey,
-	OpKeyDown,
-	OpKeyUp,
-	OpLoadState,
-	OpMouseDown,
-	OpMouseMove,
-	OpMouseUp,
-	OpNetworkClear,
-	OpNetworkExport,
-	OpNetworkLog,
-	OpNetworkRecordStart,
-	OpNetworkRecordStatus,
-	OpNetworkRecordStop,
-	OpNetworkShow,
-	OpNetworkWait,
-	OpObserve,
-	OpOpen,
-	OpReleaseAllInputs,
-	OpReload,
-	OpSaveState,
-	OpScreenshot,
-	OpScriptClear,
-	OpScriptRun,
-	OpScriptSave,
-	OpScriptShow,
-	OpScroll,
-	OpSelect,
-	OpSetCookie,
-	OpSetStorage,
-	OpSnapshot,
-	OpSpaInfo,
-	OpSpaNavigate,
-	OpStorage,
-	OpText,
-	OpWait,
-	OpWasmFind,
-	OpWasmInfo,
-	OpWasmRead,
-	OpWasmWrite,
-}
-    CatalogMethods lists every catalog method this SDK was generated against.
 
 var ErrClosed = errors.New("eoka: session closed")
     ErrClosed matches every error from a session that has ended: after Close,
@@ -608,7 +252,11 @@ func (b *Browser) CancelOperation(ctx context.Context, id string) (OperationReco
 
 func (b *Browser) Close(ctx context.Context) error
     Close ends the session and stops eoka-server, and Chrome too when eoka
-    launched it. It is safe to call more than once.
+    launched it. Shutdown runs in the background with its own 45s grace period,
+    after which the process is stopped; ctx only bounds how long Close waits for
+    it. If ctx ends first, Close returns ctx.Err() while shutdown continues,
+    and a later Close (for example with context.Background()) waits for it to
+    finish and returns its result. It is safe to call more than once.
 
 func (b *Browser) CloseTab(ctx context.Context, pageID string) error
     CloseTab closes a tab.
@@ -631,9 +279,9 @@ func (b *Browser) SessionInfo() BrowserSessionInfo
 func (b *Browser) Tabs(ctx context.Context) ([]TabInfo, error)
     Tabs lists the open tabs.
 
-func (b *Browser) WaitOperation(ctx context.Context, id string, timeout time.Duration) (OperationRecord, error)
-    WaitOperation waits until an operation is no longer running, up to timeout
-    (zero uses the server's 30s default).
+func (b *Browser) WaitOperation(ctx context.Context, id string) (OperationRecord, error)
+    WaitOperation waits until an operation is no longer running, until shortly
+    before ctx's deadline, or for 30s when ctx has none.
 
 type BrowserOwnership string
     BrowserOwnership says whether Close also ends Chrome.
@@ -1590,9 +1238,9 @@ func ParseLocator(line string) Locator
     ParseLocator reads the one-line form used by the CLI, scripts and
     AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
     "id:" followed by the value, where "role:button:Save" names the role and
-    accessible name. A line without a known prefix is a CSS selector. A text,
-    label or role line ending in " (exact)" is an exact match, so ParseLocator
-    reads back what Locator.String writes.
+    accessible name. A line without a known prefix is a CSS selector. "text=",
+    "label=" and "role=" are the exact forms ("role=button:Save" matches the
+    whole name), so ParseLocator reads back what Locator.String writes.
 
 func Placeholder(text string) Locator
     Placeholder targets the input whose placeholder matches.
@@ -1623,9 +1271,9 @@ func (l Locator) Named(name string) Locator
     sending.
 
 func (l Locator) String() string
-    String returns the one-line form, such as "css:#save", "text:Sign in"
-    or "role:button:Save", with " (exact)" appended for an exact match.
-    ParseLocator reads it back.
+    String returns the one-line form, such as "css:#save", "text:Sign in" or
+    "role:button:Save", with "=" in place of the first ":" for an exact match
+    ("text=Sign in"). ParseLocator reads it back.
 
 type MouseButton string
     MouseButton names a mouse button for MouseDown and MouseUp.
@@ -1665,7 +1313,9 @@ type OperationError struct {
 }
     OperationError wraps an action failure with its operation ID and record.
     Uncertain is true when input may have reached the page: recover with
-    Browser.WaitOperation before retrying.
+    Browser.WaitOperation before retrying. It is conservative: it is also true
+    when the server could not prove the input was never sent, so a true value
+    does not mean the action ran.
 
 func (e *OperationError) Error() string
     Error names the operation, says when its outcome is unknown, and gives the
@@ -1898,9 +1548,10 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
     SolveCaptcha solves a captcha with a third-party service and injects the
     token.
 
-func (p *Page) SolveTurnstile(ctx context.Context, timeout time.Duration) (TurnstileResult, error)
+func (p *Page) SolveTurnstile(ctx context.Context) (TurnstileResult, error)
     SolveTurnstile clicks through a Cloudflare Turnstile challenge on the page,
-    waiting up to timeout (1ms-120s; zero keeps the default).
+    trying until shortly before ctx's deadline (at most 120s), or for 30s when
+    ctx has none.
 
 func (p *Page) Submit(ctx context.Context, target Locator, expect *Expectation, options ...ActionOption) (Receipt, error)
     Submit submits target's form. It waits until expect holds; a nil expect
@@ -1922,20 +1573,19 @@ func (p *Page) URL(ctx context.Context) (string, error)
 func (p *Page) Upload(ctx context.Context, target Locator, files []string, options ...ActionOption) (Receipt, error)
     Upload sets the files of a file input.
 
-func (p *Page) WaitFor(ctx context.Context, selector string, timeout time.Duration) error
-    WaitFor waits until a CSS selector matches an element, up to timeout.
-    Zero waits until shortly before ctx's deadline, or 30s without one.
+func (p *Page) WaitFor(ctx context.Context, selector string) error
+    WaitFor waits until a CSS selector matches an element. Like every wait it
+    runs until shortly before ctx's deadline, or for 30s when ctx has none.
 
-func (p *Page) WaitForText(ctx context.Context, text string, timeout time.Duration) error
+func (p *Page) WaitForText(ctx context.Context, text string) error
     WaitForText waits until the page shows text.
 
-func (p *Page) WaitForVisible(ctx context.Context, target Locator, timeout time.Duration) error
+func (p *Page) WaitForVisible(ctx context.Context, target Locator) error
     WaitForVisible waits until target matches a visible element.
 
-func (p *Page) WaitUntil(ctx context.Context, expect *Expectation, timeout time.Duration) error
-    WaitUntil waits until expect holds on the page, up to timeout. Zero waits
-    until shortly before ctx's deadline, or 30s without one. A nil expect fails
-    with CodeInvalidParams before sending.
+func (p *Page) WaitUntil(ctx context.Context, expect *Expectation) error
+    WaitUntil waits until expect holds on the page. A nil expect fails with
+    CodeInvalidParams before sending.
 
 type PressKey struct{ Key string }
     PressKey presses one key, such as "Enter" or "Control+A".
@@ -2292,45 +1942,278 @@ CLI) as a typed method on one page. Prefer eoka.Page's own verified methods
 where one exists: catalog actions return their record without verifying the
 outcome.
 
+CONSTANTS
+
+const (
+	// MethodBack is the catalog method "back", for eoka.Page.Invoke.
+	MethodBack = "back"
+
+	// MethodCaptchaDatadome is the catalog method "captcha.datadome", for eoka.Page.Invoke.
+	MethodCaptchaDatadome = "captcha.datadome"
+
+	// MethodCaptchaDetect is the catalog method "captcha.detect", for eoka.Page.Invoke.
+	MethodCaptchaDetect = "captcha.detect"
+
+	// MethodCaptchaInject is the catalog method "captcha.inject", for eoka.Page.Invoke.
+	MethodCaptchaInject = "captcha.inject"
+
+	// MethodCaptchaTurnstile is the catalog method "captcha.turnstile", for eoka.Page.Invoke.
+	MethodCaptchaTurnstile = "captcha.turnstile"
+
+	// MethodClearCookies is the catalog method "clear_cookies", for eoka.Page.Invoke.
+	MethodClearCookies = "clear_cookies"
+
+	// MethodClick is the catalog method "click", for eoka.Page.Invoke.
+	MethodClick = "click"
+
+	// MethodClickShadow is the catalog method "click_shadow", for eoka.Page.Invoke.
+	MethodClickShadow = "click_shadow"
+
+	// MethodCloneFrom is the catalog method "clone_from", for eoka.Page.Invoke.
+	MethodCloneFrom = "clone_from"
+
+	// MethodConsole is the catalog method "console", for eoka.Page.Invoke.
+	MethodConsole = "console"
+
+	// MethodContent is the catalog method "content", for eoka.Page.Invoke.
+	MethodContent = "content"
+
+	// MethodCookies is the catalog method "cookies", for eoka.Page.Invoke.
+	MethodCookies = "cookies"
+
+	// MethodDeleteCookie is the catalog method "delete_cookie", for eoka.Page.Invoke.
+	MethodDeleteCookie = "delete_cookie"
+
+	// MethodDialogAccept is the catalog method "dialog.accept", for eoka.Page.Invoke.
+	MethodDialogAccept = "dialog.accept"
+
+	// MethodDialogDismiss is the catalog method "dialog.dismiss", for eoka.Page.Invoke.
+	MethodDialogDismiss = "dialog.dismiss"
+
+	// MethodDoubleClick is the catalog method "double_click", for eoka.Page.Invoke.
+	MethodDoubleClick = "double_click"
+
+	// MethodDownloadCancel is the catalog method "download.cancel", for eoka.Page.Invoke.
+	MethodDownloadCancel = "download.cancel"
+
+	// MethodDownloadGet is the catalog method "download.get", for eoka.Page.Invoke.
+	MethodDownloadGet = "download.get"
+
+	// MethodDownloadList is the catalog method "download.list", for eoka.Page.Invoke.
+	MethodDownloadList = "download.list"
+
+	// MethodDownloadStart is the catalog method "download.start", for eoka.Page.Invoke.
+	MethodDownloadStart = "download.start"
+
+	// MethodDownloadWait is the catalog method "download.wait", for eoka.Page.Invoke.
+	MethodDownloadWait = "download.wait"
+
+	// MethodDumpStorage is the catalog method "dump_storage", for eoka.Page.Invoke.
+	MethodDumpStorage = "dump_storage"
+
+	// MethodEmulate is the catalog method "emulate", for eoka.Page.Invoke.
+	MethodEmulate = "emulate"
+
+	// MethodErrors is the catalog method "errors", for eoka.Page.Invoke.
+	MethodErrors = "errors"
+
+	// MethodEval is the catalog method "eval", for eoka.Page.Invoke.
+	MethodEval = "eval"
+
+	// MethodExec is the catalog method "exec", for eoka.Page.Invoke.
+	MethodExec = "exec"
+
+	// MethodExists is the catalog method "exists", for eoka.Page.Invoke.
+	MethodExists = "exists"
+
+	// MethodFakeCamera is the catalog method "fake_camera", for eoka.Page.Invoke.
+	MethodFakeCamera = "fake_camera"
+
+	// MethodFetch is the catalog method "fetch", for eoka.Page.Invoke.
+	MethodFetch = "fetch"
+
+	// MethodFill is the catalog method "fill", for eoka.Page.Invoke.
+	MethodFill = "fill"
+
+	// MethodFind is the catalog method "find", for eoka.Page.Invoke.
+	MethodFind = "find"
+
+	// MethodForward is the catalog method "forward", for eoka.Page.Invoke.
+	MethodForward = "forward"
+
+	// MethodFrameEval is the catalog method "frame_eval", for eoka.Page.Invoke.
+	MethodFrameEval = "frame_eval"
+
+	// MethodFrames is the catalog method "frames", for eoka.Page.Invoke.
+	MethodFrames = "frames"
+
+	// MethodGetAttribute is the catalog method "get_attribute", for eoka.Page.Invoke.
+	MethodGetAttribute = "get_attribute"
+
+	// MethodGetText is the catalog method "get_text", for eoka.Page.Invoke.
+	MethodGetText = "get_text"
+
+	// MethodHeaders is the catalog method "headers", for eoka.Page.Invoke.
+	MethodHeaders = "headers"
+
+	// MethodHover is the catalog method "hover", for eoka.Page.Invoke.
+	MethodHover = "hover"
+
+	// MethodInfo is the catalog method "info", for eoka.Page.Invoke.
+	MethodInfo = "info"
+
+	// MethodInterceptAdd is the catalog method "intercept.add", for eoka.Page.Invoke.
+	MethodInterceptAdd = "intercept.add"
+
+	// MethodInterceptList is the catalog method "intercept.list", for eoka.Page.Invoke.
+	MethodInterceptList = "intercept.list"
+
+	// MethodInterceptLog is the catalog method "intercept.log", for eoka.Page.Invoke.
+	MethodInterceptLog = "intercept.log"
+
+	// MethodInterceptRemove is the catalog method "intercept.remove", for eoka.Page.Invoke.
+	MethodInterceptRemove = "intercept.remove"
+
+	// MethodJSAllow is the catalog method "js.allow", for eoka.Page.Invoke.
+	MethodJSAllow = "js.allow"
+
+	// MethodJSBlock is the catalog method "js.block", for eoka.Page.Invoke.
+	MethodJSBlock = "js.block"
+
+	// MethodJSList is the catalog method "js.list", for eoka.Page.Invoke.
+	MethodJSList = "js.list"
+
+	// MethodJSMode is the catalog method "js.mode", for eoka.Page.Invoke.
+	MethodJSMode = "js.mode"
+
+	// MethodJSRemove is the catalog method "js.remove", for eoka.Page.Invoke.
+	MethodJSRemove = "js.remove"
+
+	// MethodKey is the catalog method "key", for eoka.Page.Invoke.
+	MethodKey = "key"
+
+	// MethodKeyDown is the catalog method "key.down", for eoka.Page.Invoke.
+	MethodKeyDown = "key.down"
+
+	// MethodKeyUp is the catalog method "key.up", for eoka.Page.Invoke.
+	MethodKeyUp = "key.up"
+
+	// MethodLoadState is the catalog method "load_state", for eoka.Page.Invoke.
+	MethodLoadState = "load_state"
+
+	// MethodMouseDown is the catalog method "mouse.down", for eoka.Page.Invoke.
+	MethodMouseDown = "mouse.down"
+
+	// MethodMouseMove is the catalog method "mouse.move", for eoka.Page.Invoke.
+	MethodMouseMove = "mouse.move"
+
+	// MethodMouseUp is the catalog method "mouse.up", for eoka.Page.Invoke.
+	MethodMouseUp = "mouse.up"
+
+	// MethodNetworkClear is the catalog method "network.clear", for eoka.Page.Invoke.
+	MethodNetworkClear = "network.clear"
+
+	// MethodNetworkExport is the catalog method "network.export", for eoka.Page.Invoke.
+	MethodNetworkExport = "network.export"
+
+	// MethodNetworkLog is the catalog method "network.log", for eoka.Page.Invoke.
+	MethodNetworkLog = "network.log"
+
+	// MethodNetworkRecordStart is the catalog method "network.record.start", for eoka.Page.Invoke.
+	MethodNetworkRecordStart = "network.record.start"
+
+	// MethodNetworkRecordStatus is the catalog method "network.record.status", for eoka.Page.Invoke.
+	MethodNetworkRecordStatus = "network.record.status"
+
+	// MethodNetworkRecordStop is the catalog method "network.record.stop", for eoka.Page.Invoke.
+	MethodNetworkRecordStop = "network.record.stop"
+
+	// MethodNetworkShow is the catalog method "network.show", for eoka.Page.Invoke.
+	MethodNetworkShow = "network.show"
+
+	// MethodNetworkWait is the catalog method "network.wait", for eoka.Page.Invoke.
+	MethodNetworkWait = "network.wait"
+
+	// MethodObserve is the catalog method "observe", for eoka.Page.Invoke.
+	MethodObserve = "observe"
+
+	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
+	MethodOpen = "open"
+
+	// MethodReleaseAllInputs is the catalog method "release_all_inputs", for eoka.Page.Invoke.
+	MethodReleaseAllInputs = "release_all_inputs"
+
+	// MethodReload is the catalog method "reload", for eoka.Page.Invoke.
+	MethodReload = "reload"
+
+	// MethodSaveState is the catalog method "save_state", for eoka.Page.Invoke.
+	MethodSaveState = "save_state"
+
+	// MethodScreenshot is the catalog method "screenshot", for eoka.Page.Invoke.
+	MethodScreenshot = "screenshot"
+
+	// MethodScriptClear is the catalog method "script.clear", for eoka.Page.Invoke.
+	MethodScriptClear = "script.clear"
+
+	// MethodScriptRun is the catalog method "script.run", for eoka.Page.Invoke.
+	MethodScriptRun = "script.run"
+
+	// MethodScriptSave is the catalog method "script.save", for eoka.Page.Invoke.
+	MethodScriptSave = "script.save"
+
+	// MethodScriptShow is the catalog method "script.show", for eoka.Page.Invoke.
+	MethodScriptShow = "script.show"
+
+	// MethodScroll is the catalog method "scroll", for eoka.Page.Invoke.
+	MethodScroll = "scroll"
+
+	// MethodSelect is the catalog method "select", for eoka.Page.Invoke.
+	MethodSelect = "select"
+
+	// MethodSetCookie is the catalog method "set_cookie", for eoka.Page.Invoke.
+	MethodSetCookie = "set_cookie"
+
+	// MethodSetStorage is the catalog method "set_storage", for eoka.Page.Invoke.
+	MethodSetStorage = "set_storage"
+
+	// MethodSnapshot is the catalog method "snapshot", for eoka.Page.Invoke.
+	MethodSnapshot = "snapshot"
+
+	// MethodSpaInfo is the catalog method "spa.info", for eoka.Page.Invoke.
+	MethodSpaInfo = "spa.info"
+
+	// MethodSpaNavigate is the catalog method "spa.navigate", for eoka.Page.Invoke.
+	MethodSpaNavigate = "spa.navigate"
+
+	// MethodStorage is the catalog method "storage", for eoka.Page.Invoke.
+	MethodStorage = "storage"
+
+	// MethodText is the catalog method "text", for eoka.Page.Invoke.
+	MethodText = "text"
+
+	// MethodWait is the catalog method "wait", for eoka.Page.Invoke.
+	MethodWait = "wait"
+
+	// MethodWasmFind is the catalog method "wasm.find", for eoka.Page.Invoke.
+	MethodWasmFind = "wasm.find"
+
+	// MethodWasmInfo is the catalog method "wasm.info", for eoka.Page.Invoke.
+	MethodWasmInfo = "wasm.info"
+
+	// MethodWasmRead is the catalog method "wasm.read", for eoka.Page.Invoke.
+	MethodWasmRead = "wasm.read"
+
+	// MethodWasmWrite is the catalog method "wasm.write", for eoka.Page.Invoke.
+	MethodWasmWrite = "wasm.write"
+)
+
+FUNCTIONS
+
+func Methods() []string
+    Methods lists every catalog method this package was generated against.
+
+
 TYPES
-
-type AgentControl struct {
-	Checked           *bool   `json:"checked,omitempty"`
-	Disabled          bool    `json:"disabled"`
-	Editable          bool    `json:"editable"`
-	Expanded          *bool   `json:"expanded,omitempty"`
-	Focused           bool    `json:"focused"`
-	Frame             *string `json:"frame,omitempty"`
-	Invalid           bool    `json:"invalid"`
-	Name              string  `json:"name"`
-	Readonly          bool    `json:"readonly"`
-	Required          bool    `json:"required"`
-	Role              string  `json:"role"`
-	Target            string  `json:"target"`
-	ValidationMessage *string `json:"validation_message,omitempty"`
-}
-    AgentControl is part of an operation's result.
-
-type AgentObservation struct {
-	Controls      []AgentControl `json:"controls"`
-	NextCursor    *string        `json:"next_cursor,omitempty"`
-	ObservationID string         `json:"observation_id"`
-	Page          *PageContext   `json:"page,omitempty"`
-	TabID         string         `json:"tab_id"`
-	Tabs          []AgentTab     `json:"tabs"`
-	TotalControls uint64         `json:"total_controls"`
-	Truncated     bool           `json:"truncated"`
-	Warnings      []string       `json:"warnings"`
-}
-    AgentObservation is part of an operation's result.
-
-type AgentTab struct {
-	ID       string `json:"id"`
-	Selected bool   `json:"selected"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-}
-    AgentTab is part of an operation's result.
 
 type AttributeValue struct {
 	Value *string `json:"value,omitempty"`
@@ -2656,13 +2539,13 @@ func (c Client) Screenshot(ctx context.Context, input ScreenshotInput) (json.Raw
 func (c Client) ScriptClear(ctx context.Context) (ScriptClearResult, error)
     ScriptClear calls the catalog operation "script.clear" on the page.
 
-func (c Client) ScriptRun(ctx context.Context, input ScriptRunInput) (ScriptRunResult, error)
+func (c Client) ScriptRun(ctx context.Context, input ScriptRunInput) (eoka.ScriptRunResult, error)
     ScriptRun calls the catalog operation "script.run" on the page.
 
-func (c Client) ScriptSave(ctx context.Context, input ScriptSaveInput) (ScriptSaveResult, error)
+func (c Client) ScriptSave(ctx context.Context, input ScriptSaveInput) (eoka.ScriptSaveResult, error)
     ScriptSave calls the catalog operation "script.save" on the page.
 
-func (c Client) ScriptShow(ctx context.Context) (ScriptTrace, error)
+func (c Client) ScriptShow(ctx context.Context) (eoka.ScriptTrace, error)
     ScriptShow calls the catalog operation "script.show" on the page.
 
 func (c Client) Scroll(ctx context.Context, input ScrollInput) (json.RawMessage, error)
@@ -2956,16 +2839,6 @@ type ForwardInput struct {
 	TimeoutMS   *uint64 `json:"timeout_ms,omitempty"`
 }
     ForwardInput is part of the forward operation's input.
-
-type FrameContext struct {
-	Headings    []string `json:"headings"`
-	Messages    []string `json:"messages"`
-	TextExcerpt string   `json:"text_excerpt"`
-	Title       string   `json:"title"`
-	Truncated   bool     `json:"truncated"`
-	URL         string   `json:"url"`
-}
-    FrameContext is part of an operation's result.
 
 type FrameEvalInput struct {
 	Code *string `json:"code,omitempty"`
@@ -3322,19 +3195,6 @@ type OpenInput struct {
 }
     OpenInput is part of the open operation's input.
 
-type PageContext struct {
-	Frames      []FrameContext `json:"frames,omitempty"`
-	Headings    []string       `json:"headings"`
-	Messages    []string       `json:"messages"`
-	ReadyState  string         `json:"ready_state"`
-	TabID       string         `json:"tab_id"`
-	TextExcerpt string         `json:"text_excerpt"`
-	Title       string         `json:"title"`
-	Truncated   bool           `json:"truncated"`
-	URL         string         `json:"url"`
-}
-    PageContext is part of an operation's result.
-
 type PageError struct {
 	Col     uint64 `json:"col"`
 	Line    uint64 `json:"line"`
@@ -3370,18 +3230,10 @@ type SaveStateInput struct {
 }
     SaveStateInput is part of the save_state operation's input.
 
-type ScreenshotClip struct {
-	Height float64 `json:"height"`
-	Width  float64 `json:"width"`
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-}
-    ScreenshotClip is part of the screenshot operation's input.
-
 type ScreenshotInput struct {
 	Annotate *bool `json:"annotate,omitempty"`
 	// Clip is document-relative CSS pixel region; conflicts with full_page.
-	Clip *ScreenshotClip `json:"clip,omitempty"`
+	Clip *eoka.ScreenshotClip `json:"clip,omitempty"`
 	// Format is image format; PNG when omitted.
 	Format *string `json:"format,omitempty"`
 	// FullPage is capture the whole scrollable page instead of the viewport.
@@ -3399,22 +3251,6 @@ type ScriptClearResult struct {
 	Cleared uint64 `json:"cleared"`
 }
     ScriptClearResult is part of an operation's result.
-
-type ScriptFailedStep struct {
-	Action string            `json:"action"`
-	Detail *string           `json:"detail,omitempty"`
-	Error  *eoka.ErrorDetail `json:"error,omitempty"`
-	// Frame is the iframe the step acts in, as its saved address describes it.
-	Frame       *string `json:"frame,omitempty"`
-	Index       uint64  `json:"index"`
-	Locator     *string `json:"locator,omitempty"`
-	OperationID *string `json:"operation_id,omitempty"`
-	// Result is the step's own reply data, such as its operation record.
-	Result json.RawMessage `json:"result,omitempty"`
-	Status string          `json:"status"`
-	URL    *string         `json:"url,omitempty"`
-}
-    ScriptFailedStep is part of an operation's result.
 
 type ScriptPolicy struct {
 	Allow []string `json:"allow"`
@@ -3440,29 +3276,6 @@ type ScriptRunInput struct {
 }
     ScriptRunInput is part of the script.run operation's input.
 
-type ScriptRunResult struct {
-	// Completed is steps replayed and verified before the run stopped.
-	Completed uint64 `json:"completed"`
-	// FailedStep is the first step that was not verified. Do not repeat it
-	// blindly: read observation first.
-	FailedStep *ScriptFailedStep `json:"failed_step,omitempty"`
-	Name       string            `json:"name"`
-	// Next is what to do next after a failure.
-	Next *string `json:"next,omitempty"`
-	// Observation is fresh page observation taken after the failure, with targets
-	// to continue by hand.
-	Observation      *AgentObservation `json:"observation,omitempty"`
-	ObservationError *string           `json:"observation_error,omitempty"`
-	// Remaining is steps after the failed one, not run.
-	Remaining []ScriptStepSummary `json:"remaining"`
-	// Status is verified_complete when every step was verified; otherwise the
-	// failed step's status.
-	Status string              `json:"status"`
-	Steps  []ScriptStepSummary `json:"steps"`
-	Total  uint64              `json:"total"`
-}
-    ScriptRunResult is part of an operation's result.
-
 type ScriptSaveInput struct {
 	// AllowUnstable is save steps whose target has no replayable locator. Off by
 	// default: such steps are refused with the reason, so act on them again with a
@@ -3479,43 +3292,6 @@ type ScriptSaveInput struct {
 	Name *string `json:"name,omitempty"`
 }
     ScriptSaveInput is part of the script.save operation's input.
-
-type ScriptSaveResult struct {
-	Name string `json:"name"`
-	// Params is required params script_run needs values for.
-	Params []string `json:"params"`
-	// Steps is steps in the script, the starting navigation included.
-	Steps uint64 `json:"steps"`
-	// URL is uRL the script starts at.
-	URL string `json:"url"`
-	// Warnings is unstable steps saved because allow_unstable was set, and steps
-	// recorded without an expectation whose saved expectation was inferred.
-	Warnings []string `json:"warnings"`
-	// Yaml is eoka-runner YAML. Pass it to script_run, or store it; it holds no
-	// typed values unless inline_values was set.
-	Yaml string `json:"yaml"`
-}
-    ScriptSaveResult is part of an operation's result.
-
-type ScriptStepSummary struct {
-	Action string  `json:"action"`
-	Detail *string `json:"detail,omitempty"`
-	// Frame is the iframe the step acts in, as its saved address describes it.
-	Frame   *string `json:"frame,omitempty"`
-	Index   uint64  `json:"index"`
-	Locator *string `json:"locator,omitempty"`
-	URL     *string `json:"url,omitempty"`
-}
-    ScriptStepSummary is part of an operation's result.
-
-type ScriptTrace struct {
-	// Dropped is older steps dropped because the session keeps at most 500.
-	Dropped uint64 `json:"dropped"`
-	// Steps is recorded steps, oldest first. Filled and typed text is shown as a
-	// character count.
-	Steps []json.RawMessage `json:"steps"`
-}
-    ScriptTrace is part of an operation's result.
 
 type ScrollInput struct {
 	// Expect is a condition that is false now and true after the action, for

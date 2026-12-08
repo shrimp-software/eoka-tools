@@ -13,7 +13,7 @@ import (
 func TestSaveScriptSendsSnakeCaseOptionsForThePage(t *testing.T) {
 	var sent map[string]any
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method != OpScriptSave {
+		if method != opScriptSave {
 			t.Fatalf("unexpected method %s", method)
 		}
 		if err := json.Unmarshal(params, &sent); err != nil {
@@ -110,7 +110,7 @@ func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 	var methods []string
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		methods = append(methods, method)
-		if method == OpScriptShow {
+		if method == opScriptShow {
 			return map[string]any{"dropped": 0, "steps": []any{
 				map[string]any{"index": 1, "command": "open", "step": "goto", "url": "https://example.test/"},
 				map[string]any{"index": 2, "command": "click", "step": "perform", "action": map[string]any{"kind": "click"}, "frame": map[string]any{"url": "https://auth.example.test/login", "index": 1}},
@@ -126,7 +126,7 @@ func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 		t.Fatalf("frame %#v", trace.Steps[1].Frame)
 	}
 	cleared, err := page.ClearScript(context.Background())
-	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{OpScriptShow, OpScriptClear}) {
+	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{opScriptShow, opScriptClear}) {
 		t.Fatalf("%d %v %v", cleared, err, methods)
 	}
 }

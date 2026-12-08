@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -93,7 +94,9 @@ func (r OperationRecord) FinishedAt() (time.Time, bool) {
 
 // OperationError wraps an action failure with its operation ID and record.
 // Uncertain is true when input may have reached the page: recover with
-// Browser.WaitOperation before retrying.
+// Browser.WaitOperation before retrying. It is conservative: it is also true
+// when the server could not prove the input was never sent, so a true value
+// does not mean the action ran.
 type OperationError struct {
 	OperationID string
 	Uncertain   bool
@@ -104,10 +107,11 @@ type OperationError struct {
 
 // Error names the operation, says when its outcome is unknown, and gives the cause.
 func (e *OperationError) Error() string {
+	cause := strings.TrimPrefix(fmt.Sprint(e.Err), "eoka: ")
 	if e.Uncertain {
-		return fmt.Sprintf("operation %s: outcome unknown: %v", e.OperationID, e.Err)
+		return fmt.Sprintf("eoka: operation %s: outcome unknown: %s", e.OperationID, cause)
 	}
-	return fmt.Sprintf("operation %s: %v", e.OperationID, e.Err)
+	return fmt.Sprintf("eoka: operation %s: %s", e.OperationID, cause)
 }
 
 // Unwrap returns the cause, so errors.Is matches its Code and ErrorClass.
@@ -222,13 +226,10 @@ func (b *Browser) Operation(ctx context.Context, id string) (OperationRecord, er
 	return b.operationCall(ctx, "durableActions", "operations.get", map[string]any{"id": id})
 }
 
-// WaitOperation waits until an operation is no longer running, up to timeout
-// (zero uses the server's 30s default).
-func (b *Browser) WaitOperation(ctx context.Context, id string, timeout time.Duration) (OperationRecord, error) {
-	params := map[string]any{"id": id}
-	if ms := durationMS(timeout); ms != 0 {
-		params["timeout_ms"] = ms
-	}
+// WaitOperation waits until an operation is no longer running, until shortly
+// before ctx's deadline, or for 30s when ctx has none.
+func (b *Browser) WaitOperation(ctx context.Context, id string) (OperationRecord, error) {
+	params := map[string]any{"id": id, "timeout_ms": durationMS(serverWait(ctx, defaultWaitTimeout, maxOperationWait))}
 	return b.operationCall(ctx, "durableActions", "operations.wait", params)
 }
 

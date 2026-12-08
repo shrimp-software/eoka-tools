@@ -950,6 +950,7 @@ export class Operation {
 export class OperationError extends EokaError {
     constructor(code: string, message: string, operationId: string, record?: OperationRecord, details?: ErrorDetails);
     readonly record: OperationRecord | undefined;
+    get uncertain(): boolean;
 }
 
 // @public
@@ -1211,7 +1212,7 @@ export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps'
 export type RequestState = 'not_sent' | 'may_have_been_sent' | 'acknowledged';
 
 // @public
-export function role(name: string, options?: RoleOptions): LocatorObject;
+export function role(role: string, options?: RoleOptions): LocatorObject;
 
 // @public
 export interface RoleOptions extends ExactOptions {

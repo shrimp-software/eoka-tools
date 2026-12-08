@@ -188,12 +188,12 @@ deadline, extended to any server-side wait it requests plus 10s. Expiry returns
 an error that matches `errors.Is(err, context.DeadlineExceeded)` and names the
 method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`;
 `d <= 0` disables it. `server.shutdown` and `browser.close` never get one.
-`WaitUntil(ctx, expectation, timeout)` waits for any expectation, such as
-`ExpectText(eoka.Text("Total"), "42")`; `WaitForVisible(ctx, locator, timeout)`
+`WaitUntil(ctx, expectation)` waits for any expectation, such as
+`ExpectText(eoka.Text("Total"), "42")`; `WaitForVisible(ctx, locator)`
 is `WaitUntil` with `ExpectVisible`. `WaitFor`, `GetText`, `GetAttribute` and
-`Exists` take a CSS selector string, because the server reads by CSS. Waits use
-30s (or most of the `ctx` deadline) when the timeout is zero and reject a
-negative timeout before dispatch.
+`Exists` take a CSS selector string, because the server reads by CSS. Waits
+take their deadline from `ctx`: the server waits until just before it ends, or
+30s when `ctx` has no deadline.
 
 ## Managed launch options
 
@@ -227,9 +227,10 @@ b, err := eoka.Launch(ctx,
 )
 ```
 
-`Page.SolveTurnstile(ctx, timeout)` clicks a Cloudflare Turnstile checkbox
+`Page.SolveTurnstile(ctx)` clicks a Cloudflare Turnstile checkbox
 until the page leaves the challenge and returns `TurnstileResult{Clicks, Elapsed}`;
-a normal page returns zero clicks. A zero timeout uses 30s.
+a normal page returns zero clicks. It runs until just before the `ctx`
+deadline (at most 2m), or 30s when `ctx` has no deadline.
 
 `Browser.SessionInfo()` returns `BrowserSessionInfo{Ownership, BrowserVersion}`.
 Ownership is `BrowserOwnershipOwned` (`"owned"`) or
@@ -397,7 +398,7 @@ client := ops.New(page)
 cookies, err := client.Cookies(ctx)
 answer := "Ada"
 _, err = client.DialogAccept(ctx, ops.DialogAcceptInput{PromptText: &answer})
-log, err := client.Console(ctx, ops.ConsoleInput{})
+entries, err := client.Console(ctx, ops.ConsoleInput{})
 ```
 
 Optional input fields are pointers or `omitempty`. Catalog actions such as
@@ -406,11 +407,11 @@ Optional input fields are pointers or `omitempty`. Catalog actions such as
 
 `Page.Invoke(ctx, method, params, &result)` calls any page-scoped server method
 by name and adds the page ID, without changing your map. The server serves every `eoka` CLI operation this
-way under its catalog name. The generated `Op*` constants name them (`OpConsole`, `OpCookies`,
-`OpNetworkRecordStart`), and `CatalogMethods` lists them all.
+way under its catalog name. The `ops` package's `Method*` constants name them (`ops.MethodConsole`,
+`ops.MethodCookies`), and `ops.Methods()` lists them all.
 
 `Operation` and `WaitOperation` recover an action's record after a lost
-response; `WaitOperation` with a zero timeout uses the server's 30s default.
+response; `WaitOperation` waits until just before the `ctx` deadline, or 30s without one.
 Calls on a closed session, or after eoka-server exits, fail with errors that
 match `eoka.ErrClosed`.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.

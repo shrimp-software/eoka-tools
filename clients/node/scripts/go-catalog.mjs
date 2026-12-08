@@ -30,7 +30,7 @@ const sentence = text => {
   return trimmed === "" ? "" : trimmed[0].toLowerCase() + trimmed.slice(1);
 };
 
-const handWritten = { ActionResult: "eoka.OperationRecord", ActionReceipt: "eoka.Receipt", ErrorDetail: "eoka.ErrorDetail" };
+const handWritten = Object.fromEntries([["ActionResult", "OperationRecord"], ["ActionReceipt", "Receipt"], ...["ErrorDetail", "AgentObservation", "AgentControl", "ScreenshotClip", "ScriptFailedStep", "ScriptRunResult", "ScriptSaveResult", "ScriptStepSummary", "ScriptTrace"].map(name => [name, name])].map(([schema, go]) => [schema, `eoka.${go}`]));
 
 export function generateGoOperations({ bundle, catalog, goPascal, reserved, header }) {
   const types = new Map();
@@ -100,7 +100,7 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
   }
 
   function struct(title, schema, root, context) {
-    if (!context.input && Object.hasOwn(handWritten, title)) return handWritten[title];
+    if (Object.hasOwn(handWritten, title)) return handWritten[title];
     const required = new Set(schema.required ?? []);
     const fields = Object.entries(schema.properties ?? {})
       .filter(([name]) => !(context.input && name === "pageId"))
@@ -151,7 +151,7 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
     return `// ${name} calls the catalog operation ${JSON.stringify(method)} on the page.
 func (c Client) ${name}(${signature}) (${output}, error) {
 \tvar result ${output}
-${encode}\terr${input === undefined ? " :" : " "}= c.page.Invoke(ctx, eoka.Op${name}, ${params}, &result)
+${encode}\terr${input === undefined ? " :" : " "}= c.page.Invoke(ctx, Method${name}, ${params}, &result)
 \treturn result, err
 }`;
   }).join("\n\n");
@@ -178,6 +178,17 @@ type Client struct {
 
 // New returns a Client for page.
 func New(page *eoka.Page) Client { return Client{page: page} }
+
+const (
+${methods.map(({ method, name }) => `\t// Method${name} is the catalog method ${JSON.stringify(method)}, for eoka.Page.Invoke.\n\tMethod${name} = ${JSON.stringify(method)}`).join("\n\n")}
+)
+
+// Methods lists every catalog method this package was generated against.
+func Methods() []string {
+\treturn []string{
+${methods.map(({ name }) => `\t\tMethod${name},`).join("\n")}
+\t}
+}
 
 func encode(input any) (map[string]any, error) {
 \tdata, err := json.Marshal(input)

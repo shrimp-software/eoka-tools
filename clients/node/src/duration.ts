@@ -11,6 +11,12 @@ export function duration(value: number | undefined, fallback: number, name: stri
   return result;
 }
 
+export function positiveTimeout(value: number): number {
+  const result = Math.ceil(duration(value, 0, 'timeoutMs'));
+  if (result === 0) throw new ConfigurationError('timeoutMs must be at least 1; leave it out for the default', { requestState: 'not_sent' });
+  return result;
+}
+
 export interface ServerWait {
   serverMs: number | undefined;
   call: { signal?: AbortSignal; operationId?: string; timeoutMs?: number };
@@ -24,7 +30,7 @@ export function serverWait(options: { signal?: AbortSignal | undefined; operatio
   if (options.signal !== undefined) call.signal = options.signal;
   if (options.operationId !== undefined) call.operationId = options.operationId;
   if (options.timeoutMs === undefined) return { serverMs: undefined, call };
-  const serverMs = Math.ceil(duration(options.timeoutMs, 0, 'timeoutMs'));
+  const serverMs = positiveTimeout(options.timeoutMs);
   call.timeoutMs = Math.min(maximumTimer, serverMs + serverGraceMs);
   return { serverMs, call };
 }

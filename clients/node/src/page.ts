@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { actionFailureMessage } from './action-failure.js';
 import { traceCallSites } from './call-site.js';
 import { callOptions, type CallOptions, type InvokeClient } from './client.js';
-import { duration, maximumTimer, serverGraceMs, serverWait } from './duration.js';
+import { positiveTimeout, maximumTimer, serverGraceMs, serverWait } from './duration.js';
 import { ConfigurationError, EokaError, ScriptRunError, type ErrorDetails } from './errors.js';
 import type {
   Action, ActionOptions as WireActionOptions, AgentAction, AgentMode, AgentObservation,
@@ -147,7 +147,6 @@ export type RecordOptions = Pick<MethodParams['recording.start'], 'path' | 'fps'
 const recordingIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const actionOptionKeys = ['operationId', 'signal', 'expect', 'timeoutMs', 'missingTargetMs', 'destination', 'waitForTarget', 'inputMode', 'exact'];
 const defaultActionTimeoutMs = bundle.types.ActionOptions.properties.timeout_ms.default;
-const defaultMissingTargetMs = 5_000;
 const defaultWaitMs = 30_000;
 const maximumWaitMs = bundle.methods['operations.wait'].params.properties.timeout_ms.maximum;
 const maximumFetchBytes = bundle.methods.fetch.params.properties.max_body.maximum;
@@ -201,8 +200,8 @@ function wireOptions(options: PerformOptions, timeoutMs: number | undefined, mis
 }
 
 function actionBudget(options: PerformOptions): { actionMs: number; localMs: number; settleMs: number } {
-  const actionMs = options.timeoutMs === undefined ? defaultActionTimeoutMs : Math.ceil(duration(options.timeoutMs, 0, 'timeoutMs'));
-  return { actionMs, localMs: actionMs === 0 ? 0 : Math.min(maximumTimer, actionMs + serverGraceMs), settleMs: serverGraceMs / 2 };
+  const actionMs = options.timeoutMs === undefined ? defaultActionTimeoutMs : positiveTimeout(options.timeoutMs);
+  return { actionMs, localMs: Math.min(maximumTimer, actionMs + serverGraceMs), settleMs: serverGraceMs / 2 };
 }
 
 function actionDeadlineElapsed(id: string, record: OperationRecord | undefined): OperationError {
@@ -237,9 +236,9 @@ export class Page implements InvokeClient {
   /**
    * Every operation the eoka CLI offers, bound to this page and generated from
    * the operation catalog: `page.ops.console()`, `page.ops.cookies()`,
-   * `page.ops.networkRecordStart()`. Inputs and results are typed.
+   * `page.ops.networkRecordStart()`. Inputs and results are typed. Catalog
+   * actions return their record without verifying the outcome.
    */
-  /** Every operation of the eoka catalog as a typed method, such as `page.ops.cookies()`. Catalog actions return their record without verifying the outcome. */
   readonly ops: CatalogOperations;
 
   constructor(client: InvokeClient, id: string) {
@@ -296,8 +295,7 @@ export class Page implements InvokeClient {
     if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id);
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
-    const missingTargetMs = options.missingTargetMs ?? (options.timeoutMs === undefined ? undefined : Math.max(defaultMissingTargetMs, budget.actionMs));
-    const operation = await this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, budget.actionMs, missingTargetMs, budget.localMs));
+    const operation = await this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, budget.actionMs, options.missingTargetMs, budget.localMs));
     let record = operation.record;
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw actionDeadlineElapsed(operation.id, record);

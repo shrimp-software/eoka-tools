@@ -12,7 +12,7 @@ import (
 func TestScreenshotWithSendsOptionsAndDecodes(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		want := `{"clip":{"x":1,"y":2,"width":30,"height":40},"format":"jpeg","inline":true,"pageId":"P1","quality":80}`
-		if method != OpScreenshot || string(params) != want {
+		if method != opScreenshot || string(params) != want {
 			return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 		}
 		return map[string]any{"dataBase64": base64.StdEncoding.EncodeToString([]byte("jpeg"))}, nil

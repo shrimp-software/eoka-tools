@@ -61,10 +61,10 @@ func TestPageNoResultMethods(t *testing.T) {
 		{"action fill human", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", Human())) }},
 		{"action fill bulk", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputBulk))) }},
 		{"action type sequential", func() error { return discard(page.Type(ctx, CSS("#user"), "bob", expectSaved)) }},
-		{"wait", func() error { return page.WaitFor(ctx, "#go", time.Second) }},
-		{"wait", func() error { return page.WaitForVisible(ctx, CSS("#go"), time.Second) }},
-		{"wait", func() error { return page.WaitUntil(ctx, ExpectText(Text("Ready"), "Ready"), time.Second) }},
-		{"wait", func() error { return page.WaitForText(ctx, "hello", time.Second) }},
+		{"wait", func() error { return page.WaitFor(ctx, "#go") }},
+		{"wait", func() error { return page.WaitForVisible(ctx, CSS("#go")) }},
+		{"wait", func() error { return page.WaitUntil(ctx, ExpectText(Text("Ready"), "Ready")) }},
+		{"wait", func() error { return page.WaitForText(ctx, "hello") }},
 		{"exec", func() error { return page.Execute(ctx, "1+1") }},
 		{"exec", func() error { return page.ExecuteRaw(ctx, "void 0") }},
 		{"action select_option", func() error { return discard(page.Select(ctx, CSS("#opt"), "a")) }},
@@ -258,18 +258,22 @@ func TestPageSolveTurnstileSendsTimeoutAndReturnsReceipt(t *testing.T) {
 		return map[string]any{"clicks": 2, "elapsed_ms": 1800, "tab_id": "t"}, nil
 	})
 
-	result, err := page.SolveTurnstile(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := page.SolveTurnstile(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result != (TurnstileResult{Clicks: 2, Elapsed: 1800 * time.Millisecond}) {
 		t.Fatalf("result = %#v", result)
 	}
-	if sent["timeout_ms"] != float64(5000) || sent["pageId"] == nil {
+	if got, _ := sent["timeout_ms"].(float64); got < 8900 || got > 9000 || sent["pageId"] == nil {
 		t.Fatalf("params = %#v", sent)
 	}
-	if _, err := page.SolveTurnstile(context.Background(), 3*time.Minute); err == nil {
-		t.Fatal("SolveTurnstile accepted a timeout above 120s")
+	long, stop := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer stop()
+	if _, err := page.SolveTurnstile(long); err != nil || sent["timeout_ms"] != float64(120000) {
+		t.Fatalf("SolveTurnstile under a long ctx sent %v: %v", sent["timeout_ms"], err)
 	}
 }
 

@@ -19,6 +19,17 @@ export class OperationError extends EokaError {
     super(code, message, errorDetails);
     this.record = record;
   }
+
+  /**
+   * True when input may have reached the page and the outcome is unknown:
+   * recover with `browser.operation(operationId).wait()` before retrying. It is
+   * conservative, so a true value does not mean the action ran.
+   */
+  get uncertain(): boolean {
+    if (this.requestState === 'not_sent') return false;
+    const outcome = this.receipt?.outcome ?? this.record?.outcome;
+    return outcome !== 'not_dispatched' && outcome !== 'verified_complete';
+  }
 }
 
 export function operationFailure(error: unknown, id: string, record?: OperationRecord): OperationError {

@@ -74,13 +74,8 @@ const goCatalog = `${header}
 package eoka
 
 const (
-${catalog.map(method => `\t// Op${goPascal(method)} is the catalog method ${JSON.stringify(method)}, for Page.Invoke.\n\tOp${goPascal(method)} = ${JSON.stringify(method)}`).join("\n\n")}
+${(() => { const width = Math.max(...catalog.map(method => goPascal(method).length)) + 2; return catalog.map(method => `\t${`op${goPascal(method)}`.padEnd(width)} = ${JSON.stringify(method)}`).join("\n"); })()}
 )
-
-// CatalogMethods lists every catalog method this SDK was generated against.
-var CatalogMethods = []string{
-${catalog.map(method => `\tOp${goPascal(method)},`).join("\n")}
-}
 `;
 
 const wireCodes = bundle.types.ErrorCode.enum;
