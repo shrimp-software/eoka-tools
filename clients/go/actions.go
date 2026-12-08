@@ -1,7 +1,9 @@
 package eoka
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -491,6 +493,13 @@ type actionConfig struct {
 	operationID string
 	human       bool
 	mode        InputMode
+	misuse      string
+}
+
+func (c *actionConfig) refuse(message string) {
+	if c.misuse == "" {
+		c.misuse = message
+	}
 }
 
 type actionOption func(*actionConfig)
@@ -501,8 +510,14 @@ func (o ActionOptions) applyAction(c *actionConfig) {
 	if o.Destination != "" {
 		c.options.Destination = o.Destination
 	}
+	if o.Timeout < 0 {
+		c.refuse("ActionOptions.Timeout must not be negative")
+	}
 	if o.Timeout > 0 {
 		c.options.Timeout = o.Timeout
+	}
+	if o.MissingTarget < 0 {
+		c.refuse("ActionOptions.MissingTarget must not be negative")
 	}
 	if o.MissingTarget > 0 {
 		c.options.MissingTarget = o.MissingTarget
@@ -521,24 +536,72 @@ func Expect(expectation *Expectation) ActionOption {
 	return actionOption(func(c *actionConfig) { c.options.Expect = expectation })
 }
 
-// Timeout bounds the whole action, from locating the target to verification.
-// Zero or a negative duration keeps the default of 30s or the context deadline.
-func Timeout(timeout time.Duration) ActionOption {
-	return actionOption(func(c *actionConfig) {
-		if timeout > 0 {
-			c.options.Timeout = timeout
+// Timeout sets the budget of an action or a wait. An action's budget covers
+// locating the target through verification (default 30s); a wait's covers
+// the whole wait (default 30s, 5m for RunScript's ScriptRunOptions). A sooner
+// ctx deadline shortens the budget and never lengthens it. A duration <= 0
+// fails with CodeInvalidParams before anything is sent.
+func Timeout(timeout time.Duration) TimeoutOption {
+	return TimeoutOption(timeout)
+}
+
+// TimeoutOption is the budget Timeout returns. It is both an ActionOption and
+// a WaitOption.
+type TimeoutOption time.Duration
+
+func (t TimeoutOption) applyAction(c *actionConfig) {
+	if t <= 0 {
+		c.refuse(fmt.Sprintf("Timeout must be positive, got %s", time.Duration(t)))
+		return
+	}
+	c.options.Timeout = time.Duration(t)
+}
+
+func (t TimeoutOption) applyWait(c *waitConfig) {
+	if t <= 0 {
+		c.misuse = fmt.Sprintf("Timeout must be positive, got %s", time.Duration(t))
+		return
+	}
+	c.timeout = time.Duration(t)
+}
+
+// WaitOption configures a wait: WaitUntil, WaitForVisible, WaitForText,
+// SolveTurnstile and Browser.WaitOperation. Timeout is the wait option.
+type WaitOption interface {
+	applyWait(*waitConfig)
+}
+
+type waitConfig struct {
+	timeout time.Duration
+	misuse  string
+}
+
+func waitBudget(ctx context.Context, options []WaitOption, fallback, limit time.Duration) (time.Duration, error) {
+	config := waitConfig{timeout: fallback}
+	for _, option := range options {
+		if option != nil {
+			option.applyWait(&config)
 		}
-	})
+	}
+	if config.misuse != "" {
+		return 0, invalidArgument("%s", config.misuse)
+	}
+	if config.timeout > limit {
+		return 0, invalidArgument("Timeout must be at most %s, got %s", limit, config.timeout)
+	}
+	return serverWait(ctx, config.timeout), nil
 }
 
 // MissingTarget sets how long a target that matches nothing may stay missing
-// before the action fails (default 5s, restarted by navigation). Values <= 0
-// keep the default.
+// before the action fails (default 5s, restarted by navigation). A duration
+// <= 0 makes the action fail with CodeInvalidParams before anything is sent.
 func MissingTarget(wait time.Duration) ActionOption {
 	return actionOption(func(c *actionConfig) {
-		if wait > 0 {
-			c.options.MissingTarget = wait
+		if wait <= 0 {
+			c.refuse(fmt.Sprintf("MissingTarget must be positive, got %s", wait))
+			return
 		}
+		c.options.MissingTarget = wait
 	})
 }
 
@@ -561,12 +624,14 @@ func NoWaitForTarget() ActionOption {
 }
 
 // Human makes clicks and hovers follow a human pointer path and makes Fill and
-// Type use InputHuman, unless WithInputMode says otherwise.
+// Type use InputHuman, unless WithInputMode says otherwise. On any other action
+// it fails with CodeInvalidParams before anything is sent.
 func Human() ActionOption {
 	return actionOption(func(c *actionConfig) { c.human = true })
 }
 
-// WithInputMode sets how Fill and Type enter text.
+// WithInputMode sets how Fill and Type enter text. On any other action it fails
+// with CodeInvalidParams before anything is sent.
 func WithInputMode(mode InputMode) ActionOption {
 	return actionOption(func(c *actionConfig) { c.mode = mode })
 }
@@ -577,7 +642,21 @@ func WithOperationID(id string) ActionOption {
 	return actionOption(func(c *actionConfig) { c.operationID = id })
 }
 
-func (c actionConfig) shape(action Action) Action {
+func (c *actionConfig) shape(action Action) Action {
+	switch action.(type) {
+	case Click, Hover, Fill, Type, nil:
+	default:
+		if c.human {
+			c.refuse("Human applies only to Click, Hover, Fill and Type, not " + action.Kind())
+		}
+	}
+	switch action.(type) {
+	case Fill, Type, nil:
+	default:
+		if c.mode != "" {
+			c.refuse("WithInputMode applies only to Fill and Type, not " + action.Kind())
+		}
+	}
 	switch a := action.(type) {
 	case Click:
 		a.Human = a.Human || c.human

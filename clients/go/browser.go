@@ -157,7 +157,8 @@ func WithUserDataDir(path string) LaunchOption {
 	})
 }
 
-// WithExecutablePath uses this Chrome binary instead of discovering one.
+// WithExecutablePath uses this Chrome binary instead of discovering one. Without
+// it, Launch uses EOKA_CHROME_PATH when set, as the Node SDK does.
 func WithExecutablePath(path string) LaunchOption {
 	return launchOption(func(o *options) {
 		o.executablePath = path
@@ -253,20 +254,21 @@ func WithNoAutoDownload() ConnectOption {
 	return sessionOption(func(o *options) { o.noAutoDownload = true })
 }
 
-func resolveServerPath(ctx context.Context, explicit string, allowDownload bool) (string, error) {
+func resolveServerPath(ctx context.Context, explicit string, allowDownload bool) (path string, downloaded bool, err error) {
 	if explicit != "" {
-		return explicit, nil
+		return explicit, false, nil
 	}
 	if p := os.Getenv("EOKA_SERVER_BIN"); p != "" {
-		return p, nil
+		return p, false, nil
 	}
 	if p, err := exec.LookPath("eoka-server"); err == nil {
-		return p, nil
+		return p, false, nil
 	}
 	if !allowDownload {
-		return "", ErrServerBinaryNotFound
+		return "", false, ErrServerBinaryNotFound
 	}
-	return ensureServerBinary(ctx)
+	path, err = ensureServerBinary(ctx)
+	return path, err == nil, err
 }
 
 // Launch starts eoka-server and a new Chrome. The server binary comes from
@@ -279,6 +281,7 @@ func Launch(ctx context.Context, opts ...LaunchOption) (*Browser, error) {
 			opt.applyLaunch(&o)
 		}
 	}
+	o.chromeFromEnvironment()
 	launchParams, err := o.launchParams()
 	if err != nil {
 		return nil, err
@@ -307,7 +310,7 @@ func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Br
 }
 
 func startBrowser(ctx context.Context, o options, method string, params map[string]any) (*Browser, error) {
-	binPath, err := resolveServerPath(ctx, o.serverPath, !o.noAutoDownload)
+	binPath, downloaded, err := resolveServerPath(ctx, o.serverPath, !o.noAutoDownload)
 	if err != nil {
 		return nil, err
 	}
@@ -343,6 +346,10 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 		_ = b.Close(context.Background())
 		return nil, err
 	}
+	if downloaded && b.info.ServerVersion != serverReleaseVersion {
+		_ = b.Close(context.Background())
+		return nil, &Error{Class: ClassProtocolMismatch, Message: fmt.Sprintf("the downloaded eoka-server at %s reports version %s, not the pinned %s; delete it so the next launch downloads it again", binPath, b.info.ServerVersion, serverReleaseVersion)}
+	}
 	if _, ok := params["autoSolveCloudflare"]; ok {
 		if err := t.requireCapability("cloudflareAutoSolve"); err != nil {
 			_ = b.Close(context.Background())
@@ -359,6 +366,13 @@ func startBrowser(ctx context.Context, o options, method string, params map[stri
 	}
 
 	return b, nil
+}
+
+func (o *options) chromeFromEnvironment() {
+	if path := os.Getenv("EOKA_CHROME_PATH"); !o.executablePathSet && path != "" {
+		o.executablePath = path
+		o.executablePathSet = true
+	}
 }
 
 func (o options) launchParams() (map[string]any, error) {
@@ -464,6 +478,11 @@ func parseProxy(value string) (proxyConfig, error) {
 
 // NewPage opens a tab and navigates it to url, verified like Page.Goto.
 func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOption) (*Page, error) {
+	config := configure(options)
+	config.shape(Navigate{URL: url})
+	if config.misuse != "" {
+		return nil, invalidArgument("%s", config.misuse)
+	}
 	pageID, err := b.createPage(ctx)
 	if err != nil {
 		return nil, err

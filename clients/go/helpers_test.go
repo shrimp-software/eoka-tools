@@ -71,8 +71,8 @@ func fakeServerInfo() ServerInfo {
 		Methods: []string{
 			"server.hello", "server.shutdown", "browser.launch", "browser.connect", "browser.close",
 			"browser.new_page", "browser.tabs", "browser.close_tab",
-			"actions.perform", "operations.get", "operations.wait", "operations.cancel",
-			"agent.observe", "agent.step", "text", "content", "info",
+			"actions.perform", "operations.get", "operations.wait", "operations.cancel", "operations.list",
+			"agent.observe", "agent.step", "text", "content", "info", "frames", "click_shadow",
 			"get_text", "get_attribute", "exists", "wait",
 			"eval", "exec", "fetch", "page.solve_captcha", "captcha.turnstile",
 			"page.capture_state", "page.restore_state", "screenshot",

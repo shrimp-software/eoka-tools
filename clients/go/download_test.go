@@ -139,6 +139,17 @@ func TestEnsureServerBinaryDownloadsAndCaches(t *testing.T) {
 	if *hits != 2 {
 		t.Fatalf("expected no additional requests on cache hit, got %d total", *hits)
 	}
+
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho tampered\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path3, err := ensureServerBinary(ctx)
+	if err != nil {
+		t.Fatalf("ensureServerBinary (tampered cache): %v", err)
+	}
+	if got, _ := os.ReadFile(path3); string(got) != body || *hits != 4 {
+		t.Fatalf("a changed cached binary was used: %q after %d requests", got, *hits)
+	}
 }
 
 func TestEnsureServerBinaryChecksumMismatch(t *testing.T) {
@@ -182,16 +193,16 @@ func TestResolveServerPathPrecedence(t *testing.T) {
 
 	t.Run("explicit wins", func(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "/from/env")
-		got, err := resolveServerPath(ctx, "/from/explicit", true)
-		if err != nil || got != "/from/explicit" {
+		got, downloaded, err := resolveServerPath(ctx, "/from/explicit", true)
+		if err != nil || got != "/from/explicit" || downloaded {
 			t.Fatalf("resolveServerPath: %q, %v", got, err)
 		}
 	})
 
 	t.Run("env wins over PATH and download", func(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "/from/env")
-		got, err := resolveServerPath(ctx, "", true)
-		if err != nil || got != "/from/env" {
+		got, downloaded, err := resolveServerPath(ctx, "", true)
+		if err != nil || got != "/from/env" || downloaded {
 			t.Fatalf("resolveServerPath: %q, %v", got, err)
 		}
 	})
@@ -199,7 +210,7 @@ func TestResolveServerPathPrecedence(t *testing.T) {
 	t.Run("no download returns ErrServerBinaryNotFound", func(t *testing.T) {
 		t.Setenv("EOKA_SERVER_BIN", "")
 		t.Setenv("PATH", t.TempDir())
-		_, err := resolveServerPath(ctx, "", false)
+		_, _, err := resolveServerPath(ctx, "", false)
 		if err != ErrServerBinaryNotFound {
 			t.Fatalf("expected ErrServerBinaryNotFound, got %v", err)
 		}
@@ -244,5 +255,20 @@ func TestFetchReleaseRefusesAnOversizedAsset(t *testing.T) {
 
 	if _, err := fetchRelease(context.Background(), "SHA256SUMS"); err == nil {
 		t.Fatal("expected an oversized asset to be refused")
+	}
+}
+
+func TestLaunchTakesChromeFromEnvironment(t *testing.T) {
+	t.Setenv("EOKA_CHROME_PATH", "/opt/chrome/chrome")
+	var o options
+	o.chromeFromEnvironment()
+	if params, err := o.launchParams(); err != nil || params["executablePath"] != "/opt/chrome/chrome" {
+		t.Fatalf("%#v %v", params, err)
+	}
+	explicit := options{}
+	WithExecutablePath("/usr/bin/chrome").applyLaunch(&explicit)
+	explicit.chromeFromEnvironment()
+	if params, err := explicit.launchParams(); err != nil || params["executablePath"] != "/usr/bin/chrome" {
+		t.Fatalf("WithExecutablePath must win over EOKA_CHROME_PATH: %#v %v", params, err)
 	}
 }

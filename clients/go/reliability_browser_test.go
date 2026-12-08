@@ -104,4 +104,34 @@ func TestReliabilityRealBrowser(t *testing.T) {
 	if err != nil || len(tabs) != 1 {
 		t.Fatalf("NewPage must leave no extra tab after its navigation fails: %d tabs, %v", len(tabs), err)
 	}
+	stepped, err := page.AgentStep(ctx, AgentStepRequest{Action: Fill{Target: Label("Name"), Value: "Grace"}})
+	if err != nil || stepped.Status != "verified_complete" || stepped.Observation == nil {
+		t.Fatalf("agent step by label: %+v %v", stepped, err)
+	}
+	record, err := page.Perform(ctx, Fill{Target: CSS("#name"), Value: "later"})
+	if err != nil {
+		t.Fatalf("perform: %v", err)
+	}
+	recovered, err := browser.WaitOperation(ctx, record.ID)
+	if err != nil || recovered.Outcome != OutcomeVerifiedComplete {
+		t.Fatalf("recovering an operation by ID: %+v %v", recovered, err)
+	}
+	if err := page.Execute(ctx, "()=>{setTimeout(()=>alert('are you sure?'),0)}"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	_, err = page.Title(ctx)
+	var blocked *Error
+	if !errors.As(err, &blocked) || !errors.Is(err, ClassDialogOpen) {
+		t.Fatalf("a read on a page with an open alert: %v", err)
+	}
+	if blocker := blocked.Blocker(); blocker == nil || blocker.Kind != "dialog" || blocker.Message != "are you sure?" {
+		t.Fatalf("Blocker() = %+v", blocker)
+	}
+	if !strings.Contains(err.Error(), "DialogAccept") {
+		t.Fatalf("the dialog error must name the Go call that clears it: %v", err)
+	}
+	if err := page.Invoke(ctx, "dialog.accept", map[string]any{}, nil); err != nil {
+		t.Fatalf("accepting the dialog: %v", err)
+	}
 }

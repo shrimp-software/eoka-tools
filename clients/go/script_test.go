@@ -70,6 +70,17 @@ func TestRunScriptDefaultsTheRunDeadline(t *testing.T) {
 	if _, present := sent["params"]; present {
 		t.Fatalf("empty params sent %#v", sent)
 	}
+	long, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{}); err != nil || sent["timeout_ms"] != float64(300000) {
+		t.Fatalf("an hour-long ctx lengthened the run: %#v %v", sent, err)
+	}
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{Timeout: 20 * time.Minute}); err != nil || sent["timeout_ms"] != float64(1200000) {
+		t.Fatalf("Timeout 20m: %#v %v", sent, err)
+	}
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{Timeout: -time.Second}); !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("negative Timeout: %v", err)
+	}
 }
 
 func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {

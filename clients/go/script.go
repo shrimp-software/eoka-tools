@@ -1,6 +1,7 @@
 package eoka
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -32,9 +33,12 @@ type ScriptSaveResult struct {
 	Warnings []string `json:"warnings"`
 }
 
-// ScriptRunOptions supplies parameter values and a deadline to RunScript.
+// ScriptRunOptions supplies parameter values and a budget to RunScript.
 type ScriptRunOptions struct {
 	Params map[string]string
+	// Timeout bounds the run (default 5m). A sooner ctx deadline shortens it;
+	// a negative Timeout fails with CodeInvalidParams before sending.
+	Timeout time.Duration
 }
 
 // ScriptStepSummary describes one script step, without its input values.
@@ -152,12 +156,19 @@ func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (Scrip
 	return result, err
 }
 
-// RunScript runs a YAML script on this page. The run ends just before the ctx
-// deadline, or after 5m when ctx has none. A failed step returns
+// RunScript runs a YAML script on this page for options.Timeout (default 5m),
+// ending sooner when ctx's deadline comes first. A failed step returns
 // *ScriptRunError along with the partial result.
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error) {
 	var result ScriptRunResult
-	params := map[string]any{"yaml": yaml, "timeout_ms": serverWait(ctx, defaultScriptRunTimeout, maxOperationWait).Milliseconds()}
+	if options.Timeout < 0 {
+		return result, invalidArgument("ScriptRunOptions.Timeout must not be negative, got %s", options.Timeout)
+	}
+	budget := cmp.Or(options.Timeout, defaultScriptRunTimeout)
+	if budget > maxOperationWait {
+		return result, invalidArgument("ScriptRunOptions.Timeout must be at most %s, got %s", maxOperationWait, budget)
+	}
+	params := map[string]any{"yaml": yaml, "timeout_ms": serverWait(ctx, budget).Milliseconds()}
 	if len(options.Params) > 0 {
 		params["params"] = options.Params
 	}

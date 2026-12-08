@@ -1,5 +1,4 @@
-import type { Expectation } from './generated/protocol.js';
-import { locator, type LocatorInput } from './locators.js';
+import { locator, type Expectation, type LocatorInput } from './locators.js';
 
 /** Expects the target's text to equal `value`. */
 export function expectText(target: LocatorInput, value: string): Expectation {

@@ -6,12 +6,12 @@ export type { InstallBrowserOptions, InstallProgress, BrowserInstallation } from
 export { InstallationError } from "./install-errors.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
-export { css, text, label, placeholder, role, locator, nth, inFrame, expectation } from "./locators.js";
+export { css, text, label, placeholder, role, locator, nth, inFrame, expectation, parseLocator, formatLocator } from "./locators.js";
 export {
   expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
   expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
 } from "./expectations.js";
-export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions } from "./locators.js";
+export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions, Action, AgentAction, Expectation } from "./locators.js";
 export type { CatalogOperations, CatalogMethod, CatalogInput, Declared } from "./generated/catalog.js";
 export type {
   PageFunction,
@@ -65,9 +65,7 @@ export type { ClientErrorCode, EokaErrorCode, ErrorClass, ErrorDetails, RequestS
 export type { CallOptions, InvokeClient } from "./client.js";
 export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {
-  Action,
   ActionOutcome,
-  AgentAction,
   AgentMode,
   BrowserState,
   Artifact,
@@ -83,12 +81,9 @@ export type {
   InputMode,
   DetailCode,
   ErrorCode,
-  ErrorData,
-  Expectation,
   HelloParams,
   HelloResult,
   LocatorQuery,
-  LocatorSpec,
   MethodName,
   MethodParams,
   MethodResults,

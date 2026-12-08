@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -72,10 +73,30 @@ type Error struct {
 
 // Error formats the error with its precise code when it has one, else its class.
 func (e *Error) Error() string {
+	name := string(e.Class)
 	if code := e.Code(); code != "" {
-		return "eoka: " + string(code) + ": " + e.Message
+		name = string(code)
 	}
-	return "eoka: " + string(e.Class) + ": " + e.Message
+	message := "eoka: " + name + ": " + e.Message
+	if step := e.nextStep(); step != "" {
+		message = strings.TrimRight(message, " .") + ". " + step
+	}
+	return message
+}
+
+func (e *Error) nextStep() string {
+	switch {
+	case e.Class == ClassDialogOpen || e.Code() == CodeDialogOpen:
+		if blocker := e.Blocker(); blocker != nil && blocker.DialogType == "prompt" {
+			return "Answer it with ops.New(page).DialogAccept(ctx, ops.DialogAcceptInput{PromptText: ...}) or cancel it with DialogDismiss."
+		}
+		return "Close it with ops.New(page).DialogAccept or DialogDismiss."
+	case e.Class == ClassNavigationPending || e.Code() == CodeNavigationPending:
+		return "Keep waiting (Page.WaitUntil with ExpectURL), or abandon the load with Page.Goto."
+	case e.Class == ClassPageUnresponsive || e.Code() == CodePageUnresponsive:
+		return "Give the page time to settle; if it stays frozen, continue in Browser.NewPage."
+	}
+	return ""
 }
 
 // Code returns the precise reason, or "" when the error carries none.

@@ -90,14 +90,30 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.35.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.35.0).
+   [`v0.36.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.36.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
    (owner-only, at most 512 MiB, written through a unique temporary file).
+   Every later launch hashes the cached binary again and downloads it afresh
+   when it no longer matches, and a downloaded server must report the pinned
+   version in its handshake or `Launch` fails with `ProtocolMismatch`.
    Asset availability is not a cross-platform browser compatibility guarantee.
    Pass `eoka.WithNoAutoDownload()` to disable this and get
    `eoka.ErrServerBinaryNotFound` if steps 1–3 do not resolve.
+
+How this differs from the Node SDK, and why: Node embeds each platform
+binary's SHA-256 in its npm package, because npm publishes after the release
+binaries exist. A Go module is the tagged source, which is fixed before the
+release workflow builds the binaries, so Go cannot embed their hashes and
+verifies against the release's `SHA256SUMS` instead. Both SDKs take Chrome
+from an explicit path first (`WithExecutablePath` here, `executablePath` in
+Node), then from `EOKA_CHROME_PATH`. Without either, Node downloads a pinned
+Chrome for Testing, while Go lets eoka-server find an installed Chrome. The Go
+SDK has no Chrome installer because it stays dependency-free and archive
+extraction with integrity checks per platform would be most of its code; to
+use the same pinned Chrome, install it once with the Node SDK's
+`installBrowser` and point `EOKA_CHROME_PATH` at it.
 
 A server that does not speak this client's sidecar protocol fails with
 `ProtocolMismatch` before browser creation, including guidance to provide a
@@ -118,7 +134,7 @@ is sent. `ParseLocator("role:button:Save")` reads the one-line form the CLI and
 `AgentControl.Target` use (a line without a prefix fails with
 `CodeInvalidParams`), and `Locator.String` writes it. `Nth(i)` picks the
 i-th match when a locator matches several elements, and `InFrame(frameID)`
-searches one frame by the ID `ops.New(page).Frames` reports; the one-line form has no place for them.
+searches one frame by an ID from `page.Frames(ctx)`; the one-line form has no place for them.
 Expectation targets take the same `Locator`.
 
 `Click`, `DoubleClick`, `Type`, `PressKey`, `Submit` and `Drag` take the
@@ -138,9 +154,10 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 | Option | Effect |
 | --- | --- |
 | `Expect(e)` | An extra condition that proves the action worked (for `Do`, `Fill`, `Hover` and the rest). Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
-| `Timeout(d)` | The server's deadline for this action (default 30s, or the `ctx` deadline less a grace). |
-| `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. |
-| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`. |
+| `Timeout(d)` | The action's budget (default 30s; a sooner `ctx` deadline shortens it). `d <= 0` fails with `CodeInvalidParams`. |
+| `MissingTarget(d)` | How long a target that matches nothing may stay missing (default 5s). `d <= 0` fails with `CodeInvalidParams`. |
+| `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. On any other action it fails with `CodeInvalidParams`. |
+| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
 | `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
 | `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
 | `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |
@@ -178,6 +195,10 @@ its failure.
 
 ## Deadlines
 
+One rule covers actions, waits, `SolveTurnstile`, `WaitOperation`,
+`RunScript` and the agent calls: the budget is the call's `Timeout` (or its
+default), and a sooner `ctx` deadline shortens it but never lengthens it.
+
 An action's server budget is its `Timeout`, or 30s without one. When `ctx` has
 no deadline the client waits that budget plus a 10s grace. When `ctx` ends
 sooner, the budget shrinks to the time remaining less a grace of up to 10s
@@ -195,8 +216,11 @@ method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`;
 `ExpectText(eoka.Text("Total"), "42")`; `WaitForVisible(ctx, locator)`
 is `WaitUntil` with `ExpectVisible`. `WaitFor`, `GetText`, `GetAttribute` and
 `Exists` take a CSS selector string, because the server reads by CSS. Waits
-take their deadline from `ctx`: the server waits until just before it ends, or
-30s when `ctx` has no deadline.
+run for 30s, or for `eoka.Timeout(d)` passed as a trailing option
+(`page.WaitForText(ctx, "Done", eoka.Timeout(2*time.Minute))`), ending sooner
+when `ctx` does. `RunScript` takes `ScriptRunOptions.Timeout` (default 5m).
+`AgentObserve` waits up to 3s for the page to settle and `AgentStep` up to 10s,
+less when `ctx` ends sooner.
 
 ## Managed launch options
 
@@ -228,12 +252,16 @@ b, err := eoka.Launch(ctx,
     eoka.WithViewport(640, 360),
     eoka.WithDeviceScaleFactor(2),
 )
+if err != nil {
+    log.Fatal(err)
+}
+defer b.Close(ctx)
 ```
 
 `Page.SolveTurnstile(ctx)` clicks a Cloudflare Turnstile checkbox
 until the page leaves the challenge and returns `TurnstileResult{Clicks, Elapsed}`;
-a normal page returns zero clicks. It runs until just before the `ctx`
-deadline (at most 2m), or 30s when `ctx` has no deadline.
+a normal page returns zero clicks. It tries for 30s, or `eoka.Timeout(d)` up
+to 2m, ending sooner when `ctx` does.
 
 `Browser.SessionInfo()` returns `BrowserSessionInfo{Ownership, BrowserVersion}`.
 Ownership is `BrowserOwnershipOwned` (`"owned"`) or
@@ -268,6 +296,11 @@ if len(tabs) != 0 {
 }
 ```
 
+`page.Frames(ctx)` lists a page's frames (`FrameInfo{ID, URL, Name}`), and
+`page.ClickShadow(ctx, selector, eoka.ClickShadowOptions{FrameID: id})` clicks
+through closed shadow roots and returns where it clicked (`ShadowClick`); it is
+a primitive, so nothing verifies the click's effect.
+
 Existing page IDs come from `Tabs`. `Browser.Page(pageID)` constructs a local
 handle without opening a tab or changing its metrics; the server validates the
 ID when a page method is called. Attachment does not alter existing viewports.
@@ -293,6 +326,10 @@ if err := page.SetViewport(ctx, 640, 360, 2); err != nil {
     log.Fatal(err)
 }
 png, err := page.Screenshot(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(len(png))
 if err := page.ResetViewport(ctx); err != nil {
     log.Fatal(err)
 }
@@ -404,9 +441,19 @@ and interception, downloads, JavaScript policy and more.
 ```go
 client := ops.New(page)
 cookies, err := client.Cookies(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(cookies)
 answer := "Ada"
-_, err = client.DialogAccept(ctx, ops.DialogAcceptInput{PromptText: &answer})
+if _, err := client.DialogAccept(ctx, ops.DialogAcceptInput{PromptText: &answer}); err != nil {
+    log.Fatal(err)
+}
 entries, err := client.Console(ctx, ops.ConsoleInput{})
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(entries)
 ```
 
 Optional input fields are pointers or `omitempty`. Catalog actions such as
@@ -418,8 +465,10 @@ by name and adds the page ID, without changing your map. The server serves every
 way under its catalog name. The `ops` package's `Method*` constants name them (`ops.MethodConsole`,
 `ops.MethodCookies`), and `ops.Methods()` lists them all.
 
+`Browser.Operations(ctx, eoka.OperationListOptions{Limit: 20})` lists the
+operations the server remembers, newest first.
 `Operation` and `WaitOperation` recover an action's record after a lost
-response; `WaitOperation` waits until just before the `ctx` deadline, or 30s without one.
+response; `WaitOperation` waits 30s, or `eoka.Timeout(d)`, ending sooner when `ctx` does.
 Calls on a closed session, or after eoka-server exits, fail with errors that
 match `eoka.ErrClosed`.
 See [docs/operations.md](../../docs/operations.md) for JSON expectations and durable recovery.

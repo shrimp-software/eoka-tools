@@ -3,10 +3,13 @@
 package eoka
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -37,6 +40,70 @@ func TestReliabilityForcedKillTakesChromeWithIt(t *testing.T) {
 	for left := live(); left != ""; left = live() {
 		if time.Now().After(deadline) {
 			t.Fatalf("Chrome outlived a forced kill of eoka-server:\n%s", left)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestReliabilityKilledSDKProcessLeavesNoServerOrChrome(t *testing.T) {
+	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
+	if os.Getenv("EOKA_KILL_HELPER") == "1" {
+		ctx := context.Background()
+		browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
+		if err != nil {
+			fmt.Println("error", err)
+			os.Exit(1)
+		}
+		if _, err := browser.NewPage(ctx, "about:blank"); err != nil {
+			fmt.Println("error", err)
+			os.Exit(1)
+		}
+		fmt.Println("group", browser.cmd.Process.Pid)
+		select {}
+	}
+	if serverPath == "" {
+		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
+	}
+	helper := exec.Command(os.Args[0], "-test.run=^TestReliabilityKilledSDKProcessLeavesNoServerOrChrome$", "-test.v=false")
+	helper.Env = append(os.Environ(), "EOKA_KILL_HELPER=1")
+	stdout, err := helper.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = helper.Process.Kill(); _ = helper.Wait() }()
+	lines := bufio.NewScanner(stdout)
+	group := 0
+	deadline := time.AfterFunc(60*time.Second, func() { _ = helper.Process.Kill() })
+	for group == 0 && lines.Scan() {
+		if pid, found := strings.CutPrefix(lines.Text(), "group "); found {
+			group, _ = strconv.Atoi(pid)
+		} else if strings.HasPrefix(lines.Text(), "error ") {
+			t.Fatal(lines.Text())
+		}
+	}
+	deadline.Stop()
+	if group == 0 {
+		t.Fatal("the helper never reported its eoka-server")
+	}
+	live := func() string {
+		out, _ := exec.Command("sh", "-c", "ps -eo pid=,pgid=,stat=,comm= | awk '$2=="+strconv.Itoa(group)+" && $3 !~ /^Z/'").Output()
+		return string(out)
+	}
+	if live() == "" {
+		t.Fatal("eoka-server was not running before the kill")
+	}
+	if err := helper.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = helper.Wait()
+	until := time.Now().Add(15 * time.Second)
+	for left := live(); left != ""; left = live() {
+		if time.Now().After(until) {
+			_ = syscall.Kill(-group, syscall.SIGKILL)
+			t.Fatalf("eoka-server or Chrome outlived a SIGKILL of the SDK process:\n%s", left)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

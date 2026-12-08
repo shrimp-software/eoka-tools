@@ -1,3 +1,4 @@
+import { callOptionKeys, checkOptionKeys } from './options.js';
 import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ export interface BrowserOptions {
   signal?: AbortSignal;
   /** Deadline for the whole startup, Chrome installation included. */
   timeoutMs?: number;
-  /** How long `close` waits for a clean shutdown before stopping the process. */
+  /** How long `close` waits for a clean shutdown before stopping the process. Defaults to 45000. */
   shutdownTimeoutMs?: number;
   /** Local deadline for each later call that passes no `timeoutMs`; `null` disables it. Defaults to 120000. */
   defaultTimeoutMs?: number | null;
@@ -392,6 +393,11 @@ export class Browser implements InvokeClient {
 
   /** Sends a raw protocol request. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
+    try {
+      checkOptionKeys(options, callOptionKeys, method, options?.operationId);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     return this.#transport.invoke(method, params, options);
   }
 
@@ -494,7 +500,12 @@ export class Browser implements InvokeClient {
     }
   }
 
-  /** Closes the browser session and eoka-server; stops Chrome when eoka started it. */
+  /**
+   * Closes the browser session and eoka-server; stops Chrome when eoka started
+   * it. A clean shutdown gets `shutdownTimeoutMs` (default 45000) before the
+   * process is stopped. Calling it again returns the first call's promise, so
+   * every caller sees the same result.
+   */
   close(): Promise<void> {
     this.#closePromise ??= withCallSite(this.close, async () => {
       this.#transport.quiesce();

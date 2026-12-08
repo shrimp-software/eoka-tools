@@ -23,15 +23,23 @@ export type EokaErrorCode = ErrorClass | DetailCode;
 
 /** Evidence carried by an `EokaError`. */
 export interface ErrorDetails {
+  /** The protocol request ID, when a request was made. */
   requestId?: number | undefined;
+  /** The operation ID, for recovery with `page.operation(id)`. */
   operationId?: string | undefined;
+  /** Whether the request may have reached the server. */
   requestState?: RequestState | undefined;
+  /** The action's receipt, when it got one. */
   receipt?: Receipt | undefined;
+  /** The dialog or pending navigation in the way. */
   blocker?: PageBlocker | undefined;
+  /** The server's error data, as sent. */
   data?: unknown;
   /** The tail of eoka-server's stderr, for process failures. */
   stderr?: string | undefined;
+  /** The precise snake_case reason, when the class alone is too coarse. */
   detailCode?: DetailCode | undefined;
+  /** The underlying error. */
   cause?: unknown;
 }
 
@@ -67,6 +75,7 @@ export class EokaError extends Error {
   readonly blocker?: PageBlocker | undefined;
   /** The server's error data, as sent. */
   readonly data?: unknown;
+  /** The tail of eoka-server's stderr, when the server failed to start or exited. */
   stderr?: string | undefined;
 
   constructor(code: string, message: string, details: ErrorDetails = {}) {
@@ -128,10 +137,10 @@ export function inheritedDetails(error: unknown): ErrorDetails {
   return details;
 }
 
-/** Invalid options or arguments, refused before anything was sent. */
+/** Invalid options or arguments, refused before anything was sent. `requestState` is `not_sent` unless the details say otherwise. */
 export class ConfigurationError extends EokaError {
   constructor(message: string, details: ErrorDetails = {}) {
-    super('Configuration', message, details);
+    super('Configuration', message, { requestState: 'not_sent', ...details });
   }
 }
 

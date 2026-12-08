@@ -65,7 +65,7 @@ An action resolves only after its result is verified. `click`, `doubleClick`, `c
 
 - **Reads:** `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
 - **Waits:** `waitFor` (CSS), `waitForVisible` (any locator), `waitForText`, and `waitUntil(expectation)` for any expectation, such as `waitUntil(expectText(text("Total"), "42"))`. Reads (`getText`, `getAttribute`, `exists`) and `waitFor` take a CSS selector, because the server reads by CSS.
-- **Locators:** a string is CSS; `css`, `text`, `label`, `placeholder` and `role` build the object form, `nth(target, i)` picks the i-th match and `inFrame(target, frameId)` searches one frame from `page.frames()`.
+- **Locators:** a string is CSS; `css`, `text`, `label`, `placeholder` and `role` build the object form, `nth(target, i)` picks the i-th match and `inFrame(target, frameId)` searches one frame from `page.frames()`. `parseLocator("role:button:Save")` reads the one-line form the CLI and Go SDK use (`css:`, `text:`, `label:`, `placeholder:`, `role:`, `id:`; `=` instead of the first `:` matches exactly) and refuses a line without a prefix; `formatLocator` writes it back.
 - **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select` (by option `value`), `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
@@ -109,7 +109,7 @@ await page.runScript(saved.yaml, { params: { email: "ada@example.com", password:
 
 ### Receipts and operations
 
-Every verified action resolves with a `Receipt`: `{ action, outcome, dispatch, verification?, effect?, alreadySatisfied, preparationMayHaveExecuted, cleanupPending, targetId, destinationTargetId?, downloadGuid?, startedAtMs, finishedAtMs, elapsedMs }`. `page.do(action, options)` runs any action, such as `{ kind: "navigate", url, referrer }`, and resolves with its verified `Receipt` like the shorthands; `page.perform(action)` returns an `Operation` whose `record` (and the result of `get()`, `wait()` and `cancel()`) is an `OperationRecord`: `{ id, runtimeId, targetId, action, state, outcome, dispatchIntent, preparationIntent, receipt?, error?, errorCode?, startedAtMs, finishedAtMs? }`. Both are camelCase SDK types; the snake_case wire types stay in `@cbxss/eoka/protocol`.
+Every verified action resolves with a `Receipt`: `{ action, outcome, dispatch, verification?, effect?, alreadySatisfied, preparationMayHaveExecuted, cleanupPending, targetId, destinationTargetId?, downloadGuid?, startedAtMs, finishedAtMs, elapsedMs }`. `page.do(action, options)` runs any action, such as `{ kind: "navigate", url, referrer }` or `{ kind: "fill", target: label("Email"), value, inputMode: "bulk" }`, and resolves with its verified `Receipt` like the shorthands; `page.perform(action)` returns an `Operation` whose `record` (and the result of `get()`, `wait()` and `cancel()`) is an `OperationRecord`: `{ id, runtimeId, targetId, action, state, outcome, dispatchIntent, preparationIntent, receipt?, error?, errorCode?, startedAtMs, finishedAtMs? }`. Both are camelCase SDK types; the snake_case wire types stay in `@cbxss/eoka/protocol`.
 
 ### Timeouts
 
@@ -121,7 +121,7 @@ await page.fill("#email", "ada@example.com", { timeoutMs: 5000 });
 
 When that time runs out the call rejects with `code: "action_timeout"` and a message that gives the reason, such as `fill "#email" timed out after 5000 ms: target not found. The page received no input.` If the input was sent but `expect` was not met, the message says so. The action is not undone, so check the page before you act again.
 
-The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent.
+The SDK waits 10 seconds past the action deadline for the server's answer before it gives up with `DeadlineExceeded`. Action options are flat and camelCase: `expect`, `timeoutMs`, `missingTargetMs` (how long a missing target may take to appear, default 5 seconds), `destination` (`"current"`, `"new_tab"` or `"current_or_new"`), `waitForTarget`, `operationId` and `signal`. Unknown keys, including the old nested `actionOptions`, are rejected before anything is sent. Every other method checks its options the same way and names the valid keys.
 
 `timeoutMs` has one meaning everywhere: how long the server may take. For a call that waits on the page (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`, `operation.wait`, `clickShadow`, `solveTurnstile`, `runScript`, `observe`) it is the server-side wait, and the SDK waits 10 seconds longer for the answer; the old `waitTimeoutMs`, `resolveTimeoutMs`, `solveTimeoutMs`, `runTimeoutMs` and `observationTimeoutMs` are refused before sending. For a plain request it is the deadline for the answer. A call without `timeoutMs` is abandoned after `defaultTimeoutMs`: 120 seconds, or the server-side wait it asked for plus 10 seconds when that is longer. Change it with `Browser.launch({ defaultTimeoutMs })`; `null` turns it off. An expired local deadline undoes nothing: `error.requestState` tells you whether the request was `not_sent` or `may_have_been_sent`.
 
@@ -236,6 +236,7 @@ await Browser.launch({
   viewport: { width: 1280, height: 720, deviceScaleFactor: 1 },
   timeoutMs: 30000,          // deadline for the launch itself
   defaultTimeoutMs: 120000,  // default; for later calls without timeoutMs
+  shutdownTimeoutMs: 45000,  // default; how long close() waits before stopping eoka-server
 });
 ```
 
@@ -245,6 +246,8 @@ To install Chrome ahead of time, for example while building a Docker image:
 import { installBrowser } from "@cbxss/eoka";
 await installBrowser({ browserCacheDir: "/opt/eoka/cache" });
 ```
+
+`browser.close()` waits up to `shutdownTimeoutMs` for a clean shutdown, then stops eoka-server. Calling it again returns the same promise and result.
 
 To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`. Closing the SDK leaves that browser running.
 
