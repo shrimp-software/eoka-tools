@@ -128,11 +128,25 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     let _ = caller_left.send(true);
                 });
                 board.started(req.cmd(), &args);
-                let resp = eoka_server::engine::blockers::abandonable(
-                    left,
-                    handler.handle(req.clone()),
-                )
-                .await;
+                // SIGTERM/SIGINT must not wait out the command limit: the
+                // command is dropped and the browser closed below.
+                let resp = tokio::select! {
+                    resp = eoka_server::engine::blockers::abandonable(
+                        left,
+                        handler.handle(req.clone()),
+                    ) => resp,
+                    _ = shutdown_rx.recv() => {
+                        watchdog.abort();
+                        eprintln!("[eoka] shutting down during `{}`", req.cmd());
+                        let stopped = eoka_protocol::sidecar::ServerError::coded(
+                            eoka_protocol::DetailCode::ShuttingDown,
+                            "The daemon was asked to stop before this command finished; its effect is unknown",
+                        );
+                        let _ = writer.send(&Response::answered(Err(stopped))).await;
+                        let _ = handler.handle(Request::Close).await;
+                        break;
+                    }
+                };
                 watchdog.abort();
                 board.finished(handler.current_page());
                 last_activity = Instant::now();
