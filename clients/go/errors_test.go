@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,8 +30,12 @@ func TestCodesMatchWithErrorsIs(t *testing.T) {
 		t.Fatal("Locator.String should give the one-line form")
 	}
 	script := &ScriptRunError{}
-	if !errors.Is(script, CodeScriptStepFailed) {
-		t.Fatal("a ScriptRunError without a failed step should match script_step_failed")
+	if !errors.Is(script, CodeScriptStepFailed) || !errors.Is(script, ClassOperation) {
+		t.Fatal("a ScriptRunError without a failed step should match script_step_failed and ClassOperation")
+	}
+	stepped := &ScriptRunError{Result: ScriptRunResult{FailedStep: &ScriptFailedStep{Error: &ErrorDetail{Code: CodeDialogOpen}}}}
+	if !errors.Is(stepped, CodeDialogOpen) || !errors.Is(stepped, ClassDialogOpen) {
+		t.Fatal("a ScriptRunError should match its failed step's code and class")
 	}
 }
 
@@ -138,5 +143,71 @@ func TestNotSentSeparatesUnsentFromMaybeSent(t *testing.T) {
 	}
 	if NotSent(context.DeadlineExceeded) {
 		t.Fatal("a deadline must not report NotSent")
+	}
+}
+
+func TestSDKRaisedErrorsCarryAClassAndACode(t *testing.T) {
+	ctx := context.Background()
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		switch method {
+		case "text":
+			return 42, nil
+		case "eval":
+			return "not a number", nil
+		}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
+	})
+	page := b.Page("P1")
+	type check struct {
+		name    string
+		err     error
+		class   ErrorClass
+		code    Code
+		notSent bool
+	}
+	_, decodeErr := page.Text(ctx)
+	_, evalErr := EvaluateAs[int](ctx, page, "()=>'x'")
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, cancelledErr := page.Text(cancelled)
+	expired, stop := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer stop()
+	_, expiredErr := page.Text(expired)
+	_, unknownErr := page.Title(ctx)
+	_, capabilityErr := b.Page("P1").Record(ctx, "a.mp4", RecordOptions{})
+	b.t.mu.Lock()
+	delete(b.t.capabilities, "nativeRecording")
+	b.t.mu.Unlock()
+	_, capabilityErr = b.Page("P1").Record(ctx, "a.mp4", RecordOptions{})
+	b.t.mu.Lock()
+	delete(b.t.methods, "info")
+	b.t.mu.Unlock()
+	_, unknownErr = page.Title(ctx)
+	b.t.shutdown()
+	_, closedErr := page.Text(ctx)
+	for _, c := range []check{
+		{"decode", decodeErr, ClassProtocol, CodeDecodeFailed, false},
+		{"evaluate decode", evalErr, ClassEvaluation, CodeDecodeFailed, false},
+		{"cancelled ctx", cancelledErr, ClassCancelled, CodeCancelled, true},
+		{"expired ctx", expiredErr, ClassDeadlineExceeded, CodeDeadlineExceeded, true},
+		{"unknown method", unknownErr, ClassUnknownMethod, CodeUnknownMethod, true},
+		{"capability", capabilityErr, ClassCapabilityUnavailable, CodeCapabilityUnavailable, true},
+		{"closed", closedErr, ClassTransport, CodeSessionClosed, true},
+	} {
+		if !errors.Is(c.err, c.class) || !errors.Is(c.err, c.code) || NotSent(c.err) != c.notSent {
+			t.Fatalf("%s: %v (class %s, code %s, NotSent %v)", c.name, c.err, c.class, c.code, NotSent(c.err))
+		}
+	}
+	if !errors.Is(closedErr, ErrClosed) || !errors.Is(expiredErr, context.DeadlineExceeded) || !errors.Is(cancelledErr, context.Canceled) {
+		t.Fatal("the standard sentinels must still match")
+	}
+	cleanup := sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, errors.New("tab gone"), "closing the new tab")
+	if !errors.Is(cleanup, ClassOperation) || !errors.Is(cleanup, CodeCleanupFailed) || errors.Unwrap(cleanup) == nil {
+		t.Fatalf("cleanup: %v", cleanup)
+	}
+	failed := RecordingRecord{RecordingID: "r1", Path: "/tmp/a.mp4", State: RecordingFailed, Failure: &RecordingFailure{Stage: "write", Code: ClassRecordingFailed, Message: "disk full"}}
+	var recordingErr *Error
+	if err := failed.failure("r1"); !errors.As(err, &recordingErr) || !errors.Is(err, CodeRecordingFailed) || !strings.Contains(string(recordingErr.Data), `"stage":"write"`) {
+		t.Fatalf("recording failure: %v %s", err, recordingErr.Data)
 	}
 }

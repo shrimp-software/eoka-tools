@@ -39,7 +39,7 @@ func (e *transportFailure) Unwrap() error {
 }
 
 func (e *transportFailure) Is(target error) bool {
-	return target == ErrClosed
+	return target == ErrClosed || target == ClassTransport || target == CodeSessionClosed
 }
 
 type notSent struct {
@@ -99,6 +99,7 @@ type transport struct {
 	capabilities  map[string]bool
 
 	defaultTimeout time.Duration
+	loseReply      func(method string) bool
 
 	nextID atomic.Int64
 	writes chan queuedRequest
@@ -277,7 +278,7 @@ func (t *transport) requireCapability(capability string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.capabilities[capability] {
-		return &Error{Class: ClassCapabilityUnavailable, Message: "server does not advertise " + capability}
+		return &notSent{codedError(CodeCapabilityUnavailable, "server does not advertise "+capability)}
 	}
 	return nil
 }
@@ -297,7 +298,7 @@ func (t *transport) call(ctx context.Context, method string, params any, result 
 
 func (t *transport) dispatch(ctx context.Context, method string, params any, result any) error {
 	if ctx.Err() != nil {
-		return contextError(ctx)
+		return &notSent{contextError(ctx)}
 	}
 	t.mu.Lock()
 	if t.closeErr != nil {
@@ -307,7 +308,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	}
 	if t.methods != nil && !t.methods[method] {
 		t.mu.Unlock()
-		return &Error{Class: ClassUnknownMethod, Message: "server does not advertise " + method}
+		return &notSent{codedError(CodeUnknownMethod, "server does not advertise "+method)}
 	}
 	for len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
 		freed := t.slotFreed
@@ -362,12 +363,16 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		if !ok {
 			return t.closed()
 		}
+		if t.loseReply != nil && t.loseReply(method) {
+			<-ctx.Done()
+			return contextError(ctx)
+		}
 		if resp.Error != nil {
 			return serverError(resp.Error.Code, resp.Error.Message, resp.Error.Data)
 		}
 		if result != nil {
 			if err := json.Unmarshal(resp.Result, result); err != nil {
-				return fmt.Errorf("eoka: decoding result: %w", err)
+				return sdkError(ClassProtocol, CodeDecodeFailed, err, "decoding the %s result", method)
 			}
 		}
 		return nil

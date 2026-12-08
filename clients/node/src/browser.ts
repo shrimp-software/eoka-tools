@@ -1,4 +1,4 @@
-import { callOptionKeys, checkOptionKeys } from './options.js';
+import { checkCallOptions, checkOptionKeys } from './options.js';
 import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -226,6 +226,11 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   return params;
 }
 
+const browserOptionKeys = ['serverPath', 'serverEnv', 'signal', 'timeoutMs', 'shutdownTimeoutMs', 'defaultTimeoutMs', 'autoSolveCloudflare'] as const;
+const launchOptionKeys = [
+  ...browserOptionKeys, 'executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'userDataDir', 'browserCacheDir', 'download', 'onProgress', 'userAgent', 'timezone', 'proxy',
+] as const;
+
 type SessionMethod = 'browser.launch' | 'browser.connect';
 
 interface SessionStart<M extends SessionMethod> {
@@ -266,6 +271,7 @@ export class Browser implements InvokeClient {
 
   /** Starts eoka-server and a Chrome it owns, installing the pinned Chrome when needed. */
   static async launch(options: LaunchOptions = {}): Promise<Browser> {
+    checkOptionKeys(options, launchOptionKeys, 'launch');
     const params = launchParams(options);
     if (options.download !== undefined && !['auto', 'never'].includes(options.download)) throw new ConfigurationError("download must be 'auto' or 'never'");
     if (options.onProgress !== undefined && typeof options.onProgress !== 'function') throw new ConfigurationError('onProgress must be a function');
@@ -315,6 +321,7 @@ export class Browser implements InvokeClient {
 
   /** Starts eoka-server attached to a Chrome that is already running. Closing leaves that Chrome running. */
   static async connect(options: ConnectOptions): Promise<Browser> {
+    checkOptionKeys(options, [...launchOptionKeys, 'browserWSEndpoint'], 'connect');
     validateEndpoint(options.browserWSEndpoint);
     for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
       if (Object.hasOwn(options, name)) throw new ConfigurationError(`connect does not accept the launch option ${name}`);
@@ -394,7 +401,7 @@ export class Browser implements InvokeClient {
   /** Sends a raw protocol request. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
     try {
-      checkOptionKeys(options, callOptionKeys, method, options?.operationId);
+      checkCallOptions(options, method);
     } catch (error) {
       return Promise.reject(error);
     }

@@ -162,15 +162,10 @@ export class Browser implements InvokeClient {
 
 // @public
 export interface BrowserInstallation {
-    // (undocumented)
     buildId: string;
-    // (undocumented)
     cacheDir: string;
-    // (undocumented)
     executablePath: string;
-    // (undocumented)
     platform: PlatformId;
-    // (undocumented)
     source: 'cache' | 'download';
 }
 
@@ -185,14 +180,14 @@ export interface BrowserOptions {
     timeoutMs?: number;
 }
 
-// @public (undocumented)
-export type BrowserState = {
-    "cookies": Array<BrowserState__SessionCookie>;
-    "localStorage"?: Record<string, string>;
-    "sessionStorage"?: Record<string, string>;
-    "url": string;
-    "userAgent": string;
-};
+// @public
+export interface BrowserState {
+    readonly cookies: readonly SessionCookie[];
+    readonly localStorage?: Readonly<Record<string, string>>;
+    readonly sessionStorage?: Readonly<Record<string, string>>;
+    readonly url: string;
+    readonly userAgent: string;
+}
 
 // @public
 export interface CallOptions {
@@ -328,6 +323,12 @@ export interface ConnectOptions extends BrowserOptions {
 }
 
 // @public
+export interface CookiePartitionKey {
+    readonly hasCrossSiteAncestor?: boolean;
+    readonly topLevelSite: string;
+}
+
+// @public
 export function css(selector: string): LocatorObject;
 
 // @public
@@ -407,7 +408,6 @@ export interface ErrorDetails {
 
 // @public
 export interface ExactOptions {
-    // (undocumented)
     exact?: boolean;
 }
 
@@ -502,21 +502,6 @@ export interface FrameInfo {
     readonly url: string;
 }
 
-// @public (undocumented)
-export type HelloParams = {
-    "protocol": HelloParams__ProtocolVersion;
-};
-
-// @public (undocumented)
-export type HelloResult = {
-    "capabilities": Array<string>;
-    "coreVersion": string;
-    "limits": HelloResult__TransportLimits;
-    "methods": Array<string>;
-    "protocol": HelloResult__ProtocolVersion;
-    "serverVersion": string;
-};
-
 // @public
 export function inFrame(target: LocatorInput, frameId: string): LocatorObject;
 
@@ -537,37 +522,25 @@ export function installBrowser(options?: InstallBrowserOptions): Promise<Browser
 
 // @public
 export interface InstallBrowserOptions {
-    // (undocumented)
     browserCacheDir?: string;
-    // (undocumented)
     download?: 'auto' | 'never';
-    // (undocumented)
     env?: NodeJS.ProcessEnv;
-    // (undocumented)
     onProgress?: (progress: InstallProgress) => void;
-    // (undocumented)
     signal?: AbortSignal;
-    // (undocumented)
     timeoutMs?: number;
 }
 
 // @public
 export interface InstallProgress {
-    // (undocumented)
     buildId: string;
-    // (undocumented)
     downloadedBytes: number;
-    // (undocumented)
     totalBytes: number;
 }
 
 // @public
 export interface InvokeClient {
-    // (undocumented)
     hasCapability?(name: string): boolean;
-    // (undocumented)
     invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]>;
-    // (undocumented)
     supports?(method: string): boolean;
 }
 
@@ -887,7 +860,6 @@ export type MouseButton = MethodParams['mouse.down']['button'];
 
 // @public
 export interface MouseButtonOptions extends CallOptions {
-    // (undocumented)
     button?: MouseButton;
 }
 
@@ -1058,27 +1030,6 @@ export class ProtocolError extends EokaError {
 }
 
 // @public (undocumented)
-export type ProtocolRequest<M extends MethodName = MethodName> = {
-    [K in M]: {
-        id: number;
-        method: K;
-        params: MethodParams[K];
-    };
-}[M];
-
-// Warning: (ae-forgotten-export) The symbol "ProtocolSuccessResponse" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "ProtocolErrorResponse" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSuccessResponse<M> | ProtocolErrorResponse;
-
-// @public (undocumented)
-export type ProtocolVersion = {
-    "major": number;
-    "minor": number;
-};
-
-// @public (undocumented)
 export const protocolVersion: {
     readonly major: 4;
     readonly minor: 0;
@@ -1106,7 +1057,6 @@ export interface Receipt {
 export class Recording {
     constructor(client: InvokeClient, id: string, record?: RecordingRecord);
     cancel(options?: CallOptions): Promise<RecordingRecord>;
-    // (undocumented)
     readonly id: string;
     get record(): RecordingRecord | undefined;
     status(options?: CallOptions): Promise<RecordingRecord>;
@@ -1165,7 +1115,6 @@ export function role(role: string, options?: RoleOptions): LocatorObject;
 
 // @public
 export interface RoleOptions extends ExactOptions {
-    // (undocumented)
     name?: string;
 }
 
@@ -1290,6 +1239,19 @@ export class ServerOperationError extends EokaError {
 }
 
 // @public
+export interface SessionCookie {
+    readonly domain: string;
+    readonly expires?: number;
+    readonly httpOnly: boolean;
+    readonly name: string;
+    readonly partitionKey?: CookiePartitionKey;
+    readonly path: string;
+    readonly sameSite?: string;
+    readonly secure: boolean;
+    readonly value: string;
+}
+
+// @public
 export interface ShadowClickResult {
     frameId: string;
     selector: string;
@@ -1334,12 +1296,6 @@ export type TextClickOptions = ExpectingOptions & {
 export class TransportError extends EokaError {
 }
 
-// @public (undocumented)
-export type TransportLimits = {
-    "maxInFlight": number;
-    "maxMessageBytes": number;
-};
-
 // @public
 export interface TurnstileResult {
     clicks: number;
@@ -1359,10 +1315,6 @@ export type WaitOptions = CallOptions;
 // Warnings were encountered during analysis:
 //
 // dist/generated/protocol.d.ts:409:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:416:5 - (ae-forgotten-export) The symbol "BrowserState__SessionCookie" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:672:5 - (ae-forgotten-export) The symbol "HelloParams__ProtocolVersion" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:681:5 - (ae-forgotten-export) The symbol "HelloResult__TransportLimits" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:683:5 - (ae-forgotten-export) The symbol "HelloResult__ProtocolVersion" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:839:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:842:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
 // dist/generated/protocol.d.ts:851:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts

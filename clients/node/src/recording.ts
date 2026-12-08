@@ -83,6 +83,7 @@ export function validateRecordingRecord(record: RecordingRecord, id: string, pag
 
 /** A native video recording, addressed by ID. */
 export class Recording {
+  /** The recording ID. */
   readonly id: string;
   private readonly client: InvokeClient;
   private latest: RecordingRecord | undefined;

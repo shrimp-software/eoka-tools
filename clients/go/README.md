@@ -90,7 +90,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 2. The `EOKA_SERVER_BIN` environment variable, if set.
 3. `eoka-server` on `PATH`.
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.36.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.36.0).
+   [`v0.37.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.37.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -132,9 +132,11 @@ text, label and role names. A zero `Locator`, `Named` on a non-role locator or
 `Exact` on CSS, placeholder or ID fails with `CodeInvalidParams` before anything
 is sent. `ParseLocator("role:button:Save")` reads the one-line form the CLI and
 `AgentControl.Target` use (a line without a prefix fails with
-`CodeInvalidParams`), and `Locator.String` writes it. `Nth(i)` picks the
-i-th match when a locator matches several elements, and `InFrame(frameID)`
-searches one frame by an ID from `page.Frames(ctx)`; the one-line form has no place for them.
+`CodeInvalidParams`), and `Locator.Format` writes it back (`Locator.String`
+gives the same line for display). `Nth(i)` picks the i-th match when a locator
+matches several elements, and `InFrame(frameID)` searches one frame by an ID
+from `page.Frames(ctx)`; the one-line form has no place for them, so `Format`
+refuses such a locator with `CodeInvalidParams`.
 Expectation targets take the same `Locator`.
 
 `Click`, `DoubleClick`, `Type`, `PressKey`, `Submit` and `Drag` take the
@@ -165,10 +167,11 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (exactly one option, by value), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
-`Navigate{URL, Referrer, Headers}`, `History{Delta}` and so on) and runs it with
+`Navigate{URL, Referrer, Headers}`, `History{Delta}`, `SelectText{Target, Text}`
+for an option's visible label, and so on) and runs it with
 `Page.Do(ctx, action, options...)`, which you can call directly to run a list
 of actions. `Page.Perform` dispatches an action and returns its
 `OperationRecord` without waiting for verification.
@@ -210,8 +213,9 @@ timeout before the context ends; a long `ctx` never stretches the budget past
 Every other call made with a context that has no deadline gets a 120s default
 deadline, extended to any server-side wait it requests plus 10s. Expiry returns
 an error that matches `errors.Is(err, context.DeadlineExceeded)` and names the
-method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`;
-`d <= 0` disables it. `server.shutdown` and `browser.close` never get one.
+method. `WithDefaultTimeout(d)` changes the default for `Launch` or `Connect`
+(`d <= 0` fails with `CodeInvalidParams`), and `WithoutDefaultTimeout()` turns
+it off. `server.shutdown` and `browser.close` never get one.
 `WaitUntil(ctx, expectation)` waits for any expectation, such as
 `ExpectText(eoka.Text("Total"), "42")`; `WaitForVisible(ctx, locator)`
 is `WaitUntil` with `ExpectVisible`. `WaitFor`, `GetText`, `GetAttribute` and
@@ -370,7 +374,18 @@ case errors.Is(err, eoka.ErrClosed):
 Both sets of constants are generated from the protocol. `Error.Blocker()`
 returns the dialog (type, message) or pending navigation (URL) behind a
 `ClassDialogOpen` or `ClassNavigationPending` error. `eoka.NotSent(err)` is true
-when the request provably never left the SDK, so repeating it is safe.
+when the request provably never left the SDK, so repeating it is safe: a
+refused argument, a missing capability or method, a context already done, or
+a closed session.
+
+Errors the SDK raises itself carry a class and code too: `ClassTransport` with
+`CodeSessionClosed` (these also match `eoka.ErrClosed`), `ClassDeadlineExceeded`
+with `CodeDeadlineExceeded` (also `context.DeadlineExceeded`), `ClassCancelled`
+with `CodeCancelled` (also `context.Canceled`), `ClassCapabilityUnavailable`
+with `CodeCapabilityUnavailable`, `ClassProtocol` or `ClassEvaluation` with
+`CodeDecodeFailed`, and `CodeCleanupFailed` or `CodeCleanupUncertain` when
+closing a tab or shutting down did not finish. `errors.Unwrap` returns the
+underlying cause.
 
 ```go
 var eErr *eoka.Error
@@ -429,9 +444,11 @@ returns an `Artifact`; use it past the 16 MiB inline limit
 (`ClassScreenshotTooLarge`). `Page.Record(ctx, path, RecordOptions{FPS})`
 starts a silent MP4 recording; `Stop` returns its `Artifact`, `Status` and
 `Cancel` read or end it. These need the `screenshotOptions`, `screenshotFile`
-and `nativeRecording` capabilities. Go errors preserve raw `Error.Data`,
-including recording ID, terminal record, failure stage, retained partial path
-and cleanup uncertainty.
+and `nativeRecording` capabilities. `Browser.Recording(id)` reattaches to a
+recording by ID. A failed recording's `*eoka.Error` carries the recording's
+class and code, and `Error.Data` holds `recordingId`, the terminal `recording`
+record (with its failure stage and cleanup uncertainty), `path` and any
+retained `partialPath`.
 
 The `ops` subpackage (`github.com/shrimp-software/eoka-tools/clients/go/ops`)
 has a typed method for every `eoka` CLI operation, generated from the protocol

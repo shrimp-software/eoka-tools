@@ -47,7 +47,7 @@ export type {
 export { Operation, OperationError } from "./operations.js";
 export type {
   Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
-  ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
+  BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
 } from "./records.js";
 export type { WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
@@ -67,7 +67,6 @@ export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {
   ActionOutcome,
   AgentMode,
-  BrowserState,
   Artifact,
   ArtifactContainer,
   ScreenshotClip,
@@ -81,17 +80,11 @@ export type {
   InputMode,
   DetailCode,
   ErrorCode,
-  HelloParams,
-  HelloResult,
   LocatorQuery,
   MethodName,
   MethodParams,
   MethodResults,
   OperationState,
   PageBlocker,
-  ProtocolRequest,
-  ProtocolResponse,
-  ProtocolVersion,
   ServerError,
-  TransportLimits,
 } from "./generated/protocol.js";

@@ -148,6 +148,16 @@ type AgentControl struct {
     AgentControl is one interactive control in an observation. Target is a
     one-line locator for ParseLocator.
 
+type AgentFrame struct {
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Headings    []string `json:"headings"`
+	Messages    []string `json:"messages"`
+	TextExcerpt string   `json:"text_excerpt"`
+	Truncated   bool     `json:"truncated"`
+}
+    AgentFrame is a frame's text summary inside an observation.
+
 type AgentMode string
     AgentMode chooses how AgentStep treats its action.
 
@@ -158,15 +168,15 @@ const (
 	AgentVerify AgentMode = "verify"
 )
 type AgentObservation struct {
-	NextCursor    *string           `json:"next_cursor"`
-	TotalControls int               `json:"total_controls"`
-	ObservationID string            `json:"observation_id"`
-	TabID         string            `json:"tab_id"`
-	Page          json.RawMessage   `json:"page"`
-	Tabs          []json.RawMessage `json:"tabs"`
-	Controls      []AgentControl    `json:"controls"`
-	Truncated     bool              `json:"truncated"`
-	Warnings      []string          `json:"warnings"`
+	NextCursor    *string        `json:"next_cursor"`
+	TotalControls int            `json:"total_controls"`
+	ObservationID string         `json:"observation_id"`
+	TabID         string         `json:"tab_id"`
+	Page          *AgentPage     `json:"page"`
+	Tabs          []AgentTab     `json:"tabs"`
+	Controls      []AgentControl `json:"controls"`
+	Truncated     bool           `json:"truncated"`
+	Warnings      []string       `json:"warnings"`
 }
     AgentObservation is a compact, paged snapshot of a page's controls and tabs.
 
@@ -178,6 +188,15 @@ type AgentObserveOptions struct {
 	MaxControls int    `json:"max_controls,omitempty"`
 }
     AgentObserveOptions filters and pages an AgentObserve snapshot.
+
+type AgentPage struct {
+	AgentFrame
+	TabID      string       `json:"tab_id"`
+	ReadyState string       `json:"ready_state"`
+	Frames     []AgentFrame `json:"frames,omitempty"`
+}
+    AgentPage is the observed page's summary: its frame summary plus the tab,
+    document.readyState and child frames.
 
 type AgentStepRequest struct {
 	Destination Destination  `json:"destination,omitempty"`
@@ -211,6 +230,14 @@ type AgentStepResult struct {
 }
     AgentStepResult is the action's record or error and the observation after
     it.
+
+type AgentTab struct {
+	ID       string `json:"id"`
+	Selected bool   `json:"selected"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+}
+    AgentTab is an open tab in an observation; Selected marks the observed one.
 
 type Artifact struct {
 	Path      string `json:"path"`
@@ -277,6 +304,10 @@ func (b *Browser) Operations(ctx context.Context, options OperationListOptions) 
 
 func (b *Browser) Page(pageID string) *Page
     Page returns a handle for an existing tab ID, such as one from Tabs.
+
+func (b *Browser) Recording(id string) *Recording
+    Recording returns a handle on an existing recording by ID, such as one a
+    caller kept from Recording.ID, to read its status, stop it or cancel it.
 
 func (b *Browser) ServerInfo() ServerInfo
     ServerInfo returns a copy of the server's hello reply.
@@ -822,9 +853,22 @@ const (
 	// CodeDatadomeTransportError is the "datadome_transport_error" reason, reported in class Operation. The reply was lost. Observe the page before trying again.
 	CodeDatadomeTransportError Code = "datadome_transport_error"
 )
-const CodeOperationRunning Code = "operation_running"
-    CodeOperationRunning means an action was still running when its deadline
-    ended; recover it with Browser.WaitOperation.
+const (
+	// CodeOperationRunning means an action was still running when its deadline
+	// ended; recover it with Browser.WaitOperation.
+	CodeOperationRunning Code = "operation_running"
+	// CodeSessionClosed means the session ended: after Close, or because
+	// eoka-server exited or broke the connection. It is reported in
+	// ClassTransport, and such errors also match ErrClosed.
+	CodeSessionClosed Code = "session_closed"
+	// CodeDeadlineExceeded means a deadline ended the call, reported in
+	// ClassDeadlineExceeded; the error also matches context.DeadlineExceeded.
+	CodeDeadlineExceeded Code = "deadline_exceeded"
+	// CodeCapabilityUnavailable means the server does not offer a capability
+	// the call needs, reported in ClassCapabilityUnavailable.
+	CodeCapabilityUnavailable Code = "capability_unavailable"
+)
+    Codes the SDK raises itself, without a server reply.
 
 const CodeScriptStepFailed Code = "script_step_failed"
     CodeScriptStepFailed is the code of a ScriptRunError: a script step failed.
@@ -855,8 +899,9 @@ func WithAutoSolveCloudflare(interval, timeout time.Duration) ConnectOption
     values keep the defaults.
 
 func WithDefaultTimeout(timeout time.Duration) ConnectOption
-    WithDefaultTimeout bounds calls whose context has no deadline. The default
-    is 120s.
+    WithDefaultTimeout bounds calls whose context has no deadline.
+    The default is 120s. A duration <= 0 makes Launch or Connect fail with
+    CodeInvalidParams; use WithoutDefaultTimeout to turn the default off.
 
 func WithNoAutoDownload() ConnectOption
     WithNoAutoDownload never downloads eoka-server; without a configured or PATH
@@ -868,6 +913,9 @@ func WithServerPath(path string) ConnectOption
 
 func WithStderr(w io.Writer) ConnectOption
     WithStderr receives eoka-server's log output. It is discarded by default.
+
+func WithoutDefaultTimeout() ConnectOption
+    WithoutDefaultTimeout leaves calls whose context has no deadline unbounded.
 
 type CookiePartitionKey struct {
 	TopLevelSite         string `json:"top_level_site"`
@@ -919,6 +967,8 @@ type Error struct {
 	Detail *ErrorDetail
 	// Data is the raw error data: detail, receipt, operation ID, blocker or CDP error.
 	Data json.RawMessage
+
+	// Has unexported fields.
 }
     Error is a failure reported by eoka-server or by an argument check in this
     package. errors.Is matches it against its Class and its Detail.Code.
@@ -936,6 +986,10 @@ func (e *Error) Error() string
 
 func (e *Error) Is(target error) bool
     Is reports whether target is the error's ErrorClass or its Code.
+
+func (e *Error) Unwrap() error
+    Unwrap returns the underlying error, such as the decoding failure or the
+    failed cleanup step, when the SDK raised the error around one.
 
 type ErrorClass string
     ErrorClass is the protocol's coarse error class, such as ClassDialogOpen
@@ -1058,6 +1112,10 @@ const (
 	ClassEvaluation ErrorClass = "Evaluation"
 	// ClassProtocol means the server's reply broke the protocol.
 	ClassProtocol ErrorClass = "Protocol"
+	// ClassTransport means the connection to eoka-server failed or the session ended.
+	ClassTransport ErrorClass = "Transport"
+	// ClassDeadlineExceeded means a context or SDK default deadline ended the call.
+	ClassDeadlineExceeded ErrorClass = "DeadlineExceeded"
 )
     Classes the SDK raises itself, without a server reply.
 
@@ -1294,6 +1352,12 @@ func (l Locator) Exact() Locator
     Exact makes a Text, Label or Role locator match the whole text or name
     instead of a substring. On any other locator it makes the action fail with
     CodeInvalidParams before sending.
+
+func (l Locator) Format() (string, error)
+    Format returns the one-line form, like String, but fails with
+    CodeInvalidParams for a zero or misused Locator and for one with Nth or
+    InFrame, which the line has no place for. ParseLocator(l.Format()) gives l
+    back.
 
 func (l Locator) InFrame(frameID string) Locator
     InFrame searches only the frame with this ID, as the "frames" operation
@@ -1600,7 +1664,8 @@ func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...Ac
     ScrollIntoView scrolls target into the viewport.
 
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
-    Select chooses one option of a select element by value.
+    Select chooses one option of a select element by its value attribute,
+    like the Node SDK's select. To match a visible label, Do a SelectText.
 
 func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
     SelectValues chooses options of a multiple select by value.
@@ -1820,7 +1885,8 @@ type ScriptRunError struct {
 	Result ScriptRunResult
 }
     ScriptRunError is returned when a script run does not complete. It matches
-    CodeScriptStepFailed and the failed step's own code with errors.Is.
+    ClassOperation, CodeScriptStepFailed, and the failed step's own code and
+    class with errors.Is.
 
 func (e *ScriptRunError) Code() Code
     Code returns the failed step's code, or CodeScriptStepFailed.
@@ -1829,7 +1895,8 @@ func (e *ScriptRunError) Error() string
     Error names the script, the failed step and its cause.
 
 func (e *ScriptRunError) Is(target error) bool
-    Is matches CodeScriptStepFailed and the failed step's own code.
+    Is matches ClassOperation, CodeScriptStepFailed, and the failed step's own
+    code and class.
 
 func (e *ScriptRunError) OperationID() string
     OperationID returns the failed step's operation ID, if it had one.
@@ -1929,13 +1996,28 @@ type SelectOption struct {
 	Target Locator
 	Value  string
 }
-    SelectOption chooses one option of a select element by value.
+    SelectOption chooses one option of a select element by value, falling
+    back to the option whose visible label is exactly Value. Page.Select sends
+    Select, which matches values only.
 
 func (SelectOption) Kind() string
     Kind returns "select_option".
 
 func (a SelectOption) MarshalJSON() ([]byte, error)
     MarshalJSON encodes the SelectOption with its "kind" for the wire.
+
+type SelectText struct {
+	Target Locator
+	Text   string
+}
+    SelectText chooses the option of a select element whose visible label is
+    Text.
+
+func (SelectText) Kind() string
+    Kind returns "select_text".
+
+func (a SelectText) MarshalJSON() ([]byte, error)
+    MarshalJSON encodes the SelectText with its "kind" for the wire.
 
 type ServerInfo struct {
 	Protocol      ProtocolVersion `json:"protocol"`

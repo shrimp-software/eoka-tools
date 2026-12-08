@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import {
   Browser, Page, css, text, label, placeholder, role, nth, inFrame, parseLocator, formatLocator,
   expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
@@ -112,10 +113,39 @@ test('every method with options refuses unknown keys before sending', async () =
     text: () => page.text({ timeout: 5 }),
     mouseDown: () => page.mouseDown(1, 1, { buttons: 'left' }),
     saveScript: () => page.saveScript({ from_step: 2 }),
+    mouseUp: () => page.mouseUp(1, 1, { buttons: 'left' }),
+    solveCaptcha: () => page.solveCaptcha({ apiKey: 'k', websiteUrl: 'https://a.test', websiteKey: 'w', websiteURL: 'x' }),
+    launch: () => Browser.launch({ headles: true }),
+    connect: () => Browser.connect({ browserWSEndpoint: 'ws://127.0.0.1:1/devtools/browser/x', server_path: '/x' }),
   };
   for (const [name, call] of Object.entries(calls)) {
     await assert.rejects(call(), (error) => error.requestState === 'not_sent' && /Unknown .*option ".*"\. Valid options: |did you mean/.test(error.message), name);
   }
   await assert.rejects(page.observe({ maxcontrols: 5 }), /did you mean "maxControls"/);
+  await assert.rejects(page.mouseDown(1, 1, { buttons: 'left' }), /Valid options: button, signal, timeoutMs, operationId\./);
+  await assert.rejects(Browser.launch({ head_less: true }), /did you mean "headless"/);
   assert.equal(sent, 0);
+});
+
+test('timeoutMs 0 is refused before sending on every call, not reported as an expired deadline', async () => {
+  let sent = 0;
+  const page = new Page({ supports: () => true, hasCapability: () => true, invoke: async () => { sent++; return {}; } }, 'P1');
+  for (const call of [() => page.title({ timeoutMs: 0 }), () => page.mouseMove(1, 1, { timeoutMs: 0 }), () => page.invoke('info', { pageId: 'P1' }, { timeoutMs: -1 })]) {
+    await assert.rejects(call(), (error) => error.name === 'ConfigurationError' && error.requestState === 'not_sent' && /timeoutMs must/.test(error.message));
+  }
+  assert.equal(sent, 0);
+});
+
+test('every hand-written export in the API report is documented', async () => {
+  const report = await readFile(new URL('../api.api.md', import.meta.url), 'utf8');
+  const generated = await readFile(new URL('../src/generated/protocol.ts', import.meta.url), 'utf8');
+  const lines = report.split('\n');
+  const missing = [];
+  lines.forEach((line, index) => {
+    if (!line.includes('(undocumented)')) return;
+    const declaration = lines[index + 1].trim();
+    const name = /^(?:export )?(?:type|const|interface) (\w+?)(?:_\d+)?\b/.exec(declaration)?.[1];
+    if (name === undefined || !new RegExp(`export (?:type|const|interface) ${name}\\b`).test(generated)) missing.push(declaration);
+  });
+  assert.deepEqual(missing, []);
 });

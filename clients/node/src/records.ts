@@ -9,7 +9,9 @@ import type {
   DispatchState,
   OperationRecord as WireRecord,
   OperationState,
+  BrowserState as WireBrowserState,
 } from './generated/protocol.js';
+import { ConfigurationError } from './errors.js';
 
 /** Where an operation failed: its phase, page and whether the action may have run. */
 export interface ErrorContext {
@@ -469,4 +471,96 @@ export function toTrace(wire: WireTrace): ScriptTrace {
       return step;
     }),
   };
+}
+
+/** A cookie's CHIPS partition. */
+export interface CookiePartitionKey {
+  /** The top-level site the cookie is partitioned under. */
+  readonly topLevelSite: string;
+  /** Whether the cookie was set from a cross-site frame. */
+  readonly hasCrossSiteAncestor?: boolean;
+}
+
+/** A cookie in a captured `BrowserState`. */
+export interface SessionCookie {
+  /** The cookie name. */
+  readonly name: string;
+  /** The cookie value. */
+  readonly value: string;
+  /** Its domain. */
+  readonly domain: string;
+  /** Its path. */
+  readonly path: string;
+  /** Expiry in seconds since the epoch; absent for a session cookie. */
+  readonly expires?: number;
+  /** Whether page scripts cannot read it. */
+  readonly httpOnly: boolean;
+  /** Whether it is sent only over HTTPS. */
+  readonly secure: boolean;
+  /** `Strict`, `Lax` or `None`, when set. */
+  readonly sameSite?: string;
+  /** Its CHIPS partition, for a partitioned cookie. */
+  readonly partitionKey?: CookiePartitionKey;
+}
+
+/** Cookies and storage from `captureState`, for `restoreState`. Plain JSON, so it can be saved to a file. */
+export interface BrowserState {
+  /** The page URL when captured. */
+  readonly url: string;
+  /** The browser's user agent when captured. */
+  readonly userAgent: string;
+  /** Every cookie of the browser session. */
+  readonly cookies: readonly SessionCookie[];
+  /** The page origin's localStorage. */
+  readonly localStorage?: Readonly<Record<string, string>>;
+  /** The page origin's sessionStorage. */
+  readonly sessionStorage?: Readonly<Record<string, string>>;
+}
+
+export function toBrowserState(wire: WireBrowserState): BrowserState {
+  const state: { -readonly [K in keyof BrowserState]: BrowserState[K] } = {
+    url: wire.url,
+    userAgent: wire.userAgent,
+    cookies: wire.cookies.map((cookie) => {
+      const converted: { -readonly [K in keyof SessionCookie]: SessionCookie[K] } = {
+        name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, httpOnly: cookie.http_only, secure: cookie.secure,
+      };
+      if (cookie.expires != null) converted.expires = cookie.expires;
+      if (cookie.same_site != null) converted.sameSite = cookie.same_site;
+      if (cookie.partition_key != null) {
+        converted.partitionKey = cookie.partition_key.has_cross_site_ancestor === undefined
+          ? { topLevelSite: cookie.partition_key.top_level_site }
+          : { topLevelSite: cookie.partition_key.top_level_site, hasCrossSiteAncestor: cookie.partition_key.has_cross_site_ancestor };
+      }
+      return converted;
+    }),
+  };
+  if (wire.localStorage !== undefined) state.localStorage = wire.localStorage;
+  if (wire.sessionStorage !== undefined) state.sessionStorage = wire.sessionStorage;
+  return state;
+}
+
+export function toWireBrowserState(state: BrowserState): WireBrowserState {
+  const wire: WireBrowserState = {
+    url: state.url,
+    userAgent: state.userAgent,
+    cookies: state.cookies.map((cookie) => {
+      if ('http_only' in cookie || 'same_site' in cookie || 'partition_key' in cookie) {
+        throw new ConfigurationError('restoreState takes the camelCase state captureState returns (httpOnly, sameSite, partitionKey)', { requestState: 'not_sent' });
+      }
+      const converted: WireBrowserState['cookies'][number] = {
+        name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, http_only: cookie.httpOnly, secure: cookie.secure,
+      };
+      if (cookie.expires !== undefined) converted.expires = cookie.expires;
+      if (cookie.sameSite !== undefined) converted.same_site = cookie.sameSite;
+      if (cookie.partitionKey !== undefined) {
+        converted.partition_key = { top_level_site: cookie.partitionKey.topLevelSite };
+        if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) converted.partition_key.has_cross_site_ancestor = cookie.partitionKey.hasCrossSiteAncestor;
+      }
+      return converted;
+    }),
+  };
+  if (state.localStorage !== undefined) wire.localStorage = { ...state.localStorage };
+  if (state.sessionStorage !== undefined) wire.sessionStorage = { ...state.sessionStorage };
+  return wire;
 }

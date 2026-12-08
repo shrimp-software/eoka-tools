@@ -69,6 +69,7 @@ type options struct {
 	cloudflareInterval   time.Duration
 	cloudflareTimeout    time.Duration
 	defaultTimeout       time.Duration
+	invalid              error
 }
 
 // BrowserOwnership says whether Close also ends Chrome.
@@ -233,9 +234,22 @@ func validateTurnstileTimeout(timeout time.Duration) error {
 	return nil
 }
 
-// WithDefaultTimeout bounds calls whose context has no deadline. The default is 120s.
+// WithDefaultTimeout bounds calls whose context has no deadline. The default is
+// 120s. A duration <= 0 makes Launch or Connect fail with CodeInvalidParams;
+// use WithoutDefaultTimeout to turn the default off.
 func WithDefaultTimeout(timeout time.Duration) ConnectOption {
-	return sessionOption(func(o *options) { o.defaultTimeout = timeout })
+	return sessionOption(func(o *options) {
+		if timeout <= 0 {
+			o.invalid = invalidArgument("WithDefaultTimeout must be positive, got %s; use WithoutDefaultTimeout to turn the default off", timeout)
+			return
+		}
+		o.defaultTimeout = timeout
+	})
+}
+
+// WithoutDefaultTimeout leaves calls whose context has no deadline unbounded.
+func WithoutDefaultTimeout() ConnectOption {
+	return sessionOption(func(o *options) { o.defaultTimeout = 0 })
 }
 
 // WithServerPath uses this eoka-server binary instead of EOKA_SERVER_BIN, PATH or a download.
@@ -310,6 +324,9 @@ func Connect(ctx context.Context, wsEndpoint string, opts ...ConnectOption) (*Br
 }
 
 func startBrowser(ctx context.Context, o options, method string, params map[string]any) (*Browser, error) {
+	if o.invalid != nil {
+		return nil, o.invalid
+	}
 	binPath, downloaded, err := resolveServerPath(ctx, o.serverPath, !o.noAutoDownload)
 	if err != nil {
 		return nil, err
@@ -493,7 +510,7 @@ func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOpti
 	}
 	if _, err := page.Goto(ctx, url, options...); err != nil {
 		if cleanupErr := b.closeCreatedTab(pageID); cleanupErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("eoka: closing the new tab after its navigation failed: %w", cleanupErr))
+			return nil, errors.Join(err, sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, cleanupErr, "closing the new tab after its navigation failed"))
 		}
 		return nil, err
 	}
@@ -548,13 +565,13 @@ func (b *Browser) cleanUpAbandonedCreation(created <-chan createdPage, cancel co
 			switch {
 			case page.err == nil:
 				if err := b.closeCreatedTab(page.id); err != nil {
-					b.recordCleanupFailure(fmt.Errorf("eoka: closing a tab created after its NewPage was abandoned: %w", err))
+					b.recordCleanupFailure(sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, err, "closing a tab created after its NewPage was abandoned"))
 				}
 			case !errors.As(page.err, &serverError) && !errors.As(page.err, &unsent):
-				b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage may have left a tab open: %w", page.err))
+				b.recordCleanupFailure(sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, page.err, "an abandoned NewPage may have left a tab open"))
 			}
 		case <-timer.C:
-			b.recordCleanupFailure(fmt.Errorf("eoka: an abandoned NewPage did not return its page ID within %s; a borrowed browser may retain the tab", closeTimeout))
+			b.recordCleanupFailure(sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, nil, "an abandoned NewPage did not return its page ID within %s; a borrowed browser may retain the tab", closeTimeout))
 		}
 	}()
 }
@@ -645,7 +662,7 @@ func (b *Browser) close(grace time.Duration) {
 		b.killProcess()
 		<-b.processDone
 		if b.closeErr == nil {
-			b.closeErr = fmt.Errorf("eoka: graceful shutdown exceeded %s: %w", grace, ctx.Err())
+			b.closeErr = sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, &contextFailure{ctx.Err()}, "graceful shutdown exceeded %s, so eoka-server was killed", grace)
 		}
 	}
 }

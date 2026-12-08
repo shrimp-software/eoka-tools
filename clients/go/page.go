@@ -155,9 +155,10 @@ func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Ex
 	return p.Do(ctx, Type{Target: target, Text: text}, expecting(expect, options)...)
 }
 
-// Select chooses one option of a select element by value.
+// Select chooses one option of a select element by its value attribute, like
+// the Node SDK's select. To match a visible label, Do a SelectText.
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
-	return p.Do(ctx, SelectOption{Target: target, Value: value}, options...)
+	return p.Do(ctx, Select{Target: target, Values: []string{value}}, options...)
 }
 
 // SelectValues chooses options of a multiple select by value.
@@ -341,7 +342,7 @@ func EvaluateAs[T any](ctx context.Context, page *Page, function string, argumen
 		return out, nil
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("eoka: decoding evaluate result: %w", err)
+		return out, &Error{Class: ClassEvaluation, Message: "decoding the evaluate result: " + err.Error(), Detail: &ErrorDetail{Code: CodeDecodeFailed}, cause: err}
 	}
 	return out, nil
 }
@@ -429,7 +430,7 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
 	if len(options.EnterprisePayload) != 0 {
 		var payload any
 		if err := json.Unmarshal(options.EnterprisePayload, &payload); err != nil {
-			return CaptchaInjection{}, fmt.Errorf("eoka: decoding enterprise payload: %w", err)
+			return CaptchaInjection{}, &notSent{sdkError(CodeInvalidParams.Class(), CodeInvalidParams, err, "EnterprisePayload is not valid JSON")}
 		}
 		params["enterprisePayload"] = payload
 	}
@@ -470,7 +471,7 @@ func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
 	}
 	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
 	if err != nil {
-		return nil, fmt.Errorf("eoka: decoding screenshot data: %w", err)
+		return nil, sdkError(ClassProtocol, CodeDecodeFailed, err, "decoding screenshot data")
 	}
 	return data, nil
 }
