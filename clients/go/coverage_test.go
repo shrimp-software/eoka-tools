@@ -41,6 +41,7 @@ func TestEveryActionMethodSendsItsActionAndOptions(t *testing.T) {
 			return discard(page.Click(ctx, CSS("#a"), ExpectURLContains("/b"), InCurrentOrNewTab()))
 		}, "click", "", nil, map[string]any{"destination": "current_or_new"}},
 		{"NoWaitForTarget", func() error { return discard(page.Hover(ctx, CSS("#a"), NoWaitForTarget())) }, "hover", "", nil, map[string]any{"wait_for_target": false}},
+		{"SelectOption", func() error { return discard(page.Do(ctx, SelectOption{Target: CSS("#s"), Value: "b"})) }, "select_option", "value", "b", nil},
 	}
 	for _, c := range cases {
 		if err := c.call(); err != nil {
@@ -179,5 +180,14 @@ func TestOperationAndReceiptTimes(t *testing.T) {
 	}
 	if _, done := (OperationRecord{}).FinishedAt(); done {
 		t.Fatal("an unfinished operation must report no FinishedAt")
+	}
+}
+
+func TestErrorClassAndCodeAreErrors(t *testing.T) {
+	if ClassTimeout.Error() != "eoka: Timeout" || CodeInvalidParams.Error() == "" {
+		t.Fatalf("ErrorClass.Error() = %q", ClassTimeout.Error())
+	}
+	if (SelectOption{}).Kind() != "select_option" {
+		t.Fatal("SelectOption kind")
 	}
 }

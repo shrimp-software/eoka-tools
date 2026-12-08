@@ -191,6 +191,28 @@ function methodName(method) {
   return method.split(/[^A-Za-z0-9]+/).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("");
 }
 
+const typeDocs = {
+  AgentMode: "How `agent.step` runs its action: `verify` (the default) needs proof that it worked, `explore` may end with `outcome_unknown`.",
+  Artifact: "A file eoka-server wrote, such as a finished recording.",
+  ArtifactContainer: "The container format of a recording artifact.",
+  DetailCode: "Every precise snake_case error reason the server can report.",
+  ErrorCode: "Every PascalCase error class the server can report.",
+  OperationState: "Where an operation is in its life: running, finished, interrupted or expired.",
+  PageBlocker: "What kept a page from answering: an open JavaScript dialog or a navigation that has not committed.",
+  RecordingFailure: "Why a native recording failed, and at which stage.",
+  RecordingFailureStage: "The stage at which a native recording failed.",
+  RecordingRecord: "The state of a native recording, as the server reports it.",
+  RecordingState: "Where a native recording is in its life.",
+  ScreenshotClip: "A page region to capture, in CSS pixels.",
+  ScreenshotFormat: "A screenshot image format.",
+  ServerError: "An error exactly as eoka-server sends it.",
+};
+
+function typeDoc(name, schema) {
+  const text = (typeof schema?.description === "string" && schema.description.trim()) || typeDocs[name] || `The protocol type ${name}, generated from the eoka-protocol schema.`;
+  return `/** ${text.replace(/\*\//g, "*\\/").replace(/\s*\n\s*/g, " ")} */`;
+}
+
 export function generateProtocol(bundle) {
   if (!bundle || typeof bundle !== "object" || !bundle.methods || !bundle.types || !bundle.protocolVersion) {
     throw new Error("Expected canonical schema_bundle with protocolVersion, methods and types");
@@ -203,6 +225,7 @@ export function generateProtocol(bundle) {
       const symbol = line.match(/^export type ([A-Za-z0-9_$]+)/)[1];
       if (symbols.has(symbol)) throw new Error(`Duplicate declaration name: ${symbol}`);
       symbols.add(symbol);
+      if (symbol === name) lines.push(typeDoc(name, schema));
       lines.push(line);
     }
     lines.push("");
@@ -220,15 +243,17 @@ export function generateProtocol(bundle) {
     return { method, params, result };
   });
   if (!symbols.has("ServerError")) throw new Error("Canonical types must include ServerError");
-  lines.push("export type MethodParams = {");
+  lines.push("/** The params of every protocol method, by method name. */", "export type MethodParams = {");
   for (const { method, params } of entries) lines.push(`  ${JSON.stringify(method)}: ${params};`);
-  lines.push("};", "", "export type MethodResults = {");
+  lines.push("};", "", "/** The result of every protocol method, by method name. */", "export type MethodResults = {");
   for (const { method, result } of entries) lines.push(`  ${JSON.stringify(method)}: ${result};`);
-  lines.push("};", "", "export type MethodName = keyof MethodParams;", "");
+  lines.push("};", "", "/** A protocol method name. */", "export type MethodName = keyof MethodParams;", "");
   lines.push("export type ProtocolRequest<M extends MethodName = MethodName> = {", "  [K in M]: { id: number; method: K; params: MethodParams[K] };", "}[M];", "");
   lines.push("export type ProtocolSuccessResponse<M extends MethodName = MethodName> = {", "  [K in M]: { id: number; result: MethodResults[K]; error?: never };", "}[M];", "");
   lines.push("export type ProtocolErrorResponse = { id: number | null; error: ServerError; result?: never };", "", "export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSuccessResponse<M> | ProtocolErrorResponse;", "");
+  lines.push("/** The sidecar protocol version this SDK speaks. */");
   lines.push(`export const protocolVersion = ${JSON.stringify(stableJson(bundle.protocolVersion))} as const;`);
+  lines.push("/** Every protocol method name. */");
   lines.push(`export const methodNames = ${JSON.stringify(entries.map(({ method }) => method))} as const;`, "");
   return lines.join("\n");
 }

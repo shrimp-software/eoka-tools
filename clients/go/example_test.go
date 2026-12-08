@@ -103,7 +103,7 @@ func ExamplePage_Do() {
 			log.Fatal(err)
 		}
 	}
-	if _, err := page.Do(ctx, eoka.Click{Target: eoka.Text("Save"), Human: true}, eoka.Expect(eoka.ExpectVisible(eoka.Text("Saved")))); err != nil {
+	if _, err := page.Do(ctx, eoka.Click{Target: eoka.Text("Save"), Human: true}.Expecting(eoka.ExpectVisible(eoka.Text("Saved")))); err != nil {
 		log.Fatal(err)
 	}
 }

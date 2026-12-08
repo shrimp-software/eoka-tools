@@ -88,9 +88,10 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 
 1. `eoka.WithServerPath("/path/to/eoka-server")` passed to `Launch` or `Connect`, if given.
 2. The `EOKA_SERVER_BIN` environment variable, if set.
-3. `eoka-server` on `PATH`.
+3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
+   `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.37.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.37.0).
+   [`v0.38.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.38.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -102,7 +103,10 @@ sidecar protocol **4.0**. The client locates the binary in this order:
    Pass `eoka.WithNoAutoDownload()` to disable this and get
    `eoka.ErrServerBinaryNotFound` if steps 1–3 do not resolve.
 
-How this differs from the Node SDK, and why: Node embeds each platform
+How this differs from the Node SDK, and why: Node never looks on `PATH`
+(only `serverPath`, `EOKA_SERVER_BIN` or its packaged binary); Go keeps the
+`PATH` lookup for `go install`-style setups and version-checks what it finds.
+Node embeds each platform
 binary's SHA-256 in its npm package, because npm publishes after the release
 binaries exist. A Go module is the tagged source, which is fixed before the
 release workflow builds the binaries, so Go cannot embed their hashes and
@@ -155,7 +159,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 
 | Option | Effect |
 | --- | --- |
-| `Expect(e)` | An extra condition that proves the action worked (for `Do`, `Fill`, `Hover` and the rest). Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
+| `Expect(e)` | An extra condition that proves the action worked (for `Fill`, `Hover`, `Goto` and the other actions that are not `Expecting`). Build it with `ExpectText`, `ExpectTextContains`, `ExpectURL`, `ExpectURLContains`, `ExpectValue`, `ExpectVisible`, `ExpectHidden`, `ExpectFocused`, `ExpectEnabled`, `ExpectChecked`, `ExpectSelected`, `ExpectDocumentReady`, `ExpectDownloadStarted` or `ExpectAll`. |
 | `Timeout(d)` | The action's budget (default 30s; a sooner `ctx` deadline shortens it). `d <= 0` fails with `CodeInvalidParams`. |
 | `MissingTarget(d)` | How long a target that matches nothing may stay missing (default 5s). `d <= 0` fails with `CodeInvalidParams`. |
 | `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. On any other action it fails with `CodeInvalidParams`. |
@@ -174,7 +178,11 @@ an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 for an option's visible label, and so on) and runs it with
 `Page.Do(ctx, action, options...)`, which you can call directly to run a list
 of actions. `Page.Perform` dispatches an action and returns its
-`OperationRecord` without waiting for verification.
+`OperationRecord` without waiting for verification. `Click`, `Type`,
+`PressKey`, `Submit` and `Drag` are not `Action`s on their own: their
+`Expecting(expect)` method makes one, so `Do` and `Perform` cannot be handed
+them without an expectation (`page.Do(ctx, eoka.Click{Target: t}.Expecting(eoka.ExpectURLContains("/done")))`).
+`AgentStepRequest.Action` is an `AgentAction`, which also takes them bare.
 
 An action returns a nil error only when its operation finished, its outcome and
 its receipt's outcome are both `verified_complete`, and it carries no error
@@ -186,8 +194,10 @@ the record's code, so `errors.Is(err, eoka.CodeActionTimeout)` works.
 have landed, and `Operation`/`WaitOperation` recover the record. Actions are
 never replayed automatically.
 
-A click, typing, key press, submit or drag without `Expect` fails before
-dispatch with `CodeExpectationRequired`, with `Uncertain` false.
+A click, typing, key press, submit or drag with a nil expectation fails
+before dispatch with `CodeExpectationRequired`; `NotSent(err)` is true and
+`Uncertain` false. The `Expect` option does not apply to them (their
+expectation is the argument) and fails with `CodeInvalidParams`.
 
 `NewPage(ctx, url, options...)` opens an empty tab and, when `url` is not empty,
 navigates it with a verified `Goto` using `options`. If that navigation fails the
@@ -383,8 +393,12 @@ Errors the SDK raises itself carry a class and code too: `ClassTransport` with
 with `CodeDeadlineExceeded` (also `context.DeadlineExceeded`), `ClassCancelled`
 with `CodeCancelled` (also `context.Canceled`), `ClassCapabilityUnavailable`
 with `CodeCapabilityUnavailable`, `ClassProtocol` or `ClassEvaluation` with
-`CodeDecodeFailed`, and `CodeCleanupFailed` or `CodeCleanupUncertain` when
-closing a tab or shutting down did not finish. `errors.Unwrap` returns the
+`CodeDecodeFailed`, `CodeLaunchFailed` when the server binary cannot be found,
+downloaded, verified or started (`ErrServerBinaryNotFound` is one),
+`ClassProtocolMismatch` with `CodeProtocolMismatch` for a failed or
+incompatible handshake, and `CodeCleanupFailed` or `CodeCleanupUncertain` when
+closing a tab or shutting down did not finish; `Close` with a context that ends
+first returns `CodeCancelled` or `CodeDeadlineExceeded`. `errors.Unwrap` returns the
 underlying cause.
 
 ```go
@@ -414,9 +428,9 @@ newline. Outstanding requests are bounded to the smaller of the server's limit a
 128; cancelling a sent request does not free its remote slot until its reply arrives.
 
 Every method takes a `context.Context`. Cancellation abandons the local waiter.
-When `ctx` is cancelled (not timed out) while an action from `Do` or its
-shorthand may be running, the SDK also sends `operations.cancel` for it; other
-calls are not cancelled remotely. A late reply for
+When `ctx` is cancelled (not timed out) while an action from `Do`, its
+shorthands, `Perform` or `AgentStep` may be running, the SDK also sends
+`operations.cancel` for it; other calls are not cancelled remotely. A late reply for
 that abandoned request is discarded without poisoning unrelated calls.
 `*eoka.OperationError` retains `OperationID`, `Record`, `Receipt` when available and
 an `Uncertain` flag, and unwraps the original context/protocol/transport error.
@@ -499,7 +513,7 @@ before returning an error.
 
 Cleanup has a 45-second hard grace, allowing the server's protected launch and
 owned-Chrome cleanup to finish before forced sidecar termination. An earlier
-`Close` caller-context cancellation returns `ctx.Err()` **locally**, while owned
+`Close` caller-context cancellation returns a `CodeCancelled` or `CodeDeadlineExceeded` error (matching `ctx.Err()`) **locally**, while owned
 cleanup continues in the background until completion or the hard grace; call
 `Close` again with a live context to wait for that same cleanup. Launch/attachment
 failure waits for this bounded cleanup even if its context was cancelled.

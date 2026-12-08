@@ -68,18 +68,17 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 	})
 	ctx := callContext(t)
 	calls := map[string]func() error{
-		"Click":        func() error { return discard(page.Click(ctx, CSS("#go"), nil)) },
-		"Click text":   func() error { return discard(page.Click(ctx, Text("Go"), nil)) },
-		"Click human":  func() error { return discard(page.Click(ctx, CSS("#go"), nil, Human())) },
-		"DoubleClick":  func() error { return discard(page.DoubleClick(ctx, CSS("#go"), nil)) },
-		"Type":         func() error { return discard(page.Type(ctx, CSS("#user"), "bob", nil)) },
-		"Type bulk":    func() error { return discard(page.Type(ctx, CSS("#user"), "bob", nil, WithInputMode(InputBulk))) },
-		"Submit":       func() error { return discard(page.Submit(ctx, CSS("form"), nil)) },
-		"Drag":         func() error { return discard(page.Drag(ctx, CSS("#a"), 1, 1, nil)) },
-		"PressKey":     func() error { return discard(page.PressKey(ctx, "Enter", nil)) },
-		"empty Expect": func() error { return discard(page.Click(ctx, CSS("#go"), nil, ActionOptions{Expect: &Expectation{}})) },
+		"Click":       func() error { return discard(page.Click(ctx, CSS("#go"), nil)) },
+		"Click text":  func() error { return discard(page.Click(ctx, Text("Go"), nil)) },
+		"Click human": func() error { return discard(page.Click(ctx, CSS("#go"), nil, Human())) },
+		"DoubleClick": func() error { return discard(page.DoubleClick(ctx, CSS("#go"), nil)) },
+		"Type":        func() error { return discard(page.Type(ctx, CSS("#user"), "bob", nil)) },
+		"Type bulk":   func() error { return discard(page.Type(ctx, CSS("#user"), "bob", nil, WithInputMode(InputBulk))) },
+		"Submit":      func() error { return discard(page.Submit(ctx, CSS("form"), nil)) },
+		"Drag":        func() error { return discard(page.Drag(ctx, CSS("#a"), 1, 1, nil)) },
+		"PressKey":    func() error { return discard(page.PressKey(ctx, "Enter", nil)) },
 	}
-	for _, action := range []Action{Submit{Target: CSS("form")}, Drag{Target: CSS("#a")}, Type{Text: "x"}} {
+	for _, action := range []Action{Submit{Target: CSS("form")}.Expecting(nil), Drag{Target: CSS("#a")}.Expecting(nil), Type{Text: "x"}.Expecting(nil)} {
 		calls["Perform "+action.Kind()] = func() error {
 			_, err := page.Perform(ctx, action)
 			return err
@@ -89,6 +88,15 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 		err := call()
 		var operationErr *OperationError
 		if !errors.Is(err, CodeExpectationRequired) || !errors.As(err, &operationErr) || operationErr.Uncertain || len(operationErr.OperationID) != 36 {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	for name, call := range map[string]func() error{
+		"empty Expect option": func() error { return discard(page.Click(ctx, CSS("#go"), nil, ActionOptions{Expect: &Expectation{}})) },
+		"Expect option":       func() error { return discard(page.Click(ctx, CSS("#go"), nil, Expect(expectSaved))) },
+		"both":                func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved, Expect(expectSaved))) },
+	} {
+		if err := call(); !errors.Is(err, CodeInvalidParams) || !NotSent(err) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -135,7 +143,7 @@ func TestActionInputModesMatchTheirMethods(t *testing.T) {
 		func() error { return discard(page.Fill(ctx, CSS("#a"), "v", Human())) },
 		func() error { return discard(page.Type(ctx, CSS("#a"), "v", expectSaved)) },
 		func() error { return discard(page.Fill(ctx, CSS("#a"), "v", WithInputMode(""))) },
-		func() error { return discard(page.Type(ctx, CSS("#a"), "v", nil, WithInputMode(""), expectText)) },
+		func() error { return discard(page.Type(ctx, CSS("#a"), "v", expectSaved, WithInputMode(""))) },
 		func() error { return discard(page.Fill(ctx, CSS("#a"), "v", WithInputMode(InputBulk))) },
 	}
 	for i, call := range calls {
@@ -471,5 +479,65 @@ func TestMisusedActionOptionsFailBeforeDispatch(t *testing.T) {
 		if err := call(); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestCancelledContextCancelsPerformAndAgentStepInFlight(t *testing.T) {
+	for _, method := range []string{"actions.perform", "agent.step"} {
+		cancelled := make(chan string, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		b := newFakeBrowser(t, func(id int64, called string, params json.RawMessage) (any, *rpcError) {
+			switch called {
+			case method:
+				cancel()
+				time.Sleep(200 * time.Millisecond)
+				return nil, &rpcError{Code: ClassTimeout, Message: "late"}
+			case "operations.cancel":
+				var request struct {
+					ID string `json:"id"`
+				}
+				_ = json.Unmarshal(params, &request)
+				cancelled <- request.ID
+				return verifiedRecord(request.ID, "P1"), nil
+			}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: called}
+		})
+		page := b.Page("P1")
+		var err error
+		if method == "actions.perform" {
+			_, err = page.Perform(ctx, Hover{Target: CSS("#a")}, WithOperationID("op-in-flight"))
+		} else {
+			_, err = page.AgentStep(ctx, AgentStepRequest{OperationID: "op-in-flight", Action: Hover{Target: CSS("#a")}})
+		}
+		if !errors.Is(err, context.Canceled) || NotSent(err) {
+			t.Fatalf("%s: cancelled call = %v", method, err)
+		}
+		select {
+		case id := <-cancelled:
+			if id != "op-in-flight" {
+				t.Fatalf("%s cancelled %q", method, id)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s: a cancelled context must cancel the operation it started", method)
+		}
+	}
+}
+
+func TestLocalRefusalsAreNotSent(t *testing.T) {
+	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		t.Errorf("%s was sent", method)
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
+	})
+	ctx := context.Background()
+	_, clickErr := page.Click(ctx, CSS("#a"), nil)
+	_, doErr := page.Do(ctx, Click{Target: CSS("#a")}.Expecting(nil))
+	_, stepErr := page.AgentStep(ctx, AgentStepRequest{Action: Hover{Target: CSS("#a")}, ActionTimeout: -time.Second})
+	for name, err := range map[string]error{"click": clickErr, "do": doErr} {
+		if !NotSent(err) || !errors.Is(err, CodeExpectationRequired) {
+			t.Fatalf("%s: %v (NotSent %v)", name, err, NotSent(err))
+		}
+	}
+	if !NotSent(stepErr) || !errors.Is(stepErr, CodeInvalidParams) {
+		t.Fatalf("negative ActionTimeout: %v", stepErr)
 	}
 }

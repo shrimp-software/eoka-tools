@@ -211,13 +211,30 @@ func NewOperationID() string {
 }
 
 // Perform starts action and returns its record without waiting for completion
-// proof. Most callers want Do.
+// proof. Most callers want Do. Cancelling ctx while it is in flight also asks
+// the server to cancel the operation.
 func (p *Page) Perform(ctx context.Context, action Action, options ...ActionOption) (OperationRecord, error) {
-	return p.perform(ctx, action, configure(options))
+	config := configure(options)
+	if config.operationID == "" {
+		config.operationID = NewOperationID()
+	}
+	record, err := p.perform(ctx, action, config)
+	p.cancelIfAbandoned(ctx, config.operationID, err)
+	return record, err
 }
 
 func (p *Page) perform(ctx context.Context, action Action, config actionConfig) (OperationRecord, error) {
-	action = config.shape(action)
+	var sent AgentAction = action
+	if expecting, ok := action.(expectingAction); ok {
+		sent = expecting.action
+		if config.options.Expect != nil {
+			config.refuse(sent.Kind() + " takes its expectation as an argument (or Expecting); the Expect option does not apply")
+		}
+		config.options.Expect = expecting.expect
+	}
+	if action != nil {
+		sent = config.shape(sent)
+	}
 	var record OperationRecord
 	id := config.operationID
 	if id == "" {
@@ -227,15 +244,15 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 		return record, err
 	}
 	if action == nil {
-		return record, &OperationError{OperationID: id, Err: invalidArgument("Perform needs an action")}
+		return record, &OperationError{OperationID: id, Err: &notSent{invalidArgument("Perform needs an action")}}
 	}
 	if config.misuse != "" {
-		return record, &OperationError{OperationID: id, Err: invalidArgument("%s", config.misuse)}
+		return record, &OperationError{OperationID: id, Err: &notSent{invalidArgument("%s", config.misuse)}}
 	}
-	if actionsRequiringExpectation[action.Kind()] && config.options.Expect.Kind() == "" {
-		return record, &OperationError{OperationID: id, Err: codedError(CodeExpectationRequired, action.Kind()+" requires an expectation (eoka.Expect) before dispatch")}
+	if actionsRequiringExpectation[sent.Kind()] && config.options.Expect.Kind() == "" {
+		return record, &OperationError{OperationID: id, Err: &notSent{codedError(CodeExpectationRequired, sent.Kind()+" requires an expectation before dispatch")}}
 	}
-	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": action, "options": config.options}, &record)
+	err := p.call(ctx, "actions.perform", map[string]any{"operation_id": id, "action": sent, "options": config.options}, &record)
 	if err != nil {
 		return record, operationError(id, record, err)
 	}
@@ -277,7 +294,7 @@ func (p *Page) admitOperation(ctx context.Context, id string) error {
 		return operationError(id, OperationRecord{}, err)
 	}
 	if ctx.Err() != nil {
-		return &OperationError{OperationID: id, Err: contextError(ctx)}
+		return &OperationError{OperationID: id, Err: &notSent{contextError(ctx)}}
 	}
 	return nil
 }
@@ -332,14 +349,18 @@ func (p *Page) do(ctx context.Context, action Action, config actionConfig) (Rece
 	budget := newActionBudget(ctx, &config.options)
 	defer budget.cancel()
 	receipt, err := p.run(budget, action, config)
-	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
-		var operationErr *OperationError
-		var unsent *notSent
-		if !errors.As(err, &unsent) && (!errors.As(err, &operationErr) || operationErr.Uncertain) {
-			p.cancelAbandoned(ctx, id)
-		}
-	}
+	p.cancelIfAbandoned(ctx, id, err)
 	return receipt, err
+}
+
+func (p *Page) cancelIfAbandoned(ctx context.Context, id string, err error) {
+	if err == nil || !errors.Is(ctx.Err(), context.Canceled) || NotSent(err) {
+		return
+	}
+	var operationErr *OperationError
+	if !errors.As(err, &operationErr) || operationErr.Uncertain {
+		p.cancelAbandoned(ctx, id)
+	}
 }
 
 func (p *Page) cancelAbandoned(ctx context.Context, id string) {

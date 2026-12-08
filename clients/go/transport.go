@@ -137,7 +137,7 @@ func (t *transport) readLoop() {
 				payload = part[:len(part)-1]
 			}
 			if len(line)+len(payload) > limit {
-				t.fail(&Error{Class: ClassMessageTooLarge, Message: "response exceeds negotiated message limit"})
+				t.fail(codedError(CodeMessageTooLarge, "response exceeds negotiated message limit"))
 				return
 			}
 			line = append(line, payload...)
@@ -249,6 +249,10 @@ func (t *transport) fail(err error) {
 	if t.closeErr != nil {
 		t.mu.Unlock()
 		return
+	}
+	var coded *Error
+	if !errors.As(err, &coded) {
+		err = sdkError(ClassTransport, CodeSessionClosed, err, "the eoka-server session ended")
 	}
 	t.closeErr = &transportFailure{err: err}
 	close(t.done)

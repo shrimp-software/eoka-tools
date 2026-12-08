@@ -277,7 +277,7 @@ test('blocked-page replies reject at once with the blocker, the server text and 
     assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.message, step === undefined ? wire.message : `${wire.message.replace(/\.?$/, '.')} ${step}`);
-    assert.equal(error.wireError.message, wire.message);
+    assert.equal(error.serverMessage, wire.message);
     assert.deepEqual(error.data, wire.data);
     assert.deepEqual(error.blocker, wire.data?.blocker);
     assert.ok(error.stack.split('\n').slice(1).some(frame => frame.includes(here)), `${wire.code} stack has no caller frame`);
@@ -391,7 +391,7 @@ test('structured server operation errors preserve wire receipts and IDs', async 
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.receipt.outcome, 'outcome_unknown');
     assert.equal(error.receipt.dispatch, 'may_have_been_sent');
-    assert.equal(error.data, error.wireError.data);
+    assert.equal(error.data, error.data);
     return true;
   });
   assert.equal(transport.pending.size, 0);

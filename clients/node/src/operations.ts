@@ -2,9 +2,33 @@ import { callOptionKeys, checkOptionKeys } from './options.js';
 import { traceCallSites } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { serverWait } from './duration.js';
-import { EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
+import { ConfigurationError, EokaError, inheritedDetails, type ErrorDetails } from './errors.js';
 import type { MethodParams } from './generated/protocol.js';
 import { toOperationRecord, type OperationRecord } from './records.js';
+
+/** Options for `Browser.operations` and `Page.listOperations`. */
+export interface OperationListOptions extends CallOptions {
+  /** The most records to return. */
+  limit?: number;
+  /** Only operations started before this time (a `Date` or epoch milliseconds); pass the last record's `startedAtMs` to page back. */
+  before?: Date | number;
+}
+
+export async function listOperations(client: InvokeClient, options: OperationListOptions): Promise<OperationRecord[]> {
+  checkOptionKeys(options, ['limit', 'before', ...callOptionKeys], 'operations');
+  const { limit, before, ...call } = options ?? {};
+  const params: MethodParams['operations.list'] = {};
+  if (limit !== undefined) {
+    if (!Number.isInteger(limit) || limit < 1) throw new ConfigurationError('limit must be a positive integer', { requestState: 'not_sent' });
+    params.limit = limit;
+  }
+  if (before !== undefined) {
+    const ms = before instanceof Date ? before.getTime() : before;
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) throw new ConfigurationError('before must be a Date or epoch milliseconds', { requestState: 'not_sent' });
+    params.before_ms = Math.floor(ms);
+  }
+  return (await client.invoke('operations.list', params, call)).map(toOperationRecord);
+}
 
 /** Options for `Operation.wait`. `timeoutMs` is how long the server waits; the SDK waits 10s longer. */
 export type WaitOptions = CallOptions;

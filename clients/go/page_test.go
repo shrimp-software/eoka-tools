@@ -54,9 +54,9 @@ func TestPageNoResultMethods(t *testing.T) {
 	}{
 		{"action navigate", func() error { return discard(page.Goto(ctx, "https://example.com")) }},
 		{"action click", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved)) }},
-		{"action click human", func() error { return discard(page.Click(ctx, CSS("#go"), nil, Human(), expectText)) }},
+		{"action click human", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved, Human())) }},
 		{"action click", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved)) }},
-		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), nil, Human(), expectText)) }},
+		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved, Human())) }},
 		{"action fill sequential", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob")) }},
 		{"action fill human", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", Human())) }},
 		{"action fill bulk", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputBulk))) }},

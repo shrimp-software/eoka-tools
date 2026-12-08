@@ -215,6 +215,10 @@ var sdkCodeClasses = map[Code]ErrorClass{
 	CodeOperationRunning:      ClassOperation,
 }
 
+func launchError(cause error, format string, args ...any) *Error {
+	return sdkError(CodeLaunchFailed.Class(), CodeLaunchFailed, cause, format, args...)
+}
+
 func codedError(code Code, message string) *Error {
 	return &Error{Class: code.Class(), Message: message, Detail: &ErrorDetail{Code: code, Message: message}}
 }
