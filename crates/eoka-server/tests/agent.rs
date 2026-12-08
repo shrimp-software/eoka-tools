@@ -732,3 +732,119 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
     );
     browser.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn controls_are_named_as_assistive_technology_names_them() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval(r#"document.body.innerHTML = `
+        <style>.star::before{content:"\\2605"}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+        <button aria-label="Close dialog"><svg aria-hidden="true"></svg></button>
+        <button><svg><title>Settings</title></svg></button>
+        <a href="/home"><img alt="Home logo"></a>
+        <a href="/cart">Cart <span class="sr">(3 items)</span></a>
+        <button class="star" title="Favorite"></button>
+        <span id="a">Search</span><span id="b">products</span><input aria-labelledby="a b">
+        <label for="user">User name</label><input id="user" required>
+        <label>Agree <input type="checkbox" checked></label>
+        <label>Notes <textarea readonly></textarea></label>
+        <input type="submit">
+        <select aria-label="Size"><option>Small</option><option selected>Large</option></select>
+        <fieldset disabled><button>Inside disabled</button></fieldset>
+        <div role="switch" aria-checked="true">Wifi</div>
+        <button aria-expanded="false">Menu</button>
+        <button style="display:none">Display none</button>
+        <div aria-hidden="true"><button>Aria hidden</button></div>
+        <div inert><button>Inert</button></div>
+        <input list="suggestions" aria-label="With list"><datalist id="suggestions"><option value="x"></datalist>
+    `"#).discard().await.unwrap();
+    let agent = AgentSession::default();
+    let view = agent
+        .observe(
+            &browser,
+            &page,
+            serde_json::from_value(serde_json::json!({"max_controls": 200})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let seen: Vec<String> = view
+        .controls
+        .iter()
+        .map(|control| {
+            let mut flags = Vec::new();
+            for (on, flag) in [
+                (control.disabled, "disabled"),
+                (control.required, "required"),
+                (control.readonly, "readonly"),
+                (control.checked == Some(true), "checked"),
+                (control.checked == Some(false), "unchecked"),
+                (control.expanded == Some(false), "collapsed"),
+            ] {
+                if on {
+                    flags.push(flag);
+                }
+            }
+            format!("{} {:?} {}", control.role, control.name, flags.join(","))
+                .trim_end()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            "button \"Close dialog\"",
+            "button \"Settings\"",
+            "link \"Home logo\"",
+            "link \"Cart (3 items)\"",
+            "button \"\u{2605}\"",
+            "textbox \"Search products\"",
+            "textbox \"User name\" required",
+            "checkbox \"Agree\" checked",
+            "textbox \"Notes\" readonly",
+            "button \"Submit\"",
+            "combobox \"Size\" collapsed",
+            "option \"Small\"",
+            "option \"Large\"",
+            "button \"Inside disabled\" disabled",
+            "switch \"Wifi\" checked",
+            "button \"Menu\" collapsed",
+            "combobox \"With list\"",
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_page_with_thousands_of_controls_is_observed_within_a_second() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML = Array.from({length: 3000}, (_, i) => `<div><div><span>Product ${i}</span><p>About product ${i}</p><a href='#p${i}'>View ${i}</a><button aria-label='Add product ${i}'>+</button><input placeholder='Qty ${i}'></div></div>`).join('')").discard().await.unwrap();
+    let agent = AgentSession::default();
+    let started = std::time::Instant::now();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(view.total_controls, 9000);
+    assert_eq!(view.controls[1].name, "Add product 0");
+    assert!(
+        elapsed < std::time::Duration::from_secs(1),
+        "observing 9,000 controls took {elapsed:?}"
+    );
+    let cursor = view.next_cursor.clone().unwrap();
+    let next = agent
+        .observe(
+            &browser,
+            &page,
+            serde_json::from_value(serde_json::json!({"cursor": cursor})).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.controls[0].name, "Add product 13");
+    assert!(next
+        .controls
+        .iter()
+        .all(|control| !control.target.is_empty()));
+}
