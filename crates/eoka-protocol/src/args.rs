@@ -934,7 +934,7 @@ pub struct InterceptAddArgs {
     pub url_pattern: String,
     #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Write matching requests to this file"))]
     pub capture: Option<String>,
-    #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Serve this file's exact bytes as the response"))]
+    #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Serve this file's exact bytes as the response, typed by its extension (.json, .html, ...)"))]
     pub respond: Option<String>,
     #[cfg_attr(
         feature = "clap",
