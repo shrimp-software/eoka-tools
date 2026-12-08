@@ -115,7 +115,7 @@ func WithOperationID(id string) ActionOption
 type ActionOptions struct {
 	// Destination is where the expectation may be satisfied; empty means DestinationCurrent.
 	Destination Destination
-	// Timeout bounds the action; zero keeps the default of 30s or the context deadline.
+	// Timeout bounds the action; zero means 30s. A ctx that ends sooner shortens it.
 	Timeout time.Duration
 	// MissingTarget is how long a target that matches nothing may stay missing
 	// before the action fails; zero keeps the server default of 5s.
@@ -1314,8 +1314,8 @@ type Navigate struct {
 	Referrer string
 	Headers  map[string]string
 }
-    Navigate loads URL in the page, optionally with a referrer and extra request
-    headers.
+    Navigate loads URL in the page, optionally with a referrer or with extra
+    request headers (not both: put the referrer in Headers as "Referer").
 
 func (a Navigate) Kind() string
     Kind returns "navigate", or "navigate_with_headers" when Headers is set.
@@ -1535,7 +1535,8 @@ func (p *Page) RestoreState(ctx context.Context, state BrowserState) error
     RestoreState restores a state from CaptureState.
 
 func (p *Page) RunScript(ctx context.Context, yaml string, options ScriptRunOptions) (ScriptRunResult, error)
-    RunScript runs a YAML script on this page. A failed step returns
+    RunScript runs a YAML script on this page. The run ends just before
+    the ctx deadline, or after 5m when ctx has none. A failed step returns
     *ScriptRunError along with the partial result.
 
 func (p *Page) SaveScript(ctx context.Context, options ScriptSaveOptions) (ScriptSaveResult, error)
@@ -1788,8 +1789,7 @@ func (e *ScriptRunError) OperationID() string
     OperationID returns the failed step's operation ID, if it had one.
 
 type ScriptRunOptions struct {
-	Params  map[string]string
-	Timeout time.Duration
+	Params map[string]string
 }
     ScriptRunOptions supplies parameter values and a deadline to RunScript.
 
