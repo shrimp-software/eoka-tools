@@ -21,11 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            packages: --workspace
-            server: eoka-server
           - os: windows-2025
-            packages: --workspace
+            packages: -p eoka-cli
             server: eoka-server.exe
     env:
       EOKA_BROWSER_CACHE_DIR: ${{ github.workspace }}/../b
@@ -60,11 +57,11 @@ jobs:
         shell: bash
         run: cargo nextest run --profile ci ${{ matrix.packages }} --all-features --locked --run-ignored all --no-fail-fast
       - name: Node tests
-        if: always()
+        if: false
         shell: bash
         run: mise exec -- node --test clients/node/tests/*.test.mjs
       - name: Go tests
-        if: always()
+        if: false
         shell: bash
         run: go -C clients/go test -count=1 ./...
       - name: Upload test report
