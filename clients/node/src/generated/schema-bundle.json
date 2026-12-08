@@ -27381,6 +27381,7 @@
         "network_wait_timeout",
         "intercept_rule_not_found",
         "file_url_blocked",
+        "path_not_allowed",
         "state_file_unreadable",
         "wasm_memory_unavailable",
         "fetch_failed",
