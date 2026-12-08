@@ -166,7 +166,8 @@ test('wire errors retain canonical code, data, receipt, and their original error
   const source = new ServerOperationError({ code: 'Action', message: 'verification failed', data }, { requestId: 9, requestState: 'acknowledged' });
   const page = new Page({ invoke: async () => { throw source; } }, 'tab');
   await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
-    assert.equal(error.code, 'Action');
+    assert.equal(error.code, 'expectation_timeout');
+    assert.equal(error.class, 'Action');
     assert.equal(error.message, 'verification failed');
     assert.equal(error.data, data);
     assert.deepEqual(error.receipt, camel(unknownReceipt));
@@ -545,7 +546,8 @@ test('reads on a blocked tab keep the server text, add the Node next step and ex
       const error = await settled(read());
       assert.ok(error instanceof EokaError);
       assert.ok(error instanceof ServerOperationError);
-      assert.equal(error.code, wire.code);
+      assert.equal(error.class, wire.code);
+      assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
       assert.equal(error.message, `${wire.message} ${step}`);
       assert.equal(error.wireError.message, wire.message);
       assert.equal(error.data, wire.data);
@@ -599,7 +601,8 @@ test('an action refused because a dialog is already open carries the wire code, 
   const page = new Page({ invoke: async () => { sent++; throw source; } }, 'tab');
   await assert.rejects(page.fill('#name', 'Ada', { operationId: id }), (error) => {
     assert.ok(error instanceof OperationError);
-    assert.equal(error.code, 'DialogOpen');
+    assert.equal(error.code, 'dialog_open');
+    assert.equal(error.class, 'DialogOpen');
     assert.equal(error.message, `${wire.message} ${dialogStep}`);
     assert.deepEqual(error.blocker, wire.data.blocker);
     assert.equal(error.data, wire.data);

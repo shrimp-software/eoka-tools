@@ -273,7 +273,8 @@ test('blocked-page replies reject at once with the blocker, the server text and 
   ]) {
     const error = await settled(evaluate(transport, JSON.stringify(wire)));
     assert.ok(error instanceof ServerOperationError, `${wire.code} did not reject as a server error`);
-    assert.equal(error.code, wire.code);
+    assert.equal(error.class, wire.code);
+    assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.message, step === undefined ? wire.message : `${wire.message.replace(/\.?$/, '.')} ${step}`);
     assert.equal(error.wireError.message, wire.message);

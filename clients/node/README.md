@@ -155,7 +155,7 @@ try {
 }
 ```
 
-`error.code` is the first column's PascalCase class for a call that was refused and the snake_case code for an action; `error.detailCode` is the snake_case reason in both cases (a refused call on a dialog tab has `code: "DialogOpen"`, `detailCode: "dialog_open"`), so `isEokaError(error, "dialog_open")` matches both. `error.requestState` says whether the input was sent. On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
+`error.class` is the PascalCase kind of failure from the first column (`DialogOpen`) and `error.code` is the precise snake_case reason (`dialog_open`), the same for a refused call and for an action, so `isEokaError(error, "dialog_open")` and `isEokaError(error, "DialogOpen")` both match. `error.requestState` says whether the input was sent. On `DialogOpen` and `NavigationPending`, `error.blocker` describes the obstacle: `{ kind: "dialog", dialogType, message, url, elapsedMs }` or `{ kind: "navigation", url, elapsedMs }`. The action codes in `snake_case` come from the operation record, which carries the text but no `blocker`.
 
 ```js
 try {
@@ -274,7 +274,7 @@ try {
 }
 ```
 
-`error.code` is typed as `EokaErrorCode`: the server's protocol codes (`DialogOpen`), the snake_case codes an action or operation reports (`action_timeout`, `dialog_open`), and the SDK's own (`DeadlineExceeded`, `Configuration`). `error.detailCode` holds the precise snake_case reason when there is one. `isEokaError(error, code?)` narrows an unknown error and matches `code` against either field:
+Every `EokaError` has a `class` and a `code`, as in the Go SDK. `error.class` (`ErrorClass`) is the PascalCase kind: a server class such as `DialogOpen` or `Action`, or one of the SDK's own such as `DeadlineExceeded` or `Configuration`. `error.code` (`EokaErrorCode`) is the precise snake_case reason when there is one (`action_timeout`, `dialog_open`) and the class otherwise, and `error.hint` gives the protocol's recovery advice for that reason. `isEokaError(error, code?)` narrows an unknown error and matches `code` against either field, through `cause` chains and aggregated errors:
 
 ```js
 import { isEokaError } from "@cbxss/eoka";
@@ -287,7 +287,7 @@ try {
 }
 ```
 
-When cleanup also fails, the SDK throws an `EokaAggregateError` (`code: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A script run that stops early throws `ScriptRunError` with `code: "ScriptStepFailed"` and the failed step's code as `detailCode`.
+When cleanup also fails, the SDK throws an `EokaAggregateError` (`class: "CleanupFailed"`) whose `errors` lists the primary failure first and whose `cause` is that failure; `isEokaError(error, code)` searches `cause` chains and aggregated errors, so it still matches the primary code. A script run that stops early throws `ScriptRunError` with `class: "ScriptStepFailed"` and the failed step's reason as `code`.
 
 `error.stack` includes the line of your code that made the call. A failed action also carries `record`, `receipt` and, as `cause`, the server's own message. `error.requestState` says whether the request was `not_sent`, `may_have_been_sent` or `acknowledged`, and `error.blocker` is set when a dialog or a pending navigation is in the way (see [Dialogs and stalled pages](#dialogs-and-stalled-pages)).
 

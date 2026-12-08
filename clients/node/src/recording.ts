@@ -50,7 +50,7 @@ export function recordingFailure(error: unknown, id: string, record?: RecordingR
     }
   }
   return new RecordingError(
-    error instanceof EokaError ? error.code : 'RecordingFailed',
+    error instanceof EokaError ? error.class : 'RecordingFailed',
     error instanceof Error ? error.message : String(error),
     id,
     record,

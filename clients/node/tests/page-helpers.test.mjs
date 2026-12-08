@@ -163,13 +163,18 @@ test('a string expectation target is a CSS selector, inside all() too', async ()
 test('isEokaError matches a failure by its class or its detail code', async () => {
   const { EokaError, ServerOperationError, isEokaError } = await import('../dist/errors.js');
   const blocked = new ServerOperationError({ code: 'DialogOpen', message: 'an alert is open', data: { detail: { code: 'dialog_open', message: 'an alert is open' } } });
-  assert.equal(blocked.detailCode, 'dialog_open');
+  assert.equal(blocked.code, 'dialog_open');
+  assert.equal(blocked.class, 'DialogOpen');
+  assert.match(blocked.hint, /./);
   assert.ok(isEokaError(blocked, 'DialogOpen'));
   assert.ok(isEokaError(blocked, 'dialog_open'));
   assert.ok(!isEokaError(blocked, 'timeout'));
   const { page } = recordingPage(params => ({ ...completed(params.operation_id), outcome: 'outcome_unknown', error_code: 'action_timeout', error: { code: 'action_timeout', message: 'late' }, receipt: null }));
-  await assert.rejects(page.focus('#q'), error => isEokaError(error, 'action_timeout') && error.detailCode === 'action_timeout');
-  assert.equal(new EokaError('Configuration', 'bad').detailCode, undefined);
+  await assert.rejects(page.focus('#q'), error => isEokaError(error, 'action_timeout') && error.code === 'action_timeout');
+  const configuration = new EokaError('Configuration', 'bad');
+  assert.equal(configuration.code, 'Configuration');
+  assert.equal(configuration.class, 'Configuration');
+  assert.equal(configuration.hint, undefined);
 });
 
 test('action options are flat and expectation builders produce the wire shape', async () => {

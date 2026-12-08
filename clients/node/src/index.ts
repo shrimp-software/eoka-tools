@@ -61,7 +61,7 @@ export {
   EokaAggregateError,
   isEokaError,
 } from "./errors.js";
-export type { ClientErrorCode, EokaErrorCode, ErrorDetails, RequestState } from "./errors.js";
+export type { ClientErrorCode, EokaErrorCode, ErrorClass, ErrorDetails, RequestState } from "./errors.js";
 export type { CallOptions, InvokeClient } from "./client.js";
 export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {

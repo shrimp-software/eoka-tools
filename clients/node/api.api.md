@@ -387,11 +387,13 @@ export class EokaError extends Error {
     // (undocumented)
     readonly blocker?: PageBlocker | undefined;
     // (undocumented)
+    readonly class: ErrorClass;
+    // (undocumented)
     readonly code: EokaErrorCode;
     // (undocumented)
     readonly data?: unknown;
     // (undocumented)
-    readonly detailCode: DetailCode | undefined;
+    get hint(): string | undefined;
     // (undocumented)
     readonly operationId?: string | undefined;
     // (undocumented)
@@ -405,7 +407,10 @@ export class EokaError extends Error {
 }
 
 // @public (undocumented)
-export type EokaErrorCode = ErrorCode | DetailCode | ClientErrorCode;
+export type EokaErrorCode = ErrorClass | DetailCode;
+
+// @public (undocumented)
+export type ErrorClass = ErrorCode | ClientErrorCode;
 
 // @public (undocumented)
 export type ErrorCode = ("ElementNotFound" | "ElementNotVisible" | "Timeout" | "RetryExhausted" | "Cdp" | "InvalidPage" | "InvalidParams" | "UnknownMethod" | "Internal" | "ProtocolMismatch" | "MessageTooLarge" | "ServerBusy" | "ShuttingDown" | "Cancelled" | "Action" | "Operation" | "ScreenshotTooLarge" | "FileOutput" | "RecordingUnsupported" | "RecordingNotFound" | "RecordingConflict" | "RecordingAlreadyActive" | "RecordingInvalidState" | "RecordingFailed" | "DialogOpen" | "NavigationPending" | "PageUnresponsive");

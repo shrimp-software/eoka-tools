@@ -6,11 +6,17 @@ Do not write comments in code in this repo. No `//`, `///`, `//!` in Rust;
 no `//` in Go. Code must be self-explanatory through naming and structure. If
 you think a comment is needed, restructure or rename instead.
 
-One exception: the Go SDK (`clients/go`) gives every exported identifier a
+Two exceptions, both for SDK reference docs. The Go SDK (`clients/go`) gives every exported identifier a
 doc comment, in Go's convention (a sentence starting with the identifier's
 name), plus a package comment in `doc.go`, so pkg.go.dev and editor hover
 document the API. Example functions there may end with Go's `// Output:`
 directive so `go test` runs them. Nothing else in Go gets a comment.
+
+The Node SDK (`clients/node`) gives every symbol exported from its package
+entry points (`src/index.ts`, `src/internal.ts`) and their public members a
+TSDoc `/** ... */` comment, so editor hover and the API report document the
+API. Nothing else in TypeScript gets a comment: no `//`, and no TSDoc on
+internal code.
 
 This applies to all crates and modules in this repo, not just new code —
 when you touch a file, strip comments you find in the code you're editing.

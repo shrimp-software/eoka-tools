@@ -501,7 +501,7 @@ export class SidecarTransport implements InvokeClient {
     for (const entry of this.pending.values()) {
       if (entry.id === this.shutdownId && !this.failure) continue;
       const details = { ...this.details(entry, stderr ??= this.stderr), cause: error };
-      const local = error instanceof ProtocolError ? new ProtocolError(error.message, details) : new TransportError(error.code, error.message, details);
+      const local = error instanceof ProtocolError ? new ProtocolError(error.message, details) : new TransportError(error.class, error.message, details);
       entry.reject?.(local);
       if (this.failure || !entry.sent) {
         entry.completion?.reject(local);

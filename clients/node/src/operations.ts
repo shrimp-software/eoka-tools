@@ -21,7 +21,7 @@ export class OperationError extends EokaError {
 export function operationFailure(error: unknown, id: string, record?: OperationRecord): OperationError {
   if (error instanceof OperationError && error.operationId === id) return error;
   return new OperationError(
-    error instanceof EokaError ? error.code : 'Operation',
+    error instanceof EokaError ? error.class : 'Operation',
     error instanceof Error ? error.message : String(error),
     id,
     record,

@@ -48,8 +48,8 @@ test('runScript throws ScriptRunError carrying the failed step and the way on', 
   await assert.rejects(page.runScript('name: Join\n'), (error) => {
     assert.ok(error instanceof ScriptRunError);
     assert.ok(error instanceof EokaError);
-    assert.equal(error.code, 'ScriptStepFailed');
-    assert.equal(error.detailCode, 'expectation_failed');
+    assert.equal(error.class, 'ScriptStepFailed');
+    assert.equal(error.code, 'expectation_failed');
     assert.ok(isEokaError(error, 'expectation_failed'));
     assert.equal(error.operationId, 'op-2');
     assert.equal(error.requestState, 'acknowledged');
@@ -65,7 +65,7 @@ test('runScript reports a run that stopped without a failed step', async () => {
   const { page } = fakePage(() => ({ ...failed, failed_step: null, next: null }));
   await assert.rejects(page.runScript('name: Join\n'), (error) => {
     assert.equal(error.code, 'ScriptStepFailed');
-    assert.equal(error.detailCode, undefined);
+    assert.equal(error.class, 'ScriptStepFailed');
     assert.equal(error.operationId, undefined);
     return true;
   });

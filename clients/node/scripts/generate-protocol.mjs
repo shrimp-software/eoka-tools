@@ -132,6 +132,14 @@ import type { MethodName } from "./protocol.js";
 export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string, number>> } = ${JSON.stringify(serverWaits, null, 2)};
 `;
 
+const nodeCodes = `${header.replace("operation catalog", "schema bundle")}
+import type { DetailCode, ErrorCode } from "./protocol.js";
+
+export interface DetailCodeInfo { readonly class: ErrorCode; readonly retryable: boolean | null; readonly hint: string }
+
+export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = ${JSON.stringify(Object.fromEntries(bundle.detailCodes.map(entry => [entry.code, { class: entry.class, retryable: entry.retryable, hint: entry.hint }])), null, 2)};
+`;
+
 const goDirectory = resolve(packageRoot, "../go");
 const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved: new Set(["Client", "New"]), header });
 
@@ -140,6 +148,7 @@ const artifacts = [
   ["src/generated/schema-bundle.json", `${JSON.stringify(stableJson(bundle), null, 2)}\n`],
   ["src/generated/catalog.ts", nodeCatalog],
   ["src/generated/waits.ts", nodeWaits],
+  ["src/generated/codes.ts", nodeCodes],
   ["../go/catalog_generated.go", goCatalog],
   ["../go/codes_generated.go", goCodes],
   ["../go/ops/ops_generated.go", goOperations],
