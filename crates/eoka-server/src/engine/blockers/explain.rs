@@ -185,6 +185,8 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::Info
         | Id::Frames
         | Id::Text
+        | Id::Read
+        | Id::Extract
         | Id::Find
         | Id::Content
         | Id::GetText

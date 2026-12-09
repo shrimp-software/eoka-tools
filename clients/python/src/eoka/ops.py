@@ -38,6 +38,8 @@ __all__ = [
     "Viewport",
     "PageError",
     "Existence",
+    "ExtractedGroup",
+    "PageExtract",
     "FetchedResponse",
     "FrameSummary",
     "AttributeValue",
@@ -67,6 +69,7 @@ __all__ = [
     "NetworkEntryDetail2",
     "NetworkShow",
     "NetworkMatch",
+    "PageRead",
     "ScreenshotClip",
     "InlineScreenshot",
     "ScreenshotFile",
@@ -114,6 +117,7 @@ METHODS: tuple[str, ...] = (
     "eval",
     "exec",
     "exists",
+    "extract",
     "fake_camera",
     "fetch",
     "fill",
@@ -156,6 +160,7 @@ METHODS: tuple[str, ...] = (
     "network.show",
     "network.wait",
     "open",
+    "read",
     "release_all_inputs",
     "reload",
     "save_state",
@@ -573,6 +578,44 @@ class Existence(TypedDict):
 
     exists: bool
     """The "exists" field."""
+
+
+class ExtractedGroup(TypedDict):
+    """Part of a catalog operation's result."""
+
+    columns: list[str]
+    """The "columns" field."""
+    count: int
+    """The "count" field."""
+    frame: NotRequired[str | None]
+    """The "frame" field; absent when the server omits it."""
+    kind: str
+    """The "kind" field."""
+    name: NotRequired[str]
+    """The "name" field; absent when the server omits it."""
+    rows: list[list[str]]
+    """The "rows" field."""
+    selector: str
+    """The "selector" field."""
+
+
+class PageExtract(TypedDict):
+    """Part of a catalog operation's result."""
+
+    data: NotRequired[Any]
+    """The "data" field; absent when the server omits it."""
+    fields: NotRequired[dict[str, str]]
+    """The "fields" field; absent when the server omits it."""
+    groups: NotRequired[list[ExtractedGroup]]
+    """The "groups" field; absent when the server omits it."""
+    missing: NotRequired[list[str]]
+    """The "missing" field; absent when the server omits it."""
+    structured: NotRequired[list[Any]]
+    """The "structured" field; absent when the server omits it."""
+    truncated: bool
+    """The "truncated" field."""
+    url: str
+    """The "url" field."""
 
 
 class FetchedResponse(TypedDict):
@@ -1084,6 +1127,21 @@ class NetworkMatch(TypedDict):
     """The "matched" field."""
     meta: NetworkMeta
     """The "meta" field."""
+
+
+class PageRead(TypedDict):
+    """Part of a catalog operation's result."""
+
+    next_offset: NotRequired[int | None]
+    """The "next_offset" field; absent when the server omits it."""
+    text: str
+    """The "text" field."""
+    title: str
+    """The "title" field."""
+    truncated: bool
+    """The "truncated" field."""
+    url: str
+    """The "url" field."""
 
 
 class ScreenshotClip(TypedDict):
@@ -1693,6 +1751,26 @@ class Operations:
         """
         return cast("Existence", await self._page.invoke("exists", _params({"selector": selector}), timeout=call_timeout))
 
+    async def extract(self, *, full: bool | None = None, images: bool | None = None, max_groups: int | None = None, max_rows: int | None = None, schema: Any = None, selector: str | None = None, call_timeout: float | None = None) -> PageExtract:
+        """Calls the catalog operation "extract" on the page.
+
+        Args:
+            full: Include lists and tables inside navigation, headers, footers and
+                sidebars.
+            images: Add image URL columns to lists.
+            max_groups: Maximum tables and lists to return, largest first.
+            max_rows: Maximum rows per table or list; count reports the full number.
+            schema: Optional JSON Schema to fill by rules, without a model: an array of
+                objects maps columns to properties by name, an object maps labelled
+                fields and JSON-LD. Properties it cannot map are listed in missing; map
+                those yourself from rows.
+            selector: CSS selector of the element to extract from, such as a selector from an
+                earlier extract. Searched in the page and its iframes.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("PageExtract", await self._page.invoke("extract", _params({"full": full, "images": images, "max_groups": max_groups, "max_rows": max_rows, "schema": schema, "selector": selector}), timeout=call_timeout))
+
     async def fake_camera(self, *, file: str, loop_video: bool | None = None, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "fake_camera" on the page.
 
@@ -2194,6 +2272,24 @@ class Operations:
                 the operation requests).
         """
         return cast("ActionResult", await self._page.invoke("open", _params({"url": url, "bypass_csp": bypass_csp, "expect": expect, "headers": headers, "inject_js": inject_js, "load_state": load_state, "operation_id": operation_id, "timeout_ms": timeout_ms, "user_agent": user_agent}), timeout=call_timeout))
+
+    async def read(self, *, full: bool | None = None, images: bool | None = None, max_chars: int | None = None, no_links: bool | None = None, offset: int | None = None, selector: str | None = None, call_timeout: float | None = None) -> PageRead:
+        """Calls the catalog operation "read" on the page.
+
+        Args:
+            full: Read the whole page instead of the detected main content (navigation,
+                headers, footers and sidebars included).
+            images: Include images as ![alt](src).
+            max_chars: Maximum characters of markdown to return. A longer page is cut and
+                reports next_offset.
+            no_links: Print links as plain text without their URLs.
+            offset: Character offset to continue from, as next_offset reported.
+            selector: CSS selector of one element to read instead of the main content,
+                searched in the page and its iframes.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("PageRead", await self._page.invoke("read", _params({"full": full, "images": images, "max_chars": max_chars, "no_links": no_links, "offset": offset, "selector": selector}), timeout=call_timeout))
 
     async def release_all_inputs(self, *, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "release_all_inputs" on the page.
@@ -2801,6 +2897,26 @@ class SyncOperations:
         """
         return cast("Existence", self._page.invoke("exists", _params({"selector": selector}), timeout=call_timeout))
 
+    def extract(self, *, full: bool | None = None, images: bool | None = None, max_groups: int | None = None, max_rows: int | None = None, schema: Any = None, selector: str | None = None, call_timeout: float | None = None) -> PageExtract:
+        """Calls the catalog operation "extract" on the page.
+
+        Args:
+            full: Include lists and tables inside navigation, headers, footers and
+                sidebars.
+            images: Add image URL columns to lists.
+            max_groups: Maximum tables and lists to return, largest first.
+            max_rows: Maximum rows per table or list; count reports the full number.
+            schema: Optional JSON Schema to fill by rules, without a model: an array of
+                objects maps columns to properties by name, an object maps labelled
+                fields and JSON-LD. Properties it cannot map are listed in missing; map
+                those yourself from rows.
+            selector: CSS selector of the element to extract from, such as a selector from an
+                earlier extract. Searched in the page and its iframes.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("PageExtract", self._page.invoke("extract", _params({"full": full, "images": images, "max_groups": max_groups, "max_rows": max_rows, "schema": schema, "selector": selector}), timeout=call_timeout))
+
     def fake_camera(self, *, file: str, loop_video: bool | None = None, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "fake_camera" on the page.
 
@@ -3302,6 +3418,24 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("ActionResult", self._page.invoke("open", _params({"url": url, "bypass_csp": bypass_csp, "expect": expect, "headers": headers, "inject_js": inject_js, "load_state": load_state, "operation_id": operation_id, "timeout_ms": timeout_ms, "user_agent": user_agent}), timeout=call_timeout))
+
+    def read(self, *, full: bool | None = None, images: bool | None = None, max_chars: int | None = None, no_links: bool | None = None, offset: int | None = None, selector: str | None = None, call_timeout: float | None = None) -> PageRead:
+        """Calls the catalog operation "read" on the page.
+
+        Args:
+            full: Read the whole page instead of the detected main content (navigation,
+                headers, footers and sidebars included).
+            images: Include images as ![alt](src).
+            max_chars: Maximum characters of markdown to return. A longer page is cut and
+                reports next_offset.
+            no_links: Print links as plain text without their URLs.
+            offset: Character offset to continue from, as next_offset reported.
+            selector: CSS selector of one element to read instead of the main content,
+                searched in the page and its iframes.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("PageRead", self._page.invoke("read", _params({"full": full, "images": images, "max_chars": max_chars, "no_links": no_links, "offset": offset, "selector": selector}), timeout=call_timeout))
 
     def release_all_inputs(self, *, call_timeout: float | None = None) -> str:
         """Calls the catalog operation "release_all_inputs" on the page.

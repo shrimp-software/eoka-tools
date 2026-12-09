@@ -2,9 +2,9 @@
 import type { CallOptions } from "../client.js";
 import type { MethodParams, MethodResults } from "./protocol.js";
 
-export const catalogMethods: readonly CatalogMethod[] = ["back","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"];
+export const catalogMethods: readonly CatalogMethod[] = ["back","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","read","release_all_inputs","reload","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"];
 /** A method name from the eoka operation catalog. */
-export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.replay" | "network.show" | "network.wait" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
+export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "extract" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.replay" | "network.show" | "network.wait" | "open" | "read" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
 /** The declared fields of a generated params type, without its index signature. */
 export type Declared<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] };
 /** An operation's input without the page ID, which the page supplies. */
@@ -71,6 +71,8 @@ export interface CatalogOperations {
   exec(input?: CatalogInput<"exec">, options?: CallOptions): Promise<MethodResults["exec"]>;
   /** Calls the catalog operation "exists" on the page. */
   exists(input: CatalogInput<"exists">, options?: CallOptions): Promise<MethodResults["exists"]>;
+  /** Calls the catalog operation "extract" on the page. */
+  extract(input?: CatalogInput<"extract">, options?: CallOptions): Promise<MethodResults["extract"]>;
   /** Calls the catalog operation "fake_camera" on the page. */
   fakeCamera(input: CatalogInput<"fake_camera">, options?: CallOptions): Promise<MethodResults["fake_camera"]>;
   /** Calls the catalog operation "fetch" on the page. */
@@ -155,6 +157,8 @@ export interface CatalogOperations {
   networkWait(input?: CatalogInput<"network.wait">, options?: CallOptions): Promise<MethodResults["network.wait"]>;
   /** Calls the catalog operation "open" on the page. */
   open(input: CatalogInput<"open">, options?: CallOptions): Promise<MethodResults["open"]>;
+  /** Calls the catalog operation "read" on the page. */
+  read(input?: CatalogInput<"read">, options?: CallOptions): Promise<MethodResults["read"]>;
   /** Calls the catalog operation "release_all_inputs" on the page. */
   releaseAllInputs(input?: CatalogInput<"release_all_inputs">, options?: CallOptions): Promise<MethodResults["release_all_inputs"]>;
   /** Calls the catalog operation "reload" on the page. */
@@ -232,6 +236,7 @@ export function catalogOperations(page: CatalogPage): CatalogOperations {
     eval: (input: CatalogInput<"eval"> = {}, options?: CallOptions) => call("eval", input, options),
     exec: (input: CatalogInput<"exec"> = {}, options?: CallOptions) => call("exec", input, options),
     exists: (input: CatalogInput<"exists">, options?: CallOptions) => call("exists", input, options),
+    extract: (input: CatalogInput<"extract"> = {}, options?: CallOptions) => call("extract", input, options),
     fakeCamera: (input: CatalogInput<"fake_camera">, options?: CallOptions) => call("fake_camera", input, options),
     fetch: (input: CatalogInput<"fetch">, options?: CallOptions) => call("fetch", input, options),
     fill: (input: CatalogInput<"fill">, options?: CallOptions) => call("fill", input, options),
@@ -274,6 +279,7 @@ export function catalogOperations(page: CatalogPage): CatalogOperations {
     networkShow: (input: CatalogInput<"network.show">, options?: CallOptions) => call("network.show", input, options),
     networkWait: (input: CatalogInput<"network.wait"> = {}, options?: CallOptions) => call("network.wait", input, options),
     open: (input: CatalogInput<"open">, options?: CallOptions) => call("open", input, options),
+    read: (input: CatalogInput<"read"> = {}, options?: CallOptions) => call("read", input, options),
     releaseAllInputs: (input: CatalogInput<"release_all_inputs"> = {}, options?: CallOptions) => call("release_all_inputs", input, options),
     reload: (input: CatalogInput<"reload"> = {}, options?: CallOptions) => call("reload", input, options),
     saveState: (input: CatalogInput<"save_state">, options?: CallOptions) => call("save_state", input, options),

@@ -152,6 +152,8 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
         Command::Emulate(args) => Request::Emulate(args),
         Command::Info => Request::Info,
         Command::Text => Request::Text,
+        Command::Read(args) => Request::Read(args),
+        Command::Extract(args) => Request::Extract(args),
         Command::Find(args) => Request::Find(args),
         Command::Content => Request::Content,
         Command::Dialog { action } => match action {

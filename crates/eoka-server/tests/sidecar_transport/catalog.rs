@@ -253,6 +253,8 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("open", json!({"url":format!("{origin}/page")}), true),
         ("info", json!({}), true),
         ("text", json!({}), true),
+        ("read", json!({}), true),
+        ("extract", json!({}), true),
         ("content", json!({}), true),
         ("find", json!({"text":"Go"}), true),
         ("snapshot", json!({}), true),
@@ -561,6 +563,8 @@ fn hand_written_sidecar_methods_match_the_lock() {
     let calls: Vec<(&str, Value)> = vec![
         ("text", json!({"pageId":p})),
         ("text", json!({"pageId":"no-such-page"})),
+        ("read", json!({"pageId":p,"max_chars":40})),
+        ("extract", json!({"pageId":p})),
         ("content", json!({"pageId":p})),
         ("info", json!({"pageId":p})),
         ("info", json!({"pageId":p})),

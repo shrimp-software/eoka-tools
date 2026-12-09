@@ -13,6 +13,8 @@
     "emulate",
     "info",
     "text",
+    "read",
+    "extract",
     "find",
     "content",
     "get_text",
@@ -9970,6 +9972,149 @@
           "exists"
         ],
         "title": "Existence",
+        "type": "object"
+      }
+    },
+    "extract": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "full": {
+            "default": false,
+            "description": "Include lists and tables inside navigation, headers, footers and sidebars.",
+            "type": "boolean"
+          },
+          "images": {
+            "default": false,
+            "description": "Add image URL columns to lists.",
+            "type": "boolean"
+          },
+          "max_groups": {
+            "default": 5,
+            "description": "Maximum tables and lists to return, largest first.",
+            "format": "uint",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_rows": {
+            "default": 50,
+            "description": "Maximum rows per table or list; count reports the full number.",
+            "format": "uint",
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "schema": {
+            "default": null,
+            "description": "Optional JSON Schema to fill by rules, without a model: an array of objects maps columns to properties by name, an object maps labelled fields and JSON-LD. Properties it cannot map are listed in missing; map those yourself from rows."
+          },
+          "selector": {
+            "default": null,
+            "description": "CSS selector of the element to extract from, such as a selector from an earlier extract. Searched in the page and its iframes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "title": "ExtractArgs",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ExtractedGroup": {
+            "properties": {
+              "columns": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "count": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "frame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "rows": {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "selector": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "selector",
+              "count",
+              "columns",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "data": true,
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/$defs/ExtractedGroup"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "structured": {
+            "items": true,
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "truncated"
+        ],
+        "title": "PageExtract",
         "type": "object"
       }
     },
@@ -20529,6 +20674,94 @@
           "injection"
         ],
         "title": "SolveCaptchaResult",
+        "type": "object"
+      }
+    },
+    "read": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "full": {
+            "default": false,
+            "description": "Read the whole page instead of the detected main content (navigation, headers, footers and sidebars included).",
+            "type": "boolean"
+          },
+          "images": {
+            "default": false,
+            "description": "Include images as ![alt](src).",
+            "type": "boolean"
+          },
+          "max_chars": {
+            "default": 40000,
+            "description": "Maximum characters of markdown to return. A longer page is cut and reports next_offset.",
+            "format": "uint",
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "no_links": {
+            "default": false,
+            "description": "Print links as plain text without their URLs.",
+            "type": "boolean"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Character offset to continue from, as next_offset reported.",
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "selector": {
+            "default": null,
+            "description": "CSS selector of one element to read instead of the main content, searched in the page and its iframes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "title": "ReadArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "next_offset": {
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "url",
+          "title",
+          "truncated"
+        ],
+        "title": "PageRead",
         "type": "object"
       }
     },

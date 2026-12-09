@@ -461,6 +461,7 @@ eoka.class Page()
   async def execute(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'None'
   async def execute_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'None'
   async def exists(self, selector: 'str', *, timeout: 'float | None' = None) -> 'bool'
+  async def extract(self, *, schema: 'Any' = None, selector: 'str | None' = None, full: 'bool' = False, images: 'bool' = False, max_groups: 'int | None' = None, max_rows: 'int | None' = None, timeout: 'float | None' = None) -> 'PageExtract'
   async def fetch(self, url: 'str', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'FetchResponse'
   async def fetch_bounded(self, url: 'str', max_bytes: 'int', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'BoundedFetchResponse'
   async def fill(self, target: 'Locator | str', value: 'str', *, mode: 'InputMode | None' = None, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
@@ -484,6 +485,7 @@ eoka.class Page()
   property ops
   async def perform(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'OperationRecord'
   async def press_key(self, key: 'str', *, expect: 'Expectation', timeout: 'float | None' = None, destination: 'Destination | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def read(self, *, selector: 'str | None' = None, full: 'bool' = False, links: 'bool' = True, images: 'bool' = False, max_chars: 'int | None' = None, offset: 'int | None' = None, timeout: 'float | None' = None) -> 'PageRead'
   async def record(self, path: 'str | os.PathLike[str]', *, fps: 'int | None' = None, max_width: 'int | None' = None, max_height: 'int | None' = None, recording_id: 'str | None' = None, timeout: 'float | None' = None) -> 'Recording'
   async def release_all_inputs(self, *, timeout: 'float | None' = None) -> 'None'
   async def reload(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
@@ -735,6 +737,7 @@ eoka.sync.class Page()
   def execute(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'None'
   def execute_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'None'
   def exists(self, selector: 'str', *, timeout: 'float | None' = None) -> 'bool'
+  def extract(self, *, schema: 'Any' = None, selector: 'str | None' = None, full: 'bool' = False, images: 'bool' = False, max_groups: 'int | None' = None, max_rows: 'int | None' = None, timeout: 'float | None' = None) -> 'PageExtract'
   def fetch(self, url: 'str', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'FetchResponse'
   def fetch_bounded(self, url: 'str', max_bytes: 'int', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'BoundedFetchResponse'
   def fill(self, target: 'Locator | str', value: 'str', *, mode: 'InputMode | None' = None, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
@@ -758,6 +761,7 @@ eoka.sync.class Page()
   property ops
   def perform(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'OperationRecord'
   def press_key(self, key: 'str', *, expect: 'Expectation', timeout: 'float | None' = None, destination: 'Destination | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def read(self, *, selector: 'str | None' = None, full: 'bool' = False, links: 'bool' = True, images: 'bool' = False, max_chars: 'int | None' = None, offset: 'int | None' = None, timeout: 'float | None' = None) -> 'PageRead'
   def record(self, path: 'str | os.PathLike[str]', *, fps: 'int | None' = None, max_width: 'int | None' = None, max_height: 'int | None' = None, recording_id: 'str | None' = None, timeout: 'float | None' = None) -> 'Recording'
   def release_all_inputs(self, *, timeout: 'float | None' = None) -> 'None'
   def reload(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
@@ -949,6 +953,14 @@ eoka.ops.class ErrorDetail
   retryable: bool | None
 eoka.ops.class Existence
   exists: bool
+eoka.ops.class ExtractedGroup
+  columns: list[str]
+  count: int
+  frame: str | None
+  kind: str
+  name: str
+  rows: list[list[str]]
+  selector: str
 eoka.ops.class FetchedResponse
   body: str
   bodyOmitted: str | None
@@ -1190,6 +1202,7 @@ eoka.ops.class Operations
   async def eval(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'Any'
   async def exec(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   async def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
+  async def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
   async def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   async def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
   async def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1232,6 +1245,7 @@ eoka.ops.class Operations
   async def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
   async def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
   async def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def read(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_chars: 'int | None' = None, no_links: 'bool | None' = None, offset: 'int | None' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageRead'
   async def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
   async def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
@@ -1271,8 +1285,22 @@ eoka.ops.class PageError
   source: str
   stack: str
   ts: int
+eoka.ops.class PageExtract
+  data: Any
+  fields: dict[str, str]
+  groups: list[ExtractedGroup]
+  missing: list[str]
+  structured: list[Any]
+  truncated: bool
+  url: str
 eoka.ops.class PageInfo
   title: str
+  url: str
+eoka.ops.class PageRead
+  next_offset: int | None
+  text: str
+  title: str
+  truncated: bool
   url: str
 eoka.ops.class ScreenshotClip
   height: float
@@ -1383,6 +1411,7 @@ eoka.ops.class SyncOperations
   def eval(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'Any'
   def exec(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
+  def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
   def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
   def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
   def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1425,6 +1454,7 @@ eoka.ops.class SyncOperations
   def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
   def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
   def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def read(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_chars: 'int | None' = None, no_links: 'bool | None' = None, offset: 'int | None' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageRead'
   def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
   def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'
   def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'

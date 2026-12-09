@@ -1,5 +1,7 @@
 {"method":"text","params":{"pageId":"<page>"},"reply":{"result":"Heading\nA\nB\nGo\n\nNext"}}
 {"method":"text","params":{"pageId":"no-such-page"},"reply":{"error":{"code":"InvalidPage","data":{"detail":{"code":"invalid_page","hint":"The page ID is unknown or its tab is closed. List the tabs and use a current page ID.","message":"unknown pageId \"no-such-page\"","retryable":false}},"message":"unknown pageId \"no-such-page\""}}}
+{"method":"read","params":{"max_chars":40,"pageId":"<page>"},"reply":{"result":{"text":"# Heading\n\n[Next](/next)\n\ninner","title":"fixture","truncated":false,"url":"<origin>/"}}}
+{"method":"extract","params":{"pageId":"<page>"},"reply":{"result":{"truncated":false,"url":"<origin>/"}}}
 {"method":"content","params":{"pageId":"<page>"},"reply":{"result":"<html><head><title>fixture</title></head><body><h1>Heading</h1><input id=\"name\" aria-label=\"Name\"><select id=\"pick\"><option value=\"a\">A</option><option value=\"b\">B</option></select><button id=\"go\" onclick=\"document.getElementById('status').textContent='clicked'\">Go</button><p id=\"status\"></p><a id=\"link\" href=\"/next\">Next</a><iframe id=\"inner\" srcdoc=\"&lt;p&gt;inner&lt;/p&gt;\"></iframe></body></html>"}}
 {"method":"info","params":{"pageId":"<page>"},"reply":{"result":{"title":"fixture","url":"<origin>/"}}}
 {"method":"info","params":{"pageId":"<page>"},"reply":{"result":{"title":"fixture","url":"<origin>/"}}}

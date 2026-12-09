@@ -63,6 +63,7 @@ from . import (
 )
 from ._runner import Runner
 from ._timing import DEFAULT_CALL_TIMEOUT
+from .ops import PageExtract, PageRead
 
 __all__ = ["Browser", "Page", "Recording", "connect", "launch"]
 
@@ -503,6 +504,44 @@ class Page:
     def text(self, *, timeout: float | None = None) -> str:
         """The visible text of the page."""
         return self._runner.run(self._inner.text(timeout=timeout))
+
+    def read(
+        self,
+        *,
+        selector: str | None = None,
+        full: bool = False,
+        links: bool = True,
+        images: bool = False,
+        max_chars: int | None = None,
+        offset: int | None = None,
+        timeout: float | None = None,
+    ) -> PageRead:
+        """The page's main content as markdown, iframes and shadow DOM included.
+
+        No model runs: boilerplate is dropped by rules. When ``truncated`` is true,
+        call again with ``offset=next_offset``.
+        """
+        return self._runner.run(self._inner.read(selector=selector, full=full, links=links, images=images, max_chars=max_chars, offset=offset, timeout=timeout))
+
+    def extract(
+        self,
+        *,
+        schema: Any = None,
+        selector: str | None = None,
+        full: bool = False,
+        images: bool = False,
+        max_groups: int | None = None,
+        max_rows: int | None = None,
+        timeout: float | None = None,
+    ) -> PageExtract:
+        """The page's tables and repeated lists as rows, without a model.
+
+        With ``schema`` (a JSON Schema), columns and labelled fields are mapped to its
+        properties by name into ``data``; properties it cannot map are listed in ``missing``.
+        """
+        return self._runner.run(
+            self._inner.extract(schema=schema, selector=selector, full=full, images=images, max_groups=max_groups, max_rows=max_rows, timeout=timeout)
+        )
 
     def content(self, *, timeout: float | None = None) -> str:
         """The page's serialized HTML."""
