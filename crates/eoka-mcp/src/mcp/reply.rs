@@ -52,8 +52,9 @@ fn data(response: Answer, page: Option<&eoka_server::eoka::Page>) -> Result<Valu
     if let Some(detail) = blocked::blocked_detail(&error) {
         return Err(blocked::refusal(detail));
     }
+    let message = error.message.clone();
     Err(tool_error(
-        serde_json::to_string(&error).unwrap_or_else(|_| error.message.clone()),
+        serde_json::to_string(&Response::answered(Err(error))).unwrap_or(message),
     ))
 }
 

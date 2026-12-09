@@ -206,7 +206,10 @@ async fn catalog_tools_share_the_mcp_browser_and_current_tab() {
     assert!(attribute.contains("/next"), "{attribute}");
     failed(&client, "get_text", json!({})).await;
     let absent = failed(&client, "get_text", json!({"selector": "#absent"})).await;
-    assert!(absent.contains("ElementNotFound"), "{absent}");
+    assert!(
+        absent.contains("\"code\":\"element_not_found\""),
+        "{absent}"
+    );
     let reload = done(&client, "reload", json!({})).await;
     assert!(reload.contains("verified_complete"), "{reload}");
     let info = done(&client, "page_info", json!({})).await;
@@ -342,6 +345,9 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         ("window.runs * 2;", json!(6)),
         ("const n = window.runs;\nreturn n + 1", json!(4)),
         ("await Promise.resolve({a: [1]})", json!({"a": [1]})),
+        ("void (window.runs += 1)", json!(null)),
+        ("window.runs += 1;\nconst unused = 0;", json!(null)),
+        ("window.runs", json!(5)),
     ] {
         let value = data(&done(&client, "eval", json!({"code": code})).await);
         assert_eq!(value, expected, "{code}");

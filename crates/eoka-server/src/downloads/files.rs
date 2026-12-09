@@ -13,7 +13,7 @@ impl Destination {
     pub fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
         let path = Path::new(output);
         if output.ends_with(std::path::is_separator) || path.is_dir() {
-            let directory = dunce::canonicalize(path).map_err(io_failure)?;
+            let directory = existing_directory(path)?;
             if !directory.is_dir() {
                 return Err(failure(
                     "invalid_input",
@@ -34,7 +34,11 @@ impl Destination {
         let name = path
             .file_name()
             .ok_or_else(|| failure("invalid_input", "Output needs a filename"))?;
-        let parent = dunce::canonicalize(parent).map_err(io_failure)?;
+        let parent = existing_directory(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })?;
         let output = parent.join(name);
         match std::fs::symlink_metadata(&output) {
             Ok(_) => {
@@ -356,6 +360,23 @@ pub fn safe_guid(guid: &str) -> bool {
         && guid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+fn existing_directory(path: &Path) -> Result<PathBuf, ErrorDetail> {
+    dunce::canonicalize(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            failure(
+                "invalid_input",
+                format!(
+                    "Output directory {} does not exist; create it or choose an existing directory",
+                    path.display()
+                ),
+            )
+            .hint("Nothing was downloaded. Create the directory, or choose an existing one, then start the download again.")
+        } else {
+            io_failure(error)
+        }
+    })
+}
+
 pub fn io_failure(error: std::io::Error) -> ErrorDetail {
     failure(
         if matches!(
@@ -489,7 +510,18 @@ mod tests {
             b"old"
         );
         let missing = format!("{}/new/", root.path().display());
-        assert!(Destination::prepare(&missing, "three", None).is_err());
+        for output in [missing.clone(), format!("{missing}file.csv")] {
+            let Err(refused) = Destination::prepare(&output, "three", None) else {
+                panic!("{output} was accepted");
+            };
+            assert_eq!(refused.code, "invalid_input");
+            assert!(refused.message.contains("new"), "{}", refused.message);
+            assert!(
+                refused.message.contains("does not exist"),
+                "{}",
+                refused.message
+            );
+        }
     }
 
     #[cfg(unix)]

@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.47 / protocol 4**. Check the binary first:
+**0.49 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -55,17 +55,6 @@ Pass `--agent` and the same `--session` on every call.
 eoka --agent --session work open https://example.com
 eoka --agent --session work view
 eoka --agent --session work step '{"action":{"kind":"click","target":"@e3"},"expect":{"kind":"url","value":"iana","contains":true}}'
-```
-
-To read content rather than act, skip `view` and `text`: `read` prints the main
-content as markdown (iframes and shadow DOM included, navigation and footers
-left out) and `extract` turns tables and repeated cards into rows, both far
-smaller than `text` or `content`. Write `eval` only when neither has the data.
-
-```bash
-eoka --agent --session work read --max-chars 8000
-eoka --agent --session work extract --max-rows 20
-eoka --agent --session work extract --schema '{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"price":{"type":"number"}}}}'
 ```
 
 `view` prints the page as text: `title | url`, `# heading`, `! message`, one
@@ -230,8 +219,6 @@ commands without their own timeout).
 | --- | --- |
 | Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs |
 | One verified action plus fresh state | `step` |
-| Read an article, docs or results page | `read` (main content as markdown; `--selector`, `--full`, `--offset`) |
-| Data from tables, lists, cards | `extract` (rows as columns plus arrays; `--schema '<JSON Schema>'` fills it by rules and lists `missing`) |
 | Run JavaScript | `eval` (returns JSON), `exec` (side effects), `frame-eval` (inside a frame; IDs from `frames`) |
 | Text from an API with the page's cookies | `fetch` |
 | A file | `download` (`--out DIR` keeps the site's file name), never `fetch` |

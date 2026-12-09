@@ -22,7 +22,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-use eoka_protocol::{OperationNeeds, OperationReply, Request as Operation};
+use eoka_protocol::{DetailCode, OperationNeeds, OperationReply, Request as Operation};
 
 use error::{internal, invalid};
 
@@ -91,9 +91,15 @@ impl EokaServer {
         let arguments = route.arguments(&given);
         let request = match eoka_protocol::request_from_cmd(operation.cmd, arguments.clone()) {
             Ok(request) => request,
-            Err(error) => return Ok(reply::unparsed(error)),
+            Err(error) => {
+                return Ok(route
+                    .missing_argument(&arguments)
+                    .map_or_else(|| reply::unparsed(error), reply::tool_error))
+            }
         };
-        eoka_server::url_policy::ensure_args_allowed(&arguments).map_err(invalid)?;
+        if let Err(error) = eoka_server::url_policy::ensure_args_allowed(&arguments) {
+            return Ok(reply::tool_error(error));
+        }
         if let Err(error) =
             eoka_server::file_policy::ensure_request_allowed(operation.cmd, &arguments)
         {
@@ -189,10 +195,10 @@ impl EokaServer {
         let answered = tokio::spawn(async move {
             let mut engine = engine.lock_owned().await;
             if needs != OperationNeeds::Nothing && !engine.is_open() {
-                return Err(invalid("No browser open. Use navigate first."));
+                return Ok((Err(not_open(DetailCode::NoBrowserOpen, "browser")), None));
             }
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
-                return Err(invalid("No tab open. Use navigate first."));
+                return Ok((Err(not_open(DetailCode::NoActiveTab, "tab")), None));
             }
             let response = Box::pin(engine.answer_as(Some(&spoken), operation)).await;
             Ok((response, engine.current_page()))
@@ -455,4 +461,8 @@ pub async fn run_server() -> anyhow::Result<()> {
     eprintln!("[eoka-mcp] MCP connection closed, cleaning up.");
     cleanup_browser(&engine).await;
     Ok(())
+}
+
+fn not_open(code: DetailCode, what: &str) -> eoka_protocol::sidecar::ServerError {
+    eoka_protocol::sidecar::ServerError::coded(code, format!("No {what} open. Use navigate first."))
 }

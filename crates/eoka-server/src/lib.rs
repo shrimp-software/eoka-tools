@@ -1,7 +1,6 @@
 pub mod agent;
 pub mod annotate;
 pub mod artifacts;
-pub mod browser;
 pub mod browser_fetch;
 pub mod captcha;
 pub mod capture;
@@ -16,7 +15,6 @@ pub mod file_policy;
 mod file_publication;
 pub mod live;
 mod methods;
-pub mod observe;
 pub mod operations;
 pub mod page_context;
 pub mod proxy;
@@ -34,7 +32,6 @@ pub mod transport;
 pub mod url_policy;
 pub mod warm;
 
-pub use browser::{InteractiveElement, ObserveConfig};
 pub use eoka;
 pub use eoka::{Browser, Error, StealthConfig};
 pub use spa::{RouterType, SpaRouterInfo};

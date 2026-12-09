@@ -531,12 +531,7 @@ async fn send_download(
     let stream = match connect_session(session_name).await {
         Ok(stream) => stream,
         Err(_) if !matches!(request, Request::DownloadStart(_)) => {
-            match async {
-                launch_daemon(session_name, spec)?;
-                wait_for_socket(session_name).await
-            }
-            .await
-            {
+            match async { start_daemon(session_name, spec).await }.await {
                 Ok(stream) => stream,
                 Err(_) => {
                     return disconnected(
@@ -658,8 +653,7 @@ async fn send_command_once(
                 || (matches!(request, Request::TabAttach(_))
                     && matches!(spec, LaunchSpec::Connect { .. })) =>
         {
-            launch_daemon(session_name, spec)?;
-            wait_for_socket(session_name).await?
+            start_daemon(session_name, spec).await?
         }
         Err(_) => return Ok(no_session(session_name)),
     };
@@ -677,21 +671,41 @@ async fn connect_session(session_name: &str) -> std::io::Result<ClientStream> {
     crate::ipc::connect(session_name).await
 }
 
-async fn wait_for_socket(session_name: &str) -> anyhow::Result<ClientStream> {
-    let sock = session::socket_path(session_name);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+async fn start_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<ClientStream> {
+    let (mut daemon, log) = launch_daemon(session_name, spec)?;
+    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut exited = false;
     loop {
-        if tokio::time::Instant::now() > deadline {
-            anyhow::bail!(
-                "Daemon failed to start (socket {} not found after 5s)",
-                sock.display()
-            );
-        }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        if let Ok(s) = connect_session(session_name).await {
-            return Ok(s);
+        if let Ok(stream) = connect_session(session_name).await {
+            return Ok(stream);
+        }
+        if !exited && matches!(daemon.try_wait(), Ok(Some(_))) {
+            exited = true;
+            deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(1));
+        }
+        if tokio::time::Instant::now() > deadline {
+            let sock = session::socket_path(session_name);
+            match exited.then(|| last_daemon_error(&log)).flatten() {
+                Some(reason) => {
+                    anyhow::bail!("Daemon failed to start: {reason} (log {})", log.display())
+                }
+                None => anyhow::bail!(
+                    "Daemon failed to start (socket {} not found after 5s; log {})",
+                    sock.display(),
+                    log.display()
+                ),
+            }
         }
     }
+}
+
+fn last_daemon_error(log: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(log).ok()?;
+    text.lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("[eoka] daemon error: "))
+        .map(str::to_owned)
 }
 
 static DAEMON_PROGRAM: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -713,7 +727,11 @@ fn daemon_program(
         .unwrap_or_else(|| "eoka".into())
 }
 
-fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
+fn launch_daemon(
+    session_name: &str,
+    spec: &LaunchSpec,
+) -> anyhow::Result<(std::process::Child, std::path::PathBuf)> {
+    session::check_name(session_name).map_err(anyhow::Error::msg)?;
     session::ensure_runtime_dir()?;
 
     let program = daemon_program(
@@ -828,7 +846,7 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
         session_name,
         log_path.display()
     );
-    Ok(())
+    Ok((child, log_path))
 }
 
 #[cfg(windows)]
@@ -965,8 +983,7 @@ async fn send_operation(
     let stream = match connect_session(session_name).await {
         Ok(stream) => stream,
         Err(_) if request.cmd().starts_with("operation_") => {
-            launch_daemon(session_name, spec)?;
-            wait_for_socket(session_name).await?
+            start_daemon(session_name, spec).await?
         }
         Err(_) if matches!(request, Request::AgentObserve(_)) => {
             return Ok(no_session(session_name))

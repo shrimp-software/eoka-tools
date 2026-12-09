@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
 use crate::recordings::RecordingControl;
-use crate::{annotate, observe, snapshot};
+use crate::{annotate, snapshot};
 use ::eoka_solvers::{build_captcha_inject_js, parse_captcha_inject_kind};
 use base64::Engine as _;
 use eoka::cdp::{CommandDispatch, RequestPause, Session as CdpSession};
@@ -211,13 +211,6 @@ impl Engine {
     }
 
     pub async fn answer_as(&mut self, spoken: Option<&str>, request: Request) -> Answer {
-        if let Some(tab) = self
-            .state
-            .as_ref()
-            .and_then(state::BrowserState::current_tab)
-        {
-            tab.invalidate();
-        }
         self.spoken = spoken.map(str::to_owned);
         let response = self.handle(request).await;
         self.spoken = None;

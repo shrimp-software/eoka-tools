@@ -692,3 +692,20 @@ async fn killing_a_daemon_stops_its_process_and_removes_its_files() {
     assert!(!socket.exists());
     drop(listener);
 }
+
+#[test]
+fn a_daemon_that_exits_at_start_is_reported_with_its_own_error() {
+    let log = std::env::temp_dir().join(format!("eoka-start-{}.log", uuid::Uuid::new_v4()));
+    std::fs::write(
+        &log,
+        "[eoka] daemon error: Session x already has a running daemon\n[eoka] daemon started\n[eoka] daemon error: path must be shorter than SUN_LEN\n",
+    )
+    .unwrap();
+    assert_eq!(
+        last_daemon_error(&log).as_deref(),
+        Some("path must be shorter than SUN_LEN")
+    );
+    std::fs::write(&log, "[eoka] daemon started\n").unwrap();
+    assert_eq!(last_daemon_error(&log), None);
+    std::fs::remove_file(&log).unwrap();
+}

@@ -22,6 +22,7 @@ pub struct Cli {
         long,
         default_value = "default",
         global = true,
+        value_parser = session_name,
         help = "Session name for isolated browser instances"
     )]
     pub session: String,
@@ -173,6 +174,10 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+fn session_name(name: &str) -> Result<String, String> {
+    eoka_sdk::session::check_name(name).map(|()| name.to_owned())
 }
 
 mod actions;

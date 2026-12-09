@@ -154,9 +154,6 @@ impl DatadomeRun {
             normal.finish_drag_cleanup(),
             horizontal.finish_drag_cleanup(),
         );
-        if !matches!(result, Ok(Ok(SolveOutcome::NotPresent))) {
-            tab.invalidate();
-        }
         let interception_intact =
             failures.load(std::sync::atomic::Ordering::Relaxed) == prior_failures;
         if !drained
