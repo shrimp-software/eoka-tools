@@ -100,6 +100,7 @@ const stderrLimit = 16 * 1024;
 const groupExitGraceMs = 5_000;
 const groupExitPollMs = 10;
 export const defaultCallTimeoutMs = 120_000;
+const cancelRequestTimeoutMs = 5_000;
 
 function requestedServerWait(method: MethodName, params: unknown): number {
   let total = 0;
@@ -446,7 +447,14 @@ export class SidecarTransport implements InvokeClient {
     if (!entry.sent) {
       entry.completion?.reject(error);
       this.remove(entry);
-    }
+    } else this.cancelOnServer(entry);
+  }
+
+  private cancelOnServer(entry: Pending): void {
+    if (/^(server|browser|requests)\./.test(entry.method) || entry.method === 'actions.perform' || entry.method === 'agent.step') return;
+    if (!this.hasCapability('requestCancellation')) return;
+    if (this.closing || this.failure || this.quiescing) return;
+    void this.request('requests.cancel', { requestId: entry.id }, { timeoutMs: cancelRequestTimeoutMs }).catch(() => {});
   }
 
   private markSent(entry: Pending, frame: Buffer): Buffer {

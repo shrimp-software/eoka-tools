@@ -506,7 +506,7 @@
     {
       "class": "Operation",
       "code": "browser_lost",
-      "hint": "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.",
+      "hint": "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
       "retryable": true
     },
     {
@@ -22075,6 +22075,30 @@
           "status"
         ],
         "title": "ActionResult",
+        "type": "object"
+      }
+    },
+    "requests.cancel": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "requestId": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "title": "RequestCancelParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "title": "Empty",
         "type": "object"
       }
     },

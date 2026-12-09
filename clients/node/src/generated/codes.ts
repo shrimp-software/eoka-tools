@@ -347,7 +347,7 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
   "browser_lost": {
     "class": "Operation",
     "retryable": true,
-    "hint": "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone."
+    "hint": "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone."
   },
   "no_active_tab": {
     "class": "Operation",

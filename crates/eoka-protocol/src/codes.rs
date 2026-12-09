@@ -197,7 +197,7 @@ detail_codes! {
     NoBrowserOpen = "no_browser_open", Operation, YES, 1,
         "Run eoka open before browser observation or interaction commands.";
     BrowserLost = "browser_lost", Operation, YES, 1,
-        "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.";
+        "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.";
     NoActiveTab = "no_active_tab", Operation, YES, 1,
         "Open a URL or switch to an existing tab before page commands.";
     SessionUnavailable = "session_unavailable", Operation, NO, 1,

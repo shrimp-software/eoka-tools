@@ -152,3 +152,42 @@ func TestReliabilityRealBrowser(t *testing.T) {
 		t.Fatalf("accepting the dialog: %v", err)
 	}
 }
+
+func TestReliabilityCancelledWaitFreesThePage(t *testing.T) {
+	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
+	if serverPath == "" {
+		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.Close(context.Background())
+	page, err := browser.NewPage(ctx, "about:blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := map[string]func(context.Context) error{
+		"WaitFor": func(ctx context.Context) error { return page.WaitFor(ctx, "#never", Timeout(20*time.Second)) },
+		"Evaluate": func(ctx context.Context) error {
+			_, err := page.Evaluate(ctx, "() => new Promise(() => {})")
+			return err
+		},
+	}
+	for name, wait := range waits {
+		waitCtx, stop := context.WithCancel(ctx)
+		time.AfterFunc(300*time.Millisecond, stop)
+		if err := wait(waitCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("%s: cancelling must return context.Canceled, got %v", name, err)
+		}
+		started := time.Now()
+		if _, err := page.Title(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(started); took > 3*time.Second {
+			t.Fatalf("%s: the page stayed busy %s after the call was cancelled", name, took)
+		}
+	}
+}

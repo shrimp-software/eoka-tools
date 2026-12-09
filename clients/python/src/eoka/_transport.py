@@ -14,6 +14,9 @@ MAX_MESSAGE_BYTES = 32 * 1024 * 1024
 MAX_IN_FLIGHT = 128
 MAX_REQUEST_ID = 2**53 - 1
 UNBOUNDED_METHODS = frozenset({"server.shutdown", "browser.close"})
+UNCANCELLABLE_PREFIXES = ("server.", "browser.", "requests.")
+UNCANCELLABLE_METHODS = frozenset({"actions.perform", "agent.step"})
+CANCEL_REQUEST_TIMEOUT = 5.0
 
 
 class Writer(Protocol):
@@ -61,6 +64,7 @@ class Transport:
     _slots: asyncio.Condition = field(default_factory=asyncio.Condition)
     _write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _reader_task: asyncio.Task[None] | None = None
+    _cancellations: set[asyncio.Task[None]] = field(default_factory=set[asyncio.Task[None]])
 
     def start(self) -> None:
         self._reader_task = asyncio.get_running_loop().create_task(self._read_loop())
@@ -118,6 +122,8 @@ class Transport:
         except TimeoutError as error:
             sent = pending is not None and pending.sent
             self._abandon(request_id, pending)
+            if sent:
+                self._cancel_on_server(request_id, method)
             raise EokaError(
                 ErrorClass.DEADLINE_EXCEEDED,
                 f"{method} got no reply within {limit:g}s" if sent else f"{method} was not sent within {limit:g}s",
@@ -126,6 +132,8 @@ class Transport:
             ) from error
         except BaseException as error:
             self._abandon(request_id, pending)
+            if pending is not None and pending.sent and not isinstance(error, EokaError):
+                self._cancel_on_server(request_id, method)
             if isinstance(error, EokaError) and pending is not None and not pending.sent and error.request_state != RequestState.NOT_SENT:
                 raise self._unsent(error) from error
             raise
@@ -146,6 +154,22 @@ class Transport:
             pending = _Pending(loop.create_future())
             self._pending[self._next_id] = pending
             return self._next_id, pending
+
+    def _cancel_on_server(self, request_id: int | None, method: str) -> None:
+        if request_id is None or method in UNCANCELLABLE_METHODS or method.startswith(UNCANCELLABLE_PREFIXES):
+            return
+        if "requestCancellation" not in self.capabilities or self._closed is not None:
+            return
+
+        async def cancel() -> None:
+            try:
+                await self.call("requests.cancel", {"requestId": request_id}, timeout=CANCEL_REQUEST_TIMEOUT)
+            except EokaError:
+                pass
+
+        task = asyncio.get_running_loop().create_task(cancel())
+        self._cancellations.add(task)
+        task.add_done_callback(self._cancellations.discard)
 
     def _abandon(self, request_id: int | None, pending: _Pending | None) -> None:
         if request_id is None or pending is None or self._pending.get(request_id) is not pending:

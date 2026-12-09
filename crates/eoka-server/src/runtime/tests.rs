@@ -73,6 +73,7 @@ impl Backend for Fake {
 struct Harness {
     fake: Fake,
     jobs: mpsc::Sender<Job>,
+    cancels: mpsc::UnboundedSender<Value>,
     responses: mpsc::Receiver<Outgoing>,
     stop: watch::Sender<bool>,
     permits: Arc<Semaphore>,
@@ -83,11 +84,13 @@ impl Harness {
     fn start() -> Self {
         let fake = Fake::new();
         let (jobs, job_receiver) = mpsc::channel(MAX_IN_FLIGHT);
+        let (cancels, cancel_receiver) = mpsc::unbounded_channel();
         let (output, responses) = mpsc::channel(MAX_IN_FLIGHT + 1);
         let (stop, shutdown) = watch::channel(false);
         let worker = tokio::spawn(worker(
             fake.clone(),
             job_receiver,
+            cancel_receiver,
             output,
             shutdown,
             stop.clone(),
@@ -95,6 +98,7 @@ impl Harness {
         Self {
             fake,
             jobs,
+            cancels,
             responses,
             stop,
             permits: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
@@ -114,6 +118,10 @@ impl Harness {
             permit: self.permits.clone().try_acquire_owned().unwrap(),
         };
         assert!(self.jobs.try_send(job).is_ok());
+    }
+
+    fn cancel(&self, id: u64) {
+        assert!(self.cancels.send(json!(id)).is_ok());
     }
 
     async fn reply(&mut self) -> Value {
@@ -194,6 +202,38 @@ async fn a_page_that_never_answers_delays_only_its_own_requests() {
     assert_eq!(replies[1]["error"]["code"], "ShuttingDown");
     let fake = harness.finish().await;
     assert_eq!(fake.shutdowns.load(Ordering::Acquire), 1);
+}
+
+#[tokio::test]
+async fn a_cancelled_read_frees_its_page_and_actions_ignore_request_cancellation() {
+    let mut harness = Harness::start();
+    harness.send(1, "wait", page("a", "running wait", "never"));
+    harness.send(2, "eval", page("a", "queued eval", "never"));
+    harness.send(3, "info", page("a", "title", "answer"));
+    let mut action = page("b", "action", "gate");
+    action["operation_id"] = json!("op");
+    harness.send(4, "actions.perform", action);
+    harness.send(5, "mouse.down", page("c", "held input", "gate"));
+    harness.quiet().await;
+    harness.cancel(2);
+    let queued = harness.reply().await;
+    assert_eq!(queued["id"], 2);
+    assert_eq!(queued["error"]["code"], "Cancelled");
+    harness.cancel(1);
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["id"], 1);
+    assert_eq!(replies[0]["error"]["code"], "Cancelled");
+    assert_eq!(replies[1]["result"]["label"], "title");
+    harness.cancel(4);
+    harness.cancel(5);
+    harness.cancel(99);
+    harness.quiet().await;
+    harness.fake.gate.notify_waiters();
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["result"]["label"], "action");
+    assert_eq!(replies[1]["result"]["label"], "held input");
+    let fake = harness.finish().await;
+    assert!(!fake.started().contains(&"queued eval".to_owned()));
 }
 
 #[tokio::test]

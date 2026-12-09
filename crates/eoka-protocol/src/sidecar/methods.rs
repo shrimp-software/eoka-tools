@@ -148,6 +148,7 @@ macro_rules! define_sidecar_methods {
 define_sidecar_methods! {
     ServerHello "server.hello": HelloParams => HelloResult, Lifecycle;
     ServerShutdown "server.shutdown": Empty => Empty, Lifecycle;
+    RequestsCancel "requests.cancel": RequestCancelParams => Empty, Lifecycle;
     BrowserLaunch "browser.launch": LaunchParams, LaunchParams::validate => BrowserSessionResult, Lifecycle;
     BrowserConnect "browser.connect": ConnectParams, ConnectParams::validate => BrowserSessionResult, Lifecycle;
     BrowserNewPage "browser.new_page": NewPageParams => NewPageResult, Lifecycle;

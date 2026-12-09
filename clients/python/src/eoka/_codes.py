@@ -360,8 +360,9 @@ class Code(StrEnum):
     interaction commands.
     """
     BROWSER_LOST = "browser_lost"
-    """Reported in class Operation. Open a URL to launch a fresh browser. Pages, logins
-    held only in memory and in-page state are gone.
+    """Reported in class Operation. Launch a fresh browser: open a URL in the CLI or
+    MCP, or start a new Browser in an SDK. Pages, logins held only in memory and
+    in-page state are gone.
     """
     NO_ACTIVE_TAB = "no_active_tab"
     """Reported in class Operation. Open a URL or switch to an existing tab before page
@@ -798,7 +799,7 @@ _HINTS: dict[Code, str] = {
     Code.IO: "A file or process operation failed. Check the path and its permissions, then retry.",
     Code.PATCHING: "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
     Code.NO_BROWSER_OPEN: "Run eoka open before browser observation or interaction commands.",
-    Code.BROWSER_LOST: "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.",
+    Code.BROWSER_LOST: "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
     Code.NO_ACTIVE_TAB: "Open a URL or switch to an existing tab before page commands.",
     Code.SESSION_UNAVAILABLE: "Start the session by opening a URL, then run this command.",
     Code.INVALID_INPUT: "Fix the input the message names; the same request fails again unchanged.",

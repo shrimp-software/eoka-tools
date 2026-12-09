@@ -195,6 +195,9 @@ async def test_call_deadline_is_local_and_may_have_been_sent(fake: Fake) -> None
         assert caught.value.code == Code.DEADLINE_EXCEEDED
         assert caught.value.request_state == RequestState.MAY_HAVE_BEEN_SENT
         assert await browser.page("P1").content() == "fixture text"
+    hung = fake.requests("text")[0]
+    cancels = fake.requests("requests.cancel")
+    assert [entry["params"] for entry in cancels] == [{"requestId": hung["id"]}]
 
 
 async def test_new_page_and_missing_capability(fake: Fake) -> None:

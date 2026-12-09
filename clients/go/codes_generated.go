@@ -317,7 +317,7 @@ const (
 	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
-	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.
+	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
 	CodeBrowserLost Code = "browser_lost"
 
 	// CodeNoActiveTab is the "no_active_tab" reason, reported in class Operation. Open a URL or switch to an existing tab before page commands.
@@ -639,7 +639,7 @@ var codeHints = map[Code]string{
 	CodeIo:                              "A file or process operation failed. Check the path and its permissions, then retry.",
 	CodePatching:                        "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
 	CodeNoBrowserOpen:                   "Run eoka open before browser observation or interaction commands.",
-	CodeBrowserLost:                     "Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.",
+	CodeBrowserLost:                     "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
 	CodeNoActiveTab:                     "Open a URL or switch to an existing tab before page commands.",
 	CodeSessionUnavailable:              "Start the session by opening a URL, then run this command.",
 	CodeInvalidInput:                    "Fix the input the message names; the same request fails again unchanged.",

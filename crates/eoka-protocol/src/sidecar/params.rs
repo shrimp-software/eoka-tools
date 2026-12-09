@@ -117,6 +117,10 @@ impl LaunchParams {
 dto!(NewPageParams { url: Option<String> });
 
 dto!(PageIdParams { page_id: String });
+dto!(RequestCancelParams {
+    #[schemars(range(min = 1))]
+    request_id: u64,
+});
 dto!(CloudflareAutoSolve {
     #[serde(default = "default_cloudflare_interval_ms")]
     #[schemars(range(min = 100, max = 60000))]

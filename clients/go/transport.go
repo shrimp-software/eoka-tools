@@ -19,6 +19,7 @@ const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
 const maxRequestID int64 = 1<<53 - 1
 const defaultCallTimeout = 120 * time.Second
+const cancelRequestTimeout = 5 * time.Second
 
 // ErrClosed matches every error from a session that has ended: after Close,
 // or when eoka-server exited or sent a malformed reply. Start a new Browser.
@@ -385,22 +386,47 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		}
 		return nil
 	case <-ctx.Done():
-		t.abandon(id, call)
+		if t.abandon(id, call) {
+			t.cancelOnServer(id, method)
+		}
 		return contextError(ctx)
 	}
 }
 
-func (t *transport) abandon(id int64, call *pendingCall) {
+func (t *transport) abandon(id int64, call *pendingCall) (sent bool) {
 	t.mu.Lock()
-	if t.pending[id] == call {
-		delete(t.pending, id)
-		if call.sent {
-			t.abandoned[id] = struct{}{}
-		} else {
-			t.freeSlotLocked()
-		}
+	defer t.mu.Unlock()
+	if t.pending[id] != call {
+		return false
 	}
-	t.mu.Unlock()
+	delete(t.pending, id)
+	if call.sent {
+		t.abandoned[id] = struct{}{}
+	} else {
+		t.freeSlotLocked()
+	}
+	return call.sent
+}
+
+func cancellableOnServer(method string) bool {
+	switch {
+	case strings.HasPrefix(method, "server."), strings.HasPrefix(method, "browser."), strings.HasPrefix(method, "requests."):
+		return false
+	case method == "actions.perform", method == "agent.step":
+		return false
+	}
+	return true
+}
+
+func (t *transport) cancelOnServer(id int64, method string) {
+	if !cancellableOnServer(method) || t.requireCapability("requestCancellation") != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), cancelRequestTimeout)
+		defer cancel()
+		_ = t.dispatch(ctx, "requests.cancel", map[string]any{"requestId": id}, nil)
+	}()
 }
 
 func (t *transport) freeSlotLocked() {
