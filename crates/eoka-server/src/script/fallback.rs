@@ -101,8 +101,10 @@ async fn described(
             .filter_map(|value| value.as_str().map(str::to_owned))
             .collect();
         let attributes = flat
-            .chunks_exact(2)
-            .map(|pair| (pair[0].clone(), pair[1].clone()))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[name, value]| (name.clone(), value.clone()))
             .collect();
         return Some((
             node["node"]["localName"].as_str()?.to_owned(),
