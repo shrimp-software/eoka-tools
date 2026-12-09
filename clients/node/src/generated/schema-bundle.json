@@ -22770,6 +22770,31 @@
             ],
             "type": "object"
           },
+          "ScriptRetarget": {
+            "properties": {
+              "recorded": {
+                "description": "The step's recorded target, which matched nothing.",
+                "type": "string"
+              },
+              "step": {
+                "description": "Step number, counting the starting navigation as 1.",
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "used": {
+                "description": "The fallback target the step ran on.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "recorded",
+              "used"
+            ],
+            "type": "object"
+          },
           "ScriptStepSummary": {
             "properties": {
               "action": {
@@ -22865,6 +22890,13 @@
             "description": "Steps after the failed one, not run.",
             "items": {
               "$ref": "#/$defs/ScriptStepSummary"
+            },
+            "type": "array"
+          },
+          "retargeted": {
+            "description": "Steps whose recorded target matched nothing and that ran on one of their fallback targets instead. The page changed since recording: update the script.",
+            "items": {
+              "$ref": "#/$defs/ScriptRetarget"
             },
             "type": "array"
           },
@@ -23051,6 +23083,10 @@
               {
                 "properties": {
                   "action": true,
+                  "fallback": {
+                    "items": true,
+                    "type": "array"
+                  },
                   "frame": {
                     "anyOf": [
                       {

@@ -202,13 +202,63 @@ async fn settle(
 
 const FRAME_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-pub(super) async fn framed(
+const FALLBACK_WAIT_MS: u64 = 500;
+
+fn target_missing(error: &Error) -> bool {
+    matches!(error, Error::Operation(record)
+        if record.outcome == ActionOutcome::NotDispatched
+            && record.error_code.as_deref() == Some(TARGET_UNAVAILABLE))
+}
+
+pub(super) async fn perform(
     page: &Page,
-    frame: &ScriptFrame,
+    ctx: &ExecutionContext,
     request: ActionPerformArgs,
-) -> Result<ActionPerformArgs> {
+    frame: Option<&ScriptFrame>,
+    fallback: &[LocatorSpec],
+) -> Result<()> {
+    let frame_id = match frame {
+        Some(frame) => Some(framed(page, frame, request.options.timeout_ms).await?),
+        None => None,
+    };
+    let bind = |request: ActionPerformArgs| match &frame_id {
+        Some(frame_id) => eoka_protocol::bind_script_frame(request, frame_id).map_err(config_error),
+        None => Ok(request),
+    };
+    if fallback.is_empty() {
+        return run(page, ctx, bind(request)?, false).await;
+    }
+    let budget = std::time::Duration::from_millis(request.options.missing_target_ms);
     let started = tokio::time::Instant::now();
-    let deadline = started + std::time::Duration::from_millis(request.options.timeout_ms);
+    let candidates: Vec<Option<&LocatorSpec>> = std::iter::once(None)
+        .chain(fallback.iter().map(Some))
+        .collect();
+    for candidate in candidates.iter().cycle() {
+        let mut attempt = match candidate {
+            Some(target) => {
+                eoka_protocol::retarget_script_step(&request, target).map_err(config_error)?
+            }
+            None => request.clone(),
+        };
+        attempt.options.missing_target_ms = FALLBACK_WAIT_MS;
+        attempt.operation_id = uuid::Uuid::new_v4().to_string();
+        match run(page, ctx, bind(attempt)?, false).await {
+            Err(error) if target_missing(&error) && started.elapsed() < budget => {}
+            Ok(()) => {
+                if let Some(target) = candidate {
+                    tracing::warn!(fallback = %target, "The recorded target matched nothing; the step ran on a fallback target. Update the script.");
+                }
+                return Ok(());
+            }
+            other => return other,
+        }
+    }
+    Err(Error::Config("a step has no target to try".into()))
+}
+
+async fn framed(page: &Page, frame: &ScriptFrame, timeout_ms: u64) -> Result<String> {
+    let started = tokio::time::Instant::now();
+    let deadline = started + std::time::Duration::from_millis(timeout_ms);
     loop {
         let frames: Vec<FrameSummary> = page.frames().await.map_or_else(
             |_| Default::default(),
@@ -224,7 +274,7 @@ pub(super) async fn framed(
             },
         );
         if let Some(found) = frame.find(&frames) {
-            return eoka_protocol::bind_script_frame(request, &found.id).map_err(config_error);
+            return Ok(found.id.clone());
         }
         if tokio::time::Instant::now() + FRAME_POLL > deadline {
             return Err(Error::ActionFailed(format!(

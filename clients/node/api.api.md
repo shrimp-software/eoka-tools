@@ -110,6 +110,7 @@ export interface AgentStepResult {
     readonly operation?: OperationRecord;
     readonly operationError?: ErrorDetail;
     readonly operationId: string;
+    readonly retargeted?: readonly ScriptRetarget[];
     readonly status: StepStatus;
 }
 
@@ -1048,6 +1049,13 @@ export interface ScriptFailedStep extends ScriptStepSummary {
     readonly operationId?: string;
     readonly result?: unknown;
     readonly status: StepStatus;
+}
+
+// @public
+export interface ScriptRetarget {
+    readonly recorded: string;
+    readonly step: number;
+    readonly used: string;
 }
 
 // @public

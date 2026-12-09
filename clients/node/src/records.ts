@@ -271,6 +271,18 @@ export interface AgentStepResult {
   readonly changes?: AgentChanges;
   /** Why the observation failed. */
   readonly observationError?: string;
+  /** Steps whose recorded target matched nothing and that ran on a fallback target: update the script. */
+  readonly retargeted?: readonly ScriptRetarget[];
+}
+
+/** A step that ran on one of its recorded fallback targets because the page changed. */
+export interface ScriptRetarget {
+  /** Its step number, counting the starting navigation as 1. */
+  readonly step: number;
+  /** The recorded target, which matched nothing. */
+  readonly recorded: string;
+  /** The fallback target it ran on. */
+  readonly used: string;
 }
 
 /** What a step changed on the same document, compared with the previous observation of its tab. */
@@ -504,6 +516,7 @@ export function toRunResult(wire: WireRunResult): ScriptRunResult {
   set(result, 'next', wire.next);
   if (wire.observation != null) set(result, 'observation', toObservation(wire.observation as WireObservation));
   set(result, 'observationError', wire.observation_error);
+  if (wire.retargeted != null && wire.retargeted.length > 0) set(result, 'retargeted', wire.retargeted);
   return result;
 }
 

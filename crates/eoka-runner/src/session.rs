@@ -54,6 +54,7 @@ async fn run_on(page: Page, run: ScriptRunArgs) -> Answer {
         observation: None,
         observation_error: None,
         next: None,
+        retargeted: Vec::new(),
     };
     if outcome.success {
         return Ok(Reply::Script(result, None));

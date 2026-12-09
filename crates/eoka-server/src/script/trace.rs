@@ -118,6 +118,7 @@ pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>)
 fn address(
     action: &mut Value,
     options: &mut Value,
+    fallback: &mut Value,
     frames: &[FrameSummary],
     reasons: &mut Vec<String>,
 ) -> Option<ScriptFrame> {
@@ -125,6 +126,7 @@ fn address(
     script_frame_ids(action, &mut ids);
     script_frame_ids(options, &mut ids);
     if let Some(top) = frames.first() {
+        rebind_script_frame(fallback, &top.id, None);
         if ids.contains(&top.id) {
             rebind_script_frame(action, &top.id, None);
             rebind_script_frame(options, &top.id, None);
@@ -154,6 +156,7 @@ fn address(
     };
     rebind_script_frame(action, id, Some(SCRIPT_FRAME_MARKER));
     rebind_script_frame(options, id, Some(SCRIPT_FRAME_MARKER));
+    rebind_script_frame(fallback, id, Some(SCRIPT_FRAME_MARKER));
     Some(frame)
 }
 
@@ -270,12 +273,24 @@ impl Recorder {
             _ => {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();
+                let mut fallback = Value::Array(Vec::new());
                 if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
                     action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
                     reasons.extend(target.unstable.clone());
+                    fallback = serde_json::to_value(&target.fallback).unwrap_or(fallback);
                 }
                 let mut options = options_value(options);
-                let frame = address(&mut action, &mut options, frames, &mut reasons);
+                let frame = address(
+                    &mut action,
+                    &mut options,
+                    &mut fallback,
+                    frames,
+                    &mut reasons,
+                );
+                let fallback = match fallback {
+                    Value::Array(fallback) if reasons.is_empty() => fallback,
+                    _ => Vec::new(),
+                };
                 flag_unstable(&action, &mut reasons);
                 flag_unstable(&options, &mut reasons);
                 self.push(ScriptStep {
@@ -285,6 +300,7 @@ impl Recorder {
                         action,
                         options,
                         frame,
+                        fallback,
                     },
                     unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
                     unverified,

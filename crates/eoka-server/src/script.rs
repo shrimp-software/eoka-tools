@@ -1,3 +1,4 @@
+mod fallback;
 mod locator;
 mod replay;
 mod save;
@@ -11,6 +12,7 @@ use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
+pub use fallback::collect as fallbacks;
 pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
 pub use replay::{plan, replay, Driver, Plan, Planned, Refusal, Sent};
 pub use save::{build as save, DEFAULT_NAME};

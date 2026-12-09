@@ -485,6 +485,18 @@ class ScriptFailedStep:
 
 
 @dataclass(frozen=True, slots=True)
+class ScriptRetarget:
+    """A step that ran on one of its recorded fallback targets because the page changed."""
+
+    step: int
+    """Its step number, counting the starting navigation as 1."""
+    recorded: str
+    """The recorded target, which matched nothing."""
+    used: str
+    """The fallback target it ran on."""
+
+
+@dataclass(frozen=True, slots=True)
 class ScriptRunResult:
     """How a script replay went."""
 
@@ -508,6 +520,8 @@ class ScriptRunResult:
     """The page after a failure."""
     observation_error: str | None = None
     """Why the page could not be observed."""
+    retargeted: tuple[ScriptRetarget, ...] = ()
+    """Steps whose recorded target matched nothing and that ran on a fallback target: update the script."""
 
 
 @dataclass(frozen=True, slots=True)

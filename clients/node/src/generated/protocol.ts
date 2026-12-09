@@ -1158,7 +1158,7 @@ export type MethodScriptClearResult = { "cleared": number; };
 export type MethodScriptRunParams = { "base_dir"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml": string; };
 
 /** The protocol type MethodScriptRunResult, generated from the eoka-protocol schema. */
-export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; };
+export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "retargeted"?: Array<MethodScriptRunResult__ScriptRetarget>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; };
 export type MethodScriptRunResult__ActionStatus = ("not_attempted" | "may_have_executed");
 export type MethodScriptRunResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
 export type MethodScriptRunResult__AgentObservation = { "controls": Array<MethodScriptRunResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodScriptRunResult__PageContext | null); "tab_id": string; "tabs": Array<MethodScriptRunResult__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
@@ -1169,6 +1169,7 @@ export type MethodScriptRunResult__FrameContext = { "headings": Array<string>; "
 export type MethodScriptRunResult__OperationStatus = ("running" | "verified_complete" | "not_dispatched" | "outcome_unknown");
 export type MethodScriptRunResult__PageContext = { "frames"?: Array<MethodScriptRunResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
 export type MethodScriptRunResult__ScriptFailedStep = { "action": string; "detail"?: (string | null); "error"?: (MethodScriptRunResult__ErrorDetail | null); "frame"?: (string | null); "index": number; "locator"?: (string | null); "operation_id"?: (string | null); "result"?: unknown; "status": MethodScriptRunResult__OperationStatus; "url"?: (string | null); };
+export type MethodScriptRunResult__ScriptRetarget = { "recorded": string; "step": number; "used": string; };
 export type MethodScriptRunResult__ScriptStepSummary = { "action": string; "detail"?: (string | null); "frame"?: (string | null); "index": number; "locator"?: (string | null); "url"?: (string | null); };
 
 /** The protocol type MethodScriptSaveParams, generated from the eoka-protocol schema. */
@@ -1183,7 +1184,7 @@ export type MethodScriptShowParams = { "pageId": string; };
 /** The protocol type MethodScriptShowResult, generated from the eoka-protocol schema. */
 export type MethodScriptShowResult = { "dropped": number; "steps": Array<MethodScriptShowResult__ScriptTraceStep>; };
 export type MethodScriptShowResult__ScriptFrame = { "index"?: (number | null); "name"?: (string | null); "url"?: (string | null); };
-export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
+export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "fallback"?: Array<unknown>; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
 
 /** The protocol type MethodScrollParams, generated from the eoka-protocol schema. */
 export type MethodScrollParams = { "expect"?: (MethodScrollParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "target": string; "timeout_ms"?: (number | null); };

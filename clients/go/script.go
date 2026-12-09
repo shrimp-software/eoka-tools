@@ -101,6 +101,18 @@ type ScriptRunResult struct {
 	ObservationError *string `json:"observation_error"`
 	// Next suggests how to continue.
 	Next *string `json:"next"`
+	// Retargeted lists steps whose recorded target matched nothing and that ran on a fallback target; update the script.
+	Retargeted []ScriptRetarget `json:"retargeted"`
+}
+
+// ScriptRetarget is a step that ran on one of its recorded fallback targets because the page changed.
+type ScriptRetarget struct {
+	// Step is the step number, counting the starting navigation as 1.
+	Step int `json:"step"`
+	// Recorded is the recorded target, which matched nothing.
+	Recorded string `json:"recorded"`
+	// Used is the fallback target the step ran on.
+	Used string `json:"used"`
 }
 
 // ScriptTraceStep is one recorded action in the page's trace.

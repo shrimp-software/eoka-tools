@@ -129,6 +129,30 @@ fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> sc
     replayable
 }
 
+async fn with_fallbacks(
+    page: &Page,
+    action: &eoka::Action,
+    replayable: Option<script::Replayable>,
+) -> Option<script::Replayable> {
+    let mut replayable = replayable?;
+    let element = serde_json::to_value(action).ok().and_then(|action| {
+        serde_json::from_value::<LocatorSpec>(action.get("target")?.clone()).ok()
+    });
+    let Some(element) = element.filter(|_| replayable.unstable.is_none()) else {
+        return Some(replayable);
+    };
+    let role = match &replayable.locator.query {
+        LocatorQuery::Role {
+            role,
+            name: Some(name),
+            ..
+        } => Some((role.as_str(), name.as_str())),
+        _ => None,
+    };
+    replayable.fallback = script::fallbacks(page, &element, &replayable.locator, role).await;
+    Some(replayable)
+}
+
 fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<usize>> {
     let wanted = text.trim().to_lowercase();
     let fields: Vec<(usize, String)> = nodes
@@ -647,6 +671,7 @@ impl AgentSession {
             None => (None, None),
         };
         let action = crate::operations::commands::action(command, &arguments, target)?;
+        let replayable = with_fallbacks(page, &action, replayable).await;
         operations
             .submit_with(
                 page.clone(),
@@ -904,6 +929,7 @@ impl AgentSession {
                         .action(page, &args.action)
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
+                    let replayable = with_fallbacks(page, &action, replayable).await;
                     let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
                         let settle = Duration::from_millis(250);
                         let remaining = operation_deadline

@@ -462,7 +462,7 @@ fn every_saved_script_plans_for_replay() {
     assert!(
         matches!(&planned.steps[0], Planned::Goto(open) if open.url == "https://shop.test/login")
     );
-    let Planned::Perform(fill, None) = &planned.steps[2] else {
+    let Planned::Perform(fill, None, _) = &planned.steps[2] else {
         panic!("not a perform step");
     };
     assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
@@ -836,7 +836,7 @@ fn an_unverified_click_that_stays_on_the_page_is_saved_as_exploratory() {
         saved.yaml
     );
     let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
-    assert!(matches!(&planned.steps[1], Planned::Perform(request, _) if request.exploratory));
+    assert!(matches!(&planned.steps[1], Planned::Perform(request, ..) if request.exploratory));
     assert!(recorder.trace().steps[1].step.unverified);
     recorder.clear();
     assert!(!recorder.awaits_url("tab"));
@@ -944,6 +944,7 @@ fn a_step_inside_an_iframe_records_the_frame_address_instead_of_its_id() {
         action,
         options,
         frame,
+        ..
     } = &steps[1].kind
     else {
         panic!("not a perform step");
@@ -1039,7 +1040,7 @@ fn a_framed_step_saves_its_address_and_plans_with_it() {
     assert!(saved.yaml.contains("frame_id: '@frame'"), "{}", saved.yaml);
     assert!(!saved.yaml.contains("F2"), "{}", saved.yaml);
     let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
-    let Planned::Perform(_, Some(frame)) = &planned.steps[1] else {
+    let Planned::Perform(_, Some(frame), _) = &planned.steps[1] else {
         panic!("the frame address was not planned");
     };
     assert_eq!(frame.index, Some(1));
@@ -1220,4 +1221,186 @@ async fn a_step_that_opened_a_dialog_is_not_resent() {
     );
     assert!(next.contains("do not repeat step 5"), "{next}");
     assert!(next.contains("continue from step 6"), "{next}");
+}
+
+const DRIFTED: &str = r"
+name: drift
+target:
+  url: https://shop.test/login
+actions:
+- perform:
+    action:
+      kind: click
+      target: role:button:Sign in
+    fallback:
+    - css:#signin
+    - text:Sign in
+    options:
+      missing_target_ms: 50
+      expect:
+        kind: url
+        value: /home
+        contains: true
+";
+
+fn missing() -> Response {
+    let mut response = failed("not_dispatched");
+    response.data = Some(json!({"status": "not_dispatched", "error_code": "target_unavailable"}));
+    response
+}
+
+fn clicked(request: &Request) -> Option<(String, u64)> {
+    let Request::ActionPerform(perform) = request else {
+        return None;
+    };
+    let action = serde_json::to_value(&perform.action).unwrap();
+    let target: LocatorSpec = serde_json::from_value(action["target"].clone()).unwrap();
+    Some((target.to_string(), perform.options.missing_target_ms))
+}
+
+#[tokio::test]
+async fn a_drifted_target_runs_on_its_recorded_fallback_and_says_so() {
+    let planned = plan(DRIFTED, &BTreeMap::new(), remedies()).unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |request: &Request, _| match clicked(request) {
+            Some((target, _)) if target == "css:#signin" => verified(),
+            Some(_) => missing(),
+            None => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none(), "{detail:?}");
+    assert_eq!(
+        result.retargeted,
+        vec![eoka_protocol::ScriptRetarget {
+            step: 2,
+            recorded: "role:button:Sign in".into(),
+            used: "css:#signin".into(),
+        }]
+    );
+    let clicks: Vec<(String, u64)> = sent.lock().unwrap().iter().filter_map(clicked).collect();
+    assert_eq!(
+        clicks,
+        vec![
+            ("role:button:Sign in".into(), 500),
+            ("css:#signin".into(), 500)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_step_whose_every_target_is_gone_fails_naming_them_and_what_is_there_now() {
+    let planned = plan(DRIFTED, &BTreeMap::new(), remedies()).unwrap();
+    let mut driver = Fake {
+        sent: Arc::new(Mutex::new(Vec::new())),
+        answer: |request: &Request, _| match request {
+            Request::AgentObserve(_) => {
+                let mut page = observation();
+                page["controls"][0]["role"] = json!("button");
+                page["controls"][0]["name"] = json!("Log in");
+                Response::ok(page)
+            }
+            Request::ActionPerform(_) => missing(),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    let message = detail.unwrap().message;
+    assert!(
+        message.contains("none of its recorded targets matched within 50 ms (role:button:Sign in, css:#signin, text:Sign in)"),
+        "{message}"
+    );
+    assert!(
+        message.contains(r#"button controls on the page now: @ns:11 button "Log in""#),
+        "{message}"
+    );
+    let error = result.failed_step.unwrap().error.unwrap();
+    assert_eq!(error.code, "target_unavailable");
+    assert!(error
+        .message
+        .starts_with("the page changed since recording"));
+    assert!(result.retargeted.is_empty());
+}
+
+#[test]
+fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
+    let attributes = [
+        ("data-testid", "signin \"main\""),
+        ("id", "signin"),
+        ("name", "go"),
+        ("placeholder", "Search"),
+    ];
+    let attribute = |name: &str| {
+        attributes
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| (*value).to_owned())
+    };
+    let found: Vec<String> =
+        super::fallback::candidates("button", attribute, Some(("button", " Sign  in ")))
+            .into_iter()
+            .map(|query| LocatorSpec::new(query).to_string())
+            .collect();
+    assert_eq!(
+        found,
+        [
+            r#"css:[data-testid="signin \"main\""]"#,
+            "css:#signin",
+            r#"css:button[name="go"]"#,
+            "placeholder:Search",
+            "text:Sign in",
+        ]
+    );
+    let generated = |name: &str| match name {
+        "id" => Some("field-18342".to_owned()),
+        "name" => Some("q:r1:".to_owned()),
+        _ => None,
+    };
+    let found = super::fallback::candidates("input", generated, Some(("textbox", "Email")));
+    assert_eq!(
+        found,
+        [LocatorQuery::Label {
+            text: "Email".into(),
+            exact: false
+        }]
+    );
+}
+
+#[test]
+fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    recorder.record(
+        Some(&Origin::new("open")),
+        &navigate("https://shop.test/login"),
+        &defaults,
+        &[],
+    );
+    let mut target = super::Replayable::live(LocatorSpec::new(LocatorQuery::Role {
+        role: "button".into(),
+        name: Some("Sign in".into()),
+        exact: false,
+    }));
+    target.fallback = vec![css("#signin"), LocatorSpec::text("Sign in")];
+    recorder.record(
+        Some(&Origin::new("click").with_target(Some(target))),
+        &click(css("#signin")),
+        &defaults,
+        &[],
+    );
+    let saved = save(&recorder.steps(), &options("login"), remedies()).unwrap();
+    assert!(
+        saved
+            .yaml
+            .contains("    fallback:\n    - css:#signin\n    - text:Sign in\n"),
+        "{}",
+        saved.yaml
+    );
+    let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
+    let Planned::Perform(_, None, fallback) = &planned.steps[1] else {
+        panic!("not a perform step");
+    };
+    assert_eq!(fallback, &[css("#signin"), LocatorSpec::text("Sign in")]);
 }

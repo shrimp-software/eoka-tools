@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.50 / protocol 4**. Check the binary first:
+**0.51 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -110,7 +110,10 @@ eoka --agent --session work script run scripts/login.yaml --param email=ada@exam
 Exit 0 means every step was verified; continue from the page it reached. On a
 failure the result names `failed_step` (index, action, locator, error), the
 `remaining` steps that did not run and a fresh `observation` of the page. Do not
-rerun the script: finish the task by hand from the failed step with `view` and
+rerun the script. A step whose element changed runs on a recorded fallback
+target and is listed under `retargeted`; one with no matching target fails
+naming the targets tried and the similar controls on the page now. Finish the
+task by hand from the failed step with `view` and
 `step`, then save the whole flow again. The run started a fresh recording, so the
 replayed steps and yours are saved together:
 

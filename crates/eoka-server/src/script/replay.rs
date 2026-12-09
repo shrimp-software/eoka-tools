@@ -4,8 +4,9 @@ use std::pin::Pin;
 
 use eoka_protocol::runner_config::{Action as ScriptAction, Config, ParamDef, Params};
 use eoka_protocol::{
-    bind_script_frame, ActionPerformArgs, ActionSettings, AgentObserveArgs, ErrorDetail,
-    FrameSummary, OpenArgs, OperationStatus, Request, Response, ScriptFailedStep, ScriptFrame,
+    bind_script_frame, retarget_script_step, ActionPerformArgs, ActionSettings, AgentObservation,
+    AgentObserveArgs, ErrorDetail, FrameSummary, LocatorQuery, LocatorSpec, OpenArgs,
+    OperationStatus, Request, Response, ScriptFailedStep, ScriptFrame, ScriptRetarget,
     ScriptRunResult, ScriptStepSummary,
 };
 use serde_json::json;
@@ -17,11 +18,19 @@ use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
 const FRAME_POLL: Duration = Duration::from_millis(100);
+const FALLBACK_WAIT_MS: u64 = 500;
+
+#[derive(Debug, Clone, Copy)]
+enum Candidate<'a> {
+    Only,
+    Recorded,
+    Fallback(&'a LocatorSpec),
+}
 
 #[derive(Debug, Clone)]
 pub enum Planned {
     Goto(OpenArgs),
-    Perform(ActionPerformArgs, Option<ScriptFrame>),
+    Perform(ActionPerformArgs, Option<ScriptFrame>, Vec<LocatorSpec>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +86,7 @@ impl Planned {
                 summary.action = "goto".into();
                 summary.url = Some(open.url.clone());
             }
-            Planned::Perform(request, frame) => {
+            Planned::Perform(request, frame, _) => {
                 let action = serde_json::to_value(&request.action).unwrap_or_default();
                 let (kind, detail) = locator::summary(&action);
                 summary.action = kind;
@@ -93,7 +102,7 @@ impl Planned {
     }
 
     fn sent(&self, response: &Response, status: OperationStatus) -> bool {
-        let explored = matches!(self, Planned::Perform(request, _) if request.exploratory);
+        let explored = matches!(self, Planned::Perform(request, ..) if request.exploratory);
         let record = response.data.as_ref();
         explored
             && status == OperationStatus::OutcomeUnknown
@@ -104,28 +113,60 @@ impl Planned {
 
     fn frame(&self) -> Option<&ScriptFrame> {
         match self {
-            Planned::Perform(_, frame) => frame.as_ref(),
+            Planned::Perform(_, frame, _) => frame.as_ref(),
             Planned::Goto(_) => None,
         }
     }
 
     fn deadline(&self, run: Instant) -> Instant {
         match self {
-            Planned::Perform(request, _) => {
+            Planned::Perform(request, ..) => {
                 run.min(Instant::now() + Duration::from_millis(request.options.timeout_ms))
             }
             Planned::Goto(_) => run,
         }
     }
 
-    fn request(&self, frame_id: Option<&str>) -> Result<(Request, String), String> {
+    fn fallback(&self) -> &[LocatorSpec] {
+        match self {
+            Planned::Perform(_, _, fallback) => fallback,
+            Planned::Goto(_) => &[],
+        }
+    }
+
+    fn target(&self) -> Option<LocatorSpec> {
+        let Planned::Perform(request, ..) = self else {
+            return None;
+        };
+        let action = serde_json::to_value(&request.action).ok()?;
+        serde_json::from_value(action.get("target")?.clone()).ok()
+    }
+
+    fn missing_target_ms(&self) -> u64 {
+        match self {
+            Planned::Perform(request, ..) => request.options.missing_target_ms,
+            Planned::Goto(_) => 0,
+        }
+    }
+
+    fn request(
+        &self,
+        frame_id: Option<&str>,
+        candidate: Candidate<'_>,
+    ) -> Result<(Request, String), String> {
         let fresh = uuid::Uuid::new_v4().to_string();
         let request = match self.clone() {
             Planned::Goto(mut open) => {
                 open.operation.operation_id = Some(fresh.clone());
                 Request::Open(open)
             }
-            Planned::Perform(mut request, _) => {
+            Planned::Perform(mut request, ..) => {
+                if let Candidate::Fallback(target) = candidate {
+                    request = retarget_script_step(&request, target)?;
+                }
+                if !matches!(candidate, Candidate::Only) {
+                    request.options.missing_target_ms = FALLBACK_WAIT_MS;
+                }
                 if let Some(frame_id) = frame_id {
                     request = bind_script_frame(request, frame_id)?;
                 }
@@ -283,7 +324,9 @@ pub fn plan(
     for (index, action) in config.actions.into_iter().enumerate() {
         steps.push(match action {
             ScriptAction::Goto(action) => goto(action.url, action.operation),
-            ScriptAction::Perform(perform) => Planned::Perform(perform.request, perform.frame),
+            ScriptAction::Perform(perform) => {
+                Planned::Perform(perform.request, perform.frame, perform.fallback)
+            }
             other => return Err(unsupported(index, other.name())),
         });
     }
@@ -351,6 +394,71 @@ fn timed_out(deadline_ms: u64) -> Response {
     response
 }
 
+fn target_missing(response: &Response) -> bool {
+    status(response) == OperationStatus::NotDispatched
+        && response
+            .data
+            .as_ref()
+            .and_then(|data| data.get("error_code"))
+            .and_then(serde_json::Value::as_str)
+            == Some("target_unavailable")
+}
+
+async fn attempt<D: Driver>(
+    driver: &mut D,
+    planned: &Planned,
+    frame_id: Option<&str>,
+    candidate: Candidate<'_>,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> (Response, Option<String>) {
+    match planned.request(frame_id, candidate) {
+        Ok((request, operation_id)) => (
+            tokio::time::timeout_at(deadline, driver.send(request))
+                .await
+                .unwrap_or_else(|_| timed_out(timeout_ms)),
+            Some(operation_id),
+        ),
+        Err(error) => (
+            Response::server_error(crate::script::refused("script_invalid", error)),
+            None,
+        ),
+    }
+}
+
+fn drift(planned: &Planned, observation: Option<&AgentObservation>) -> Option<String> {
+    let target = planned.target()?;
+    let tried: Vec<String> = std::iter::once(&target)
+        .chain(planned.fallback())
+        .map(locator::describe)
+        .collect();
+    let mut message = match tried.as_slice() {
+        [only] => format!(
+            "the page changed since recording: {only} matched nothing within {} ms",
+            planned.missing_target_ms()
+        ),
+        _ => format!(
+            "the page changed since recording: none of its recorded targets matched within {} ms ({})",
+            planned.missing_target_ms(),
+            tried.join(", ")
+        ),
+    };
+    if let (Some(observation), LocatorQuery::Role { role, .. }) = (observation, &target.query) {
+        let peers: Vec<String> = observation
+            .controls
+            .iter()
+            .filter(|control| control.role == *role)
+            .take(5)
+            .map(|control| format!("{} {} \"{}\"", control.target, control.role, control.name))
+            .collect();
+        message.push_str(&match peers.as_slice() {
+            [] => format!("; the page has no {role} now"),
+            _ => format!("; {role} controls on the page now: {}", peers.join(", ")),
+        });
+    }
+    Some(message)
+}
+
 pub async fn replay<D: Driver>(
     plan: &Plan,
     driver: &mut D,
@@ -370,27 +478,61 @@ pub async fn replay<D: Driver>(
         observation: None,
         observation_error: None,
         next: None,
+        retargeted: Vec::new(),
     };
     for (index, planned) in plan.steps.iter().enumerate() {
         let located = match planned.frame() {
             Some(frame) => Some(locate(driver, frame, planned.deadline(deadline)).await),
             None => None,
         };
+        let mut drifted = false;
         let (response, operation_id) = match located {
             Some(Err(missing)) => (*missing, None),
             located => {
                 let frame_id = located.and_then(Result::ok);
-                match planned.request(frame_id.as_deref()) {
-                    Ok((request, operation_id)) => (
-                        tokio::time::timeout_at(deadline, driver.send(request))
-                            .await
-                            .unwrap_or_else(|_| timed_out(timeout_ms)),
-                        Some(operation_id),
-                    ),
-                    Err(error) => (
-                        Response::server_error(crate::script::refused("script_invalid", error)),
-                        None,
-                    ),
+                let frame_id = frame_id.as_deref();
+                if planned.fallback().is_empty() {
+                    let sent = attempt(
+                        driver,
+                        planned,
+                        frame_id,
+                        Candidate::Only,
+                        deadline,
+                        timeout_ms,
+                    )
+                    .await;
+                    drifted = target_missing(&sent.0);
+                    sent
+                } else {
+                    let budget = Duration::from_millis(planned.missing_target_ms());
+                    let started = Instant::now();
+                    let candidates: Vec<Candidate> = std::iter::once(Candidate::Recorded)
+                        .chain(planned.fallback().iter().map(Candidate::Fallback))
+                        .collect();
+                    let mut round = candidates.iter().copied().cycle();
+                    loop {
+                        let candidate = round.next().unwrap_or(Candidate::Recorded);
+                        let sent =
+                            attempt(driver, planned, frame_id, candidate, deadline, timeout_ms)
+                                .await;
+                        drifted = target_missing(&sent.0);
+                        if !drifted {
+                            if let Candidate::Fallback(used) = candidate {
+                                result.retargeted.push(ScriptRetarget {
+                                    step: index + 1,
+                                    recorded: planned
+                                        .target()
+                                        .as_ref()
+                                        .map_or_else(String::new, locator::describe),
+                                    used: locator::describe(used),
+                                });
+                            }
+                            break sent;
+                        }
+                        if started.elapsed() >= budget {
+                            break sent;
+                        }
+                    }
                 }
             }
         };
@@ -416,6 +558,9 @@ pub async fn replay<D: Driver>(
         } else {
             result.observation_error = observed.error;
         }
+        let drift = drifted
+            .then(|| drift(planned, result.observation.as_ref()))
+            .flatten();
         let failed = ScriptFailedStep {
             step: planned.summary(index + 1),
             operation_id,
@@ -423,7 +568,12 @@ pub async fn replay<D: Driver>(
                 OperationStatus::VerifiedComplete => OperationStatus::NotDispatched,
                 other => other,
             },
-            error: response.error_detail.clone(),
+            error: response.error_detail.clone().map(|mut detail| {
+                if let Some(drift) = &drift {
+                    detail.message.clone_from(drift);
+                }
+                detail
+            }),
             result: response.data.clone(),
         };
         let replayed = match index {
@@ -451,12 +601,12 @@ pub async fn replay<D: Driver>(
             "Step {} of {total} ({}) failed: {}",
             index + 1,
             failed.step.action,
-            response
+            drift.unwrap_or_else(|| response
                 .error_detail
                 .as_ref()
                 .map(|detail| detail.message.clone())
                 .or(response.error.clone())
-                .unwrap_or_else(|| "the step was not verified".into())
+                .unwrap_or_else(|| "the step was not verified".into()))
         );
         result.status = failed.status;
         result.failed_step = Some(failed);

@@ -79,6 +79,7 @@ __all__ = [
     "AgentTab",
     "AgentObservation",
     "ScriptStepSummary",
+    "ScriptRetarget",
     "ScriptRunResult",
     "ScriptSaveResult",
     "ScriptTraceStepVariant1",
@@ -1297,6 +1298,17 @@ class ScriptStepSummary(TypedDict):
     """The "url" field; absent when the server omits it."""
 
 
+class ScriptRetarget(TypedDict):
+    """Part of a catalog operation's result."""
+
+    recorded: str
+    """The step's recorded target, which matched nothing."""
+    step: int
+    """Step number, counting the starting navigation as 1."""
+    used: str
+    """The fallback target the step ran on."""
+
+
 class ScriptRunResult(TypedDict):
     """Part of a catalog operation's result."""
 
@@ -1318,6 +1330,10 @@ class ScriptRunResult(TypedDict):
     """The "observation_error" field; absent when the server omits it."""
     remaining: list[ScriptStepSummary]
     """Steps after the failed one, not run."""
+    retargeted: NotRequired[list[ScriptRetarget]]
+    """Steps whose recorded target matched nothing and that ran on one of their
+    fallback targets instead. The page changed since recording: update the script.
+    """
     status: Literal["running", "verified_complete", "not_dispatched", "outcome_unknown"]
     """verified_complete when every step was verified; otherwise the failed step's
     status.
@@ -1377,6 +1393,8 @@ class ScriptTraceStepVariant2(TypedDict):
 
     action: Any
     """The "action" field."""
+    fallback: NotRequired[list[Any]]
+    """The "fallback" field; absent when the server omits it."""
     frame: NotRequired[ScriptFrame | None]
     """The "frame" field; absent when the server omits it."""
     options: NotRequired[Any]

@@ -110,6 +110,8 @@ pub enum ScriptStepKind {
         options: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         frame: Option<ScriptFrame>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fallback: Vec<serde_json::Value>,
     },
 }
 
@@ -288,6 +290,23 @@ pub fn bind_script_frame(
     serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
+pub fn retarget_script_step(
+    request: &crate::ActionPerformArgs,
+    target: &crate::LocatorSpec,
+) -> Result<crate::ActionPerformArgs, String> {
+    let mut value = serde_json::to_value(request).map_err(|error| error.to_string())?;
+    let action = value
+        .get_mut("action")
+        .and_then(serde_json::Value::as_object_mut)
+        .filter(|action| action.contains_key("target"))
+        .ok_or("the step's action has no target to replace")?;
+    action.insert(
+        "target".into(),
+        serde_json::to_value(target).map_err(|error| error.to_string())?,
+    );
+    serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptTraceStep {
     #[schemars(description = "Step number, as script_save from_step counts it.")]
@@ -384,4 +403,19 @@ pub struct ScriptRunResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "What to do next after a failure.")]
     pub next: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Steps whose recorded target matched nothing and that ran on one of their fallback targets instead. The page changed since recording: update the script."
+    )]
+    pub retargeted: Vec<ScriptRetarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ScriptRetarget {
+    #[schemars(description = "Step number, counting the starting navigation as 1.")]
+    pub step: usize,
+    #[schemars(description = "The step's recorded target, which matched nothing.")]
+    pub recorded: String,
+    #[schemars(description = "The fallback target the step ran on.")]
+    pub used: String,
 }
