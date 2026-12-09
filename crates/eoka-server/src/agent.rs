@@ -435,6 +435,30 @@ impl AgentSession {
         Ok((labels, observation))
     }
 
+    pub async fn snapshot(&self, page: &Page, include_all: bool) -> Result<String> {
+        let args = AgentObserveArgs {
+            max_controls: MAX_LABELS,
+            ..Default::default()
+        };
+        self.capture(None, page, &args).await?;
+        let (capture, refs) = {
+            let views = self.views();
+            let view = views
+                .get(page.target_id())
+                .ok_or_else(|| anyhow!("Page view unavailable; observe again"))?;
+            let refs: Vec<(usize, String)> = view
+                .observation
+                .controls
+                .iter()
+                .zip(&view.shown)
+                .filter(|(control, _)| !control.target.is_empty())
+                .map(|(control, &position)| (position, control.target.clone()))
+                .collect();
+            (view.capture.clone(), refs)
+        };
+        capture.snapshot(&refs, include_all).await
+    }
+
     async fn changes(
         &self,
         tab: &str,

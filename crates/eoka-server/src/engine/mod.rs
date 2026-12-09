@@ -42,8 +42,8 @@ use eoka_protocol::{
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
+use crate::annotate;
 use crate::recordings::RecordingControl;
-use crate::{annotate, snapshot};
 use ::eoka_solvers::{build_captcha_inject_js, parse_captcha_inject_kind};
 use base64::Engine as _;
 use eoka::cdp::{CommandDispatch, RequestPause, Session as CdpSession};

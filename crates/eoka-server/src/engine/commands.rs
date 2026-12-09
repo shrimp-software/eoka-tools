@@ -189,12 +189,11 @@ fn controls_text(
 impl super::scope::PageScope {
     pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Answer {
         let tab = self.require_tab()?;
-        let (labels, observation) = self.agent.labels(&tab.page).await?;
         if args.interactive {
+            let (_, observation) = self.agent.labels(&tab.page).await?;
             return Ok(Reply::text(eoka_protocol::observation_text(&observation)));
         }
-        let result = snapshot::snapshot(&tab.page, args.all, &labels).await?;
-        Ok(Reply::text(result.tree_text))
+        Ok(Reply::text(self.agent.snapshot(&tab.page, args.all).await?))
     }
 
     pub(super) async fn cmd_screenshot(&self, capture: ScreenshotArgs) -> Answer {
