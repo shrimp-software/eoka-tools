@@ -7,7 +7,7 @@ use serde_json::json;
 
 fn assert_command_maps_to_cataloged_operation(args: &[&str]) -> &'static str {
     let (_cli, command) = parsed_command(args);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert!(
         operation_by_cmd(request.cmd()).is_some(),
         "command {:?} mapped to uncataloged protocol command {}",
@@ -21,7 +21,7 @@ fn assert_command_maps_to_cataloged_operation(args: &[&str]) -> &'static str {
 fn new_command_flags_reach_their_requests() {
     let args = |argv: &[&str]| {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         (request.cmd(), request.args_json())
     };
     let (cmd, shot) = args(&[
@@ -124,7 +124,6 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "hover", "Menu"], json!({"target": "Menu"})),
         (&["eoka", "open", "u"], json!({"url": "u"})),
         (&["eoka", "fetch", "u"], json!({"url": "u"})),
-        (&["eoka", "observe"], json!({})),
         (&["eoka", "screenshot"], json!({})),
         (&["eoka", "click", "b"], json!({"target": "b"})),
         (
@@ -178,7 +177,7 @@ fn derived_cli_args_default_like_protocol_input() {
     ];
     for (argv, input) in cases {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         let protocol = eoka_protocol::request_from_cmd(request.cmd(), input.clone())
             .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
         assert_eq!(request.args_json(), protocol.args_json(), "{argv:?}");
@@ -188,7 +187,7 @@ fn derived_cli_args_default_like_protocol_input() {
 #[test]
 fn turnstile_maps_to_catalog_operation_with_timeout() {
     let (_, command) = parsed_command(&["eoka", "captcha", "turnstile", "--timeout-ms", "5000"]);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert_eq!(request.cmd(), "captcha_turnstile");
     assert_eq!(request.args_json(), json!({"timeout_ms":5000}));
     assert!(Cli::try_parse_from(["eoka", "captcha", "turnstile", "--timeout-ms", "0"]).is_err());
@@ -197,7 +196,7 @@ fn turnstile_maps_to_catalog_operation_with_timeout() {
 #[test]
 fn datadome_maps_to_existing_session_operation() {
     let (_, command) = parsed_command(&["eoka", "captcha", "datadome"]);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert_eq!(request.cmd(), "captcha_datadome");
     assert_eq!(
         request.args_json(),
@@ -213,7 +212,7 @@ fn datadome_maps_to_existing_session_operation() {
         "5000",
     ]);
     assert_eq!(
-        command_to_request(&command, false).args_json(),
+        command_to_request(&command).args_json(),
         json!({"max_attempts":2,"timeout_ms":5000})
     );
     for extra in [
@@ -327,7 +326,7 @@ fn cli_flags_reach_their_request_fields() {
     ];
     for (argv, cmd, fields) in cases {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         assert_eq!(request.cmd(), *cmd, "{argv:?}");
         let args = request.args_json();
         for (field, value) in fields.as_object().unwrap() {
@@ -338,7 +337,7 @@ fn cli_flags_reach_their_request_fields() {
     let (cli, _) = parsed_command(&["eoka", "network", "intercept", "add", "*api*", "--json"]);
     assert!(cli.json);
     let (_cli, command) = parsed_command(&["eoka", "network", "export", "capture.json"]);
-    let path = command_to_request(&command, false).args_json()["path"].clone();
+    let path = command_to_request(&command).args_json()["path"].clone();
     assert!(
         std::path::Path::new(path.as_str().unwrap()).is_absolute(),
         "{path}"
@@ -346,11 +345,6 @@ fn cli_flags_reach_their_request_fields() {
     assert!(
         std::path::Path::new(path.as_str().unwrap()).ends_with("capture.json"),
         "{path}"
-    );
-    let (_cli, command) = parsed_command(&["eoka", "observe"]);
-    assert_eq!(
-        command_to_request(&command, true).args_json()["structured"],
-        true
     );
 }
 
@@ -408,7 +402,6 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "forward"],
     &["eoka", "reload"],
     &["eoka", "snapshot"],
-    &["eoka", "observe"],
     &["eoka", "screenshot"],
     &["eoka", "emulate"],
     &["eoka", "info"],

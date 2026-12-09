@@ -257,7 +257,6 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("extract", json!({}), true),
         ("content", json!({}), true),
         ("find", json!({"text":"Go"}), true),
-        ("observe", json!({}), true),
         ("snapshot", json!({}), true),
         ("exists", json!({"selector":"#go"}), true),
         ("get_text", json!({"selector":"h1"}), true),

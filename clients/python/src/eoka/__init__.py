@@ -68,6 +68,7 @@ from ._locators import Locator, LocatorKind, by_id, css, label, parse_locator, p
 from ._page import AgentMode, MouseButton, Page, ScreenshotFormat
 from ._recording import Recording
 from ._records import (
+    AgentChanges,
     AgentControl,
     AgentFrame,
     AgentObservation,
@@ -115,6 +116,7 @@ from ._version import __version__
 __all__ = [
     "Action",
     "AgentAction",
+    "AgentChanges",
     "AgentControl",
     "AgentFrame",
     "AgentMode",

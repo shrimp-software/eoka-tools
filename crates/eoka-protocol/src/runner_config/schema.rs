@@ -1,6 +1,6 @@
 use super::params::{self, ParamDef, Params};
 use super::{keys, Action};
-use crate::{Error, Result};
+use super::{ConfigError, Result};
 use schemars::JsonSchema;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -46,7 +46,7 @@ impl Config {
 
     pub fn parse_with_params(yaml: &str, params: &Params) -> Result<Self> {
         let mut value: serde_yaml::Value = serde_yaml::from_str(yaml)?;
-        keys::check::<Config>("config", &value).map_err(Error::Config)?;
+        keys::check::<Config>("config", &value).map_err(ConfigError::Invalid)?;
 
         let defs: HashMap<String, ParamDef> = value
             .get("params")
@@ -62,14 +62,14 @@ impl Config {
 
     fn validate(&self) -> Result<()> {
         if self.name.is_empty() {
-            return Err(Error::Config("name is required".into()));
+            return Err(ConfigError::Invalid("name is required".into()));
         }
         if self.target.url.is_empty() {
-            return Err(Error::Config("target.url is required".into()));
+            return Err(ConfigError::Invalid("target.url is required".into()));
         }
         if let Some(ref success) = self.success {
             if success.any.is_some() && success.all.is_some() {
-                return Err(Error::Config(
+                return Err(ConfigError::Invalid(
                     "success: specify either 'any' or 'all', not both".into(),
                 ));
             }
@@ -77,7 +77,7 @@ impl Config {
         if let Some(ref on_failure) = self.on_failure {
             if let Some(ref retry) = on_failure.retry {
                 if retry.attempts == 0 {
-                    return Err(Error::Config(
+                    return Err(ConfigError::Invalid(
                         "on_failure.retry.attempts must be at least 1".into(),
                     ));
                 }

@@ -188,31 +188,18 @@ async fn unavailable_page_and_targets_report_evidence_without_clicking() {
     let cli = session();
     cli.open(&fixture).await;
     cli.ok(&["exec", r#"document.title='Transfer fixture';document.body.innerHTML='<nav><button>Features</button><button>Get started</button></nav><main><h1>Unavailable transfer</h1><p role="alert">This transfer was deleted</p><input value="INPUT_SECRET"><textarea>TEXTAREA_SECRET</textarea><div hidden>HIDDEN_SECRET</div><button id="disabled" disabled>Disabled</button><button id="hidden" style="display:none">Hidden</button><button id="old">Old target</button></main>';globalThis.clicks=0;document.addEventListener('click',()=>++globalThis.clicks);history.replaceState(null,'','/?secret=TOKEN')"#]).await;
-    let observed = cli.ok(&["observe", "--structured"]).await;
+    let observed = cli.ok(&["view"]).await;
     let page = &observed["page"];
     assert_eq!(page["title"], "Transfer fixture");
     let filtered = cli
-        .ok(&[
-            "observe",
-            "--structured",
-            "--filter",
-            "buttons",
-            "--max",
-            "1",
-        ])
+        .ok(&["view", "--role", "button", "--max-controls", "1"])
         .await;
-    assert_eq!(filtered["elements"], json!([observed["elements"][0]]));
-    let empty = cli.ok(&["observe", "--structured", "--max", "0"]).await;
-    assert_eq!(empty["elements"], json!([]));
-    assert!(empty["text"]
-        .as_str()
-        .unwrap()
-        .contains("No interactive elements found."));
+    assert_eq!(filtered["controls"], json!([observed["controls"][0]]));
     let tack = cli
         .ok(&[
             "tack",
             "--raw-json",
-            "return await tools.invoke({path:'eoka.observe',input:{structured:true,max:1}})",
+            "return await tools.invoke({path:'eoka.agent.observe',input:{max_controls:1}})",
         ])
         .await;
     assert!(
@@ -223,21 +210,9 @@ async fn unavailable_page_and_targets_report_evidence_without_clicking() {
     for secret in ["INPUT_SECRET", "TEXTAREA_SECRET", "HIDDEN_SECRET"] {
         assert!(!page.to_string().contains(secret), "{page}");
     }
-    let legacy = cli.ok(&["observe"]).await;
-    assert!(legacy.is_string());
-    assert!(legacy
-        .as_str()
-        .unwrap()
-        .contains("This transfer was deleted"));
-    let human = cli
-        .command_mode(&["observe"], false)
-        .output()
-        .await
-        .unwrap();
+    let human = cli.command_mode(&["view"], false).output().await.unwrap();
     assert!(human.status.success());
-    assert!(
-        String::from_utf8_lossy(&human.stdout).contains("Page message: This transfer was deleted")
-    );
+    assert!(String::from_utf8_lossy(&human.stdout).contains("\n! This transfer was deleted\n"));
     let snapshot = cli.ok(&["snapshot", "-i"]).await;
     let old_ref = snapshot
         .as_str()
@@ -300,10 +275,10 @@ async fn observation_bounds_context_and_preserves_element_targeting() {
     let fixture = Fixture::new().await;
     let cli = session();
     cli.open(&fixture).await;
-    let before = cli.ok(&["observe", "--structured"]).await;
+    let before = cli.ok(&["view"]).await;
     cli.ok(&["exec", "const main=document.createElement('main');main.innerHTML=Array.from({length:8},(_,i)=>'<h1>Heading '+i+'</h1>').join('')+Array.from({length:8},(_,i)=>'<p role=alert>Message '+i+'</p>').join('')+'<p>'+ '🙂word '.repeat(1000)+'</p>';document.body.append(main)"]).await;
-    let after = cli.ok(&["--agent", "observe", "--max", "1"]).await;
-    assert_eq!(before["elements"][0], after["elements"][0]);
+    let after = cli.ok(&["view", "--max-controls", "1"]).await;
+    assert_eq!(before["controls"][0], after["controls"][0]);
     let page = &after["page"];
     assert_eq!(page["headings"].as_array().unwrap().len(), 5);
     assert_eq!(page["messages"].as_array().unwrap().len(), 5);
@@ -330,11 +305,11 @@ async fn observation_bounds_context_and_preserves_element_targeting() {
         .await;
     assert_eq!(completed["state"], "completed");
     cli.ok(&["exec", "document.body.innerHTML='<main><p role=status>Loading transfer</p></main>';setTimeout(()=>{document.querySelector('main').innerHTML='<h1>Transfer ready</h1><button>Download ready</button>'},1500)"]).await;
-    let loading = cli.ok(&["observe", "--structured"]).await;
+    let loading = cli.ok(&["view"]).await;
     assert_eq!(loading["page"]["ready_state"], "complete");
     assert_eq!(loading["page"]["messages"][0], "Loading transfer");
     cli.ok(&["wait", "--text", "Download ready"]).await;
-    let ready = cli.ok(&["observe", "--structured"]).await;
+    let ready = cli.ok(&["view"]).await;
     assert_eq!(ready["page"]["headings"][0], "Transfer ready");
 }
 
@@ -349,9 +324,9 @@ async fn unavailable_context_does_not_mask_observation_or_download_errors() {
         "document.createTreeWalker=()=>{throw new Error('fixture context failure')}",
     ])
     .await;
-    let observed = cli.ok(&["observe", "--structured"]).await;
+    let observed = cli.ok(&["view"]).await;
     assert_eq!(observed["page"], Value::Null);
-    assert!(!observed["elements"].as_array().unwrap().is_empty());
+    assert!(!observed["controls"].as_array().unwrap().is_empty());
     let result = cli
         .call(&["download", "--click", "css:#absent", "--out", "absent.bin"])
         .await;

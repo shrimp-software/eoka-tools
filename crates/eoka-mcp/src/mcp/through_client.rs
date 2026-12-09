@@ -31,6 +31,14 @@ fn data(reply: &str) -> Value {
     }
 }
 
+fn target(view: &str, control: &str) -> String {
+    view.lines()
+        .find(|line| line.contains(control))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{control} not in {view}"))
+        .to_owned()
+}
+
 async fn page_value(client: &Client, code: &str) -> Value {
     data(&done(client, "eval", json!({"code": code})).await)
 }
@@ -95,15 +103,13 @@ async fn actions_work_without_ids_and_find_fields_by_label() {
         .await,
     );
     assert_eq!(click["outcome"], "verified_complete", "{click}");
-    let step = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({"action": {"kind": "fill", "target": "Name", "text": "Grace"}}),
-        )
-        .await,
-    );
-    assert_eq!(step["operation"]["outcome"], "verified_complete", "{step}");
+    let step = done(
+        &client,
+        "agent_step",
+        json!({"action": {"kind": "fill", "target": "Name", "text": "Grace"}}),
+    )
+    .await;
+    assert!(step.starts_with("fill: verified"), "{step}");
     finish(client).await;
 }
 
@@ -123,53 +129,28 @@ async fn mcp_agent_step_returns_fresh_state_and_preserves_unchanged_targets() {
         json!({"code": "() => { window.hits = 0; document.querySelector('#go').onclick = () => { window.hits++; document.querySelector('#status').textContent = 'Saved' } }"}),
     )
     .await;
-    let view = data(&done(&client, "agent_observe", json!({})).await);
-    let first_tab = view["tab_id"].as_str().unwrap().to_owned();
-    let controls = view["controls"].as_array().unwrap();
-    let field = controls
-        .iter()
-        .find(|control| control["name"] == "Name")
-        .unwrap()["target"]
-        .clone();
-    let button = controls
-        .iter()
-        .find(|control| control["name"] == "Save")
-        .unwrap()["target"]
-        .clone();
-    let fill = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({"action": {"kind": "fill", "target": field, "text": "Ada"}}),
-        )
-        .await,
-    );
-    assert_eq!(fill["operation"]["outcome"], "verified_complete", "{fill}");
-    assert!(fill["observation"]["controls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|control| control["target"] == button));
-    let click = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({
-                "action": {"kind": "click", "target": button},
-                "expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "#status"}}, "value": "Saved"}
-            }),
-        )
-        .await,
-    );
-    assert_eq!(
-        click["operation"]["outcome"], "verified_complete",
-        "{click}"
-    );
-    assert!(click["operation_id"].as_str().is_some());
-    assert!(click["observation"]["page"]["text_excerpt"]
-        .as_str()
-        .unwrap()
-        .contains("Saved"));
+    let view = done(&client, "agent_observe", json!({})).await;
+    let field = target(&view, "textbox \"Name\"");
+    let button = target(&view, "button \"Save\"");
+    let fill = done(
+        &client,
+        "agent_step",
+        json!({"action": {"kind": "fill", "target": field, "text": "Ada"}}),
+    )
+    .await;
+    assert!(fill.starts_with("fill: verified"), "{fill}");
+    assert!(!fill.contains(&format!("- {button}")), "{fill}");
+    let click = done(
+        &client,
+        "agent_step",
+        json!({
+            "action": {"kind": "click", "target": button},
+            "expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "#status"}}, "value": "Saved"}
+        }),
+    )
+    .await;
+    assert!(click.starts_with("click: verified"), "{click}");
+    assert!(click.contains("\ntext: Saved\n"), "{click}");
     assert_eq!(page_value(&client, "() => window.hits").await, 1);
 
     done(
@@ -183,14 +164,21 @@ async fn mcp_agent_step_returns_fresh_state_and_preserves_unchanged_targets() {
         "action": {"kind": "click", "target": button},
         "expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#ready"}}}
     });
-    let first = data(&done(&client, "agent_step", request.clone()).await);
-    let second = data(&done(&client, "agent_step", request).await);
-    assert_eq!(first["operation"], second["operation"]);
-    assert_eq!(
-        first["observation"]["tab_id"],
-        second["observation"]["tab_id"]
-    );
-    assert_ne!(first["observation"]["tab_id"], first_tab.as_str());
+    let first = done(&client, "agent_step", request.clone()).await;
+    let second = done(&client, "agent_step", request).await;
+    assert_eq!(first.lines().next(), second.lines().next());
+    assert!(first.contains(" button \"Ready\""), "{first}");
+    let popup = first
+        .lines()
+        .find(|line| line.starts_with('*'))
+        .unwrap_or_else(|| panic!("no selected tab: {first}"));
+    let first_tab = first
+        .lines()
+        .find(|line| line.starts_with(' ') && line.contains("data:"))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no opener tab: {first}"))
+        .to_owned();
+    assert!(!popup.contains("data:"), "{first}");
     done(&client, "switch_tab", json!({"tab_id": first_tab})).await;
     assert_eq!(page_value(&client, "() => window.hits").await, 2);
     finish(client).await;
@@ -301,8 +289,7 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     )
     .await;
     assert!(navigated.contains("verified_complete"), "{navigated}");
-    let structured = data(&done(&client, "observe", json!({"structured": true, "max": 1})).await);
-    let plain = done(&client, "observe", json!({})).await;
+    let view = done(&client, "agent_observe", json!({})).await;
     let refused = failed(
         &client,
         "download_start",
@@ -314,13 +301,9 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     )
     .await;
     finish(client).await;
-    assert_eq!(structured["page"]["title"], "MCP fixture", "{structured}");
-    assert_eq!(structured["page"]["messages"][0], "Transfer unavailable");
-    assert_eq!(structured["elements"].as_array().unwrap().len(), 1);
-    assert!(
-        plain.contains("Page message: Transfer unavailable"),
-        "{plain}"
-    );
+    assert!(view.starts_with("MCP fixture | data:"), "{view}");
+    assert!(view.contains("\n! Transfer unavailable\n"), "{view}");
+    assert_eq!(view.matches(" button ").count(), 1, "{view}");
     let refused: Value = serde_json::from_str(&refused).expect(&refused);
     let context = &refused["error_detail"]["context"];
     assert_eq!(context["action_status"], "not_attempted", "{refused}");

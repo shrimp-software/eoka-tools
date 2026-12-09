@@ -35,9 +35,9 @@ use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
     DeleteCookieArgs, EmulateArgs, FakeCameraArgs, HeadersArgs, IdArgs, InterceptAddArgs,
     LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs, NetworkShowArgs,
-    NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs,
-    RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs,
-    TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
+    NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs, RecordingStartArgs,
+    ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs,
+    TabNewArgs, TargetArgs, TextArgs,
 };
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;

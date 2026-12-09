@@ -60,7 +60,9 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
         cursor = view.next_cursor;
     }
     assert_eq!(controls.len(), 251);
-    eoka_server::snapshot::snapshot(&page, false).await.unwrap();
+    eoka_server::snapshot::snapshot(&page, false, &Default::default())
+        .await
+        .unwrap();
     let filtered = agent
         .observe(
             &browser,

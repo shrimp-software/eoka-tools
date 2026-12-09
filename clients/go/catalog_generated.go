@@ -71,7 +71,6 @@ const (
 	opNetworkRecordStop   = "network.record.stop"
 	opNetworkShow         = "network.show"
 	opNetworkWait         = "network.wait"
-	opObserve             = "observe"
 	opOpen                = "open"
 	opRead                = "read"
 	opReleaseAllInputs    = "release_all_inputs"

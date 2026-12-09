@@ -44,7 +44,6 @@ pub enum Command {
     #[command(about = "Accessibility tree with @eN refs")]
     Snapshot(eoka_protocol::SnapshotArgs),
     #[command(about = "Inspect page context and interactive elements with indices")]
-    Observe(eoka_protocol::ObserveArgs),
     #[command(about = "Take screenshot")]
     Screenshot(eoka_protocol::ScreenshotArgs),
     #[command(about = "Record the current tab to an MP4 file")]

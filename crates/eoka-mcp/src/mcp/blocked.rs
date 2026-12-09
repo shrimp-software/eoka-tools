@@ -186,7 +186,7 @@ mod tests {
                 "{navigation}"
             );
         }
-        for read in ["page_info", "page_text", "find_text", "snapshot", "observe"] {
+        for read in ["page_info", "page_text", "find_text", "snapshot"] {
             assert_eq!(policy_for_tool(read, &none), Policy::Read, "{read}");
         }
         assert_eq!(policy_for_tool("eval", &none), Policy::Script);

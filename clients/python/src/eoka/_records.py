@@ -274,17 +274,17 @@ class AgentControl:
     """The ARIA role."""
     name: str
     """The accessible name."""
-    disabled: bool
+    disabled: bool = False
     """Whether the control is disabled."""
-    focused: bool
+    focused: bool = False
     """Whether the control has focus."""
-    editable: bool
+    editable: bool = False
     """Whether the control takes text."""
-    readonly: bool
+    readonly: bool = False
     """Whether the control is read-only."""
-    required: bool
+    required: bool = False
     """Whether the control must be filled."""
-    invalid: bool
+    invalid: bool = False
     """Whether the control fails validation."""
     checked: bool | None = None
     """The checked state of a checkbox, radio or switch."""
@@ -364,16 +364,42 @@ class AgentObservation:
     """Every open tab."""
     controls: tuple[AgentControl, ...]
     """The interactive controls, at most ``max_controls`` of them."""
-    truncated: bool
-    """Whether controls were left out."""
     total_controls: int
     """Every matching control, including those not returned."""
-    warnings: tuple[str, ...]
+    truncated: bool = False
+    """Whether controls were left out."""
+    warnings: tuple[str, ...] = ()
     """Anything that limited the observation."""
     page: AgentPage | None = None
     """The observed page and its frames."""
     next_cursor: str | None = None
     """Pass to ``observe(cursor=...)`` for the next controls, when more remain."""
+
+
+@dataclass(frozen=True, slots=True)
+class AgentChanges:
+    """What a step changed on the same document, compared with the tab's previous observation."""
+
+    url: str | None = None
+    """The new address, when it changed."""
+    title: str | None = None
+    """The new document title, when it changed."""
+    headings: tuple[str, ...] = ()
+    """Headings that appeared."""
+    messages: tuple[str, ...] = ()
+    """Alerts and status messages that appeared."""
+    text: str | None = None
+    """Page text that appeared or changed, without the unchanged text around it."""
+    added: tuple[AgentControl, ...] = ()
+    """Controls that appeared."""
+    changed: tuple[AgentControl, ...] = ()
+    """Controls whose state or name changed, as they are now."""
+    removed: tuple[str, ...] = ()
+    """Targets of controls that are gone."""
+    total_controls: int | None = None
+    """The new control count, when it changed."""
+    tabs: tuple[AgentTab, ...] | None = None
+    """The open tabs, when they changed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,6 +416,8 @@ class AgentStepResult:
     """Why the action failed, when it did."""
     observation: AgentObservation | None = None
     """The page after the action."""
+    changes: AgentChanges | None = None
+    """What changed on the same document since the tab's previous observation; None after a navigation, so read ``observation``."""
     observation_error: str | None = None
     """Why the page could not be observed."""
 

@@ -161,6 +161,31 @@ type AgentAction interface {
     plus Click, Type, PressKey, Submit and Drag, which agent.step verifies by
     observing.
 
+type AgentChanges struct {
+	// URL is the new address, when it changed.
+	URL *string `json:"url,omitempty"`
+	// Title is the new document title, when it changed.
+	Title *string `json:"title,omitempty"`
+	// Headings are headings that appeared.
+	Headings []string `json:"headings,omitempty"`
+	// Messages are alerts and status messages that appeared.
+	Messages []string `json:"messages,omitempty"`
+	// Text is page text that appeared or changed, without the unchanged text around it.
+	Text *string `json:"text,omitempty"`
+	// Added are controls that appeared.
+	Added []AgentControl `json:"added,omitempty"`
+	// Changed are controls whose state or name changed, as they are now.
+	Changed []AgentControl `json:"changed,omitempty"`
+	// Removed are the targets of controls that are gone.
+	Removed []string `json:"removed,omitempty"`
+	// TotalControls is the new control count, when it changed.
+	TotalControls *int `json:"total_controls,omitempty"`
+	// Tabs lists the open tabs, when they changed.
+	Tabs []AgentTab `json:"tabs,omitempty"`
+}
+    AgentChanges is what a step changed on the same document, compared with the
+    tab's previous observation.
+
 type AgentControl struct {
 	// Focused reports whether the control has focus.
 	Focused bool `json:"focused"`
@@ -302,6 +327,9 @@ type AgentStepResult struct {
 	OperationError *ErrorDetail `json:"operation_error"`
 	// Observation is the page after the action.
 	Observation *AgentObservation `json:"observation"`
+	// Changes is what the step changed on the same document since the tab's
+	// previous observation; nil after a navigation, so read Observation.
+	Changes *AgentChanges `json:"changes,omitempty"`
 	// ObservationError explains why the page could not be observed.
 	ObservationError *string `json:"observation_error"`
 }
@@ -2808,9 +2836,6 @@ const (
 	// MethodNetworkWait is the catalog method "network.wait", for eoka.Page.Invoke.
 	MethodNetworkWait = "network.wait"
 
-	// MethodObserve is the catalog method "observe", for eoka.Page.Invoke.
-	MethodObserve = "observe"
-
 	// MethodOpen is the catalog method "open", for eoka.Page.Invoke.
 	MethodOpen = "open"
 
@@ -3244,9 +3269,6 @@ func (c Client) NetworkShow(ctx context.Context, input NetworkShowInput) (Networ
 
 func (c Client) NetworkWait(ctx context.Context, input NetworkWaitInput) (NetworkMatch, error)
     NetworkWait calls the catalog operation "network.wait" on the page.
-
-func (c Client) Observe(ctx context.Context, input ObserveInput) (json.RawMessage, error)
-    Observe calls the catalog operation "observe" on the page.
 
 func (c Client) Open(ctx context.Context, input OpenInput) (eoka.OperationRecord, error)
     Open calls the catalog operation "open" on the page.
@@ -4223,17 +4245,6 @@ type NetworkWaitInput struct {
 	Timeout *uint64 `json:"timeout,omitempty"`
 }
     NetworkWaitInput is part of the network.wait operation's input.
-
-type ObserveInput struct {
-	// Filter is filter: 'inputs' for form elements, 'buttons' for buttons and
-	// links, or 'all' for all observed elements.
-	Filter *string `json:"filter,omitempty"`
-	// Max is maximum elements to return.
-	Max *uint64 `json:"max,omitempty"`
-	// Structured is the "structured" field; leave it unset for the server default.
-	Structured *bool `json:"structured,omitempty"`
-}
-    ObserveInput is part of the observe operation's input.
 
 type OpenInput struct {
 	// BypassCSP is the "bypass_csp" field; leave it unset for the server default.
