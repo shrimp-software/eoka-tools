@@ -26,6 +26,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Two PRs merged without a fresh check can leave main's version files
+      # disagreeing; publishing then ships crates and tags that Release refuses.
+      - name: Release versions are consistent
+        run: node scripts/bump-release.mjs --check
+
       - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
 
       - name: Configure git
