@@ -5,6 +5,8 @@ use blockers::Guard;
 macro_rules! scoped_request {
     () => {
         Request::Text
+            | Request::Read(_)
+            | Request::Extract(_)
             | Request::Content
             | Request::Info
             | Request::GetText(_)
@@ -376,6 +378,12 @@ impl PageScope {
             | Request::Wait(_)
             | Request::CaptchaTurnstile(_)) => {
                 page_ops::execute(&self.require_tab()?.page, page_request).await
+            }
+            Request::Read(args) => {
+                Reply::json(crate::extract::read(&self.require_tab()?.page, args).await?)
+            }
+            Request::Extract(args) => {
+                Reply::json(crate::extract::extract(&self.require_tab()?.page, args).await?)
             }
             Request::Snapshot(args) => self.cmd_snapshot(&args).await,
             Request::Screenshot(args) => {

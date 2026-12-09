@@ -82,6 +82,88 @@ export interface AgentObserveOptions extends CallOptions {
   maxControls?: number;
 }
 
+/** Options for {@link Page.read}. */
+export interface ReadOptions extends CallOptions {
+  /** Read only the first element matching this CSS selector, searched in the page and its iframes. */
+  selector?: string;
+  /** Read the whole page, navigation, headers, footers and sidebars included. */
+  full?: boolean;
+  /** Keep link targets as `[text](url)` (default true). */
+  links?: boolean;
+  /** Include images as `![alt](src)`. */
+  images?: boolean;
+  /** The most characters of markdown to return (default 40000). */
+  maxChars?: number;
+  /** Continue from this character, as `nextOffset` reported. */
+  offset?: number;
+}
+
+/** The page's main content as markdown, from {@link Page.read}. */
+export interface PageRead {
+  /** Compact markdown: headings, paragraphs, lists, tables and links. */
+  text: string;
+  /** The page URL. */
+  url: string;
+  /** The document title. */
+  title: string;
+  /** Whether the content was cut, by `maxChars` or the read's time budget. */
+  truncated: boolean;
+  /** The offset to pass to read the rest, when `maxChars` cut the content. */
+  nextOffset?: number;
+}
+
+/** Options for {@link Page.extract}. */
+export interface ExtractOptions extends CallOptions {
+  /** Extract only inside the first element matching this CSS selector, such as a group's `selector`. */
+  selector?: string;
+  /** A JSON Schema to fill by rules: an array of objects maps columns to properties by name, an object maps labelled fields and JSON-LD. */
+  schema?: { [key: string]: JsonValue };
+  /** Include lists and tables inside navigation, headers, footers and sidebars. */
+  full?: boolean;
+  /** Add image URL columns to lists. */
+  images?: boolean;
+  /** The most tables and lists to return, largest first (default 5). */
+  maxGroups?: number;
+  /** The most rows per table or list (default 50); `count` gives the full number. */
+  maxRows?: number;
+}
+
+/** One table or repeated list, from {@link Page.extract}. */
+export interface ExtractedGroup {
+  /** `table` or `list`. */
+  kind: string;
+  /** The table caption, label or nearest heading, when there is one. */
+  name?: string;
+  /** A CSS selector for the group, to narrow the next extract. */
+  selector: string;
+  /** The iframe URL, when the group is inside an iframe. */
+  frame?: string;
+  /** How many rows the group has, before `maxRows`. */
+  count: number;
+  /** Column names; link targets are `<name>_url` (tables: `<header> url`). */
+  columns: string[];
+  /** Rows of cell text, in column order. */
+  rows: string[][];
+}
+
+/** Tables, lists, fields and structured data, from {@link Page.extract}. */
+export interface PageExtract {
+  /** The page URL. */
+  url: string;
+  /** Tables and repeated lists or cards, in document order. */
+  groups: ExtractedGroup[];
+  /** Labelled fields from definition lists and two-column key/value tables. */
+  fields: Record<string, string>;
+  /** The page's JSON-LD entries, navigation types left out. */
+  structured: JsonValue[];
+  /** The filled `schema`, when one was given. */
+  data?: JsonValue;
+  /** Schema properties that no column or field matched; fill them from `groups` yourself. */
+  missing: string[];
+  /** Whether groups or rows were cut by `maxGroups`, `maxRows` or the time budget. */
+  truncated: boolean;
+}
+
 /** Options for an agent `step`. `timeoutMs` is when the server must answer; `actionTimeoutMs` bounds the action itself. */
 export interface AgentStepOptions extends CallOptions {
   /** The most controls in the observation after the step. */
@@ -690,6 +772,53 @@ export class Page implements InvokeClient {
   /** Releases every key and button still held on this page. */
   async releaseAllInputs(options?: CallOptions): Promise<void> {
     await this.invoke('release_all_inputs', { pageId: this.id }, options);
+  }
+
+  /** The page's main content as compact markdown, iframes and shadow DOM included; the cheapest way to read an article, docs or results page. */
+  async read(options: ReadOptions = {}): Promise<PageRead> {
+    checkOptionKeys(options, ['selector', 'full', 'links', 'images', 'maxChars', 'offset', ...callOptionKeys], 'read');
+    const { selector, full, links, images, maxChars, offset } = options;
+    const params: MethodParams['read'] = { pageId: this.id };
+    if (selector !== undefined) params.selector = selector;
+    if (full !== undefined) params.full = full;
+    if (links === false) params.no_links = true;
+    if (images !== undefined) params.images = images;
+    if (maxChars !== undefined) params.max_chars = maxChars;
+    if (offset !== undefined) params.offset = offset;
+    const read = await this.invoke('read', params, options);
+    const result: PageRead = { text: read.text, url: read.url, title: read.title, truncated: read.truncated };
+    if (read.next_offset != null) result.nextOffset = read.next_offset;
+    return result;
+  }
+
+  /** The page's tables, repeated lists and cards as rows, with labelled fields and JSON-LD, without a model; `schema` fills a JSON Schema from them by rules. */
+  async extract(options: ExtractOptions = {}): Promise<PageExtract> {
+    checkOptionKeys(options, ['selector', 'schema', 'full', 'images', 'maxGroups', 'maxRows', ...callOptionKeys], 'extract');
+    const { selector, schema, full, images, maxGroups, maxRows } = options;
+    const params: MethodParams['extract'] = { pageId: this.id };
+    if (selector !== undefined) params.selector = selector;
+    if (schema !== undefined) params.schema = schema;
+    if (full !== undefined) params.full = full;
+    if (images !== undefined) params.images = images;
+    if (maxGroups !== undefined) params.max_groups = maxGroups;
+    if (maxRows !== undefined) params.max_rows = maxRows;
+    const extracted = await this.invoke('extract', params, options);
+    const groups = (extracted.groups ?? []).map((group) => {
+      const result: ExtractedGroup = { kind: group.kind, selector: group.selector, count: group.count, columns: group.columns, rows: group.rows };
+      if (group.name) result.name = group.name;
+      if (group.frame != null) result.frame = group.frame;
+      return result;
+    });
+    const result: PageExtract = {
+      url: extracted.url,
+      groups,
+      fields: extracted.fields ?? {},
+      structured: (extracted.structured ?? []) as JsonValue[],
+      missing: extracted.missing ?? [],
+      truncated: extracted.truncated,
+    };
+    if (extracted.data !== undefined && extracted.data !== null) result.data = extracted.data as JsonValue;
+    return result;
   }
 
   /** The visible text of the page. */

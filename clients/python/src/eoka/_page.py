@@ -74,6 +74,7 @@ from ._timing import (
     scale_factor,
     seconds,
 )
+from .ops import PageExtract, PageRead
 
 AgentMode = Literal["verify", "explore"]
 """How ``page.step`` treats its action: ``"verify"`` requires proof, ``"explore"`` reports what it saw."""
@@ -670,6 +671,58 @@ class Page:
     async def text(self, *, timeout: float | None = None) -> str:
         """The visible text of the page."""
         return str(await self.invoke("text", timeout=timeout))
+
+    async def read(
+        self,
+        *,
+        selector: str | None = None,
+        full: bool = False,
+        links: bool = True,
+        images: bool = False,
+        max_chars: int | None = None,
+        offset: int | None = None,
+        timeout: float | None = None,
+    ) -> PageRead:
+        """The page's main content as markdown, iframes and shadow DOM included.
+
+        No model runs: boilerplate is dropped by rules. When ``truncated`` is true,
+        call again with ``offset=next_offset``.
+        """
+        return await self._operations.read(
+            selector=selector,
+            full=full or None,
+            no_links=None if links else True,
+            images=images or None,
+            max_chars=max_chars,
+            offset=offset,
+            call_timeout=timeout,
+        )
+
+    async def extract(
+        self,
+        *,
+        schema: Any = None,
+        selector: str | None = None,
+        full: bool = False,
+        images: bool = False,
+        max_groups: int | None = None,
+        max_rows: int | None = None,
+        timeout: float | None = None,
+    ) -> PageExtract:
+        """The page's tables and repeated lists as rows, without a model.
+
+        With ``schema`` (a JSON Schema), columns and labelled fields are mapped to its
+        properties by name into ``data``; properties it cannot map are listed in ``missing``.
+        """
+        return await self._operations.extract(
+            schema=schema,
+            selector=selector,
+            full=full or None,
+            images=images or None,
+            max_groups=max_groups,
+            max_rows=max_rows,
+            call_timeout=timeout,
+        )
 
     async def content(self, *, timeout: float | None = None) -> str:
         """The page's serialized HTML."""

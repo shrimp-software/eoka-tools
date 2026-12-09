@@ -189,7 +189,7 @@ mod tests {
         for read in ["page_info", "page_text", "find_text", "snapshot"] {
             assert_eq!(policy_for_tool(read, &none), Policy::Read, "{read}");
         }
-        assert_eq!(policy_for_tool("extract", &none), Policy::Script);
+        assert_eq!(policy_for_tool("eval", &none), Policy::Script);
         assert_eq!(policy_for_tool("agent_observe", &none), Policy::Observe);
         assert_eq!(policy_for_tool("screenshot", &none), Policy::Gate);
         for action in ["click", "fill", "type_key", "batch", "agent_step"] {

@@ -145,7 +145,7 @@ fn local_files_outside_the_allowed_folder_are_refused() {
             .env_remove(eoka_protocol::env::MCP_TOOLS)
             .env_remove(eoka_protocol::env::MCP_ALL_TOOLS),
         &[
-            serde_json::json!({"name":"extract","arguments":{"file": secret}}),
+            serde_json::json!({"name":"eval","arguments":{"file": secret}}),
             serde_json::json!({"name":"download_start","arguments":{"url":"https://example.com/a","output": root.join("a")}}),
         ],
     );

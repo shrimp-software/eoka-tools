@@ -488,6 +488,13 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "save-state", "state.json"],
     &["eoka", "load-state", "state.json"],
     &["eoka", "headers", r#"{"x-test":"1"}"#],
+    &["eoka", "read", "--selector", "main", "--max-chars", "500"],
+    &[
+        "eoka",
+        "extract",
+        "--schema",
+        r#"{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"}}}}"#,
+    ],
     &["eoka", "console"],
     &["eoka", "errors"],
     &["eoka", "tab", "list"],

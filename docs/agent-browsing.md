@@ -58,6 +58,34 @@ previous observation (`url`, `title`, new headings and messages, new `text:`,
 `+` added, `~` changed and `- @eN` removed controls). After a navigation, or
 when the change is larger than the view, it prints the full observation.
 
+## Reading content
+
+`view` is for deciding the next action. To read a page, use `read` and
+`extract` (MCP tools of the same names, `page.read`/`page.extract` in Node and
+Python, `Read`/`Extract` in Go). Neither calls a model; the agent's own model does any
+semantic step.
+
+- `read` returns the main content as compact markdown: headings, paragraphs,
+  lists, GFM tables and links, with same-site links shortened to their path.
+  Iframes appear where they sit in the page, and open and closed shadow roots
+  are read in place. Navigation, headers, footers, sidebars and comment threads
+  are left out unless `--full`; `--selector` reads one element. Long pages stop
+  at `--max-chars` (40000) and name the `--offset` to continue from.
+- `extract` returns tables, repeated lists and cards as `columns` plus `rows`
+  (arrays, so keys are not repeated per row), labelled fields from definition
+  lists and key/value tables, and the page's JSON-LD. Each group carries a
+  `selector` to narrow the next call. `--schema` fills a JSON Schema by matching
+  property names to columns (and synonyms such as price/cost, author/user) and
+  to fields and JSON-LD, converting numbers and booleans; properties it cannot
+  map are listed in `missing`.
+
+On 39 saved news, blog and docs pages (Mozilla Readability's test corpus),
+`read` used 132k tokens in all against 184k for Readability plus Turndown and
+376k for Firecrawl-style markdown (Firecrawl's main-content filter plus
+Turndown), with the highest precision of the three. On a 30-story
+Hacker News-style list `extract` used 1.8k tokens against 12.1k for
+Firecrawl-style markdown.
+
 ## One step
 
 ```json

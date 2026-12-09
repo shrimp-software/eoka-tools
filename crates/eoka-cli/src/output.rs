@@ -30,12 +30,82 @@ fn human(value: &serde_json::Value) -> String {
     if value.get("outcome").is_some() && value.get("action").is_some() {
         return operation(value);
     }
+    if value.get("url").is_some() && value.get("truncated").is_some() {
+        return extracted(value);
+    }
     let mut pruned = value.clone();
     prune_nulls(&mut pruned);
     format!(
         "{}\n",
         serde_json::to_string_pretty(&pruned).unwrap_or_default()
     )
+}
+
+fn extracted(value: &serde_json::Value) -> String {
+    let mut text = String::new();
+    for group in value["groups"].as_array().into_iter().flatten() {
+        let rows = group["rows"].as_array().map_or(0, Vec::len);
+        let count = group["count"].as_u64().unwrap_or_default();
+        let mut heading = group["kind"].as_str().unwrap_or("group").to_owned();
+        if let Some(name) = group["name"].as_str() {
+            heading.push_str(&format!(" {name:?}"));
+        }
+        heading.push_str(&format!(" ({rows} of {count} rows"));
+        if let Some(frame) = group["frame"].as_str() {
+            heading.push_str(&format!(", frame {frame}"));
+        }
+        heading.push_str(&format!(
+            ", selector {})\n",
+            group["selector"].as_str().unwrap_or("")
+        ));
+        text.push_str(&heading);
+        text.push_str(&cells(&group["columns"]));
+        for row in group["rows"].as_array().into_iter().flatten() {
+            text.push_str(&cells(row));
+        }
+        text.push('\n');
+    }
+    if let Some(fields) = value["fields"].as_object() {
+        text.push_str("fields\n");
+        for (key, field) in fields {
+            text.push_str(&format!("{key}: {}\n", field.as_str().unwrap_or_default()));
+        }
+        text.push('\n');
+    }
+    for (key, label) in [("structured", "json-ld"), ("data", "data")] {
+        if let Some(found) = value.get(key) {
+            text.push_str(&format!("{label}\n{found}\n\n"));
+        }
+    }
+    if let Some(missing) = value["missing"].as_array() {
+        let names: Vec<&str> = missing
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        text.push_str(&format!("missing: {}\n", names.join(", ")));
+    }
+    if text.is_empty() {
+        text.push_str("No tables, lists or fields found. Try read, or extract --full.\n");
+    }
+    if value["truncated"] == true {
+        text.push_str("truncated: raise --max-rows or --max-groups, or narrow with --selector\n");
+    }
+    text
+}
+
+fn cells(row: &serde_json::Value) -> String {
+    let values: Vec<String> = row
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|cell| {
+            cell.as_str()
+                .unwrap_or_default()
+                .replace('|', "\\|")
+                .replace('\n', " ")
+        })
+        .collect();
+    format!("{}\n", values.join(" | "))
 }
 
 fn operation(record: &serde_json::Value) -> String {

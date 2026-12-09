@@ -9,6 +9,7 @@ pub mod controls;
 pub mod dispatch;
 pub mod downloads;
 pub mod engine;
+pub mod extract;
 pub mod features;
 pub mod file_policy;
 mod file_publication;

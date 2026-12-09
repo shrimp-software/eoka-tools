@@ -7,6 +7,7 @@ close
 close_tab
 cookies
 dismiss_dialog
+eval
 extract
 fill
 hover
@@ -15,6 +16,7 @@ navigate
 new_tab
 operation_wait
 page_text
+read
 reload
 screenshot
 script_run

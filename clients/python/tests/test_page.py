@@ -124,6 +124,17 @@ async def test_cancelling_do_cancels_the_server_operation(fake: Fake) -> None:
     assert [cancel["params"] for cancel in cancels] == [{"id": "00000000-0000-4000-8000-000000000004"}]
 
 
+async def test_read_and_extract_send_their_options(fake: Fake) -> None:
+    fake.on("read", {"result": {"text": "# Title", "truncated": False}})
+    fake.on("extract", {"result": {"groups": [], "truncated": False, "missing": ["price"]}})
+    async with launch(server_path=fake.path) as browser:
+        page = browser.page("P1")
+        assert (await page.read(links=False, max_chars=100))["text"] == "# Title"
+        assert (await page.extract(schema={"type": "object"}, max_rows=5))["missing"] == ["price"]
+    assert fake.requests("read")[0]["params"] == {"pageId": "P1", "no_links": True, "max_chars": 100}
+    assert fake.requests("extract")[0]["params"] == {"pageId": "P1", "schema": {"type": "object"}, "max_rows": 5}
+
+
 async def test_reads_evaluate_and_waits(fake: Fake) -> None:
     fake.on("exists", {"result": {"exists": True}})
     async with launch(server_path=fake.path) as browser:

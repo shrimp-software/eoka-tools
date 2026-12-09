@@ -40,7 +40,7 @@ fn target(view: &str, control: &str) -> String {
 }
 
 async fn page_value(client: &Client, code: &str) -> Value {
-    data(&done(client, "extract", json!({"code": code})).await)
+    data(&done(client, "eval", json!({"code": code})).await)
 }
 
 fn tab_entries(listing: &str) -> Vec<String> {
@@ -349,13 +349,13 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         ("window.runs += 1;\nconst unused = 0;", json!(null)),
         ("window.runs", json!(5)),
     ] {
-        let value = data(&done(&client, "extract", json!({"code": code})).await);
+        let value = data(&done(&client, "eval", json!({"code": code})).await);
         assert_eq!(value, expected, "{code}");
     }
     let sum = data(
         &done(
             &client,
-            "extract",
+            "eval",
             json!({"code": "(a, b) => a + b", "arguments": [2, 3]}),
         )
         .await,
@@ -363,7 +363,7 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
     assert_eq!(sum, json!(5));
     let arguments = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "const x = 1;", "arguments": [1]}),
     )
     .await;
@@ -371,7 +371,7 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         arguments.contains("arguments need code that is a function"),
         "{arguments}"
     );
-    let syntax = failed(&client, "extract", json!({"code": "const = 1"})).await;
+    let syntax = failed(&client, "eval", json!({"code": "const = 1"})).await;
     assert!(syntax.contains("does not parse"), "{syntax}");
     finish(client).await;
 }
@@ -385,7 +385,7 @@ async fn mcp_functions_preserve_arguments_exceptions_and_limits() {
         let value = data(
             &done(
                 &client,
-                "extract",
+                "eval",
                 json!({
                     "code": "value=>{const local=value;return local}",
                     "arguments": [{"quoted": "é😀\""}]
@@ -409,11 +409,11 @@ async fn mcp_functions_preserve_arguments_exceptions_and_limits() {
         "()=>new Date(0)",
         "()=> 'é'.repeat(524288)",
     ] {
-        failed(&client, "extract", json!({"code": code})).await;
+        failed(&client, "eval", json!({"code": code})).await;
     }
     let oversized = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "()=> 'oversized'", "max_size": 2}),
     )
     .await;
@@ -464,7 +464,7 @@ async fn blocked_tabs_are_diagnosed_and_never_relaunch_the_browser() {
     let started = Instant::now();
     let interrupted = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "() => new Promise(() => setTimeout(() => alert('later'), 300))"}),
     )
     .await;

@@ -30,6 +30,7 @@ pub enum OperationReply {
     Envelope,
     Action,
     Image,
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

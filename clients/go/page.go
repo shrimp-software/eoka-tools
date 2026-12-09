@@ -672,3 +672,152 @@ func (p *Page) ClickShadow(ctx context.Context, selector string, options ClickSh
 	err := p.call(ctx, opClickShadow, params, &click)
 	return click, err
 }
+
+// ReadOptions narrows Page.Read. The zero value reads the main content with
+// links, up to 40000 characters.
+type ReadOptions struct {
+	// Selector reads only the first element matching this CSS selector,
+	// searched in the page and its iframes.
+	Selector string
+	// Full reads the whole page, navigation, headers, footers and sidebars
+	// included.
+	Full bool
+	// NoLinks prints links as plain text without their URLs.
+	NoLinks bool
+	// Images includes images as ![alt](src).
+	Images bool
+	// MaxChars is the most characters of markdown to return (default 40000).
+	MaxChars int
+	// Offset continues from this character, as PageRead.NextOffset reported.
+	Offset int
+}
+
+// PageRead is the page's main content as markdown, from Page.Read.
+type PageRead struct {
+	// Text is compact markdown: headings, paragraphs, lists, tables and links.
+	Text string `json:"text"`
+	// URL is the page URL.
+	URL string `json:"url"`
+	// Title is the document title.
+	Title string `json:"title"`
+	// Truncated reports that MaxChars or the read's time budget cut the content.
+	Truncated bool `json:"truncated"`
+	// NextOffset is the Offset that reads the rest, when MaxChars cut the content.
+	NextOffset *int `json:"next_offset,omitempty"`
+}
+
+// Read returns the page's main content as compact markdown, iframes and
+// shadow DOM included. It is the cheapest way to read an article, docs or
+// a results page.
+func (p *Page) Read(ctx context.Context, opts ReadOptions) (PageRead, error) {
+	params := map[string]any{}
+	if opts.Selector != "" {
+		params["selector"] = opts.Selector
+	}
+	if opts.Full {
+		params["full"] = true
+	}
+	if opts.NoLinks {
+		params["no_links"] = true
+	}
+	if opts.Images {
+		params["images"] = true
+	}
+	if opts.MaxChars != 0 {
+		params["max_chars"] = opts.MaxChars
+	}
+	if opts.Offset != 0 {
+		params["offset"] = opts.Offset
+	}
+	var read PageRead
+	err := p.call(ctx, opRead, params, &read)
+	return read, err
+}
+
+// ExtractOptions narrows Page.Extract. The zero value returns up to five
+// groups of up to 50 rows from the main content.
+type ExtractOptions struct {
+	// Selector extracts only inside the first element matching this CSS
+	// selector, such as an ExtractedGroup.Selector.
+	Selector string
+	// Schema is a JSON Schema to fill by rules: an array of objects maps
+	// columns to properties by name, an object maps labelled fields and JSON-LD.
+	Schema map[string]any
+	// Full includes lists and tables inside navigation, headers, footers and
+	// sidebars.
+	Full bool
+	// Images adds image URL columns to lists.
+	Images bool
+	// MaxGroups is the most tables and lists to return, largest first (default 5).
+	MaxGroups int
+	// MaxRows is the most rows per table or list (default 50).
+	MaxRows int
+}
+
+// ExtractedGroup is one table or repeated list, from Page.Extract.
+type ExtractedGroup struct {
+	// Kind is "table" or "list".
+	Kind string `json:"kind"`
+	// Name is the table caption, label or nearest heading, if any.
+	Name string `json:"name,omitempty"`
+	// Selector is a CSS selector for the group, to narrow the next Extract.
+	Selector string `json:"selector"`
+	// Frame is the iframe URL when the group is inside an iframe.
+	Frame string `json:"frame,omitempty"`
+	// Count is how many rows the group has before MaxRows.
+	Count int `json:"count"`
+	// Columns names each column; link targets are <name>_url (tables:
+	// "<header> url").
+	Columns []string `json:"columns"`
+	// Rows holds cell text in column order.
+	Rows [][]string `json:"rows"`
+}
+
+// PageExtract holds a page's tables, lists, fields and structured data, from
+// Page.Extract.
+type PageExtract struct {
+	// URL is the page URL.
+	URL string `json:"url"`
+	// Groups are tables and repeated lists or cards, in document order.
+	Groups []ExtractedGroup `json:"groups,omitempty"`
+	// Fields are labelled values from definition lists and two-column
+	// key/value tables.
+	Fields map[string]string `json:"fields,omitempty"`
+	// Structured holds the page's JSON-LD entries, navigation types left out.
+	Structured []json.RawMessage `json:"structured,omitempty"`
+	// Data is the filled Schema, when one was given.
+	Data json.RawMessage `json:"data,omitempty"`
+	// Missing lists Schema properties that no column or field matched; fill
+	// them from Groups yourself.
+	Missing []string `json:"missing,omitempty"`
+	// Truncated reports that MaxGroups, MaxRows or the time budget cut the result.
+	Truncated bool `json:"truncated"`
+}
+
+// Extract returns the page's tables, repeated lists and cards as rows, with
+// labelled fields and JSON-LD, without a model. A Schema is filled from them
+// by matching property names to columns and fields.
+func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (PageExtract, error) {
+	params := map[string]any{}
+	if opts.Selector != "" {
+		params["selector"] = opts.Selector
+	}
+	if opts.Schema != nil {
+		params["schema"] = opts.Schema
+	}
+	if opts.Full {
+		params["full"] = true
+	}
+	if opts.Images {
+		params["images"] = true
+	}
+	if opts.MaxGroups != 0 {
+		params["max_groups"] = opts.MaxGroups
+	}
+	if opts.MaxRows != 0 {
+		params["max_rows"] = opts.MaxRows
+	}
+	var extracted PageExtract
+	err := p.call(ctx, opExtract, params, &extracted)
+	return extracted, err
+}

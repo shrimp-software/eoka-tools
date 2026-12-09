@@ -224,7 +224,7 @@ export interface CaptchaInjection {
 export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
 // @public
-export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.replay" | "network.show" | "network.wait" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
+export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "extract" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.replay" | "network.show" | "network.wait" | "open" | "read" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
 
 // @public
 export interface CatalogOperations {
@@ -255,6 +255,7 @@ export interface CatalogOperations {
     eval(input?: CatalogInput<"eval">, options?: CallOptions): Promise<MethodResults["eval"]>;
     exec(input?: CatalogInput<"exec">, options?: CallOptions): Promise<MethodResults["exec"]>;
     exists(input: CatalogInput<"exists">, options?: CallOptions): Promise<MethodResults["exists"]>;
+    extract(input?: CatalogInput<"extract">, options?: CallOptions): Promise<MethodResults["extract"]>;
     fakeCamera(input: CatalogInput<"fake_camera">, options?: CallOptions): Promise<MethodResults["fake_camera"]>;
     fetch(input: CatalogInput<"fetch">, options?: CallOptions): Promise<MethodResults["fetch"]>;
     fill(input: CatalogInput<"fill">, options?: CallOptions): Promise<MethodResults["fill"]>;
@@ -297,6 +298,7 @@ export interface CatalogOperations {
     networkShow(input: CatalogInput<"network.show">, options?: CallOptions): Promise<MethodResults["network.show"]>;
     networkWait(input?: CatalogInput<"network.wait">, options?: CallOptions): Promise<MethodResults["network.wait"]>;
     open(input: CatalogInput<"open">, options?: CallOptions): Promise<MethodResults["open"]>;
+    read(input?: CatalogInput<"read">, options?: CallOptions): Promise<MethodResults["read"]>;
     releaseAllInputs(input?: CatalogInput<"release_all_inputs">, options?: CallOptions): Promise<MethodResults["release_all_inputs"]>;
     reload(input?: CatalogInput<"reload">, options?: CallOptions): Promise<MethodResults["reload"]>;
     saveState(input: CatalogInput<"save_state">, options?: CallOptions): Promise<MethodResults["save_state"]>;
@@ -497,6 +499,29 @@ export function expectValue(target: LocatorInput, value: string): Expectation;
 export function expectVisible(target: LocatorInput): Expectation;
 
 // @public
+export interface ExtractedGroup {
+    columns: string[];
+    count: number;
+    frame?: string;
+    kind: string;
+    name?: string;
+    rows: string[][];
+    selector: string;
+}
+
+// @public
+export interface ExtractOptions extends CallOptions {
+    full?: boolean;
+    images?: boolean;
+    maxGroups?: number;
+    maxRows?: number;
+    schema?: {
+        [key: string]: JsonValue;
+    };
+    selector?: string;
+}
+
+// @public
 export interface FetchOptions {
     body?: string | null;
     headers?: Record<string, string>;
@@ -677,7 +702,7 @@ export type LocatorQuery = ({
 export type MethodName = keyof MethodParams;
 
 // @public
-export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "live.handoff", "live.start", "live.stop", "live.wait", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.replay", "network.show", "network.wait", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
+export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "extract", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "live.handoff", "live.start", "live.stop", "live.wait", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.replay", "network.show", "network.wait", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "read", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
 
 // @public
 export type MouseButton = MethodParams['mouse.down']['button'];
@@ -759,6 +784,7 @@ export class Page implements InvokeClient {
     execute(fn: string, args?: unknown[], options?: CallOptions): Promise<void>;
     executeRaw(js: string, options?: CallOptions): Promise<void>;
     exists(selector: string, options?: CallOptions): Promise<boolean>;
+    extract(options?: ExtractOptions): Promise<PageExtract>;
     fetch(url: string, fetchOptions?: FetchOptions, options?: CallOptions): Promise<FetchResult>;
     fetchBounded(url: string, fetchOptions: BoundedFetchOptions, options?: CallOptions): Promise<BoundedFetchResult>;
     fill(target: LocatorInput, value: string, options?: InputOptions): Promise<Receipt>;
@@ -789,6 +815,7 @@ export class Page implements InvokeClient {
     perform(action: SelfVerifyingAction, options?: PerformOptions | null): Promise<Operation>;
     perform(action: Action, options: ExpectingOptions): Promise<Operation>;
     pressKey(key: string, options: ExpectingOptions): Promise<Receipt>;
+    read(options?: ReadOptions): Promise<PageRead>;
     record(options: RecordOptions): Promise<Recording>;
     releaseAllInputs(options?: CallOptions): Promise<void>;
     reload(options?: PerformOptions): Promise<Receipt>;
@@ -837,7 +864,27 @@ export type PageBlocker = ({
 });
 
 // @public
+export interface PageExtract {
+    data?: JsonValue;
+    fields: Record<string, string>;
+    groups: ExtractedGroup[];
+    missing: string[];
+    structured: JsonValue[];
+    truncated: boolean;
+    url: string;
+}
+
+// @public
 export type PageFunction<R = unknown> = (...args: any[]) => R;
+
+// @public
+export interface PageRead {
+    nextOffset?: number;
+    text: string;
+    title: string;
+    truncated: boolean;
+    url: string;
+}
 
 // @public
 export type PageWaitOptions = CallOptions;
@@ -872,6 +919,16 @@ export const protocolVersion: {
     readonly major: 4;
     readonly minor: 0;
 };
+
+// @public
+export interface ReadOptions extends CallOptions {
+    full?: boolean;
+    images?: boolean;
+    links?: boolean;
+    maxChars?: number;
+    offset?: number;
+    selector?: string;
+}
 
 // @public
 export interface Receipt {
