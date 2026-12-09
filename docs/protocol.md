@@ -334,8 +334,8 @@ never cleanup targets.
 
 ### Page reads and primitives
 
-- Evaluation: `eval` returns the JSON value and `exec` discards it, so `exec`
-  suits effects that return undefined. With `function: true`, `code` is
+- Evaluation: `eval` returns the JSON value (a top-level undefined is null)
+  and `exec` discards it. With `function: true`, `code` is
   function source called once with the JSON `arguments`; otherwise it is an
   expression, function or statement body, as in the CLI. `raw: true` with
   `json: true` returns a raw expression's strict JSON value; `raw` alone returns

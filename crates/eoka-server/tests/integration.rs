@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
 use eoka_server::eoka::{Browser, Page, StealthConfig};
-use eoka_server::{annotate, observe, spa, InteractiveElement};
+use eoka_server::{annotate, spa};
 
 async fn open(html: &str) -> (Browser, Page) {
     let browser = Browser::launch_with_config({
@@ -17,81 +17,6 @@ async fn open(html: &str) -> (Browser, Page) {
     (browser, page)
 }
 
-fn listing(elements: &[InteractiveElement]) -> String {
-    elements.iter().map(|el| format!("{el}\n")).collect()
-}
-
-#[tokio::test]
-#[ignore = "requires Chrome"]
-async fn observe_finds_nothing_on_an_empty_page() {
-    let (browser, page) = open("").await;
-
-    assert!(observe::observe(&page, true).await.unwrap().is_empty());
-
-    browser.close().await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires Chrome"]
-async fn observe_lists_interactive_elements() {
-    let (browser, page) = open(
-        r#"<style>body { margin: 0; padding: 20px; }</style>
-        <button id="btn1">Click Me</button>
-        <input type="text" placeholder="Enter name">
-        <a href="https://example.com">Link</a>
-        <select><option>Option 1</option></select>"#,
-    )
-    .await;
-
-    let elements = observe::observe(&page, true).await.unwrap();
-    let list = listing(&elements);
-
-    assert!(elements.len() >= 4, "list: {list}");
-    assert!(list.contains("<button>"), "list: {list}");
-    assert!(list.contains("<input>"), "list: {list}");
-    assert!(list.contains("<a>"), "list: {list}");
-    assert!(list.contains("<select "), "list: {list}");
-    assert!(list.contains("Click Me"), "list: {list}");
-    assert!(list.contains("placeholder=\"Enter name\""), "list: {list}");
-
-    browser.close().await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires Chrome"]
-async fn observe_viewport_only_skips_elements_below_the_fold() {
-    let (browser, page) = open(
-        r#"<style>body { margin: 0; }</style>
-        <button style="position:absolute;top:100px">Visible</button>
-        <button style="position:absolute;top:5000px">Below Fold</button>"#,
-    )
-    .await;
-
-    let in_view = observe::observe(&page, true).await.unwrap();
-    assert_eq!(in_view.len(), 1);
-    assert!(listing(&in_view).contains("Visible"));
-    assert_eq!(observe::observe(&page, false).await.unwrap().len(), 2);
-
-    browser.close().await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires Chrome"]
-async fn observe_skips_hidden_elements() {
-    let (browser, page) = open(
-        r#"<button>Visible</button>
-        <button style="display:none">Hidden</button>
-        <button style="visibility:hidden">Invisible</button>"#,
-    )
-    .await;
-
-    let elements = observe::observe(&page, true).await.unwrap();
-    assert_eq!(elements.len(), 1);
-    assert!(listing(&elements).contains("Visible"));
-
-    browser.close().await.unwrap();
-}
-
 #[tokio::test]
 #[ignore = "requires Chrome"]
 async fn detect_router_falls_back_to_the_history_api() {
@@ -104,13 +29,45 @@ async fn detect_router_falls_back_to_the_history_api() {
 
 #[tokio::test]
 #[ignore = "requires Chrome"]
-async fn annotated_screenshot_is_a_png() {
-    let (browser, page) = open("<button>Click</button><input placeholder=Name>").await;
+async fn annotated_screenshot_labels_controls_with_their_view_refs() {
+    let (browser, page) = open(
+        "<style>body{margin:0}</style><button style='position:absolute;left:10px;top:20px;width:80px;height:30px'>Click</button>",
+    )
+    .await;
 
-    let elements = observe::observe(&page, true).await.unwrap();
-    let png = annotate::annotated_screenshot(&page, &elements)
+    let session = page.session();
+    let document: serde_json::Value = session
+        .send("DOM.getDocument", &serde_json::json!({}))
         .await
         .unwrap();
+    let found: serde_json::Value = session
+        .send(
+            "DOM.querySelector",
+            &serde_json::json!({"nodeId": document["root"]["nodeId"], "selector": "button"}),
+        )
+        .await
+        .unwrap();
+    let described: serde_json::Value = session
+        .send(
+            "DOM.describeNode",
+            &serde_json::json!({"nodeId": found["nodeId"]}),
+        )
+        .await
+        .unwrap();
+    let backend = described["node"]["backendNodeId"].as_i64().unwrap();
+    let labels = [
+        ((None, backend), "@e1".to_owned()),
+        ((Some("child-frame".to_owned()), backend), "@e2".to_owned()),
+    ]
+    .into_iter()
+    .collect();
+
+    let boxes = annotate::boxes(&page, &labels).await;
+    assert_eq!(boxes.len(), 1);
+    assert_eq!(boxes[0].label, "@e1");
+    assert_eq!((boxes[0].x, boxes[0].y), (10.0, 20.0));
+    assert_eq!((boxes[0].width, boxes[0].height), (80.0, 30.0));
+    let png = annotate::annotated_screenshot(&page, &boxes).await.unwrap();
     assert!(png.starts_with(b"\x89PNG"), "not a PNG");
 
     browser.close().await.unwrap();

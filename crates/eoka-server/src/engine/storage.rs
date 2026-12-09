@@ -24,7 +24,6 @@ impl LoadStatePlan {
     pub(super) async fn run(self, tab: Arc<Tab>) -> Answer {
         let saved = &self.saved;
         let reload_after_restore = if self.navigate {
-            tab.invalidate();
             tab.page.goto(&saved.url).await?;
             let _ = wait_for_stable(&tab.page).await;
             state_url_can_reload(&saved.url)
@@ -64,12 +63,10 @@ pub(super) async fn restore_state_and_maybe_reload(
     reload_after_restore: bool,
 ) -> eoka::Result<crate::saved_state::StorageRestoreReport> {
     let restored = restore_state(&tab.page, saved).await?;
-    tab.invalidate();
 
     if reload_after_restore {
         tab.page.reload().await?;
         let _ = wait_for_stable(&tab.page).await;
-        tab.invalidate();
     }
 
     Ok(restored)
