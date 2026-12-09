@@ -76,7 +76,10 @@ pub struct OpenArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct SnapshotArgs {
-    #[cfg_attr(feature = "clap", arg(short, long, help = "Only interactive nodes"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(short, long, help = "Only controls, as view prints them")
+    )]
     #[serde(default)]
     pub interactive: bool,
     #[cfg_attr(
@@ -85,28 +88,6 @@ pub struct SnapshotArgs {
     )]
     #[serde(default)]
     pub all: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
-#[cfg_attr(feature = "clap", derive(clap::Args))]
-pub struct ObserveArgs {
-    #[cfg_attr(
-        feature = "clap",
-        arg(long, help = "Filter elements: inputs, buttons, or all")
-    )]
-    #[schemars(
-        description = "Filter: 'inputs' for form elements, 'buttons' for buttons and links, or 'all' for all observed elements."
-    )]
-    pub filter: Option<String>,
-    #[cfg_attr(feature = "clap", arg(long, help = "Maximum elements to return"))]
-    #[schemars(description = "Maximum elements to return.")]
-    pub max: Option<usize>,
-    #[cfg_attr(
-        feature = "clap",
-        arg(long, help = "Return structured element objects instead of text")
-    )]
-    #[serde(default)]
-    pub structured: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]

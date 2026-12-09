@@ -267,8 +267,34 @@ export interface AgentStepResult {
   readonly operationError?: ErrorDetail;
   /** The page after the action. */
   readonly observation?: AgentObservation;
+  /** What changed since the previous observation of the same document; absent after a navigation, so read `observation`. */
+  readonly changes?: AgentChanges;
   /** Why the observation failed. */
   readonly observationError?: string;
+}
+
+/** What a step changed on the same document, compared with the previous observation of its tab. */
+export interface AgentChanges {
+  /** The new URL, when it changed. */
+  readonly url?: string;
+  /** The new title, when it changed. */
+  readonly title?: string;
+  /** Headings that appeared. */
+  readonly headings: readonly string[];
+  /** Status and alert messages that appeared. */
+  readonly messages: readonly string[];
+  /** Page text that appeared or changed, without the unchanged text around it. */
+  readonly text?: string;
+  /** Controls that appeared. */
+  readonly added: readonly AgentControl[];
+  /** Controls whose state or name changed, as they are now. */
+  readonly changed: readonly AgentControl[];
+  /** Targets of controls that are gone. */
+  readonly removed: readonly string[];
+  /** The new control count, when it changed. */
+  readonly totalControls?: number;
+  /** The open tabs, when they changed. */
+  readonly tabs?: readonly AgentTab[];
 }
 
 /** A frame of the page. */
@@ -297,25 +323,50 @@ function toFrame(wire: WireFrame): AgentFrame {
   return { url: wire.url, title: wire.title, headings: wire.headings, messages: wire.messages, textExcerpt: wire.text_excerpt, truncated: wire.truncated };
 }
 
+type WireControl = WireObservation['controls'][number];
+type WireTab = WireObservation['tabs'][number];
+
+function toControl(control: WireControl): AgentControl {
+  const result = {
+    target: control.target, role: control.role, name: control.name, focused: control.focused ?? false, editable: control.editable ?? false,
+    readonly: control.readonly ?? false, required: control.required ?? false, invalid: control.invalid ?? false, disabled: control.disabled ?? false,
+  };
+  set(result, 'checked', control.checked);
+  set(result, 'expanded', control.expanded);
+  set(result, 'validationMessage', control.validation_message);
+  set(result, 'frame', control.frame);
+  return result;
+}
+
+function toTab(tab: WireTab): AgentTab {
+  return { id: tab.id, selected: tab.selected, title: tab.title, url: tab.url };
+}
+
+function toChanges(wire: NonNullable<WireStepResult['changes']>): AgentChanges {
+  const changes = {
+    headings: wire.headings ?? [],
+    messages: wire.messages ?? [],
+    added: (wire.added ?? []).map(toControl),
+    changed: (wire.changed ?? []).map(toControl),
+    removed: wire.removed ?? [],
+  };
+  set(changes, 'url', wire.url);
+  set(changes, 'title', wire.title);
+  set(changes, 'text', wire.text);
+  set(changes, 'totalControls', wire.total_controls);
+  if (wire.tabs != null) set(changes, 'tabs', wire.tabs.map(toTab));
+  return changes;
+}
+
 export function toObservation(wire: WireObservation): AgentObservation {
   const observation = {
     observationId: wire.observation_id,
     tabId: wire.tab_id,
-    controls: wire.controls.map((control) => {
-      const result = {
-        target: control.target, role: control.role, name: control.name, focused: control.focused, editable: control.editable,
-        readonly: control.readonly, required: control.required, invalid: control.invalid, disabled: control.disabled,
-      };
-      set(result, 'checked', control.checked);
-      set(result, 'expanded', control.expanded);
-      set(result, 'validationMessage', control.validation_message);
-      set(result, 'frame', control.frame);
-      return result;
-    }),
+    controls: wire.controls.map(toControl),
     totalControls: wire.total_controls,
-    tabs: wire.tabs.map(tab => ({ id: tab.id, selected: tab.selected, title: tab.title, url: tab.url })),
-    truncated: wire.truncated,
-    warnings: wire.warnings,
+    tabs: wire.tabs.map(toTab),
+    truncated: wire.truncated ?? false,
+    warnings: wire.warnings ?? [],
   };
   if (wire.page != null) {
     const page = { ...toFrame(wire.page), tabId: wire.page.tab_id, readyState: wire.page.ready_state };
@@ -331,6 +382,7 @@ export function toStepResult(wire: WireStepResult): AgentStepResult {
   if (wire.operation != null) set(result, 'operation', toOperationRecord(wire.operation as WireRecord));
   if (wire.operation_error != null) set(result, 'operationError', toErrorDetail(wire.operation_error));
   if (wire.observation != null) set(result, 'observation', toObservation(wire.observation as WireObservation));
+  if (wire.changes != null) set(result, 'changes', toChanges(wire.changes));
   set(result, 'observationError', wire.observation_error);
   return result;
 }

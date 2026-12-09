@@ -22,6 +22,20 @@ export type AgentAction = MethodParams['agent.step']['action'] extends infer A ?
 } : never : never;
 
 // @public
+export interface AgentChanges {
+    readonly added: readonly AgentControl[];
+    readonly changed: readonly AgentControl[];
+    readonly headings: readonly string[];
+    readonly messages: readonly string[];
+    readonly removed: readonly string[];
+    readonly tabs?: readonly AgentTab[];
+    readonly text?: string;
+    readonly title?: string;
+    readonly totalControls?: number;
+    readonly url?: string;
+}
+
+// @public
 export interface AgentControl {
     readonly checked?: boolean;
     readonly disabled: boolean;
@@ -90,6 +104,7 @@ export interface AgentStepOptions extends CallOptions {
 
 // @public
 export interface AgentStepResult {
+    readonly changes?: AgentChanges;
     readonly observation?: AgentObservation;
     readonly observationError?: string;
     readonly operation?: OperationRecord;
@@ -209,7 +224,7 @@ export interface CaptchaInjection {
 export type CatalogInput<M extends CatalogMethod> = Omit<Declared<MethodParams[M]>, "pageId">;
 
 // @public
-export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.show" | "network.wait" | "observe" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
+export type CatalogMethod = "back" | "captcha.datadome" | "captcha.detect" | "captcha.inject" | "captcha.turnstile" | "clear_cookies" | "click" | "click_shadow" | "clone_from" | "console" | "content" | "cookies" | "delete_cookie" | "dialog.accept" | "dialog.dismiss" | "double_click" | "download.cancel" | "download.get" | "download.list" | "download.start" | "download.wait" | "dump_storage" | "emulate" | "errors" | "eval" | "exec" | "exists" | "fake_camera" | "fetch" | "fill" | "find" | "forward" | "frame_eval" | "frames" | "get_attribute" | "get_text" | "headers" | "hover" | "info" | "intercept.add" | "intercept.list" | "intercept.log" | "intercept.remove" | "js.allow" | "js.block" | "js.list" | "js.mode" | "js.remove" | "key" | "key.down" | "key.up" | "live.handoff" | "live.start" | "live.stop" | "live.wait" | "load_state" | "mouse.down" | "mouse.move" | "mouse.up" | "network.clear" | "network.export" | "network.log" | "network.record.start" | "network.record.status" | "network.record.stop" | "network.show" | "network.wait" | "open" | "release_all_inputs" | "reload" | "save_state" | "screenshot" | "script.clear" | "script.run" | "script.save" | "script.show" | "scroll" | "select" | "set_cookie" | "set_storage" | "snapshot" | "spa.info" | "spa.navigate" | "storage" | "text" | "wait" | "wasm.find" | "wasm.info" | "wasm.read" | "wasm.write";
 
 // @public
 export interface CatalogOperations {
@@ -280,7 +295,6 @@ export interface CatalogOperations {
     networkRecordStop(input?: CatalogInput<"network.record.stop">, options?: CallOptions): Promise<MethodResults["network.record.stop"]>;
     networkShow(input: CatalogInput<"network.show">, options?: CallOptions): Promise<MethodResults["network.show"]>;
     networkWait(input?: CatalogInput<"network.wait">, options?: CallOptions): Promise<MethodResults["network.wait"]>;
-    observe(input?: CatalogInput<"observe">, options?: CallOptions): Promise<MethodResults["observe"]>;
     open(input: CatalogInput<"open">, options?: CallOptions): Promise<MethodResults["open"]>;
     releaseAllInputs(input?: CatalogInput<"release_all_inputs">, options?: CallOptions): Promise<MethodResults["release_all_inputs"]>;
     reload(input?: CatalogInput<"reload">, options?: CallOptions): Promise<MethodResults["reload"]>;
@@ -662,7 +676,7 @@ export type LocatorQuery = ({
 export type MethodName = keyof MethodParams;
 
 // @public
-export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "live.handoff", "live.start", "live.stop", "live.wait", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.show", "network.wait", "observe", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
+export const methodNames: readonly ["actions.perform", "agent.observe", "agent.step", "back", "browser.close", "browser.close_tab", "browser.connect", "browser.launch", "browser.new_page", "browser.tabs", "captcha.datadome", "captcha.detect", "captcha.inject", "captcha.turnstile", "clear_cookies", "click", "click_shadow", "clone_from", "console", "content", "cookies", "delete_cookie", "dialog.accept", "dialog.dismiss", "double_click", "download.cancel", "download.get", "download.list", "download.start", "download.wait", "dump_storage", "emulate", "errors", "eval", "exec", "exists", "fake_camera", "fetch", "fill", "find", "forward", "frame_eval", "frames", "get_attribute", "get_text", "headers", "hover", "info", "intercept.add", "intercept.list", "intercept.log", "intercept.remove", "js.allow", "js.block", "js.list", "js.mode", "js.remove", "key", "key.down", "key.up", "live.handoff", "live.start", "live.stop", "live.wait", "load_state", "mouse.down", "mouse.move", "mouse.up", "network.clear", "network.export", "network.log", "network.record.start", "network.record.status", "network.record.stop", "network.show", "network.wait", "open", "operations.cancel", "operations.get", "operations.list", "operations.wait", "page.capture_state", "page.restore_state", "page.solve_captcha", "recording.cancel", "recording.get", "recording.start", "recording.stop", "release_all_inputs", "reload", "save_state", "screenshot", "script.clear", "script.run", "script.save", "script.show", "scroll", "select", "server.hello", "server.shutdown", "set_cookie", "set_storage", "snapshot", "spa.info", "spa.navigate", "storage", "text", "wait", "wasm.find", "wasm.info", "wasm.read", "wasm.write"];
 
 // @public
 export type MouseButton = MethodParams['mouse.down']['button'];
@@ -1137,12 +1151,12 @@ export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //
-// dist/generated/protocol.d.ts:418:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:869:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:872:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:884:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:886:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:891:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:431:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:882:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:885:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:897:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:899:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:904:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

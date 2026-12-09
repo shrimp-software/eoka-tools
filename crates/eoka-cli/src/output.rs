@@ -27,16 +27,6 @@ pub fn print_response(response: &Response, json_mode: bool) {
 }
 
 fn human(value: &serde_json::Value) -> String {
-    if value.get("controls").is_some() && value.get("page").is_some() {
-        return view(value);
-    }
-    if value.get("observation").is_some() && value.get("operation_id").is_some() {
-        let mut text = step(value);
-        if let Some(observation) = value.get("observation").filter(|o| !o.is_null()) {
-            text.push_str(&view(observation));
-        }
-        return text;
-    }
     if value.get("outcome").is_some() && value.get("action").is_some() {
         return operation(value);
     }
@@ -65,90 +55,6 @@ fn operation(record: &serde_json::Value) -> String {
     }
     text.push('\n');
     text
-}
-
-fn step(result: &serde_json::Value) -> String {
-    let action = result["operation"]["action"].as_str().unwrap_or("step");
-    let status = result["status"].as_str().unwrap_or("unknown");
-    let mut text = format!("{action}: {status}\n");
-    for key in ["operation_error", "observation_error"] {
-        if let Some(message) = result[key]["message"].as_str() {
-            text.push_str(&format!("  {message}\n"));
-        }
-    }
-    text
-}
-
-fn view(view: &serde_json::Value) -> String {
-    let page = &view["page"];
-    let mut text = format!(
-        "{} — {}\n",
-        page["title"].as_str().unwrap_or(""),
-        page["url"].as_str().unwrap_or("")
-    );
-    for heading in page["headings"].as_array().into_iter().flatten() {
-        if let Some(heading) = heading.as_str() {
-            text.push_str(&format!("# {heading}\n"));
-        }
-    }
-    for message in page["messages"].as_array().into_iter().flatten() {
-        if let Some(message) = message.as_str() {
-            text.push_str(&format!("! {message}\n"));
-        }
-    }
-    let controls = view["controls"].as_array().map_or(&[][..], Vec::as_slice);
-    for control in controls {
-        text.push_str(&format!(
-            "  {} {} {:?}{}\n",
-            control["target"].as_str().unwrap_or("?"),
-            control["role"].as_str().unwrap_or("?"),
-            control["name"].as_str().unwrap_or(""),
-            flags(control)
-        ));
-    }
-    let tabs = view["tabs"].as_array().map_or(0, Vec::len);
-    let total = view["total_controls"]
-        .as_u64()
-        .unwrap_or(controls.len() as u64);
-    text.push_str(&format!("{total} controls"));
-    if total > controls.len() as u64 {
-        text.push_str(&format!(
-            ", {} shown (--max-controls for more)",
-            controls.len()
-        ));
-    }
-    if tabs > 1 {
-        text.push_str(&format!(", {tabs} tabs (tab list)"));
-    }
-    text.push('\n');
-    text
-}
-
-fn flags(control: &serde_json::Value) -> String {
-    let mut flags: Vec<String> = ["disabled", "focused", "readonly", "required", "invalid"]
-        .into_iter()
-        .filter(|flag| control[*flag] == true)
-        .map(str::to_owned)
-        .collect();
-    for (key, on, off) in [
-        ("checked", "checked", "unchecked"),
-        ("expanded", "expanded", "collapsed"),
-    ] {
-        if let Some(state) = control[key].as_bool() {
-            flags.push(if state { on } else { off }.to_owned());
-        }
-    }
-    if let Some(frame) = control["frame"].as_str() {
-        flags.push(format!("in frame {frame}"));
-    }
-    if let Some(message) = control["validation_message"].as_str() {
-        flags.push(format!("\"{message}\""));
-    }
-    if flags.is_empty() {
-        String::new()
-    } else {
-        format!(" [{}]", flags.join(", "))
-    }
 }
 
 fn prune_nulls(value: &mut serde_json::Value) {
@@ -227,11 +133,7 @@ fn format_error(response: &Response) -> String {
             quote(id)
         );
     } else if context.is_some_and(|context| context.page.is_some()) {
-        let _ = writeln!(
-            text,
-            "Next: eoka --session {} --agent observe",
-            quote(session)
-        );
+        let _ = writeln!(text, "Next: eoka --session {} --agent view", quote(session));
     }
     if let Some(hint) = detail.and_then(|detail| detail.hint.as_deref()) {
         let _ = writeln!(text, "Hint: {hint}");
@@ -248,23 +150,6 @@ mod tests {
     fn a_receipt_prints_as_one_line() {
         let record = json!({"action":"navigate","outcome":"verified_complete","state":"finished","receipt":{"elapsed_ms":51,"effect":null},"error":null});
         assert_eq!(human(&record), "navigate: verified_complete (51 ms)\n");
-    }
-
-    #[test]
-    fn a_view_prints_targets_roles_names_and_set_flags_only() {
-        let view = json!({
-            "page":{"title":"Demo","url":"http://x/","headings":["Hello"],"messages":[]},
-            "controls":[
-                {"target":"@a:3","role":"textbox","name":"Email","required":true,"disabled":false,"checked":null,"validation_message":null},
-                {"target":"@a:4","role":"checkbox","name":"Agree","checked":false}
-            ],
-            "tabs":[{"id":"1"}],
-            "total_controls":2
-        });
-        assert_eq!(
-            human(&view),
-            "Demo — http://x/\n# Hello\n  @a:3 textbox \"Email\" [required]\n  @a:4 checkbox \"Agree\" [unchecked]\n2 controls\n"
-        );
     }
 
     #[test]

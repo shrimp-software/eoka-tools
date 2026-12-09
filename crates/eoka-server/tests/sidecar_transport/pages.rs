@@ -500,7 +500,6 @@ fn a_slow_catalog_action_on_one_page_does_not_delay_catalog_commands_on_another(
     std::thread::sleep(Duration::from_millis(500));
     for (method, params) in [
         ("snapshot", json!({"pageId":other})),
-        ("observe", json!({"pageId":other})),
         ("find", json!({"pageId":other,"text":"Plain"})),
         ("scroll", json!({"pageId":other,"target":"down"})),
         (

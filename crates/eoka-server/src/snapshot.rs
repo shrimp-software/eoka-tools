@@ -26,7 +26,6 @@ struct AXNode {
     ignored: bool,
     role: Option<AXValue>,
     name: Option<AXValue>,
-    description: Option<AXValue>,
     value: Option<AXValue>,
     #[serde(default)]
     properties: Vec<AXProperty>,
@@ -51,15 +50,6 @@ impl AXValue {
             .as_ref()
             .is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_str() == Some("true"))
     }
-
-    fn as_bool(&self) -> Option<bool> {
-        match self.value.as_ref()? {
-            serde_json::Value::Bool(value) => Some(*value),
-            serde_json::Value::String(value) if value == "true" => Some(true),
-            serde_json::Value::String(value) if value == "false" => Some(false),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -69,23 +59,7 @@ struct AXProperty {
     value: AXValue,
 }
 
-#[derive(Debug, Clone)]
-pub struct SnapshotRef {
-    pub ref_label: String,
-    pub frame: Option<FrameRef>,
-    pub backend_node_id: i64,
-    pub role: String,
-    pub name: String,
-    pub disabled: bool,
-    pub checked: Option<bool>,
-    pub expanded: Option<bool>,
-    pub focused: bool,
-    pub readonly: bool,
-    pub editable: bool,
-    pub required: bool,
-    pub invalid: bool,
-    pub validation_message: Option<String>,
-}
+pub type Labels = HashMap<(Option<String>, i64), String>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FrameRef {
@@ -96,7 +70,6 @@ pub struct FrameRef {
 #[derive(Debug)]
 pub struct SnapshotResult {
     pub tree_text: String,
-    pub refs: Vec<SnapshotRef>,
     pub frame_errors: Vec<String>,
 }
 
@@ -166,8 +139,7 @@ struct Walker<'a> {
     children_of: HashMap<&'a str, Vec<&'a str>>,
     frame: Option<&'a FrameRef>,
     include_all: bool,
-    ref_counter: usize,
-    refs: Vec<SnapshotRef>,
+    labels: &'a Labels,
     output: String,
 }
 
@@ -195,61 +167,11 @@ impl Walker<'_> {
     }
 
     fn emit_node(&mut self, node: &AXNode, role: &str, name: &str, depth: usize) {
-        let ref_label = match node.backend_dom_node_id {
-            Some(id) if id > 0 => {
-                self.ref_counter += 1;
-                let label = format!("@e{}", self.ref_counter);
-                self.refs.push(SnapshotRef {
-                    frame: self.frame.cloned(),
-                    focused: node
-                        .properties
-                        .iter()
-                        .any(|p| p.name == "focused" && p.value.is_truthy()),
-                    readonly: node
-                        .properties
-                        .iter()
-                        .any(|p| p.name == "readonly" && p.value.is_truthy()),
-                    editable: node
-                        .properties
-                        .iter()
-                        .any(|p| p.name == "editable" && !p.value.as_str().is_empty()),
-                    required: node
-                        .properties
-                        .iter()
-                        .any(|p| p.name == "required" && p.value.is_truthy()),
-                    invalid: node.properties.iter().any(|p| {
-                        p.name == "invalid"
-                            && p.value.as_str() != "false"
-                            && !p.value.as_str().is_empty()
-                    }),
-                    validation_message: node
-                        .description
-                        .as_ref()
-                        .map(|v| v.as_str().chars().take(200).collect())
-                        .filter(|v: &String| !v.is_empty()),
-                    ref_label: label.clone(),
-                    backend_node_id: id,
-                    role: role.to_string(),
-                    name: name.to_string(),
-                    disabled: node
-                        .properties
-                        .iter()
-                        .any(|p| p.name == "disabled" && p.value.is_truthy()),
-                    checked: node
-                        .properties
-                        .iter()
-                        .find(|p| p.name == "checked")
-                        .and_then(|p| p.value.as_bool()),
-                    expanded: node
-                        .properties
-                        .iter()
-                        .find(|p| p.name == "expanded")
-                        .and_then(|p| p.value.as_bool()),
-                });
-                Some(label)
-            }
-            _ => None,
-        };
+        let ref_label = node.backend_dom_node_id.and_then(|id| {
+            self.labels
+                .get(&(self.frame.map(|frame| frame.id.clone()), id))
+                .cloned()
+        });
 
         for _ in 0..depth {
             self.output.push_str("  ");
@@ -266,15 +188,13 @@ impl Walker<'_> {
     }
 }
 
-pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> {
+pub async fn snapshot(page: &Page, include_all: bool, labels: &Labels) -> Result<SnapshotResult> {
     let mut result = SnapshotResult {
         tree_text: String::with_capacity(4096),
-        refs: Vec::new(),
         frame_errors: Vec::new(),
     };
-    let mut ref_counter = 0;
     let top = frame_tree(page.session(), None).await?;
-    walk_frame(&top, None, include_all, &mut ref_counter, &mut result);
+    walk_frame(&top, None, include_all, labels, &mut result);
     let frames = match page.frame_sessions().await {
         Ok(frames) => frames,
         Err(error) => {
@@ -319,13 +239,7 @@ pub async fn snapshot(page: &Page, include_all: bool) -> Result<SnapshotResult> 
         match tree {
             Ok(tree) if !tree.nodes.is_empty() => {
                 let _ = writeln!(result.tree_text, "frame \"{}\"", reference.url);
-                walk_frame(
-                    &tree,
-                    Some(&reference),
-                    include_all,
-                    &mut ref_counter,
-                    &mut result,
-                );
+                walk_frame(&tree, Some(&reference), include_all, labels, &mut result);
             }
             Ok(_) => {}
             Err(error) => result
@@ -353,7 +267,7 @@ fn walk_frame(
     tree: &AXTreeResult,
     frame: Option<&FrameRef>,
     include_all: bool,
-    ref_counter: &mut usize,
+    labels: &Labels,
     result: &mut SnapshotResult,
 ) {
     let (nodes_by_id, children_of, roots) = build_tree_index(&tree.nodes);
@@ -362,16 +276,13 @@ fn walk_frame(
         children_of,
         frame,
         include_all,
-        ref_counter: *ref_counter,
-        refs: Vec::new(),
+        labels,
         output: String::new(),
     };
     let depth = usize::from(frame.is_some());
     for root in roots {
         walker.walk(root, depth);
     }
-    *ref_counter = walker.ref_counter;
-    result.refs.append(&mut walker.refs);
     result.tree_text.push_str(&walker.output);
 }
 
@@ -470,7 +381,6 @@ mod tests {
     #[test]
     fn format_props_value_and_disabled() {
         let node = AXNode {
-            description: None,
             node_id: "1".into(),
             ignored: false,
             role: None,

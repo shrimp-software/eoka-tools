@@ -2,6 +2,17 @@
 
 eoka.Action = Navigate | History | Hover | Fill | Select | Upload | Focus | ScrollIntoView | Expecting
 eoka.AgentAction = Click | Fill | Type | Select | Focus | Hover | ScrollIntoView | PressKey | Navigate | History | Expecting
+eoka.class AgentChanges()
+  url: str | None
+  title: str | None
+  headings: tuple[str, ...]
+  messages: tuple[str, ...]
+  text: str | None
+  added: tuple[AgentControl, ...]
+  changed: tuple[AgentControl, ...]
+  removed: tuple[str, ...]
+  total_controls: int | None
+  tabs: tuple[AgentTab, ...] | None
 eoka.class AgentControl()
   target: str
   role: str
@@ -29,8 +40,8 @@ eoka.class AgentObservation()
   tab_id: str
   tabs: tuple[AgentTab, ...]
   controls: tuple[AgentControl, ...]
-  truncated: bool
   total_controls: int
+  truncated: bool
   warnings: tuple[str, ...]
   page: AgentPage | None
   next_cursor: str | None
@@ -50,6 +61,7 @@ eoka.class AgentStepResult()
   operation: OperationRecord | None
   operation_error: ErrorDetail | None
   observation: AgentObservation | None
+  changes: AgentChanges | None
   observation_error: str | None
 eoka.class AgentTab()
   id: str
@@ -923,11 +935,6 @@ eoka.ops.class DownloadResult
   tab_id: str
   total_bytes: int | None
   updated_at_ms: int
-eoka.ops.class ElementBox
-  height: float
-  width: float
-  x: float
-  y: float
 eoka.ops.class ErrorContext
   action_status: Literal['not_attempted', 'may_have_executed'] | None
   download_id: str | None
@@ -1154,19 +1161,6 @@ eoka.ops.class NetworkStatus
   session_id: str | None
   started_at: int | None
   target_id: str | None
-eoka.ops.class ObservedElement
-  bbox: ElementBox
-  checked: bool
-  disabled: bool
-  index: int
-  input_type: str | None
-  placeholder: str | None
-  role: str | None
-  selector: str
-  tag: str
-  text: str
-  value: str | None
-  visible: bool
 eoka.ops.class Operations
   def __init__(self, page: '_AsyncPage') -> 'None'
   async def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1236,7 +1230,6 @@ eoka.ops.class Operations
   async def network_record_stop(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
   async def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
   async def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
-  async def observe(self, *, filter: 'str | None' = None, max: 'int | None' = None, structured: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str | StructuredObservation'
   async def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
   async def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1360,10 +1353,6 @@ eoka.ops.class SpaInfo
 eoka.ops.class StorageDump
   localStorage: dict[str, str]
   sessionStorage: dict[str, str]
-eoka.ops.class StructuredObservation
-  elements: list[ObservedElement]
-  page: PageContext | None
-  text: str
 eoka.ops.class SyncOperations
   def __init__(self, page: '_SyncPage') -> 'None'
   def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1433,7 +1422,6 @@ eoka.ops.class SyncOperations
   def network_record_stop(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
   def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
   def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
-  def observe(self, *, filter: 'str | None' = None, max: 'int | None' = None, structured: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str | StructuredObservation'
   def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
   def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'

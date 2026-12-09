@@ -172,25 +172,42 @@ pub struct AgentStepArgs {
     pub max_controls: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentControl {
     pub target: String,
     pub role: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expanded: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub focused: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub editable: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub readonly: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub required: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub invalid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentTab {
     pub id: String,
     pub url: String,
@@ -205,10 +222,43 @@ pub struct AgentObservation {
     pub page: Option<PageContext>,
     pub tabs: Vec<AgentTab>,
     pub controls: Vec<AgentControl>,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     pub total_controls: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(
+    description = "What changed on the same document since the previous full observation of this tab. Absent when the document changed or no comparable observation exists; then read observation."
+)]
+pub struct AgentChanges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<String>,
+    #[schemars(
+        description = "Page text that appeared or changed, without the unchanged text around it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<AgentControl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<AgentControl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_controls: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<Vec<AgentTab>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -218,5 +268,7 @@ pub struct AgentStepResult {
     pub operation: Option<OperationRecord>,
     pub operation_error: Option<ErrorDetail>,
     pub observation: Option<AgentObservation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Box<AgentChanges>>,
     pub observation_error: Option<String>,
 }

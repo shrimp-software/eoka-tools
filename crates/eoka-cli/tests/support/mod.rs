@@ -42,7 +42,7 @@ impl Session {
 
     pub fn agent(prefix: &str) -> Self {
         Self::new(prefix)
-            .flags(&["--agent"])
+            .flags(&["--agent", "--json"])
             .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
     }
 
@@ -98,6 +98,17 @@ impl Session {
         let elapsed = started.elapsed();
         let response = parse(args, &output);
         (output, response, elapsed)
+    }
+
+    pub fn run_text(&self, args: &[&str]) -> String {
+        let output = self.command(args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "{args:?}: {stdout} {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        stdout
     }
 
     pub fn run(&self, args: &[&str]) -> Value {
