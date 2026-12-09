@@ -226,9 +226,13 @@ async fn collect(frame: FrameSession) -> Result<(Source, Vec<Raw>)> {
     };
     source.pierce_closed_roots().await?;
     let listed: Value = source
-        .call("function () { return this.controls; }", &[], true)
+        .call(
+            "function () { return JSON.stringify(this.controls); }",
+            &[],
+            true,
+        )
         .await?;
-    let raw = serde_json::from_value(listed["value"].clone())?;
+    let raw = serde_json::from_str(listed["value"].as_str().unwrap_or("[]"))?;
     Ok((source, raw))
 }
 
