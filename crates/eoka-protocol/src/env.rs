@@ -28,8 +28,8 @@ variables! {
     NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`)";
     NO_JS = "EOKA_NO_JS", ["eoka-cli"], "Start with JavaScript blocked by default (`--no-js`)";
     AUTO_SOLVE_CLOUDFLARE = "EOKA_AUTO_SOLVE_CLOUDFLARE", ["eoka-cli", "eoka-mcp"], "Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`)";
-    PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy URL for a launched browser (`--proxy`)";
-    PROXY_FILE = "EOKA_PROXY_FILE", ["eoka-cli", "eoka-mcp"], "File of proxy URLs; each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY`";
+    PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy for a launched browser (`--proxy`): a URL or `host:port:user:pass`, optionally followed by its two-letter country, which sets the browser's timezone, languages and geolocation";
+    PROXY_FILE = "EOKA_PROXY_FILE", ["eoka-cli", "eoka-mcp"], "File of proxies, one per line in `--proxy` form (country optional); each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY`";
     IDLE_TIMEOUT = "EOKA_IDLE_TIMEOUT", ["eoka-cli"], "Milliseconds a session daemon with no clients stays up (default 1800000)";
     QUEUE_WAIT_MS = "EOKA_QUEUE_WAIT_MS", ["eoka-cli"], "Milliseconds a command waits for a busy session before `daemon_busy` (default 5000; read when the daemon starts)";
     REPLY_TIMEOUT_MS = "EOKA_REPLY_TIMEOUT_MS", ["eoka-sdk"], "Reply deadline in milliseconds for daemon commands without their own timeout (CLI and Rust SDK)";
