@@ -710,7 +710,10 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     )
     .await;
     let healed = data(&healed);
-    assert_eq!(healed["retargeted"][0]["recorded"], "text:Leave", "{healed}");
+    assert_eq!(
+        healed["retargeted"][0]["recorded"], "text:Leave",
+        "{healed}"
+    );
     assert_eq!(healed["retargeted"][0]["used"], "css:#go", "{healed}");
     let mut listing = false;
     let broken: String = broken
