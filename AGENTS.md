@@ -33,6 +33,15 @@ when you touch a file, strip comments you find in the code you're editing.
 Markdown docs (README.md, docs/protocol.md, this file) are not code comments and
 are unaffected by this rule.
 
+## Agent setup
+
+- To drive a browser without changing this repo, install the released CLI
+  (3s): `curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eoka-cli/scripts/install.sh | sh`.
+- To try a change, build debug and run `target/debug/eoka`/`eoka-mcp`:
+  a rebuild after an edit takes ~6s; `--release` takes 2-5 minutes.
+  Start `cargo build -p eoka-cli -p eoka-mcp` in the background first thing.
+- As root (cloud containers) set `EOKA_NO_SANDBOX=1`.
+
 ## Tool protocol source of truth
 
 Use `crates/eoka-protocol` as the canonical definition point for Eoka tools,
