@@ -49,6 +49,10 @@ fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'stat
     })
 }
 
+fn maintenance_period(idle_timeout: Duration) -> Duration {
+    (idle_timeout / 4).clamp(Duration::from_millis(25), Duration::from_secs(1))
+}
+
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
     let _session_lock = session::acquire_daemon_lock(session_name)?;
 
@@ -97,7 +101,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
         accepted,
     ));
 
-    let mut maintenance = tokio::time::interval(Duration::from_millis(25));
+    let mut maintenance = tokio::time::interval(maintenance_period(timeout));
     maintenance.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -295,6 +299,19 @@ fn headless_launch() -> LaunchSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn maintenance_wakes_at_most_once_a_second() {
+        assert_eq!(maintenance_period(idle_timeout()), Duration::from_secs(1));
+        assert_eq!(
+            maintenance_period(Duration::from_millis(50)),
+            Duration::from_millis(25)
+        );
+        assert_eq!(
+            maintenance_period(Duration::from_secs(2)),
+            Duration::from_millis(500)
+        );
+    }
+
     #[tokio::test]
     async fn idle_timeout_shuts_daemon_down_with_no_clients() {
         let session_name = format!("eoka-idle-test-{}", std::process::id());
