@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.45 / protocol 4**. Check the binary first:
+**0.46 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -221,8 +221,9 @@ commands without their own timeout).
 | One verified action plus fresh state | `step` |
 | Run JavaScript | `eval` (returns JSON), `exec` (side effects), `frame-eval` (inside a frame; IDs from `frames`) |
 | Text from an API with the page's cookies | `fetch` |
-| A file | `download`, never `fetch` |
+| A file | `download` (`--out DIR` keeps the site's file name), never `fetch` |
 | Watch or mock traffic | `network record`, `network wait`, `network intercept` |
+| Call an API the page called | `network replay ID` (page cookies and headers; `--url`, `--method`, `--headers`, `--body` override) |
 | Reuse a login | `save-state` / `load-state`, `--clone-state-from`, `--from-profile`, `--persist` |
 | Repeat a finished task without a model | `script save`, then `script run` |
 | Attach to a running Chrome | `--cdp PORT tab attach TARGET_ID` (ID from Chrome's `/json/list`) |

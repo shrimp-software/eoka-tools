@@ -52,6 +52,8 @@ pub struct SessionHello {
     pub session: String,
     pub mode: SessionMode,
     pub configuration_fingerprint: String,
+    #[serde(default)]
+    pub setting_fingerprints: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_limit_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

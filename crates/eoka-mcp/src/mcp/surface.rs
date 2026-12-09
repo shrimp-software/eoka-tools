@@ -675,6 +675,7 @@ const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "network_record_status",
     "network_log",
     "network_show",
+    "network_replay",
     "network_wait",
     "network_export",
     "network_clear",

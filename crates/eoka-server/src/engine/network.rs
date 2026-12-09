@@ -3,12 +3,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eoka::cdp::{CdpEvent, Session as CdpSession, Transport};
+use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
-    NetworkCleared, NetworkCompactEntry, NetworkExport, NetworkLog, NetworkLogFilters,
-    NetworkLogRow, NetworkMatch, NetworkMeta, NetworkRecording, NetworkShow, NetworkShowEntry,
-    NetworkStatus,
+    FetchArgs, NetworkCleared, NetworkCompactEntry, NetworkExport, NetworkLog, NetworkLogFilters,
+    NetworkLogRow, NetworkMatch, NetworkMeta, NetworkRecording, NetworkReplayArgs, NetworkShow,
+    NetworkShowEntry, NetworkStatus,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio::sync::{broadcast, Mutex, Notify, Semaphore};
 
 mod har;
@@ -218,6 +219,14 @@ impl NetworkRecorder {
         })
     }
 
+    pub async fn replay(&self, args: NetworkReplayArgs) -> Option<Result<FetchArgs, ServerError>> {
+        let store = self.store.lock().await;
+        store
+            .entries
+            .get(&args.id)
+            .map(|entry| replay_args(entry, args))
+    }
+
     pub async fn entry_id_for_network(
         &self,
         session_id: Option<&str>,
@@ -409,6 +418,64 @@ pub fn url_matches(pattern: &str, url: &str) -> bool {
         }
     }
     true
+}
+
+const BROWSER_HEADERS: &[&str] = &[
+    "accept-encoding",
+    "connection",
+    "content-length",
+    "cookie",
+    "host",
+    "origin",
+    "referer",
+    "user-agent",
+];
+
+fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArgs, ServerError> {
+    let invalid =
+        |message: &str| ServerError::coded(eoka_protocol::DetailCode::InvalidParams, message);
+    let mut headers: Map<String, Value> = entry
+        .request_headers
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.to_ascii_lowercase();
+            !(BROWSER_HEADERS.contains(&name.as_str())
+                || name.starts_with("sec-")
+                || name.starts_with("proxy-")
+                || name.starts_with(':'))
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    if let Some(overrides) = args.headers {
+        let Value::Object(overrides) = overrides else {
+            return Err(invalid("Headers must be an object of string values"));
+        };
+        for (name, value) in overrides {
+            headers.retain(|existing, _| !existing.eq_ignore_ascii_case(&name));
+            if value.as_str().is_some_and(|value| !value.is_empty()) {
+                headers.insert(name, value);
+            }
+        }
+    }
+    let body = match (args.body, &entry.request_post_data) {
+        (Some(body), _) => Some(body),
+        (None, None) => None,
+        (None, Some(capture)) if capture.base64_encoded || capture.omitted.is_some() => {
+            return Err(invalid(
+                "The recorded request body is binary or was not captured; pass body to replay it",
+            ))
+        }
+        (None, Some(capture)) => Some(String::from_utf8_lossy(&capture.bytes).into_owned()),
+    };
+    Ok(FetchArgs {
+        url: args.url.unwrap_or_else(|| entry.url.clone()),
+        method: Some(args.method.unwrap_or_else(|| entry.method.clone())),
+        headers: Some(Value::Object(headers)),
+        body,
+        redirect: None,
+        body_only: args.body_only,
+        max_body: args.max_body,
+    })
 }
 
 #[cfg(test)]
@@ -768,6 +835,64 @@ mod tests {
         store.start("third".into(), "tab-3".into(), NetworkConfig::default());
         send(&mut store, "second", "d");
         assert_eq!(store.entries.len(), 2);
+    }
+
+    #[test]
+    fn replay_keeps_page_headers_and_applies_overrides() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        store.apply("s", "Network.requestWillBeSent", &json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/api", "method": "POST", "postData": "q=1"}}));
+        store.apply("s", "Network.requestWillBeSentExtraInfo", &json!({"requestId": "r", "headers": {"Cookie": "sid=1", "X-Api-Key": "k", "Accept": "application/json", "sec-ch-ua": "x", "Host": "a.test"}}));
+        let entry = store.entries.values().next().unwrap();
+        let args = |headers| NetworkReplayArgs {
+            id: 1,
+            headers,
+            ..Default::default()
+        };
+        let fetch = replay_args(entry, args(None)).unwrap();
+        assert_eq!(fetch.url, "https://a.test/api");
+        assert_eq!(fetch.method.as_deref(), Some("POST"));
+        assert_eq!(fetch.body.as_deref(), Some("q=1"));
+        assert_eq!(
+            fetch.headers.unwrap(),
+            json!({"Accept": "application/json", "X-Api-Key": "k"})
+        );
+        let fetch =
+            replay_args(entry, args(Some(json!({"x-api-key": "", "X-Page": "2"})))).unwrap();
+        assert_eq!(
+            fetch.headers.unwrap(),
+            json!({"Accept": "application/json", "X-Page": "2"})
+        );
+    }
+
+    #[test]
+    fn extra_info_after_loading_finished_still_reaches_the_entry() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        store.apply(
+            "s",
+            "Network.requestWillBeSent",
+            &json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/api"}}),
+        );
+        store.apply(
+            "s",
+            "Network.loadingFinished",
+            &json!({"requestId": "r", "timestamp": 2.0, "encodedDataLength": 1}),
+        );
+        store.apply(
+            "s",
+            "Network.requestWillBeSentExtraInfo",
+            &json!({"requestId": "r", "headers": {"Cookie": "sid=1"}}),
+        );
+        store.apply(
+            "s",
+            "Network.responseReceivedExtraInfo",
+            &json!({"requestId": "r", "statusCode": 200, "headers": {"Set-Cookie": "a=b"}}),
+        );
+        let entry = store.entries.values().next().unwrap();
+        assert!(entry.complete);
+        assert_eq!(entry.request_headers["Cookie"], "sid=1");
+        assert_eq!(entry.response_headers["Set-Cookie"], "a=b");
     }
 
     #[test]

@@ -229,7 +229,7 @@ impl ServerHandler for EokaServer {
         let tool = request.name.to_string();
         if !self.listing.shows(&tool) {
             return Ok(reply::tool_error(format!(
-                "{tool} is not enabled on this server. The person running it can add it to {}.",
+                "{tool} is not enabled on this server. The person running it can enable it with {}=core,{tool} (`all` lists every tool).",
                 eoka_protocol::env::MCP_TOOLS
             ))
             .into());
@@ -303,7 +303,7 @@ impl ServerHandler for EokaServer {
                  RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
                  REPLAY: script_save turns the steps that succeeded into a script; script_run replays it with new params.\n\
-                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools.\n\
+                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard adds downloads, fetch, storage, frames and batch; EOKA_MCP_TOOLS=all also adds network capture and interception; EOKA_MCP_TOOLS=core,fetch adds single tools.\n\
                  FILES: ",
                 &files_note(),
             ]
@@ -368,24 +368,10 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
 }
 
 fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
-    let Ok(path) = std::env::var(eoka_protocol::env::PROXY_FILE) else {
-        return Ok(std::env::var(eoka_protocol::env::PROXY).ok());
-    };
-    let contents = std::fs::read_to_string(path)?;
-    let lines: Vec<&str> = contents
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    if lines.is_empty() {
-        return Err(eoka_server::eoka::Error::launch(
-            "proxy file does not contain a proxy",
-        ));
-    }
-    let index = std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos() as usize % lines.len());
-    Ok(Some(lines[index].to_owned()))
+    let proxy = std::env::var(eoka_protocol::env::PROXY).ok();
+    let proxy_file = std::env::var_os(eoka_protocol::env::PROXY_FILE).map(std::path::PathBuf::from);
+    eoka_protocol::launch_spec::resolve_proxy_spec(proxy.as_deref(), proxy_file.as_deref())
+        .map_err(eoka_server::eoka::Error::launch)
 }
 
 fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_spec::LaunchSpec {
@@ -395,6 +381,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         clone_state_from: None,
         no_stealth: false,
         proxy,
+        proxy_pool: Vec::new(),
         no_js: false,
         js_allow: Vec::new(),
         js_block: Vec::new(),

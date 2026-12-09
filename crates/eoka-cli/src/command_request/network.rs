@@ -18,6 +18,10 @@ pub(super) fn network_action_to_request(action: NetworkAction) -> Request {
         }),
         NetworkAction::Export(args) => network_export_request(args),
         NetworkAction::Wait(args) => Request::NetworkWait(args),
+        NetworkAction::Replay { headers, mut args } => {
+            args.headers = headers.as_deref().map(super::parse_headers_json);
+            Request::NetworkReplay(args)
+        }
         NetworkAction::Clear => Request::NetworkClear,
         NetworkAction::Intercept { action } => match action {
             InterceptAction::Add(args) => Request::InterceptAdd(args),

@@ -217,6 +217,9 @@ const (
 	// MethodNetworkRecordStop is the catalog method "network.record.stop", for eoka.Page.Invoke.
 	MethodNetworkRecordStop = "network.record.stop"
 
+	// MethodNetworkReplay is the catalog method "network.replay", for eoka.Page.Invoke.
+	MethodNetworkReplay = "network.replay"
+
 	// MethodNetworkShow is the catalog method "network.show", for eoka.Page.Invoke.
 	MethodNetworkShow = "network.show"
 
@@ -361,6 +364,7 @@ func Methods() []string {
 		MethodNetworkRecordStart,
 		MethodNetworkRecordStatus,
 		MethodNetworkRecordStop,
+		MethodNetworkReplay,
 		MethodNetworkShow,
 		MethodNetworkWait,
 		MethodOpen,
@@ -1054,6 +1058,17 @@ func (c Client) NetworkRecordStop(ctx context.Context) (NetworkRecording, error)
 	return result, err
 }
 
+// NetworkReplay calls the catalog operation "network.replay" on the page.
+func (c Client) NetworkReplay(ctx context.Context, input NetworkReplayInput) (json.RawMessage, error) {
+	var result json.RawMessage
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodNetworkReplay, params, &result)
+	return result, err
+}
+
 // NetworkShow calls the catalog operation "network.show" on the page.
 func (c Client) NetworkShow(ctx context.Context, input NetworkShowInput) (NetworkShow, error) {
 	var result NetworkShow
@@ -1635,8 +1650,9 @@ type DownloadStartInput struct {
 	// OperationID is the "operation_id" field; leave it unset for the server
 	// default.
 	OperationID *string `json:"operation_id,omitempty"`
-	// Output is absolute output filename. Must not exist; its parent directory
-	// must exist.
+	// Output is absolute output filename that must not exist (its parent must), or
+	// an existing directory: the file then takes the browser's suggested name,
+	// numbered if taken.
 	Output string `json:"output"`
 	// StartTimeoutMS is the "start_timeout_ms" field; leave it unset for the
 	// server default.
@@ -2274,6 +2290,25 @@ type NetworkRecording struct {
 	Meta NetworkMeta `json:"meta"`
 	// Status is the "status" field.
 	Status NetworkStatus `json:"status"`
+}
+
+// NetworkReplayInput is part of the network.replay operation's input.
+type NetworkReplayInput struct {
+	// Body is the "body" field; leave it unset for the server default.
+	Body *string `json:"body,omitempty"`
+	// BodyOnly is the "body_only" field; leave it unset for the server default.
+	BodyOnly *bool `json:"body_only,omitempty"`
+	// Headers is headers to add or replace, as an object of strings; an empty
+	// string removes one.
+	Headers json.RawMessage `json:"headers,omitempty"`
+	// ID is the "id" field; required.
+	ID uint64 `json:"id"`
+	// MaxBody is the "max_body" field; leave it unset for the server default.
+	MaxBody *uint64 `json:"max_body,omitempty"`
+	// Method is the "method" field; leave it unset for the server default.
+	Method *string `json:"method,omitempty"`
+	// URL is the "url" field; leave it unset for the server default.
+	URL *string `json:"url,omitempty"`
 }
 
 // NetworkShowInput is part of the network.show operation's input.

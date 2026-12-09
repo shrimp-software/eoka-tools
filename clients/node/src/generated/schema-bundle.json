@@ -81,6 +81,7 @@
     "network.record.status",
     "network.log",
     "network.show",
+    "network.replay",
     "network.wait",
     "network.export",
     "network.clear",
@@ -8964,7 +8965,7 @@
             ]
           },
           "output": {
-            "description": "Absolute output filename. Must not exist; its parent directory must exist.",
+            "description": "Absolute output filename that must not exist (its parent must), or an existing directory: the file then takes the browser's suggested name, numbered if taken.",
             "type": "string"
           },
           "pageId": {
@@ -16487,6 +16488,134 @@
         ],
         "title": "NetworkRecording",
         "type": "object"
+      }
+    },
+    "network.replay": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body_only": {
+            "default": false,
+            "type": "boolean"
+          },
+          "headers": {
+            "description": "Headers to add or replace, as an object of strings; an empty string removes one."
+          },
+          "id": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_body": {
+            "format": "uint",
+            "maximum": 16777216,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "pageId"
+        ],
+        "title": "NetworkReplayArgs",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "FetchedResponse": {
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "bodyOmitted": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bytesRead": {
+                "format": "uint",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "redirected": {
+                "type": "boolean"
+              },
+              "status": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "statusText": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status",
+              "statusText",
+              "type",
+              "redirected",
+              "headers",
+              "body",
+              "truncated",
+              "bytesRead"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/FetchedResponse"
+          }
+        ],
+        "title": "FetchResult"
       }
     },
     "network.show": {
