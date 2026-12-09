@@ -78,7 +78,6 @@ impl Engine {
 
     pub(super) async fn cmd_dialog(&mut self, answer: blockers::DialogAnswer<'_>) -> Answer {
         let tab = self.require_tab()?;
-        tab.invalidate();
         let page = tab.page.clone();
         let reply = blockers::answer(&self.operations, &page, answer).await?;
         Ok(Reply::text(reply))
@@ -175,17 +174,16 @@ impl Engine {
     }
 }
 
-async fn observed_elements(
-    tab: &crate::tabs::Tab,
-    viewport_only: bool,
-) -> Result<Vec<crate::InteractiveElement>, ServerError> {
-    let cached = tab.elements();
-    if !cached.is_empty() {
-        return Ok(cached);
-    }
-    let elements = observe::observe(&tab.page, viewport_only).await?;
-    tab.set_elements(elements.clone());
-    Ok(elements)
+fn controls_text(
+    mut observation: eoka_protocol::AgentObservation,
+    keep: impl Fn(&eoka_protocol::AgentControl) -> bool,
+) -> String {
+    observation.controls.retain(|control| keep(control));
+    observation.page = None;
+    observation.tabs.clear();
+    observation.warnings.clear();
+    observation.truncated = false;
+    eoka_protocol::observation_text(&observation)
 }
 
 impl super::scope::PageScope {
@@ -205,17 +203,15 @@ impl super::scope::PageScope {
             let page = self.require_tab()?.page.clone();
             return Reply::json(super::page_ops::screenshot(&page, &capture).await?);
         }
-        let (tab, viewport_only) = self.tab_with_config()?;
-        let elements = &observed_elements(&tab, viewport_only).await?;
+        let tab = self.require_tab()?;
         let page = &tab.page;
+        let (labels, observation) = self.agent.labels(page).await?;
+        let boxes = annotate::boxes(page, &labels).await;
         let mut result = super::page_ops::publish_screenshot(&capture, async {
-            Ok(annotate::annotated_screenshot(page, elements).await?)
+            Ok(annotate::annotated_screenshot(page, &boxes).await?)
         })
         .await?;
-        let mut list = String::new();
-        for el in elements {
-            let _ = writeln!(list, "{el}");
-        }
+        let list = controls_text(observation, |_| true);
         match &mut result {
             eoka_protocol::ScreenshotResult::Inline(inline) => inline.elements = Some(list),
             eoka_protocol::ScreenshotResult::File(file) => file.elements = Some(list),
@@ -266,29 +262,17 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_find(&self, args: &TextArgs) -> Answer {
-        let text = args.text.as_str();
-        let (tab, viewport_only) = self.tab_with_config()?;
-        let elements = observed_elements(&tab, viewport_only).await?;
-
-        let needle = text.to_lowercase();
-        let matches: Vec<_> = elements
-            .iter()
-            .filter(|e| {
-                e.text.to_lowercase().contains(&needle)
-                    || e.placeholder
-                        .as_ref()
-                        .is_some_and(|p| p.to_lowercase().contains(&needle))
-            })
-            .collect();
-
-        if matches.is_empty() {
-            Ok(Reply::text(format!(
-                "No elements found matching \"{text}\""
-            )))
+        let tab = self.require_tab()?;
+        let (_, observation) = self.agent.labels(&tab.page).await?;
+        let needle = args.text.to_lowercase();
+        let found = controls_text(observation, |control| {
+            control.name.to_lowercase().contains(&needle)
+        });
+        Ok(Reply::text(if found.is_empty() {
+            format!("No elements found matching \"{}\"", args.text)
         } else {
-            let out: String = matches.iter().map(|e| format!("{e}\n")).collect();
-            Ok(Reply::text(out))
-        }
+            found
+        }))
     }
 
     pub(super) async fn cmd_scroll(&self, args: &TargetArgs) -> Answer {
@@ -392,7 +376,6 @@ impl super::scope::PageScope {
             let info = crate::spa::detect_router(&tab.page).await?;
             crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
             let _ = wait_for_stable(&tab.page).await;
-            tab.invalidate();
             Ok::<_, ServerError>(tab.page.url().await?)
         }
         .await;

@@ -62,7 +62,6 @@ pub enum Caller {
 pub struct PageScope {
     tab: Option<Arc<Tab>>,
     caller: Caller,
-    viewport_only: bool,
     pub(super) agent: crate::agent::SharedAgentSession,
     pub(super) operations: crate::operations::OperationManager,
     session: String,
@@ -139,10 +138,6 @@ impl Engine {
         PageScope {
             tab,
             caller: Caller::Session,
-            viewport_only: self
-                .state
-                .as_ref()
-                .is_none_or(|state| state.config.viewport_only),
             agent: self.agent.clone(),
             operations: self.operations.clone(),
             session: self.session_name.clone(),
@@ -298,7 +293,6 @@ impl PageScope {
         Self {
             tab: Some(tab),
             caller: Caller::Sidecar,
-            viewport_only: crate::ObserveConfig::default().viewport_only,
             agent,
             operations,
             session: session.to_owned(),
@@ -314,10 +308,6 @@ impl PageScope {
         self.tab.clone().ok_or_else(super::no_tab)
     }
 
-    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), ServerError> {
-        Ok((self.require_tab()?, self.viewport_only))
-    }
-
     fn guard(&self) -> Guard {
         Guard {
             operations: self.operations.clone(),
@@ -329,9 +319,6 @@ impl PageScope {
     }
 
     pub async fn handle(&self, request: Request, prepared: Prepared) -> Answer {
-        if let Some(tab) = &self.tab {
-            tab.invalidate();
-        }
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
@@ -536,7 +523,6 @@ impl PageScope {
         if let Some(enabled) = script_enabled {
             tab.page.set_javascript_enabled(enabled).await?;
         }
-        tab.invalidate();
         let record = self
             .operations
             .submit_with(
