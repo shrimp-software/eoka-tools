@@ -214,6 +214,23 @@ first URL, and every later step is a `goto` or a `perform` without an
       value: ${email}
 ```
 
+Each saved target also gets up to three `fallback` locators for the same
+element, recorded when the step ran: its test id (`data-testid`, `data-test`,
+`data-qa`, `data-cy`), an `id` or form `name` that does not look generated, its
+placeholder, and its label or text. A fallback is kept only when it matched that
+element and nothing else.
+
+```yaml
+- perform:
+    action:
+      kind: click
+      target:
+        query: { kind: role, role: button, name: Sign in }
+    fallback:
+    - css:#signin
+    - text:Sign in
+```
+
 A step whose target cannot be replayed (an unknown reference, an unnamed control
 among several, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
@@ -239,7 +256,13 @@ same way. For a saved script, `script run` clears the recording, opens
 expectation. A step with a `frame` first waits, up to its own `timeout_ms`, for a
 matching iframe and sends the action with that iframe's current frame ID; if
 none appears the step fails with `frame_not_found`, naming the address and the
-iframes on the page. At the first step that is not verified it stops and reports
+iframes on the page. When a step has fallbacks, replay tries its target and then
+each fallback, 500 ms at a time, until one matches or the step's
+`missing_target_ms` (5 s) runs out. A step that ran on a fallback is listed in
+`retargeted` (step, recorded and used target): the page changed, so update the
+script. When nothing matched, the step fails with `target_unavailable`, naming
+every target it tried and the controls of the same role on the page now.
+At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`
 observation; the exit code is the failed step's (1 not dispatched, 4 outcome

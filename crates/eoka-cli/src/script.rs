@@ -336,6 +336,27 @@ pub fn located(mut response: Response, script: &str) -> Response {
     response
 }
 
+fn retarget_text(data: &serde_json::Value) -> String {
+    let Ok(retargeted) =
+        serde_json::from_value::<Vec<eoka_protocol::ScriptRetarget>>(data["retargeted"].clone())
+    else {
+        return String::new();
+    };
+    let mut text: String = retargeted
+        .iter()
+        .map(|moved| {
+            format!(
+                "Step {} ran on its fallback {}: {} matched nothing.\n",
+                moved.step, moved.used, moved.recorded
+            )
+        })
+        .collect();
+    if !text.is_empty() {
+        text.push_str("The page changed since recording; update those targets in the script.\n");
+    }
+    text
+}
+
 async fn run_script(
     session: &str,
     spec: LaunchSpec,
@@ -355,14 +376,17 @@ async fn run_script(
     let data = response.data.clone().unwrap_or_default();
     if response.ok {
         let text = format!(
-            "Ran {} steps of {} ({}).\n",
+            "Ran {} steps of {} ({}).\n{}",
             data["completed"],
             script,
-            data["name"].as_str().unwrap_or_default()
+            data["name"].as_str().unwrap_or_default(),
+            retarget_text(&data)
         );
         return (response, 0, Some(text));
     }
-    let text = data["failed_step"].is_object().then(|| failure_text(&data));
+    let text = data["failed_step"]
+        .is_object()
+        .then(|| format!("{}{}", retarget_text(&data), failure_text(&data)));
     (response, code.max(1), text)
 }
 

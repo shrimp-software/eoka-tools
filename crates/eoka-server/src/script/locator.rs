@@ -68,6 +68,7 @@ pub struct Control {
 pub struct Replayable {
     pub locator: LocatorSpec,
     pub unstable: Option<String>,
+    pub fallback: Vec<LocatorSpec>,
 }
 
 impl Replayable {
@@ -75,6 +76,7 @@ impl Replayable {
         Self {
             locator,
             unstable: None,
+            fallback: Vec::new(),
         }
     }
 }
@@ -97,6 +99,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
         .position(|control| control.backend == backend)
     else {
         return Replayable {
+            fallback: Vec::new(),
             locator: spec(LocatorQuery::BackendNode { id: backend }, None),
             unstable: Some(format!(
                 "{target} is not a control in the page's accessibility tree, so its role and name are unknown"
@@ -130,6 +133,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
         return Replayable {
             locator: spec(query, ambiguous.then_some(position)),
             unstable,
+            fallback: Vec::new(),
         };
     }
     let needle = name.to_lowercase();

@@ -589,6 +589,10 @@ eoka.class ScriptFailedStep()
   url: str | None
   frame: Mapping[str, Any] | None
   result: Any
+eoka.class ScriptRetarget()
+  step: int
+  recorded: str
+  used: str
 eoka.class ScriptRunError(EokaError)
   def __init__(self, result: 'ScriptRunResult') -> 'None'
   property operation_id
@@ -603,6 +607,7 @@ eoka.class ScriptRunResult()
   next: str | None
   observation: AgentObservation | None
   observation_error: str | None
+  retargeted: tuple[ScriptRetarget, ...]
 eoka.class ScriptSaveResult()
   yaml: str
   name: str
@@ -1334,6 +1339,10 @@ eoka.ops.class ScriptPolicy
   allow: list[str]
   block: list[str]
   mode: Literal['allow-all', 'block-all']
+eoka.ops.class ScriptRetarget
+  recorded: str
+  step: int
+  used: str
 eoka.ops.class ScriptRunResult
   completed: int
   failed_step: ScriptFailedStep | None
@@ -1342,6 +1351,7 @@ eoka.ops.class ScriptRunResult
   observation: AgentObservation | None
   observation_error: str | None
   remaining: list[ScriptStepSummary]
+  retargeted: list[ScriptRetarget]
   status: Literal['running', 'verified_complete', 'not_dispatched', 'outcome_unknown']
   steps: list[ScriptStepSummary]
   total: int
@@ -1367,6 +1377,7 @@ eoka.ops.class ScriptTraceStepVariant1
   url: str
 eoka.ops.class ScriptTraceStepVariant2
   action: Any
+  fallback: list[Any]
   frame: ScriptFrame | None
   options: Any
   step: Literal['perform']

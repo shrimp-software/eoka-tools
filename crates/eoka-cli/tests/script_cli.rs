@@ -104,10 +104,28 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     let mut broken: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
     let click = &mut broken["actions"][2]["perform"];
     click["action"]["target"]["query"]["name"] = "Sign up".into();
-    click["options"]["timeout_ms"] = 2000.into();
+    click["options"]["missing_target_ms"] = 1000.into();
     let broken_path = session.directory.path().join("broken.yaml");
     std::fs::write(&broken_path, serde_yaml::to_string(&broken).unwrap()).unwrap();
     let broken_arg = broken_path.to_string_lossy().into_owned();
+    let healed = session.run(&[
+        "script",
+        "run",
+        &broken_arg,
+        "--param",
+        "email=a@b.c",
+        "--param",
+        "password=pw",
+    ]);
+    assert_eq!(healed["completed"], 4, "{healed}");
+    assert_eq!(healed["retargeted"][0]["step"], 4, "{healed}");
+    assert_eq!(healed["retargeted"][0]["recorded"], "role:button:Sign up");
+
+    broken["actions"][2]["perform"]
+        .as_mapping_mut()
+        .unwrap()
+        .remove("fallback");
+    std::fs::write(&broken_path, serde_yaml::to_string(&broken).unwrap()).unwrap();
     let (output, report, _) = session.output(&[
         "script",
         "run",
@@ -125,7 +143,13 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     assert_eq!(data["failed_step"]["index"], 4);
     assert_eq!(data["failed_step"]["action"], "click");
     assert_eq!(data["failed_step"]["locator"], "role:button:Sign up");
-    assert!(data["failed_step"]["error"]["code"].is_string(), "{report}");
+    assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
+    let message = data["failed_step"]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("role:button:Sign up matched nothing")
+            && message.contains("button controls on the page now"),
+        "{message}"
+    );
     assert_eq!(data["remaining"], json!([]));
     assert!(target(&data["observation"], "Sign in").starts_with('@'));
     assert!(data["next"]

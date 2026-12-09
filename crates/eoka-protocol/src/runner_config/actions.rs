@@ -191,6 +191,11 @@ impl<'de> Visitor<'de> for ActionVisitor {
 pub struct PerformAction {
     #[serde(default)]
     pub frame: Option<crate::ScriptFrame>,
+    #[serde(default)]
+    #[schemars(
+        description = "Other targets for the same element, tried in order when the action's target matches nothing. script save records them from the element's test id, id, name, placeholder, label and text."
+    )]
+    pub fallback: Vec<crate::LocatorSpec>,
     #[serde(flatten)]
     pub request: crate::ActionPerformArgs,
 }

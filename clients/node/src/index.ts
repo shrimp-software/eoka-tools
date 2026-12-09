@@ -59,7 +59,7 @@ export type {
 export { Operation, OperationError } from "./operations.js";
 export type {
   Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentChanges, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
-  BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
+  BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep, ScriptRetarget,
 } from "./records.js";
 export type { OperationListOptions, WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";

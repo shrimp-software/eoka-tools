@@ -144,6 +144,19 @@ fn yaml(value: &Value) -> Yaml {
     }
 }
 
+fn one_line(locator: &Value) -> Value {
+    match serde_json::from_value::<eoka::LocatorSpec>(locator.clone()) {
+        Ok(spec) if spec.frame_id.is_none() && spec.index.is_none() => {
+            Value::String(spec.to_string())
+        }
+        _ => {
+            let mut locator = locator.clone();
+            tidy(&mut locator);
+            locator
+        }
+    }
+}
+
 fn exploratory(step: &ScriptStep) -> bool {
     matches!(&step.kind, ScriptStepKind::Perform { options, .. } if step.unverified && options.get("expect").is_none_or(Value::is_null))
 }
@@ -153,6 +166,7 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
         action,
         options,
         frame,
+        fallback,
     } = &step.kind
     else {
         return Value::Null;
@@ -179,6 +193,9 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
     let mut perform = json!({ "action": action });
     if let Some(frame) = frame {
         perform["frame"] = serde_json::to_value(frame).unwrap_or_default();
+    }
+    if !fallback.is_empty() {
+        perform["fallback"] = fallback.iter().map(one_line).collect();
     }
     if exploratory(step) {
         perform["exploratory"] = Value::Bool(true);

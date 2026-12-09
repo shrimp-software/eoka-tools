@@ -703,6 +703,25 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     assert!(missing.contains("`params`"), "{missing}");
     let broken = yaml.replace("text: Join", "text: Leave");
     assert_ne!(broken, yaml, "{yaml}");
+    let healed = done(
+        &client,
+        "script_run",
+        json!({"yaml": broken, "params": {"name": "Grace"}}),
+    )
+    .await;
+    let healed = data(&healed);
+    assert_eq!(healed["retargeted"][0]["recorded"], "text:Leave", "{healed}");
+    assert_eq!(healed["retargeted"][0]["used"], "css:#go", "{healed}");
+    let mut listing = false;
+    let broken: String = broken
+        .lines()
+        .filter(|line| {
+            listing = *line == "    fallback:" || (listing && line.starts_with("    - "));
+            !listing
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(!broken.contains("fallback"), "{broken}");
     let report = failed(
         &client,
         "script_run",

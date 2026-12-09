@@ -93,14 +93,16 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (mut request, optional) = super::operations::prepare(action)?;
-            if let Action::Perform(PerformAction {
-                frame: Some(frame), ..
-            }) = action
-            {
-                request = super::operations::framed(page, frame, request).await?;
+            let (request, optional) = super::operations::prepare(action)?;
+            match action {
+                Action::Perform(PerformAction {
+                    frame, fallback, ..
+                }) => {
+                    super::operations::perform(page, ctx, request, frame.as_ref(), fallback)
+                        .await?;
+                }
+                _ => super::operations::run(page, ctx, request, optional).await?,
             }
-            super::operations::run(page, ctx, request, optional).await?;
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
