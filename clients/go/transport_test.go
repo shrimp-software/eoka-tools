@@ -84,6 +84,34 @@ func TestTransportContextTimeout(t *testing.T) {
 	}
 }
 
+func TestTransportCancelsAnAbandonedRequestOnTheServer(t *testing.T) {
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	cancelled := make(chan json.RawMessage, 1)
+	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		if method == "requests.cancel" {
+			cancelled <- params
+			return map[string]any{}, nil
+		}
+		<-block
+		return map[string]any{}, nil
+	})
+	tr.capabilities = map[string]bool{"requestCancellation": true}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if err := tr.call(ctx, "wait", map[string]any{"pageId": "p1"}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	select {
+	case params := <-cancelled:
+		if string(params) != `{"requestId":1}` {
+			t.Fatalf("requests.cancel params: %s", params)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("an abandoned request must be cancelled on the server")
+	}
+}
+
 func TestTransportLargePayload(t *testing.T) {
 	const size = 200 * 1024
 	want := strings.Repeat("eoka-html-payload-", size/18+1)[:size]

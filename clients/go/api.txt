@@ -751,7 +751,7 @@ const (
 	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
-	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Open a URL to launch a fresh browser. Pages, logins held only in memory and in-page state are gone.
+	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
 	CodeBrowserLost Code = "browser_lost"
 
 	// CodeNoActiveTab is the "no_active_tab" reason, reported in class Operation. Open a URL or switch to an existing tab before page commands.

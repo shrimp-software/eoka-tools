@@ -25,21 +25,22 @@ pub async fn dispatch_shared(
     }
     let parsed = Method::parse(method);
     let addressed = match parsed {
-        Some(Method::ServerHello | Method::ServerShutdown) => None,
+        Some(Method::ServerHello | Method::ServerShutdown | Method::RequestsCancel) => None,
         None if catalog_operation(method).is_some() => None,
         _ => params
             .get("pageId")
             .and_then(Value::as_str)
             .and_then(|id| state.page(id).ok()),
     };
-    match addressed {
+    let result = match addressed {
         Some(page) => {
             let call = blocked::Call::new(parsed, method, &params);
             let routed = Box::pin(route(state, parsed, method, params));
             blocked::guarded(&state.operations, &page, call, routed).await
         }
         None => Box::pin(route(state, parsed, method, params)).await,
-    }
+    };
+    result.map_err(|error| state.explain_lost_browser(error))
 }
 
 pub fn clears_a_blocked_page(state: &AppState, method: &str, params: &Value) -> bool {
@@ -99,6 +100,10 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
         Method::ServerShutdown => {
             validate_params(method.name(), &params)?;
             state.shutdown().await?;
+            Ok(serde_json::json!({}))
+        }
+        Method::RequestsCancel => {
+            validate_params(method.name(), &params)?;
             Ok(serde_json::json!({}))
         }
         Method::BrowserLaunch => browser::launch(state, params).await,

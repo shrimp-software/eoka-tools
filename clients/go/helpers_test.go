@@ -69,7 +69,7 @@ func fakeServerInfo() ServerInfo {
 		ServerVersion: "test-server",
 		CoreVersion:   "test-core",
 		Methods: []string{
-			"server.hello", "server.shutdown", "browser.launch", "browser.connect", "browser.close",
+			"server.hello", "server.shutdown", "requests.cancel", "browser.launch", "browser.connect", "browser.close",
 			"browser.new_page", "browser.tabs", "browser.close_tab",
 			"actions.perform", "operations.get", "operations.wait", "operations.cancel", "operations.list",
 			"agent.observe", "agent.step", "text", "content", "info", "frames", "click_shadow",
@@ -84,7 +84,7 @@ func fakeServerInfo() ServerInfo {
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",
-			"cloudflareAutoSolve", "screenshotOptions", "screenshotFile", "nativeRecording"},
+			"cloudflareAutoSolve", "screenshotOptions", "screenshotFile", "nativeRecording", "requestCancellation"},
 		Limits: TransportLimits{MaxMessageBytes: maxMessageBytes, MaxInFlight: maxInFlight},
 	}
 }

@@ -5,6 +5,7 @@ package eoka
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -106,5 +107,43 @@ func TestReliabilityKilledSDKProcessLeavesNoServerOrChrome(t *testing.T) {
 			t.Fatalf("eoka-server or Chrome outlived a SIGKILL of the SDK process:\n%s", left)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestReliabilityKilledChromeIsBrowserLost(t *testing.T) {
+	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
+	if serverPath == "" {
+		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.Close(context.Background())
+	page, err := browser.NewPage(ctx, "about:blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("pkill", "-KILL", "-P", strconv.Itoa(browser.cmd.Process.Pid)).CombinedOutput(); err != nil {
+		t.Fatalf("killing Chrome: %v %s", err, out)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err = page.Title(ctx)
+		if errors.Is(err, CodeBrowserLost) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !errors.Is(err, CodeBrowserLost) || !errors.Is(err, ClassOperation) {
+		t.Fatalf("a read on a killed Chrome must be browser_lost, got %v", err)
+	}
+	if _, err := browser.NewPage(ctx, "about:blank"); !errors.Is(err, CodeBrowserLost) {
+		t.Fatalf("NewPage on a killed Chrome must be browser_lost, got %v", err)
+	}
+	if err := browser.Close(ctx); err != nil {
+		t.Fatalf("Close after Chrome died: %v", err)
 	}
 }

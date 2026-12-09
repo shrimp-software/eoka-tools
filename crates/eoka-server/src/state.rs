@@ -287,6 +287,39 @@ impl AppState {
         }
     }
 
+    pub fn explain_lost_browser(&self, mut error: ServerError) -> ServerError {
+        let detail = error.detail();
+        let lost = self.is_launched()
+            && detail.code != eoka_protocol::DetailCode::BrowserLost.as_str()
+            && (detail.code == eoka::ErrorCode::Transport.as_str()
+                || self
+                    .pages()
+                    .first()
+                    .is_some_and(|page| page.session().transport().is_closed()));
+        if !lost {
+            return error;
+        }
+        let mut detail = eoka_protocol::ErrorDetail::new(
+            eoka_protocol::DetailCode::BrowserLost,
+            format!("{BROWSER_LOST} The command failed with: {}", error.message),
+        )
+        .retryable(false)
+        .hint(BROWSER_LOST_HINT)
+        .explained();
+        detail.context = error.detail().context;
+        if error
+            .data
+            .as_ref()
+            .is_none_or(|data| data.receipt.is_none())
+        {
+            error.code = eoka_protocol::sidecar::ErrorCode::for_detail(&detail.code);
+        }
+        error.message.clone_from(&detail.message);
+        error.data.get_or_insert_with(Default::default).detail = Some(detail);
+        error.data.get_or_insert_with(Default::default).cdp = None;
+        error
+    }
+
     pub fn pages(&self) -> Vec<Page> {
         self.shared.tabs.pages()
     }
@@ -327,6 +360,11 @@ impl AppState {
         }
     }
 }
+
+const BROWSER_LOST: &str =
+    "Chrome exited or its connection dropped (it crashed or was killed), so this session's tabs are gone.";
+const BROWSER_LOST_HINT: &str =
+    "Close this browser session and launch or connect a new one; retrying in this session cannot succeed.";
 
 fn note_failure(slot: &mut Option<ServerError>, context: &str, error: eoka::Error) {
     match slot {

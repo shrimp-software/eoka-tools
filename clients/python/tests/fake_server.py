@@ -14,6 +14,7 @@ METHODS = sorted(json.loads(BUNDLE.read_text(encoding="utf-8"))["methods"])
 CAPABILITIES = [
     "durableActions",
     "operationCancellation",
+    "requestCancellation",
     "gracefulShutdown",
     "screenshotOptions",
     "screenshotFile",
@@ -119,7 +120,7 @@ class Server:
     def handle(self, request: dict[str, Any]) -> None:
         method = request.get("method", "")
         params = request.get("params") or {}
-        self.log({"method": method, "params": params})
+        self.log({"method": method, "params": params, "id": request.get("id")})
         step = self.scripted(method) or {}
         if step.get("delay"):
             time.sleep(step["delay"])

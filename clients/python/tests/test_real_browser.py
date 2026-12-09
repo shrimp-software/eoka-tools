@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import subprocess
@@ -122,6 +123,45 @@ async def test_a_lost_reply_is_uncertain_and_recovered(site: str, monkeypatch: p
         recovered = await browser.wait_operation(operation_id)
         assert recovered.outcome == eoka.Outcome.VERIFIED_COMPLETE
         await page.wait_until(expect_value("css:#name", "Lin"), timeout=2)
+
+
+async def test_a_cancelled_or_timed_out_wait_frees_the_page(site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(site + "/")
+        waiting = asyncio.create_task(page.wait_for("#never", timeout=20))
+        await asyncio.sleep(0.3)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        started = time.monotonic()
+        assert await page.title() == "Fixture"
+        assert time.monotonic() - started < 3
+        with pytest.raises(eoka.EokaError) as late:
+            await page.evaluate("() => new Promise(() => {})", timeout=0.5)
+        assert late.value.code == Code.DEADLINE_EXCEEDED
+        started = time.monotonic()
+        assert await page.title() == "Fixture"
+        assert time.monotonic() - started < 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses pkill")
+async def test_a_killed_chrome_is_browser_lost(site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(site + "/")
+        killer = await asyncio.create_subprocess_exec("pkill", "-KILL", "-P", str(browser._process.process.pid))
+        assert await killer.wait() == 0
+        deadline = time.monotonic() + 10
+        code = None
+        while code != Code.BROWSER_LOST and time.monotonic() < deadline:
+            try:
+                await page.title()
+            except eoka.EokaError as error:
+                code = error.code
+            await asyncio.sleep(0.05)
+        assert code == Code.BROWSER_LOST
+        with pytest.raises(eoka.EokaError) as again:
+            await browser.new_page(site + "/")
+        assert again.value.code == Code.BROWSER_LOST
 
 
 OWNER = """

@@ -74,3 +74,24 @@ test('real browser preserves sequential input, scoped references, exceptions and
     }
   }
 });
+
+test('real browser frees a page once a wait is aborted or an evaluation times out', {
+  skip: !process.env.EOKA_RELIABILITY_SERVER,
+  timeout: 60000,
+}, async () => {
+  const browser = await Browser.launch({ serverPath: process.env.EOKA_RELIABILITY_SERVER, executablePath: process.env.EOKA_RELIABILITY_CHROME, headless: true, timeoutMs: 30000 });
+  try {
+    const page = await browser.newPage('data:text/html,<title>Fixture</title>');
+    const quickTitle = async () => {
+      const started = performance.now();
+      assert.equal(await page.title(), 'Fixture');
+      assert.ok(performance.now() - started < 3000, `the page stayed busy ${Math.round(performance.now() - started)} ms`);
+    };
+    await assert.rejects(page.waitFor('#never', { timeoutMs: 20000, signal: AbortSignal.timeout(300) }), error => error.code === 'Aborted');
+    await quickTitle();
+    await assert.rejects(page.evaluate('()=>new Promise(()=>{})', [], { timeoutMs: 500 }), error => error.code === 'DeadlineExceeded');
+    await quickTitle();
+  } finally {
+    await browser.close();
+  }
+});

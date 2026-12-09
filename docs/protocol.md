@@ -64,8 +64,17 @@ consume those contracts.
   waits only for an earlier queued request carrying it. They still count toward
   `maxInFlight`; `server.shutdown` has its own admission. Responses can arrive
   out of order, so always correlate by ID.
+- `requests.cancel` with `requestId` stops a request the client gave up on, so
+  its page queue moves on. It is answered at once with `{}`; the cancelled
+  request then answers `Cancelled`. It applies to reads, waits, `eval`, `exec`,
+  `frame_eval` and `fetch`, queued or running. Actions, input, navigation and
+  other state changes run to the end: cancel an action with `operations.cancel`.
+  The SDKs send it when a sent call times out or is cancelled.
 - A local timeout or connection loss does not prove a browser action was
   cancelled. Durable operation IDs are the recovery mechanism.
+- Once Chrome exits or its connection drops, requests that need it fail with
+  detail code `browser_lost` (not retryable): shut the server down and start a
+  new session.
 
 ## Negotiation
 
@@ -84,8 +93,8 @@ and Go SDKs ship pinned to the matching server.
 Capabilities describe this server, not the attached Chrome, and none implies
 managed Chrome installation:
 
-- `durableActions`, `operationCancellation` and `gracefulShutdown`: server
-  behavior.
+- `durableActions`, `operationCancellation`, `requestCancellation` and
+  `gracefulShutdown`: server behavior.
 - `explicitExecutablePath`, `browserAttachment`, `runtimeIsolation`,
   `sandboxControl` and `viewportEmulation`: the managed session methods.
 - `boundedFetch`: streaming response-body inspection under a byte budget.
@@ -214,6 +223,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `recording.get` | `recordingId` | `RecordingRecord` |
 | `recording.start` | `fps?`, `maxHeight?`, `maxWidth?`, `pageId`, `path`, `recordingId` | `RecordingRecord` |
 | `recording.stop` | `recordingId` | `RecordingRecord` |
+| `requests.cancel` | `requestId` | `Empty` |
 | `server.hello` | `protocol` | `HelloResult` |
 | `server.shutdown` | none | `Empty` |
 
