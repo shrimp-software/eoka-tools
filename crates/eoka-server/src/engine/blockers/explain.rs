@@ -200,7 +200,7 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::WasmInfo
         | Id::WasmRead
         | Id::WasmFind => Policy::Read,
-        Id::Eval | Id::Exec | Id::FrameEval | Id::Fetch => Policy::Script,
+        Id::Eval | Id::Exec | Id::FrameEval | Id::Fetch | Id::NetworkReplay => Policy::Script,
         Id::Screenshot if arguments["annotate"].as_bool().unwrap_or(false) => Policy::Gate,
         Id::Screenshot => Policy::Capture,
         Id::AgentObserve => Policy::Observe,

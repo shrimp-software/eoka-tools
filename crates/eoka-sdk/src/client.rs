@@ -10,10 +10,10 @@ use eoka_protocol::{
     ConsoleArgs, DeleteCookieArgs, DomainArgs, EmulateArgs, FakeCameraArgs, FetchArgs, FillArgs,
     FrameEvalArgs, HeadersArgs, HeldKeyArgs, IdArgs, InterceptAddArgs, KeyArgs, LoadStateArgs,
     ModeArgs, MouseButtonArgs, MouseMoveArgs, NetworkExportArgs, NetworkLogArgs,
-    NetworkRecordStartArgs, NetworkShowArgs, NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs,
-    Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs, SetCookieArgs, SetStorageArgs,
-    SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs, TextArgs, WaitArgs, WasmFindArgs,
-    WasmReadArgs, WasmWriteArgs,
+    NetworkRecordStartArgs, NetworkReplayArgs, NetworkShowArgs, NetworkWaitArgs, OpenArgs,
+    PathArgs, PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs,
+    SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs,
+    TextArgs, WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
 };
 
 macro_rules! forward_requests {
@@ -155,6 +155,7 @@ impl EokaClient {
         fn network_log(args: NetworkLogArgs) => NetworkLog;
         fn network_show(args: NetworkShowArgs) => NetworkShow;
         fn network_wait(args: NetworkWaitArgs) => NetworkWait;
+        fn network_replay(args: NetworkReplayArgs) => NetworkReplay;
         fn network_export(args: NetworkExportArgs) => NetworkExport;
         fn network_clear() => NetworkClear;
         fn js_mode(args: ModeArgs) => JsMode;
@@ -196,10 +197,8 @@ pub async fn send_command(
                 LaunchSpec::Connect { .. } => Some("connect"),
                 LaunchSpec::Reuse => None,
             };
-            if spec.has_creation_settings()
-                && hello["configurationFingerprint"] != spec.configuration_fingerprint()
-            {
-                return Ok(non_retryable_error("session_configuration_conflict", "Creation settings differ from the existing session. Omit creation flags to reuse it or choose a new session name."));
+            if let Some(setting) = conflicting_setting(&spec, &hello) {
+                return Ok(non_retryable_error("session_configuration_conflict", &format!("Creation setting `{setting}` differs from the existing session. Omit it to reuse the session or choose a new session name.")));
             }
             if required_mode.is_some_and(|mode| hello["mode"] != mode) {
                 return Ok(non_retryable_error("session_mode_conflict", "Existing session mode conflicts with the explicit launch mode. Omit launch flags to reuse it or choose a different session name."));
@@ -248,6 +247,17 @@ pub async fn send_command(
             "This daemon does not support frame operations. Upgrade the daemon explicitly; the existing browser was not restarted.", reply_limit).await);
     }
     send_command_once(session_name, request, &spec, reply_limit).await
+}
+
+fn conflicting_setting(spec: &LaunchSpec, hello: &serde_json::Value) -> Option<String> {
+    if !spec.has_creation_settings() {
+        return None;
+    }
+    match serde_json::from_value(hello["settingFingerprints"].clone()) {
+        Ok(running) => spec.conflicting_setting(&running).map(str::to_owned),
+        Err(_) => (hello["configurationFingerprint"] != spec.configuration_fingerprint())
+            .then(|| "launch options".to_owned()),
+    }
 }
 
 #[cfg(not(test))]
@@ -722,6 +732,7 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
             clone_state_from,
             no_stealth,
             proxy,
+            proxy_pool: _,
             no_js,
             js_allow,
             js_block,

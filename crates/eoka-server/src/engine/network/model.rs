@@ -469,6 +469,17 @@ impl NetworkStore {
         self.entries.get_mut(&id)
     }
 
+    fn latest_mut(&mut self, session_id: &str, request_id: &str) -> Option<&mut NetworkEntry> {
+        let id = self.in_flight_id(session_id, request_id).or_else(|| {
+            self.entries
+                .values()
+                .rev()
+                .find(|entry| entry.session_id == session_id && entry.request_id == request_id)
+                .map(|entry| entry.id)
+        })?;
+        self.entries.get_mut(&id)
+    }
+
     fn finish(&mut self, session_id: &str, request_id: &str) -> Option<&mut NetworkEntry> {
         let id = self
             .in_flight
@@ -514,7 +525,7 @@ impl NetworkStore {
         let applied = match method {
             "Network.requestWillBeSent" => event(params).map(|e| self.sent(session_id, e)),
             "Network.requestWillBeSentExtraInfo" => event(params).map(|e: ExtraInfo| {
-                let entry = self.in_flight_mut(session_id, &e.request_id)?;
+                let entry = self.latest_mut(session_id, &e.request_id)?;
                 entry.request_headers = e.headers;
                 entry.request_headers_text = e.headers_text;
                 Some(Applied::Changed)
@@ -542,7 +553,7 @@ impl NetworkStore {
                 Some(Applied::Changed)
             }),
             "Network.responseReceivedExtraInfo" => event(params).map(|e: ExtraInfo| {
-                let entry = self.in_flight_mut(session_id, &e.request_id)?;
+                let entry = self.latest_mut(session_id, &e.request_id)?;
                 entry.status = entry.status.or(e.status_code);
                 if let Some(redirect) = location(&e.headers) {
                     entry.redirect_url = Some(redirect);

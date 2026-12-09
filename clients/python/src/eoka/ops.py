@@ -156,6 +156,7 @@ METHODS: tuple[str, ...] = (
     "network.record.start",
     "network.record.status",
     "network.record.stop",
+    "network.replay",
     "network.show",
     "network.wait",
     "open",
@@ -1645,8 +1646,9 @@ class Operations:
         """Calls the catalog operation "download.start" on the page.
 
         Args:
-            output: Absolute output filename. Must not exist; its parent directory must
-                exist.
+            output: Absolute output filename that must not exist (its parent must), or an
+                existing directory: the file then takes the browser's suggested name,
+                numbered if taken.
             click: The "click" parameter; None leaves it to the server default.
             expect_bytes: The "expect_bytes" parameter; None leaves it to the server default.
             operation_id: The "operation_id" parameter; None leaves it to the server default.
@@ -2205,6 +2207,23 @@ class Operations:
                 the operation requests).
         """
         return cast("NetworkRecording", await self._page.invoke("network.record.stop", _params({}), timeout=call_timeout))
+
+    async def network_replay(self, *, id: int, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, url: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+        """Calls the catalog operation "network.replay" on the page.
+
+        Args:
+            id: The "id" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            body_only: The "body_only" parameter; None leaves it to the server default.
+            headers: Headers to add or replace, as an object of strings; an empty string
+                removes one.
+            max_body: The "max_body" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("str | FetchedResponse", await self._page.invoke("network.replay", _params({"id": id, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "url": url}), timeout=call_timeout))
 
     async def network_show(self, *, id: int, body: bool | None = None, max_body: int | None = None, call_timeout: float | None = None) -> NetworkShow:
         """Calls the catalog operation "network.show" on the page.
@@ -2773,8 +2792,9 @@ class SyncOperations:
         """Calls the catalog operation "download.start" on the page.
 
         Args:
-            output: Absolute output filename. Must not exist; its parent directory must
-                exist.
+            output: Absolute output filename that must not exist (its parent must), or an
+                existing directory: the file then takes the browser's suggested name,
+                numbered if taken.
             click: The "click" parameter; None leaves it to the server default.
             expect_bytes: The "expect_bytes" parameter; None leaves it to the server default.
             operation_id: The "operation_id" parameter; None leaves it to the server default.
@@ -3333,6 +3353,23 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("NetworkRecording", self._page.invoke("network.record.stop", _params({}), timeout=call_timeout))
+
+    def network_replay(self, *, id: int, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, url: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+        """Calls the catalog operation "network.replay" on the page.
+
+        Args:
+            id: The "id" parameter.
+            body: The "body" parameter; None leaves it to the server default.
+            body_only: The "body_only" parameter; None leaves it to the server default.
+            headers: Headers to add or replace, as an object of strings; an empty string
+                removes one.
+            max_body: The "max_body" parameter; None leaves it to the server default.
+            method: The "method" parameter; None leaves it to the server default.
+            url: The "url" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("str | FetchedResponse", self._page.invoke("network.replay", _params({"id": id, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "url": url}), timeout=call_timeout))
 
     def network_show(self, *, id: int, body: bool | None = None, max_body: int | None = None, call_timeout: float | None = None) -> NetworkShow:
         """Calls the catalog operation "network.show" on the page.

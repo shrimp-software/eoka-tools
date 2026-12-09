@@ -62,23 +62,47 @@ impl Params {
     }
 }
 
-fn replace_exact(value: &mut Value, literal: &str, placeholder: &str) {
+fn replace_words(text: &str, literal: &str, placeholder: &str) -> String {
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let parts: Vec<&str> = text.split(literal).collect();
+    let mut result = String::new();
+    let mut before = None;
+    for (index, part) in parts.iter().enumerate() {
+        if index > 0 {
+            let after = part.chars().next().or_else(|| {
+                (index + 1 < parts.len())
+                    .then(|| literal.chars().next())
+                    .flatten()
+            });
+            let bounded = !word(before) && !word(after);
+            result.push_str(if bounded { placeholder } else { literal });
+            before = literal.chars().last();
+        }
+        result.push_str(part);
+        before = part.chars().last().or(before);
+    }
+    result
+}
+
+fn replace_value(value: &mut Value, literal: &str, placeholder: &str) {
     match value {
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
                 match child {
-                    Value::String(text)
-                        if text == literal && matches!(key.as_str(), "value" | "text") =>
-                    {
-                        *text = placeholder.into();
+                    Value::String(text) if matches!(key.as_str(), "value" | "text") => {
+                        if text == literal {
+                            *text = placeholder.into();
+                        } else if literal.chars().count() >= 3 {
+                            *text = replace_words(text, literal, placeholder);
+                        }
                     }
-                    _ => replace_exact(child, literal, placeholder),
+                    _ => replace_value(child, literal, placeholder),
                 }
             }
         }
         Value::Array(items) => items
             .iter_mut()
-            .for_each(|child| replace_exact(child, literal, placeholder)),
+            .for_each(|child| replace_value(child, literal, placeholder)),
         _ => {}
     }
 }
@@ -147,7 +171,7 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
     }
     if !inline {
         for param in params.0.iter().filter(|param| !param.value.is_empty()) {
-            replace_exact(&mut options, &param.value, &format!("${{{}}}", param.name));
+            replace_value(&mut options, &param.value, &format!("${{{}}}", param.name));
         }
     }
     tidy(&mut action);

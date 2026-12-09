@@ -384,6 +384,7 @@ impl Engine {
             session: self.session_name.clone(),
             mode,
             configuration_fingerprint: self.spec.configuration_fingerprint(),
+            setting_fingerprints: self.spec.setting_fingerprints(),
             command_limit_ms: None,
             activity: None,
         }
@@ -561,6 +562,10 @@ impl Engine {
             Request::NetworkRecordStatus => self.cmd_network_record_status().await,
             Request::NetworkLog(args) => self.cmd_network_log(&args).await,
             Request::NetworkShow(args) => self.cmd_network_show(&args).await,
+            Request::NetworkReplay(args) => {
+                let fetch = self.network_replay_fetch(args).await?;
+                Box::pin(self.dispatch(Request::Fetch(fetch))).await
+            }
             Request::NetworkExport(args) => self.cmd_network_export(&args).await,
             Request::NetworkWait(args) => self.cmd_network_wait(&args).await,
             Request::NetworkClear => self.cmd_network_clear().await,

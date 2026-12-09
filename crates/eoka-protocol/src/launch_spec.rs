@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -9,6 +10,8 @@ pub enum LaunchSpec {
         clone_state_from: Option<String>,
         no_stealth: bool,
         proxy: Option<String>,
+        #[serde(skip)]
+        proxy_pool: Vec<String>,
         no_js: bool,
         js_allow: Vec<String>,
         js_block: Vec<String>,
@@ -26,18 +29,34 @@ pub fn resolve_proxy_spec(
     proxy: Option<&str>,
     proxy_file: Option<&Path>,
 ) -> Result<Option<String>, String> {
+    let pool = resolve_proxy_pool(proxy, proxy_file)?;
+    if pool.is_empty() {
+        return Ok(None);
+    }
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let idx = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as usize % pool.len());
+    Ok(pool.into_iter().nth(idx))
+}
+
+pub fn resolve_proxy_pool(
+    proxy: Option<&str>,
+    proxy_file: Option<&Path>,
+) -> Result<Vec<String>, String> {
     if let Some(proxy) = proxy {
-        return Ok(Some(proxy.to_owned()));
+        return Ok(vec![proxy.to_owned()]);
     }
     let Some(path) = proxy_file else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let contents = std::fs::read_to_string(path)
         .map_err(|e| format!("Failed to read --proxy-file '{}': {}", path.display(), e))?;
-    let lines: Vec<&str> = contents
+    let lines: Vec<String> = contents
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
         .collect();
     if lines.is_empty() {
         return Err(format!(
@@ -45,11 +64,24 @@ pub fn resolve_proxy_spec(
             path.display()
         ));
     }
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let idx = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as usize % lines.len());
-    Ok(Some(lines[idx].to_owned()))
+    Ok(lines)
+}
+
+fn digest(value: &impl serde::Serialize) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(serde_json::to_vec(value).unwrap_or_default())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+struct Setting {
+    name: &'static str,
+    value: serde_json::Value,
+    named: bool,
 }
 
 impl LaunchSpec {
@@ -60,6 +92,7 @@ impl LaunchSpec {
             clone_state_from: None,
             no_stealth: false,
             proxy: None,
+            proxy_pool: Vec::new(),
             no_js: false,
             js_allow: Vec::new(),
             js_block: Vec::new(),
@@ -71,25 +104,22 @@ impl LaunchSpec {
     }
 
     pub fn configuration_fingerprint(&self) -> String {
-        use sha2::{Digest, Sha256};
-        use std::fmt::Write;
-        Sha256::digest(serde_json::to_vec(self).unwrap_or_default())
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            })
+        digest(self)
     }
 
-    pub fn has_creation_settings(&self) -> bool {
+    fn settings(&self) -> Vec<Setting> {
+        use serde_json::json;
+        let setting = |name, value, named| Setting { name, value, named };
         match self {
-            Self::Reuse => false,
-            Self::Connect { .. } => true,
+            Self::Reuse => Vec::new(),
+            Self::Connect { ws_url } => vec![setting("cdp", json!(ws_url), true)],
             Self::Launch {
+                headless: _,
                 from_profile,
                 clone_state_from,
                 no_stealth,
                 proxy,
+                proxy_pool: _,
                 no_js,
                 js_allow,
                 js_block,
@@ -97,21 +127,60 @@ impl LaunchSpec {
                 geo_align,
                 auto_solve_cloudflare,
                 sandbox,
-                ..
-            } => {
-                from_profile.is_some()
-                    || clone_state_from.is_some()
-                    || *no_stealth
-                    || proxy.is_some()
-                    || *no_js
-                    || !js_allow.is_empty()
-                    || !js_block.is_empty()
-                    || *persist
-                    || *geo_align
-                    || *auto_solve_cloudflare
-                    || !sandbox
-            }
+            } => vec![
+                setting("from_profile", json!(from_profile), from_profile.is_some()),
+                setting(
+                    "clone_state_from",
+                    json!(clone_state_from),
+                    clone_state_from.is_some(),
+                ),
+                setting("no_stealth", json!(no_stealth), *no_stealth),
+                setting("proxy", json!(proxy), proxy.is_some()),
+                setting("no_js", json!(no_js), *no_js),
+                setting("js_allow", json!(js_allow), !js_allow.is_empty()),
+                setting("js_block", json!(js_block), !js_block.is_empty()),
+                setting("persist", json!(persist), *persist),
+                setting("geo_align", json!(geo_align), *geo_align),
+                setting(
+                    "auto_solve_cloudflare",
+                    json!(auto_solve_cloudflare),
+                    *auto_solve_cloudflare,
+                ),
+                setting("sandbox", json!(sandbox), !sandbox),
+            ],
         }
+    }
+
+    pub fn setting_fingerprints(&self) -> BTreeMap<String, String> {
+        self.settings()
+            .into_iter()
+            .map(|setting| (setting.name.to_owned(), digest(&setting.value)))
+            .collect()
+    }
+
+    pub fn conflicting_setting(&self, running: &BTreeMap<String, String>) -> Option<&'static str> {
+        let pool = match self {
+            Self::Launch { proxy_pool, .. } => proxy_pool.as_slice(),
+            _ => &[],
+        };
+        self.settings()
+            .into_iter()
+            .filter(|setting| setting.named)
+            .find(|setting| {
+                let theirs = running.get(setting.name);
+                let accepted = if setting.name == "proxy" && !pool.is_empty() {
+                    pool.iter()
+                        .any(|line| theirs == Some(&digest(&serde_json::json!(line))))
+                } else {
+                    theirs == Some(&digest(&setting.value))
+                };
+                !accepted
+            })
+            .map(|setting| setting.name)
+    }
+
+    pub fn has_creation_settings(&self) -> bool {
+        self.settings().iter().any(|setting| setting.named)
     }
 
     pub fn is_live(&self) -> bool {
