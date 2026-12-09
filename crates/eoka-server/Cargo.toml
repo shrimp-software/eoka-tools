@@ -22,7 +22,7 @@ datadome = ["eoka-solvers/datadome"]
 [dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
 eoka = "=0.26.0"
-eoka-protocol = { workspace = true }
+eoka-protocol = { workspace = true, features = ["runner-config"] }
 url = "2"
 percent-encoding = "2"
 dunce = "1"

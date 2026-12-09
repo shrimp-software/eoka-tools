@@ -242,7 +242,7 @@ fn unknown_top_level_keys_are_refused_with_a_suggestion() {
         .to_string();
     assert_eq!(
         error,
-        "config error: unknown key `actoins` in `config`; valid keys: `actions`, `browser`, \
+        "unknown key `actoins` in `config`; valid keys: `actions`, `browser`, \
          `name`, `on_failure`, `params`, `success`, `target`; did you mean `actions`?"
     );
 }

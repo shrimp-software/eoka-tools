@@ -1,14 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 
-use eoka::{Action, ActionOptions};
+use eoka_protocol::runner_config::{Action as ScriptAction, Config, ParamDef, Params};
 use eoka_protocol::{
-    bind_script_frame, check_script_frame, ActionPerformArgs, ActionSettings, AgentObserveArgs,
-    ErrorDetail, FrameSummary, OpenArgs, OperationStatus, Request, Response, ScriptFailedStep,
-    ScriptFrame, ScriptRunResult, ScriptStepSummary,
+    bind_script_frame, ActionPerformArgs, ActionSettings, AgentObserveArgs, ErrorDetail,
+    FrameSummary, OpenArgs, OperationStatus, Request, Response, ScriptFailedStep, ScriptFrame,
+    ScriptRunResult, ScriptStepSummary,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -201,113 +201,18 @@ async fn locate<D: Driver>(
     }
 }
 
-#[expect(
-    clippy::string_slice,
-    reason = "indices come from find on ASCII delimiters"
-)]
-fn substitute(
-    text: &str,
-    values: &BTreeMap<String, String>,
-    defaults: &BTreeMap<String, Option<String>>,
-) -> String {
-    let mut result = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${") {
-        let Some(length) = rest[start..].find('}') else {
-            break;
-        };
-        let name = &rest[start + 2..start + length];
-        let value = values.get(name).cloned().or_else(|| {
-            defaults
-                .get(name)
-                .map(|default| default.clone().unwrap_or_default())
-        });
-        result.push_str(&rest[..start]);
-        match value {
-            Some(value) => result.push_str(&value),
-            None => result.push_str(&rest[start..=start + length]),
-        }
-        rest = &rest[start + length + 1..];
-    }
-    result.push_str(rest);
-    result
-}
-
-fn substitute_all(
-    value: &mut Value,
-    values: &BTreeMap<String, String>,
-    defaults: &BTreeMap<String, Option<String>>,
-) {
-    match value {
-        Value::String(text) => *text = substitute(text, values, defaults),
-        Value::Object(map) => map
-            .values_mut()
-            .for_each(|child| substitute_all(child, values, defaults)),
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|child| substitute_all(child, values, defaults)),
-        _ => {}
-    }
-}
-
 fn unsupported(index: usize, kind: &str) -> Refusal {
     Refusal::RunnerOnly(format!(
         "actions[{index}] is `{kind}`; script run replays only `goto` and `perform` steps. Run this script with eoka-runner instead."
     ))
 }
 
-fn step(index: usize, entry: &Value) -> Result<Planned, Refusal> {
-    let Some((kind, body)) = entry
-        .as_object()
-        .filter(|map| map.len() == 1)
-        .and_then(|map| map.iter().next())
-    else {
-        return match entry.as_str() {
-            Some(kind) => Err(unsupported(index, kind)),
-            None => Err(format!("actions[{index}] must be a map with one key").into()),
-        };
-    };
-    let invalid = |error: serde_json::Error| format!("actions[{index}].{kind}: {error}");
-    match kind.as_str() {
-        "goto" => {
-            let url = body["url"]
-                .as_str()
-                .ok_or_else(|| format!("actions[{index}].goto needs a url"))?;
-            let mut settings: ActionSettings =
-                serde_json::from_value(body.clone()).map_err(invalid)?;
-            settings.operation_id = None;
-            let mut open: OpenArgs =
-                serde_json::from_value(json!({ "url": url })).map_err(invalid)?;
-            open.operation = settings;
-            Ok(Planned::Goto(open))
-        }
-        "perform" => {
-            let action: Action = serde_json::from_value(body["action"].clone()).map_err(invalid)?;
-            let options: ActionOptions = match body.get("options") {
-                Some(options) if !options.is_null() => {
-                    serde_json::from_value(options.clone()).map_err(invalid)?
-                }
-                _ => ActionOptions::default(),
-            };
-            let frame: Option<ScriptFrame> = match body.get("frame") {
-                Some(frame) if !frame.is_null() => {
-                    Some(serde_json::from_value(frame.clone()).map_err(invalid)?)
-                }
-                _ => None,
-            };
-            let request = ActionPerformArgs {
-                operation_id: String::new(),
-                action,
-                options,
-                exploratory: body["exploratory"].as_bool().unwrap_or(false),
-            };
-            check_script_frame(&request, frame.as_ref()).map_err(|problem| {
-                Refusal::Invalid(format!("actions[{index}].perform: {problem}"))
-            })?;
-            Ok(Planned::Perform(request, frame))
-        }
-        other => Err(unsupported(index, other)),
-    }
+fn names<'a>(names: impl IntoIterator<Item = &'a String>, quote: &str) -> String {
+    names
+        .into_iter()
+        .map(|name| format!("{quote}{name}{quote}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn plan(
@@ -315,79 +220,77 @@ pub fn plan(
     values: &BTreeMap<String, String>,
     remedies: Remedies,
 ) -> Result<Plan, Refusal> {
-    let mut document: Value =
+    let document: serde_yaml::Mapping =
         serde_yaml::from_str(yaml).map_err(|error| format!("Invalid script YAML: {error}"))?;
-    let Some(map) = document.as_object() else {
-        return Err("A script is a YAML map with name, target and actions".into());
-    };
-    if let Some(key) = map.keys().find(|key| !TOP_LEVEL.contains(&key.as_str())) {
+    if let Some(key) = document
+        .keys()
+        .filter_map(serde_yaml::Value::as_str)
+        .find(|key| !TOP_LEVEL.contains(key))
+    {
         return Err(Refusal::RunnerOnly(format!(
             "`{key}` is not supported by script run, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
         )));
     }
-    let mut defaults = BTreeMap::new();
-    let mut required = BTreeSet::new();
-    if let Some(params) = map.get("params").and_then(Value::as_object) {
-        for (name, definition) in params {
-            let default = definition["default"].as_str().map(str::to_owned);
-            if definition["required"].as_bool() == Some(true) && default.is_none() {
-                required.insert(name.clone());
-            }
-            defaults.insert(name.clone(), default);
+    for (key, missing) in [
+        ("name", "The script needs a name"),
+        ("target", "The script needs target.url"),
+    ] {
+        if !document.contains_key(key) {
+            return Err(missing.into());
         }
     }
+    let defs: BTreeMap<String, ParamDef> = document
+        .get("params")
+        .map(|params| serde_yaml::from_value(params.clone()))
+        .transpose()
+        .map_err(|error| format!("Invalid script params: {error}"))?
+        .unwrap_or_default();
     let unknown: Vec<&String> = values
         .keys()
-        .filter(|name| !defaults.contains_key(*name))
+        .filter(|name| !defs.contains_key(*name))
         .collect();
     if !unknown.is_empty() {
-        return Err(format!(
-            "The script declares no param named {}",
-            unknown
-                .iter()
-                .map(|name| format!("`{name}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-        .into());
+        return Err(format!("The script declares no param named {}", names(unknown, "`")).into());
     }
-    let missing: Vec<&String> = required
+    let missing: Vec<&String> = defs
         .iter()
-        .filter(|name| !values.contains_key(*name))
+        .filter(|(name, def)| def.required && def.default.is_none() && !values.contains_key(*name))
+        .map(|(name, _)| name)
         .collect();
     if !missing.is_empty() {
         return Err(format!(
             "Missing required params: {}. Pass each with {}.",
-            missing
-                .iter()
-                .map(|name| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
+            names(missing, ""),
             remedies.param()
         )
         .into());
     }
-    if let Some(map) = document.as_object_mut() {
-        map.remove("params");
+    let params = values.iter().fold(Params::new(), |params, (name, value)| {
+        params.set(name, value)
+    });
+    let config = Config::parse_with_params(yaml, &params).map_err(|error| error.to_string())?;
+    let goto = |url: String, operation: ActionSettings| {
+        Planned::Goto(OpenArgs {
+            url,
+            operation: ActionSettings {
+                operation_id: None,
+                ..operation
+            },
+            ..OpenArgs::default()
+        })
+    };
+    let mut steps = vec![goto(config.target.url, ActionSettings::default())];
+    for (index, action) in config.actions.into_iter().enumerate() {
+        steps.push(match action {
+            ScriptAction::Goto(action) => goto(action.url, action.operation),
+            ScriptAction::Perform(perform) => Planned::Perform(perform.request, perform.frame),
+            other => return Err(unsupported(index, other.name())),
+        });
     }
-    substitute_all(&mut document, values, &defaults);
-    let name = document["name"]
-        .as_str()
-        .filter(|name| !name.is_empty())
-        .ok_or("The script needs a name")?
-        .to_owned();
-    let url = document["target"]["url"]
-        .as_str()
-        .filter(|url| !url.is_empty())
-        .ok_or("The script needs target.url")?;
-    let mut steps = vec![step(0, &json!({ "goto": { "url": url } }))?];
-    if let Some(actions) = document.get("actions").filter(|actions| !actions.is_null()) {
-        let actions = actions.as_array().ok_or("actions must be a list")?;
-        for (index, entry) in actions.iter().enumerate() {
-            steps.push(step(index, entry)?);
-        }
-    }
-    Ok(Plan { name, steps })
+    Ok(Plan {
+        name: config.name,
+        steps,
+    })
 }
 
 fn destination(response: &Response) -> Option<String> {
