@@ -115,6 +115,9 @@ impl EokaServer {
         }
         let (response, page) = self.respond(tool, request, operation.needs).await?;
         match operation.reply {
+            OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
+                reply::agent(operation.cmd, response)
+            }
             OperationReply::Envelope => reply::envelope(response),
             OperationReply::Image => reply::image(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),

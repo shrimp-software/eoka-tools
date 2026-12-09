@@ -14,6 +14,12 @@ fn step(action: AgentAction) -> AgentStepArgs {
     .unwrap()
 }
 
+fn explore(action: AgentAction) -> AgentStepArgs {
+    let mut request = step(action);
+    request.mode = AgentMode::Explore;
+    request
+}
+
 async fn browser() -> Browser {
     Browser::launch_with_config({
         let mut c = StealthConfig::default();
@@ -847,4 +853,83 @@ async fn a_page_with_thousands_of_controls_is_observed_within_a_second() {
         .controls
         .iter()
         .all(|control| !control.target.is_empty()));
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_step_reports_only_what_changed_with_short_stable_refs() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML='<label>Gift<input type=checkbox id=gift></label><button id=apply>Apply</button><p id=out></p><a href=#x>Old</a>';document.querySelector('#apply').onclick=()=>{document.querySelector('#out').textContent='Coupon applied';document.querySelector('a').remove();const b=document.createElement('button');b.textContent='Remove coupon';document.body.append(b)}").discard().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::default();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let targets: Vec<&str> = view.controls.iter().map(|c| c.target.as_str()).collect();
+    assert!(targets.iter().all(|t| t
+        .strip_prefix("@e")
+        .is_some_and(|n| n.parse::<u64>().is_ok())));
+    let (gift, apply, link) = (targets[0], targets[1], targets[2]);
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: apply.to_owned(),
+            }),
+        )
+        .await
+        .unwrap();
+    let changes = result.changes.unwrap();
+    assert_eq!(
+        changes.text.as_deref(),
+        Some("Coupon applied Remove coupon")
+    );
+    assert_eq!(changes.removed, vec![link.to_owned()]);
+    assert_eq!(changes.added.len(), 1);
+    assert_eq!(changes.added[0].name, "Remove coupon");
+    assert!(changes.changed.iter().all(|c| c.target != gift));
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: gift.to_owned(),
+            }),
+        )
+        .await
+        .unwrap();
+    let changes = result.changes.unwrap();
+    assert!(changes
+        .changed
+        .iter()
+        .any(|c| c.target == gift && c.checked == Some(true)));
+    let (labels, _) = agent.labels(&page).await.unwrap();
+    let tree = eoka_server::snapshot::snapshot(&page, false, &labels)
+        .await
+        .unwrap();
+    assert!(tree
+        .tree_text
+        .contains(&format!("{gift} checkbox \"Gift\"")));
+    page.reload().await.unwrap();
+    page.eval("document.body.innerHTML='<button>Fresh</button>'")
+        .discard()
+        .await
+        .unwrap();
+    let fresh = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    assert!(fresh
+        .controls
+        .iter()
+        .all(|c| ![gift, apply, link].contains(&c.target.as_str())));
+    browser.close().await.unwrap();
 }

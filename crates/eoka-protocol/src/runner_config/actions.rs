@@ -175,7 +175,7 @@ impl<'de> Visitor<'de> for ActionVisitor {
             .ok_or_else(|| de::Error::custom("expected action type key"))?;
         let action = action_from_map(&key, &mut map)?;
         if let Action::Perform(perform) = &action {
-            eoka_protocol::check_script_frame(&perform.request, perform.frame.as_ref())
+            crate::check_script_frame(&perform.request, perform.frame.as_ref())
                 .map_err(|problem| de::Error::custom(format!("`perform`: {problem}")))?;
         }
         match map.next_key::<String>()? {
@@ -190,16 +190,16 @@ impl<'de> Visitor<'de> for ActionVisitor {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct PerformAction {
     #[serde(default)]
-    pub frame: Option<eoka_protocol::ScriptFrame>,
+    pub frame: Option<crate::ScriptFrame>,
     #[serde(flatten)]
-    pub request: eoka_protocol::ActionPerformArgs,
+    pub request: crate::ActionPerformArgs,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GotoAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     pub url: String,
 }
 
@@ -417,7 +417,7 @@ pub struct EmailFillAction {
 #[serde(deny_unknown_fields)]
 pub struct ClickAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
     #[serde(default)]
@@ -428,7 +428,7 @@ pub struct ClickAction {
 #[serde(deny_unknown_fields)]
 pub struct TryClickAnyAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     pub selectors: Option<Vec<String>>,
     pub texts: Option<Vec<String>>,
 }
@@ -437,7 +437,7 @@ pub struct TryClickAnyAction {
 #[serde(deny_unknown_fields)]
 pub struct FillAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
     pub value: String,
@@ -451,7 +451,7 @@ pub struct TypeAction {
     #[serde(default)]
     pub input_mode: eoka::InputMode,
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
     pub value: String,
@@ -461,7 +461,7 @@ pub struct TypeAction {
 #[serde(deny_unknown_fields)]
 pub struct ClearAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
 }
@@ -470,7 +470,7 @@ pub struct ClearAction {
 #[serde(deny_unknown_fields)]
 pub struct SelectAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
     pub value: String,
@@ -480,7 +480,7 @@ pub struct SelectAction {
 #[serde(deny_unknown_fields)]
 pub struct PressKeyAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     pub key: String,
 }
 
@@ -488,7 +488,7 @@ pub struct PressKeyAction {
 #[serde(deny_unknown_fields)]
 pub struct TargetAction {
     #[serde(flatten)]
-    pub operation: eoka_protocol::ActionSettings,
+    pub operation: crate::ActionSettings,
     #[serde(flatten)]
     pub target: Target,
 }

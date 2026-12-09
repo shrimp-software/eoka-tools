@@ -10,8 +10,8 @@ use eoka_protocol::{
     ConsoleArgs, DeleteCookieArgs, DomainArgs, EmulateArgs, FakeCameraArgs, FetchArgs, FillArgs,
     FrameEvalArgs, HeadersArgs, HeldKeyArgs, IdArgs, InterceptAddArgs, KeyArgs, LoadStateArgs,
     ModeArgs, MouseButtonArgs, MouseMoveArgs, NetworkExportArgs, NetworkLogArgs,
-    NetworkRecordStartArgs, NetworkReplayArgs, NetworkShowArgs, NetworkWaitArgs, ObserveArgs,
-    OpenArgs, PathArgs, PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs,
+    NetworkRecordStartArgs, NetworkReplayArgs, NetworkShowArgs, NetworkWaitArgs, OpenArgs,
+    PathArgs, PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs,
     SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs,
     TextArgs, WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
 };
@@ -91,7 +91,6 @@ impl EokaClient {
         fn forward(args: eoka_protocol::ActionSettings) => Forward;
         fn reload() => Reload;
         fn snapshot(args: SnapshotArgs) => Snapshot;
-        fn observe(args: ObserveArgs) => Observe;
         fn screenshot(args: ScreenshotArgs) => Screenshot;
         fn emulate(args: EmulateArgs) => Emulate;
         fn info() => Info;

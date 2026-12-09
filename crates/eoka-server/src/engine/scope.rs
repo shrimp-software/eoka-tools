@@ -24,7 +24,6 @@ macro_rules! scoped_request {
             | Request::Exec(_)
             | Request::Fetch(_)
             | Request::Snapshot(_)
-            | Request::Observe(_)
             | Request::Screenshot(_)
             | Request::Emulate(_)
             | Request::Find(_)
@@ -392,7 +391,6 @@ impl PageScope {
                 page_ops::execute(&self.require_tab()?.page, page_request).await
             }
             Request::Snapshot(args) => self.cmd_snapshot(&args).await,
-            Request::Observe(args) => self.cmd_observe(&args).await,
             Request::Screenshot(args) => {
                 if let (Caller::Sidecar, Some(output)) = (self.caller, args.output.as_deref()) {
                     eoka_protocol::sidecar::validate_output_path(output)?;

@@ -53,7 +53,7 @@ export type {
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
 export type {
-  Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
+  Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentChanges, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
   BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep,
 } from "./records.js";
 export type { OperationListOptions, WaitOptions } from "./operations.js";

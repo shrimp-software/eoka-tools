@@ -43,7 +43,6 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "exists",
             "content",
             "snapshot",
-            "observe",
             "screenshot",
             "frames",
             "console",

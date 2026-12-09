@@ -2,6 +2,7 @@
 mod catalog_macro;
 
 mod agent;
+mod agent_text;
 mod args;
 mod catalog;
 pub mod codes;
@@ -16,12 +17,15 @@ mod network;
 mod operations;
 mod response;
 mod results;
+#[cfg(feature = "runner-config")]
+pub mod runner_config;
 mod script;
 pub mod sidecar;
 mod turnstile;
 pub mod wire;
 
 pub use agent::*;
+pub use agent_text::{agent_text, changes_text, control_line, observation_text, step_text};
 pub use args::*;
 pub use catalog::*;
 pub use codes::DetailCode;

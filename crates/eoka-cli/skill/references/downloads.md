@@ -9,7 +9,7 @@ a completely lost response is required; retain it rather than issuing a new star
 ## Start and completion
 
 Use an existing Eoka-owned browser; borrowed browsers cannot start downloads.
-Observe first and select the actual scoped target or live text/CSS locator.
+Run `view` first and select the actual `@eN` reference or live text/CSS locator.
 `download --click` performs the click itself. `--url` is only for a native
 attachment URL, not the page hosting the control or a login page. It uses a
 temporary tab. Snapshot labels and numeric observation indices are not targets.

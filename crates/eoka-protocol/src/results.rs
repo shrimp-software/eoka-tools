@@ -111,20 +111,6 @@ pub enum ScrollResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-pub enum ObserveResult {
-    Text(String),
-    Structured(Box<StructuredObservation>),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct StructuredObservation {
-    pub text: String,
-    pub elements: Vec<ObservedElement>,
-    pub page: Option<crate::PageContext>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ObservedElement {
     pub index: usize,
     pub selector: String,

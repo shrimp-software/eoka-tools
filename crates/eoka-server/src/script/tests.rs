@@ -489,7 +489,7 @@ fn replay_refuses_runner_only_steps_before_any_input() {
         ),
         (
             "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: nope } }\n",
-            "actions[0].perform",
+            "`perform`: unknown variant `nope`",
         ),
     ] {
         let refusal = plan(yaml, &BTreeMap::new(), remedies()).unwrap_err();
@@ -1058,7 +1058,7 @@ fn a_framed_step_saves_its_address_and_plans_with_it() {
         ),
         (
             "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { selector: iframe }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",
-            "unknown field `selector`",
+            "unknown key `selector` in `perform.frame`",
         ),
         (
             "name: t\ntarget: { url: https://a.test }\nactions:\n  - perform: { frame: { index: 1 }, action: { kind: click, target: { query: { kind: css, selector: a }, frame_id: '@frame' } } }\n",

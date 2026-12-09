@@ -190,19 +190,13 @@ async fn observed_elements(
 
 impl super::scope::PageScope {
     pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Answer {
-        let include_all = args.all;
         let tab = self.require_tab()?;
-
-        let result = snapshot::snapshot(&tab.page, include_all).await?;
-
+        let (labels, observation) = self.agent.labels(&tab.page).await?;
+        if args.interactive {
+            return Ok(Reply::text(eoka_protocol::observation_text(&observation)));
+        }
+        let result = snapshot::snapshot(&tab.page, args.all, &labels).await?;
         Ok(Reply::text(result.tree_text))
-    }
-
-    pub(super) async fn cmd_observe(&self, args: &ObserveArgs) -> Answer {
-        let (tab, viewport_only) = self.tab_with_config()?;
-        let (elements, data) = observe::inspect(&tab.page, viewport_only, args).await?;
-        tab.set_elements(elements);
-        Reply::json(data)
     }
 
     pub(super) async fn cmd_screenshot(&self, capture: ScreenshotArgs) -> Answer {
