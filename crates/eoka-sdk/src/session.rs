@@ -30,6 +30,32 @@ fn runtime_dir() -> PathBuf {
         .join("run")
 }
 
+pub const MAX_NAME_BYTES: usize = 100;
+
+pub fn check_name(session: &str) -> Result<(), String> {
+    let refused = |why: &str| {
+        Err(format!(
+            "Session name {session:?} {why}. Use up to {MAX_NAME_BYTES} letters, digits, spaces, `.`, `_` or `-`."
+        ))
+    };
+    if session.trim().is_empty() {
+        return refused("is empty");
+    }
+    if session.len() > MAX_NAME_BYTES {
+        return refused("is too long");
+    }
+    if session.starts_with('.') {
+        return refused("starts with `.`");
+    }
+    if session
+        .chars()
+        .any(|c| !(c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-')))
+    {
+        return refused("has a character other than a letter, digit, space, `.`, `_` or `-`");
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 pub fn socket_path(session: &str) -> PathBuf {
     runtime_dir().join(format!("eoka-{session}.sock"))
@@ -192,6 +218,30 @@ mod tests {
             std::env::temp_dir().join(format!("eoka-session-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn session_names_stay_inside_the_runtime_directory() {
+        for good in ["default", "work 2", "a.b_c-d", "Ünïcode"] {
+            assert!(check_name(good).is_ok(), "{good}");
+        }
+        let long = "x".repeat(MAX_NAME_BYTES + 1);
+        for bad in [
+            "",
+            " ",
+            "..",
+            ".hidden",
+            "../evil",
+            "a/b",
+            r"a\b",
+            "a:b",
+            "tab\there",
+            long.as_str(),
+        ] {
+            assert!(check_name(bad).is_err(), "{bad:?}");
+        }
+        let longest = "x".repeat(MAX_NAME_BYTES);
+        assert!(check_name(&longest).is_ok());
     }
 
     #[test]

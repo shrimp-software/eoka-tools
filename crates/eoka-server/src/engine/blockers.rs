@@ -203,7 +203,7 @@ impl<'a> Remedies<'a> {
     pub fn operation(&self, id: &str) -> String {
         self.command(
             &format!("operations get {id}"),
-            &format!("operation_get {id}"),
+            &format!("operation_wait with id {id}"),
             &format!("operations.get {id}"),
         )
     }

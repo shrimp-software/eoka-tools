@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::tabs::{Tab, Tabs};
-use crate::ObserveConfig;
 use eoka::{Browser, Page, StealthConfig};
 
 use super::profile::{clone_profile_dir, ClonedProfile};
@@ -34,7 +33,6 @@ pub struct BrowserState {
     pub browser: Arc<Browser>,
     pub tabs: Tabs,
     pub current_tab_id: Option<String>,
-    pub config: ObserveConfig,
     pub is_live: bool,
     adopted: bool,
     _proxy_forwarder: Option<ProxyForwarder>,
@@ -191,7 +189,6 @@ impl BrowserState {
             browser,
             tabs,
             current_tab_id: None,
-            config: ObserveConfig::default(),
             is_live: false,
             adopted: false,
             _proxy_forwarder: None,
@@ -202,7 +199,6 @@ impl BrowserState {
     pub async fn ensure_tab(&mut self, url: &str) -> eoka::Result<Arc<Tab>> {
         if let Some(existing_id) = self.current_tab_id.clone() {
             if let Some(tab) = self.tabs.get(&existing_id) {
-                tab.invalidate();
                 tab.page.goto(url).await?;
             }
             return self

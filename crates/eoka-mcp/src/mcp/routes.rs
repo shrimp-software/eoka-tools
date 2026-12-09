@@ -221,7 +221,7 @@ pub(super) const ALIASES: &[Alias] = &[
     variant(
         "screenshot",
         "screenshot",
-        "Take annotated screenshot with numbered element boxes. Returns PNG image AND element list. Best way to see the page.",
+        "Take a screenshot with each control boxed and labelled with its agent_observe ref (@e1...). Returns the PNG and the control list.",
     )
     .fixed(r#"{"annotate":true,"inline":true}"#)
     .keep(&[]),
@@ -305,12 +305,44 @@ impl Route {
             .find(|key| !known.contains_key(*key) && !self.renamed(key))
             .map(|key| {
                 let mut accepted: Vec<&str> = known.keys().map(String::as_str).collect();
+                if accepted.is_empty() {
+                    return format!(
+                        "unknown argument `{key}`; `{}` takes no arguments",
+                        self.tool()
+                    );
+                }
                 accepted.sort_unstable();
                 format!(
                     "unknown argument `{key}`; accepted: {}",
                     accepted.join(", ")
                 )
             })
+    }
+
+    pub(super) fn missing_argument(&self, arguments: &Value) -> Option<String> {
+        let schema = self.schema();
+        let missing: Vec<&str> = schema["required"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|name| arguments.get(*name).is_none_or(Value::is_null))
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "`{}` needs {}",
+                self.tool(),
+                missing
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    }
+
+    fn tool(&self) -> String {
+        self.alias
+            .map_or_else(|| tool_name(self.operation), |alias| alias.tool.to_owned())
     }
 
     pub(super) fn arguments(&self, given: &Value) -> Value {
@@ -426,6 +458,21 @@ mod tests {
         assert!(wait
             .unknown_argument(&serde_json::json!({"text": "x", "timeout_ms": 1}))
             .is_some());
+        assert_eq!(
+            route("screenshot")
+                .unwrap()
+                .unknown_argument(&serde_json::json!({"path": "x.png"}))
+                .unwrap(),
+            "unknown argument `path`; `screenshot` takes no arguments"
+        );
+        let close_tab = route("close_tab").unwrap();
+        assert_eq!(
+            close_tab.missing_argument(&serde_json::json!({})).unwrap(),
+            "`close_tab` needs `tab_id`"
+        );
+        assert!(close_tab
+            .missing_argument(&serde_json::json!({"tab_id": "T"}))
+            .is_none());
     }
 
     fn plain(alias: &Alias) -> bool {
