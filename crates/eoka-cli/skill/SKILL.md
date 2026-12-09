@@ -53,10 +53,10 @@ Pass `--agent` and the same `--session` on every call.
 
 ```bash
 eoka --agent --session work open https://example.com
-eoka --agent --session work view
 eoka --agent --session work step '{"action":{"kind":"click","target":"@e3"},"expect":{"kind":"url","value":"iana","contains":true}}'
 ```
 
+`open` prints its outcome and then the page, so it needs no `view` after it.
 `view` prints the page as text: `title | url`, `# heading`, `! message`, one
 line per control (`@e3 link "Learn more"`, then any of `disabled focused
 readonly required checked expanded collapsed invalid`), `frame URL` before the

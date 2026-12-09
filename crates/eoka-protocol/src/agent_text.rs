@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::{
     AgentChanges, AgentControl, AgentObservation, AgentStepResult, AgentTab, ErrorDetail,
-    OperationStatus, Response,
+    OperationRecord, OperationStatus, Response,
 };
 
 pub fn observation_text(observation: &AgentObservation) -> String {
@@ -62,6 +62,22 @@ pub fn step_text(step: &AgentStepResult) -> String {
         let _ = writeln!(text, "no fresh page state: {error}");
     }
     text
+}
+
+pub fn opened_text(record: OperationRecord, observed: Result<AgentObservation, String>) -> String {
+    let (observation, observation_error) = match observed {
+        Ok(observation) => (Some(observation), None),
+        Err(error) => (None, Some(error)),
+    };
+    step_text(&AgentStepResult {
+        status: record.status(),
+        operation_id: record.id.clone(),
+        operation_error: record.error.clone(),
+        operation: Some(record),
+        observation,
+        changes: None,
+        observation_error,
+    })
 }
 
 pub fn changes_text(changes: &AgentChanges) -> String {
@@ -313,6 +329,27 @@ mod tests {
             observation_error: None,
         };
         assert!(step_text(&step).starts_with("step: verified\nDemo | http://x/\n"));
+    }
+
+    #[test]
+    fn an_open_prints_its_outcome_then_the_view_or_why_there_is_none() {
+        let record: OperationRecord = serde_json::from_value(json!({
+            "action": "navigate", "dispatch_intent": true, "id": "op-1",
+            "outcome": "verified_complete", "preparation_intent": false,
+            "receipt": {"action": "navigate", "already_satisfied": false, "cleanup_pending": false,
+                "dispatch": "acknowledged", "elapsed_ms": 26, "finished_at_ms": 0,
+                "outcome": "verified_complete", "preparation_may_have_executed": false,
+                "started_at_ms": 0, "target_id": "T", "verification": "document_ready"},
+            "runtime_id": "r", "started_at_ms": 0, "finished_at_ms": 0, "state": "finished",
+            "status": "verified_complete", "target_id": "T"
+        }))
+        .unwrap();
+        assert!(opened_text(record.clone(), Ok(observation()))
+            .starts_with("navigate: verified (26 ms)\nDemo | http://x/\n# Hello\n"));
+        assert_eq!(
+            opened_text(record, Err("dialog_open".into())),
+            "navigate: verified (26 ms)\nno fresh page state: dialog_open\n"
+        );
     }
 
     #[test]

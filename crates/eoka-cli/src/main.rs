@@ -239,10 +239,18 @@ async fn main() {
     );
     let request_cmd = request.cmd();
 
-    let response = eoka_sdk::send_command(session, request, spec)
+    let observe_after = agent_mode && !cli.json && request_cmd == "open";
+    let response = eoka_sdk::send_command(session, request, spec.clone())
         .await
         .unwrap_or_else(|error| Response::err(error.to_string()))
         .with_meta(meta(request_cmd));
+
+    if observe_after && response.ok {
+        if let Some(text) = opened_text(session, spec, &response).await {
+            print!("{text}");
+            return;
+        }
+    }
 
     match agent_text(request_cmd, &response).filter(|_| !cli.json) {
         Some(text) => print!("{text}"),
@@ -255,6 +263,25 @@ async fn main() {
     if matches!(command, Command::Close) {
         let _ = eoka_sdk::kill_daemon(session);
     }
+}
+
+async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Option<String> {
+    let record = serde_json::from_value(response.data.clone()?).ok()?;
+    let observed = match eoka_sdk::send_command(
+        session,
+        eoka_protocol::Request::AgentObserve(eoka_protocol::AgentObserveArgs::default()),
+        spec,
+    )
+    .await
+    {
+        Ok(observed) if observed.ok => observed
+            .data
+            .and_then(|data| serde_json::from_value(data).ok())
+            .ok_or_else(|| "unreadable page state".to_owned()),
+        Ok(observed) => Err(observed.error.unwrap_or_default()),
+        Err(error) => Err(error.to_string()),
+    };
+    Some(eoka_protocol::opened_text(record, observed))
 }
 
 fn agent_text(cmd: &str, response: &Response) -> Option<String> {
