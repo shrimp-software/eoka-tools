@@ -344,6 +344,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("fetch", json!({"url":format!("{origin}/data")}), true),
         ("network.log", json!({}), true),
         ("network.show", json!({"id":1}), false),
+        ("network.replay", json!({"id":1}), false),
         (
             "network.wait",
             json!({"timeout":200,"pattern":"*never*"}),
