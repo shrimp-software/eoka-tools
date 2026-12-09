@@ -4,7 +4,13 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T, E = Error> = std::result::Result<T, E>;
 
 pub async fn auth_frame(page: &eoka::Page) -> Result<Option<eoka::FrameInfo>> {
-    select_auth_frame(page.frames().await?)
+    select_auth_frame(
+        page.frames()
+            .await?
+            .into_iter()
+            .map(|frame| frame.info)
+            .collect(),
+    )
 }
 
 fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> Result<Option<eoka::FrameInfo>> {
@@ -60,7 +66,10 @@ pub async fn at_password_stage(
     let Some([x, y]) = point else {
         return Ok(false);
     };
-    let Ok((x, y)) = page.frame_point_to_viewport(frame_id, x, y).await else {
+    let Ok((x, y)) = page
+        .frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Geometry)
+        .await
+    else {
         return Ok(false);
     };
     Ok(page.eval(&format!(r"(() => {{
@@ -147,7 +156,7 @@ pub async fn enter(
         .frame(in_auth())
         .await?;
     if current.is_empty() {
-        page.type_text(profile).await?;
+        page.act(eoka::Action::insert_text(profile)).await?;
     } else if current != profile && current != normalized {
         return Err("profile input already contains a different identifier".into());
     }

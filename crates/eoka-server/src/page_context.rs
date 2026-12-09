@@ -22,12 +22,12 @@ pub async fn capture(page: &Page) -> Option<PageContext> {
 }
 
 async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
-    let Ok(sessions) = page.frame_sessions().await else {
+    let Ok(sessions) = page.frames().await else {
         return (Vec::new(), false);
     };
     let reads: Vec<_> = sessions
         .into_iter()
-        .filter(|frame| frame.parent_id.is_some())
+        .filter(|frame| frame.info.parent_id.is_some())
         .map(|frame| tokio::spawn(frame_context(frame)))
         .collect();
     let mut contexts = Vec::new();

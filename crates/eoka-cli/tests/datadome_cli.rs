@@ -264,7 +264,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
             .await,
         true
     );
-    let other_id = format!("id:{}", other.frames().await.unwrap()[0].id);
+    let other_id = format!("id:{}", other.frames().await.unwrap()[0].info.id);
     for invalid in [
         "0",
         "#missing",

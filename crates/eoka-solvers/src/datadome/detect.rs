@@ -22,7 +22,7 @@ pub async fn detect(page: &Page) -> Result<Detection> {
     wait_for_load(page).await;
     let frames = page.frames().await?;
     Ok(classify_embedded(
-        frames.iter().map(|frame| frame.url.as_str()),
+        frames.iter().map(|frame| frame.info.url.as_str()),
     ))
 }
 

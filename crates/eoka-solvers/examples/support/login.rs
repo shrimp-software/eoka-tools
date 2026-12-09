@@ -255,8 +255,8 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
                     .await
                     .map_err(|_| "cannot verify auth dialog closure")?;
                 if !frames.iter().any(|f| {
-                    f.id == *auth
-                        || url::Url::parse(&f.url).is_ok_and(|u| {
+                    f.info.id == *auth
+                        || url::Url::parse(&f.info.url).is_ok_and(|u| {
                             u.host_str().is_some_and(|h| {
                                 h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
                             })

@@ -204,9 +204,9 @@ pub(super) async fn framed(
                 frames
                     .into_iter()
                     .map(|frame| FrameSummary {
-                        id: frame.id.into(),
-                        url: frame.url,
-                        name: frame.name,
+                        id: frame.info.id.into(),
+                        url: frame.info.url,
+                        name: frame.info.name,
                     })
                     .collect()
             },

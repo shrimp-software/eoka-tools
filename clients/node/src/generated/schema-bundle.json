@@ -743,6 +743,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -1485,6 +1506,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -2449,6 +2475,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -3350,6 +3397,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -3845,6 +3897,27 @@
                   "kind",
                   "target",
                   "values"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
                 ],
                 "type": "object"
               }
@@ -4544,6 +4617,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -5650,6 +5728,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -6370,6 +6469,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -7169,6 +7273,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -7871,6 +7996,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -10464,6 +10594,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -11196,6 +11347,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -11669,6 +11825,27 @@
                   "kind",
                   "target",
                   "values"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
                 ],
                 "type": "object"
               }
@@ -12369,6 +12546,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -12986,6 +13168,27 @@
                   "kind",
                   "target",
                   "values"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
                 ],
                 "type": "object"
               }
@@ -13690,6 +13893,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -14650,6 +14858,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -15352,6 +15581,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -18438,6 +18672,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -19163,6 +19418,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -19827,6 +20087,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -20477,6 +20742,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -21142,6 +21412,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -21805,6 +22080,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -23715,6 +23995,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -25210,6 +25495,27 @@
                   "values"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -25999,6 +26305,11 @@
                 "const": "files",
                 "description": "The file input read back the requested files.",
                 "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
+                "type": "string"
               }
             ]
           },
@@ -26371,6 +26682,27 @@
                   "kind",
                   "target",
                   "values"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
                 ],
                 "type": "object"
               }
@@ -27080,6 +27412,11 @@
               {
                 "const": "files",
                 "description": "The file input read back the requested files.",
+                "type": "string"
+              },
+              {
+                "const": "network_idle",
+                "description": "A `network_idle` expectation held.",
                 "type": "string"
               }
             ]
@@ -27899,6 +28236,27 @@
                   "kind",
                   "target",
                   "values"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+                "properties": {
+                  "idle_ms": {
+                    "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "network_idle",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "idle_ms"
                 ],
                 "type": "object"
               }
@@ -29275,6 +29633,27 @@
                 "values"
               ],
               "type": "object"
+            },
+            {
+              "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+              "properties": {
+                "idle_ms": {
+                  "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+                  "format": "uint64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kind": {
+                  "const": "network_idle",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "idle_ms"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -29807,6 +30186,11 @@
             {
               "const": "files",
               "description": "The file input read back the requested files.",
+              "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
               "type": "string"
             }
           ]
@@ -31003,6 +31387,11 @@
               "const": "files",
               "description": "The file input read back the requested files.",
               "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
+              "type": "string"
             }
           ]
         },
@@ -32080,6 +32469,11 @@
               "const": "files",
               "description": "The file input read back the requested files.",
               "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
+              "type": "string"
             }
           ]
         },
@@ -33099,6 +33493,27 @@
             "values"
           ],
           "type": "object"
+        },
+        {
+          "description": "Wait for the loaded top document's fetch/XHR requests to finish and\nstay idle. `WebSockets`, workers and subframes are outside this scope.\nA tab attached without a navigation since fails with\n`precondition_failed` until it navigates or reloads.",
+          "properties": {
+            "idle_ms": {
+              "description": "How long no request may be active, counted from when the wait\nstarts or, after an action, from verification.",
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "network_idle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "idle_ms"
+          ],
+          "type": "object"
         }
       ],
       "title": "Expectation"
@@ -34064,6 +34479,11 @@
             {
               "const": "files",
               "description": "The file input read back the requested files.",
+              "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
               "type": "string"
             }
           ]
@@ -35367,6 +35787,11 @@
               "const": "files",
               "description": "The file input read back the requested files.",
               "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
+              "type": "string"
             }
           ]
         },
@@ -36390,6 +36815,11 @@
             {
               "const": "files",
               "description": "The file input read back the requested files.",
+              "type": "string"
+            },
+            {
+              "const": "network_idle",
+              "description": "A `network_idle` expectation held.",
               "type": "string"
             }
           ]

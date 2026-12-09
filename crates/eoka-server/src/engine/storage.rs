@@ -67,7 +67,7 @@ pub(super) async fn restore_state_and_maybe_reload(
     tab.invalidate();
 
     if reload_after_restore {
-        tab.page.reload().await?;
+        tab.page.act(eoka::Action::reload()).await?;
         let _ = wait_for_stable(&tab.page).await;
         tab.invalidate();
     }

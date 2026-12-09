@@ -262,7 +262,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     );
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let old_document_target = result.observation.unwrap().controls[0].target.clone();
-    page.reload().await.unwrap();
+    page.act(eoka::Action::reload()).await.unwrap();
     page.eval("document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0")
         .discard()
         .await
@@ -507,11 +507,18 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     let frames = page.frames().await.unwrap();
     let consent = frames
         .iter()
-        .find(|f| f.url == "about:srcdoc")
+        .find(|f| f.info.url == "about:srcdoc")
         .unwrap()
+        .info
         .id
         .clone();
-    let pay = frames.iter().find(|f| f.url == pay_url).unwrap().id.clone();
+    let pay = frames
+        .iter()
+        .find(|f| f.info.url == pay_url)
+        .unwrap()
+        .info
+        .id
+        .clone();
     for name in [
         "Top action",
         "Open shadow",
