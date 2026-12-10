@@ -1869,10 +1869,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: sequential (default) enters one character at a time at machine speed;
-                bulk inserts the value at once; human clicks the field and types at a
-                person's pace (about 4 characters a second, slower), for sites that
-                score typing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
@@ -3039,10 +3039,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: sequential (default) enters one character at a time at machine speed;
-                bulk inserts the value at once; human clicks the field and types at a
-                person's pace (about 4 characters a second, slower), for sites that
-                score typing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.

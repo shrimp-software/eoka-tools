@@ -375,7 +375,7 @@ pub struct FillArgs {
         )
     )]
     #[schemars(
-        description = "sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
+        description = "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
     )]
     #[serde(default)]
     pub input_mode: crate::InputMode,
