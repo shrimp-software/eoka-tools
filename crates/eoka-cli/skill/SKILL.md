@@ -65,8 +65,15 @@ is not printed is off: a checkbox without `checked` is unchecked. `step` prints
 its outcome, then only what changed on the same page: `url`, `title`, new `#`
 and `!` lines, `text:` that appeared, `+` added, `~` changed and `- @eN` removed
 controls, or `no visible change`. After a navigation it prints the full view.
-Add `--json` for the JSON form. Both `step` and convenience commands like
-`click` and `fill` accept:
+Add `--json` for the JSON form.
+
+Each call costs you a turn, so when the view already shows every control you
+need, send the steps in one shell call joined with `&&`: fill the fields, then
+the click with its `expect`. `&&` stops at the first step that does not exit 0,
+and each step prints what it changed. Keep steps whose targets appear only
+after an earlier step for the next call.
+
+Both `step` and convenience commands like `click` and `fill` accept:
 
 | Target | Example |
 | --- | --- |
