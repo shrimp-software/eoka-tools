@@ -156,6 +156,10 @@ impl BrowserState {
             .filter(|path| !path.is_empty())
             .map(std::path::PathBuf::from);
         if user_data_dir.is_none() && super::shared_chrome::enabled() {
+            let mut extra_args = extra_args;
+            if proxy.is_some() {
+                extra_args.push("--webrtc-ip-handling-policy=disable_non_proxied_udp".to_owned());
+            }
             let flavor = super::shared_chrome::Flavor {
                 headless,
                 stealth: !no_stealth,

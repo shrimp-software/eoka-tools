@@ -5,7 +5,7 @@ function (options, ...nodes) {
     for (let i = options.frames.length; i + 1 < nodes.length; i += 2) closedRoots.set(nodes[i], nodes[i + 1]);
     const deadline = performance.now() + options.budget_ms;
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'SVG', 'CANVAS', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION', 'DATALIST', 'OBJECT', 'EMBED', 'AUDIO', 'VIDEO', 'MAP', 'DIALOG']);
-    const blocks = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'CENTER', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HGROUP', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD', 'TFOOT', 'TH', 'THEAD', 'TR', 'UL', 'CAPTION', 'LEGEND', 'MENU', 'IFRAME', 'FRAME', 'BR']);
+    const blocks = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'CENTER', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HGROUP', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD', 'TFOOT', 'TH', 'THEAD', 'TR', 'UL', 'CAPTION', 'LEGEND', 'MENU', 'IFRAME', 'FRAME', 'FRAMESET', 'BR']);
     const chrome = 'nav,aside,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=dialog],[role=alertdialog],[aria-modal=true]';
     const unlikely = /-ad-|\bads?\b|banner|breadcrumb|combx|comment|community|consent|cookie|disqus|footer|gdpr|header|menu|newsletter|related|remark|replies|rss|share|shoutbox|sidebar|skip|social|sponsor|subscribe|promo|popup|modal|pagination|pager|toolbar/i;
     const discussion = '.comment,.comments,#comments,.comment-list,.commentlist,#disqus_thread,[id^=comment-]';
@@ -27,7 +27,7 @@ function (options, ...nodes) {
     function shown(element) {
         if (ignoreVisibility) return !element.hidden;
         if (element.hidden || element.getAttribute('aria-hidden') === 'true') return false;
-        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true });
+        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true }) || getComputedStyle(element).display === 'contents';
         const style = getComputedStyle(element);
         return style.display !== 'none' && style.visibility !== 'hidden';
     }
@@ -78,7 +78,11 @@ function (options, ...nodes) {
     }
     function pickRoot() {
         const body = document.body || document.documentElement;
-        if (options.selector) { const root = document.querySelector(options.selector); return { root, roots: [root], article: false }; }
+        if (options.selector) {
+            let root;
+            try { root = document.querySelector(options.selector); } catch { return { invalid: true }; }
+            return { root, roots: [root], article: false };
+        }
         if (options.full) return { root: body, roots: [body], article: false };
         const scores = new Map();
         let total = 0;
@@ -278,7 +282,8 @@ function (options, ...nodes) {
         }
         if (skipped.has(tag) || !shown(element)) return;
         if (!options.full && boilerplate(element)) return;
-        const isBlock = blocks.has(tag) || (tag.includes('-') && getComputedStyle(element).display !== 'inline') || element.getAttribute('role') === 'heading';
+        if (tag === 'SLOT') { for (const child of children(element)) block(child, prefix, state, root); return; }
+        const isBlock = blocks.has(tag) || rootOf(element) || (tag.includes('-') && getComputedStyle(element).display !== 'inline') || element.getAttribute('role') === 'heading';
         if (!isBlock) { pending += inline(element, state); return; }
         emit(flushLine(), prefix);
         const heading = /^H[1-6]$/.test(tag) ? Number(tag[1]) : element.getAttribute('role') === 'heading' ? Number(element.getAttribute('aria-level')) || 2 : 0;
@@ -344,7 +349,8 @@ function (options, ...nodes) {
         if (paragraph || tag === 'TABLE') gap(prefix);
     }
     ignoreVisibility = !shown(document.body || document.documentElement);
-    const { root, roots, article, best } = pickRoot();
+    const { root, roots, article, best, invalid } = pickRoot();
+    if (invalid) return { markdown: '', truncated: false, found: false, invalid_selector: true, url: location.href, title: document.title };
     if (!root) return { markdown: '', truncated: false, found: false, url: location.href, title: document.title };
     const rootLength = roots.reduce((sum, each) => sum + textOf(each).length, 0);
     for (const each of roots) { block(each, '', {}, each); emit(flushLine(), ''); gap(''); }

@@ -250,13 +250,27 @@ fn outcome(step: &AgentStepResult) -> String {
 }
 
 fn detail(text: &mut String, error: &ErrorDetail) {
-    let _ = writeln!(text, "{}: {}", error.code, error.message);
+    let _ = writeln!(text, "{}", error.labelled());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_error_names_its_code_once() {
+        let mut text = String::new();
+        detail(
+            &mut text,
+            &ErrorDetail::new("ambiguous_target", "ambiguous_target: two matches"),
+        );
+        detail(&mut text, &ErrorDetail::new("timeout", "took too long"));
+        assert_eq!(
+            text,
+            "ambiguous_target: two matches\ntimeout: took too long\n"
+        );
+    }
 
     fn control(target: &str, role: &str, name: &str) -> AgentControl {
         serde_json::from_value(json!({"target": target, "role": role, "name": name})).unwrap()

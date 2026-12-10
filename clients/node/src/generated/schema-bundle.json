@@ -691,6 +691,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move and press like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "click",
               "type": "string"
@@ -796,6 +800,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "hover",
               "type": "string"
@@ -1263,6 +1271,39 @@
       },
       "required": [
         "message"
+      ],
+      "type": "object"
+    },
+    "ChallengeVendor": {
+      "enum": [
+        "cloudflare",
+        "datadome",
+        "akamai"
+      ],
+      "type": "string"
+    },
+    "Clearance": {
+      "properties": {
+        "elapsedMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vendor": {
+          "$ref": "#/$defs/ChallengeVendor"
+        }
+      },
+      "required": [
+        "vendor",
+        "elapsedMs"
       ],
       "type": "object"
     },
@@ -2304,6 +2345,16 @@
           "minimum": 0,
           "type": "integer"
         },
+        "clearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "headers": {
           "additionalProperties": {
             "type": "string"
@@ -2471,7 +2522,7 @@
       "oneOf": [
         {
           "const": "sequential",
-          "description": "Deliver one native input event per Unicode scalar.",
+          "description": "Press a key per Unicode scalar at machine speed: `keydown`,\n`keypress` and `keyup` around each input event, as from a keyboard\n(US layout codes where one exists).",
           "type": "string"
         },
         {
@@ -2481,7 +2532,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
+          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms, so text past roughly 100 characters needs more than the 30s\ndefault `timeout_ms`.",
           "type": "string"
         }
       ]
@@ -5356,6 +5407,12 @@
     },
     {
       "class": "InvalidParams",
+      "code": "operation_id_conflict",
+      "hint": "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.",
+      "retryable": false
+    },
+    {
+      "class": "InvalidParams",
       "code": "invalid_action",
       "hint": "Fix the action description; nothing was dispatched.",
       "retryable": false
@@ -5436,6 +5493,12 @@
       "class": "MessageTooLarge",
       "code": "fetch_body_truncated",
       "hint": "The body exceeded its limit. Raise the limit or save the body to a file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "challenge_unresolved",
+      "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
       "retryable": false
     },
     {
@@ -6747,6 +6810,10 @@
               }
             ],
             "description": "A condition that is false now and true after the action, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. A wrong guess fails after the action has already run."
+          },
+          "human": {
+            "description": "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour.",
+            "type": "boolean"
           },
           "intercept_nav": {
             "anyOf": [
@@ -8329,7 +8396,8 @@
           },
           "input_mode": {
             "$ref": "#/$defs/InputMode",
-            "default": "sequential"
+            "default": "sequential",
+            "description": "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
           },
           "operation_id": {
             "description": "Optional UUID. Generated when omitted and returned as id. Send your own to retry safely after a lost response.",
@@ -13261,6 +13329,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move and press like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "click",
               "type": "string"
@@ -13366,6 +13438,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "hover",
               "type": "string"
@@ -13841,6 +13917,7 @@
         "outcome_unknown",
         "operation_transport_error",
         "operation_error",
+        "operation_id_conflict",
         "invalid_action",
         "runtime_interrupted",
         "cleanup_failed",
@@ -13855,6 +13932,7 @@
         "fetch_failed",
         "fetch_binary_body",
         "fetch_body_truncated",
+        "challenge_unresolved",
         "file_start",
         "file_stop",
         "file_read",
@@ -14424,7 +14502,7 @@
       "oneOf": [
         {
           "const": "sequential",
-          "description": "Deliver one native input event per Unicode scalar.",
+          "description": "Press a key per Unicode scalar at machine speed: `keydown`,\n`keypress` and `keyup` around each input event, as from a keyboard\n(US layout codes where one exists).",
           "type": "string"
         },
         {
@@ -14434,7 +14512,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: a `keydown`/`keyup` pair per character (US layout\ncodes where one exists) at irregular intervals averaging about 240ms,\nso text past roughly 100 characters needs more than the 30s default\n`timeout_ms`.",
+          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms, so text past roughly 100 characters needs more than the 30s\ndefault `timeout_ms`.",
           "type": "string"
         }
       ],

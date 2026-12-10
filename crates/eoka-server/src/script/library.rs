@@ -4,8 +4,12 @@ use std::path::{Path, PathBuf};
 use eoka_protocol::{KeptScript, ScriptList};
 use serde_yaml::{Mapping, Value as Yaml};
 
+use unicode_normalization::UnicodeNormalization as _;
+
 const EXTENSION: &str = "yaml";
 const MAX_KEY: usize = 64;
+const MAX_KEY_BYTES: usize = 200;
+const WINDOWS_DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
 pub fn directory() -> Result<PathBuf, String> {
     crate::operations::store::state_directory()
@@ -15,7 +19,10 @@ pub fn directory() -> Result<PathBuf, String> {
 
 pub fn key(name: &str) -> Result<String, String> {
     let mut key = String::new();
-    for c in name.trim().chars().flat_map(char::to_lowercase) {
+    for c in name.trim().nfc().flat_map(char::to_lowercase) {
+        if key.len() + c.len_utf8() > MAX_KEY_BYTES {
+            break;
+        }
         if c.is_alphanumeric() {
             key.push(c);
         } else if !key.is_empty() && !key.ends_with('-') {
@@ -31,7 +38,19 @@ pub fn key(name: &str) -> Result<String, String> {
             "`{name}` cannot name a kept script: use letters or digits"
         ));
     }
+    if windows_device(&key) {
+        return Ok(format!("{key}-script"));
+    }
     Ok(key)
+}
+
+fn windows_device(key: &str) -> bool {
+    let mut chars = key.chars();
+    let port = chars.next_back();
+    let stem = chars.as_str();
+    WINDOWS_DEVICES.contains(&key)
+        || ((stem == "com" || stem == "lpt")
+            && port.is_some_and(|c| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')))
 }
 
 fn site(url: &str) -> Option<String> {

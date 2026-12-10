@@ -271,23 +271,24 @@ pub async fn execute_with_context(
 }
 
 async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> {
+    super::policy::ensure_mail_allowed()?;
     let imap = imap_config(&action.imap);
 
     let criteria = build_email_criteria(&action.filter);
 
-    let options = WaitOptions::new(
-        Duration::from_millis(action.timeout_ms),
-        Duration::from_millis(action.poll_interval_ms),
-    );
+    let deadline = Duration::from_millis(action.timeout_ms);
+    let options = WaitOptions::new(deadline, Duration::from_millis(action.poll_interval_ms));
 
-    let mut client = AsyncImapClient::connect(&imap)
-        .await
-        .map_err(|e| Error::ActionFailed(e.to_string()))?;
-
-    let msg = client
-        .wait_for_message(&criteria, &options)
-        .await
-        .map_err(|e| Error::ActionFailed(e.to_string()))?;
+    let msg = within(deadline, async {
+        let mut client = AsyncImapClient::connect(&imap)
+            .await
+            .map_err(|e| Error::ActionFailed(e.to_string()))?;
+        client
+            .wait_for_message(&criteria, &options)
+            .await
+            .map_err(|e| Error::ActionFailed(e.to_string()))
+    })
+    .await?;
 
     let (link, code) = extract_email_values(&msg, &action.extract)?;
 
@@ -318,6 +319,18 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
     }
 
     Ok(())
+}
+
+async fn within<T>(
+    deadline: Duration,
+    wait: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::time::timeout(deadline, wait).await.map_err(|_| {
+        Error::ActionFailed(format!(
+            "wait_for_email: no matching email within its timeout_ms of {}",
+            deadline.as_millis()
+        ))
+    })?
 }
 
 fn build_email_criteria(filter: &EmailFilterAction) -> SearchCriteria {
@@ -391,5 +404,35 @@ async fn wait_attached(page: &Page, selector: &str, timeout: Duration) -> Result
             )));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_silent_mail_server_fails_within_the_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let held = tokio::spawn(async move {
+            let accepted = listener.accept().await;
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            drop(accepted);
+        });
+        let mut config = ImapConfig::new("127.0.0.1", port, "user", "pass");
+        config.tls = false;
+        let started = std::time::Instant::now();
+        let error = within(Duration::from_millis(300), async {
+            AsyncImapClient::connect(&config)
+                .await
+                .map_err(|e| Error::ActionFailed(e.to_string()))
+                .map(drop)
+        })
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2), "{error}");
+        assert!(error.to_string().contains("timeout_ms of 300"), "{error}");
+        held.abort();
     }
 }

@@ -435,7 +435,14 @@ impl DownloadManager {
         let (_, created) = store
             .admit(operation, canonical_request(&args)?)
             .await
-            .map_err(|error| failure("download_admission_failed", error.to_string()))?;
+            .map_err(|error| {
+                let code = if error.is::<crate::operations::store::OperationIdConflict>() {
+                    "operation_id_conflict"
+                } else {
+                    "download_admission_failed"
+                };
+                failure(code, error.to_string())
+            })?;
         if !created {
             self.restore().await?;
             return self.get(&id).map(|job| job.snapshot());

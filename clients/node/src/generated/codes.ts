@@ -469,6 +469,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "retryable": false,
     "hint": "Inspect the operation record before repeating the action."
   },
+  "operation_id_conflict": {
+    "class": "InvalidParams",
+    "retryable": false,
+    "hint": "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action."
+  },
   "invalid_action": {
     "class": "InvalidParams",
     "retryable": false,
@@ -538,6 +543,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "class": "MessageTooLarge",
     "retryable": false,
     "hint": "The body exceeded its limit. Raise the limit or save the body to a file."
+  },
+  "challenge_unresolved": {
+    "class": "Operation",
+    "retryable": false,
+    "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry."
   },
   "file_start": {
     "class": "FileOutput",

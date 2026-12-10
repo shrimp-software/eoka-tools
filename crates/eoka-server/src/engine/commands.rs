@@ -316,46 +316,25 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_console(&self, args: &ConsoleArgs) -> Answer {
-        let clear = args.clear;
-        let level = args.level.as_deref();
-
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
-
-        let js = match level {
-            Some(l) => format!(
-                "JSON.stringify((__eoka_console || []).filter(e => e.level === {}))",
-                json_str(l)
-            ),
-            None => "JSON.stringify(__eoka_console || [])".into(),
+        let request = if args.clear {
+            "console-clear"
+        } else {
+            "console"
         };
-        let parsed = eval_json_or_string(&tab.page, &js).await?;
-        if clear {
-            let _: String = tab
-                .page
-                .eval("__eoka_console = []")
-                .no_await()
-                .await
-                .unwrap_or_default();
+        let mut entries = read_console_capture(&tab.page, request).await?;
+        if let (Some(level), Some(list)) = (args.level.as_deref(), entries.as_array_mut()) {
+            list.retain(|entry| entry["level"] == level);
         }
-        Ok(Reply::Data(parsed))
+        Ok(Reply::Data(entries))
     }
 
     pub(super) async fn cmd_errors(&self, args: &ClearFlagArgs) -> Answer {
-        let clear = args.clear;
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
-
-        let parsed = eval_json_or_string(&tab.page, "JSON.stringify(__eoka_errors || [])").await?;
-        if clear {
-            let _: String = tab
-                .page
-                .eval("__eoka_errors = []")
-                .no_await()
-                .await
-                .unwrap_or_default();
-        }
-        Ok(Reply::Data(parsed))
+        let request = if args.clear { "errors-clear" } else { "errors" };
+        Ok(Reply::Data(read_console_capture(&tab.page, request).await?))
     }
 
     pub(super) async fn cmd_spa_info(&self) -> Answer {

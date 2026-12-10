@@ -314,8 +314,8 @@ async fn observation_bounds_context_and_preserves_element_targeting() {
 }
 
 #[tokio::test]
-#[ignore = "requires Chrome; diagnosis failure preserves the operation result"]
-async fn unavailable_context_does_not_mask_observation_or_download_errors() {
+#[ignore = "requires Chrome; page scripts cannot break the diagnosis context"]
+async fn page_scripts_cannot_mask_observation_or_download_errors() {
     let fixture = Fixture::new().await;
     let cli = session();
     cli.open(&fixture).await;
@@ -325,7 +325,7 @@ async fn unavailable_context_does_not_mask_observation_or_download_errors() {
     ])
     .await;
     let observed = cli.ok(&["view"]).await;
-    assert_eq!(observed["page"], Value::Null);
+    assert!(observed["page"]["url"].as_str().is_some(), "{observed}");
     assert!(!observed["controls"].as_array().unwrap().is_empty());
     let result = cli
         .call(&["download", "--click", "css:#absent", "--out", "absent.bin"])
@@ -335,7 +335,6 @@ async fn unavailable_context_does_not_mask_observation_or_download_errors() {
         result["error_detail"]["context"]["action_status"],
         "not_attempted"
     );
-    assert!(result["error_detail"]["context"].get("page").is_none());
 }
 
 #[tokio::test]

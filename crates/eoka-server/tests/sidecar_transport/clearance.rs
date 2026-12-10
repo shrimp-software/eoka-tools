@@ -1,0 +1,86 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use crate::support::*;
+
+const CHALLENGE: &str = "<!doctype html><title>Just a moment...</title>\
+    <script>setTimeout(() => { document.cookie = 'cf_clearance=passed; max-age=3600; path=/'; \
+    location.reload(); }, 300)</script>";
+
+fn challenge_fixture(challenges: Arc<AtomicUsize>) -> std::net::SocketAddr {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let challenges = challenges.clone();
+            std::thread::spawn(move || {
+                let mut request = [0u8; 8192];
+                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
+                let head = String::from_utf8_lossy(&request[..read]).to_string();
+                let cleared = head.contains("cf_clearance=passed");
+                let (status, extra, kind, body) = if !head.starts_with("GET /api") {
+                    (
+                        "200 OK",
+                        "",
+                        "text/html",
+                        "<!doctype html><title>shop</title>",
+                    )
+                } else if cleared {
+                    ("200 OK", "", "application/json", r#"{"items":[1,2,3]}"#)
+                } else {
+                    challenges.fetch_add(1, Ordering::SeqCst);
+                    (
+                        "403 Forbidden",
+                        "cf-mitigated: challenge\r\n",
+                        "text/html",
+                        CHALLENGE,
+                    )
+                };
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\n{extra}content-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            });
+        }
+    });
+    address
+}
+
+#[test]
+#[ignore = "requires Chrome; a fetch clears a challenge once in a tab and reuses the cookie"]
+fn fetch_clears_a_challenge_once_and_reuses_the_clearance() {
+    let challenges = Arc::new(AtomicUsize::new(0));
+    let mut tabs = Blocked::serving(challenge_fixture(challenges.clone()));
+    let page = tabs.page();
+    let api = format!("{}/api/items", tabs.origin);
+
+    let first = tabs.ok("fetch", json!({"pageId":page,"url":api}));
+    assert_eq!(first["status"], 200, "{first}");
+    assert_eq!(first["body"], r#"{"items":[1,2,3]}"#, "{first}");
+    assert_eq!(first["clearance"]["vendor"], "cloudflare", "{first}");
+    assert!(
+        first["clearance"]["expires"].as_f64().unwrap() > 0.0,
+        "{first}"
+    );
+    let challenged = challenges.load(Ordering::SeqCst);
+
+    let second = tabs.ok("fetch", json!({"pageId":page,"url":api}));
+    assert_eq!(second["status"], 200, "{second}");
+    assert!(second.get("clearance").is_none(), "{second}");
+    assert_eq!(challenges.load(Ordering::SeqCst), challenged);
+
+    let open = tabs.ok("browser.tabs", json!({}));
+    assert!(!open.to_string().contains("/api/items"), "{open}");
+
+    tabs.ok("clear_cookies", json!({"pageId":page}));
+    let refreshed = tabs.ok("fetch", json!({"pageId":page,"url":api}));
+    assert_eq!(refreshed["status"], 200, "{refreshed}");
+    assert_eq!(
+        refreshed["clearance"]["vendor"], "cloudflare",
+        "{refreshed}"
+    );
+}

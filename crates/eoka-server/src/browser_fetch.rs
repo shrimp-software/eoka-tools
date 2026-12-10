@@ -1,8 +1,10 @@
-use eoka::{FetchRequest, Page};
+use eoka::{Browser, FetchRequest, Page};
 use eoka_protocol::sidecar::ServerError;
-use eoka_protocol::{Answer, ErrorDetail, FetchArgs, Reply};
+use eoka_protocol::{Answer, ChallengeVendor, ErrorDetail, FetchArgs, FetchedResponse, Reply};
 
-pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
+use crate::clearance::{self, Refresh};
+
+pub async fn fetch(page: &Page, browser: Option<&Browser>, args: FetchArgs) -> Answer {
     let failed =
         |code: &str, message: &str| ServerError::from_detail(ErrorDetail::new(code, message));
     let mut request = FetchRequest::get(args.url);
@@ -26,13 +28,13 @@ pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
             )
         })?;
     }
-    let result = page.fetch(&request).await.map_err(|error| {
-        ServerError::from_detail(
-            ErrorDetail::new("fetch_failed", error.to_string()).retryable(false),
-        )
-    })?;
+    let generation = Refresh::generation();
+    let mut result = send(page, &request).await?;
+    if let (Some(vendor), Some(browser)) = (clearance::challenge(&result), browser) {
+        result = cleared(page, browser, &request, vendor, &result, generation).await?;
+    }
     if !args.body_only {
-        return Reply::json(eoka_protocol::FetchedResponse::from(result));
+        return Reply::json(result);
     }
     if result.body_omitted.as_deref() == Some("binary") {
         return Err(failed(
@@ -47,7 +49,66 @@ pub async fn fetch(page: &Page, args: FetchArgs) -> Answer {
         "fetch_body_truncated",
         "Body-only output exceeded max_body; increase the bounded limit or inspect JSON output",
     )
-    .with_result(serde_json::to_value(eoka_protocol::FetchedResponse::from(
-        result,
-    ))?))
+    .with_result(serde_json::to_value(result)?))
+}
+
+async fn send(page: &Page, request: &FetchRequest) -> Result<FetchedResponse, ServerError> {
+    page.fetch(request)
+        .await
+        .map(FetchedResponse::from)
+        .map_err(|error| {
+            ServerError::from_detail(
+                ErrorDetail::new("fetch_failed", error.to_string()).retryable(false),
+            )
+        })
+}
+
+async fn cleared(
+    page: &Page,
+    browser: &Browser,
+    request: &FetchRequest,
+    vendor: ChallengeVendor,
+    challenged: &FetchedResponse,
+    generation: Option<u64>,
+) -> Result<FetchedResponse, ServerError> {
+    let url = &challenged.url;
+    let mut refresh = Refresh::begin(generation).await;
+    if refresh.raced() {
+        let waited = send(page, request).await?;
+        if clearance::challenge(&waited).is_none() {
+            return Ok(waited);
+        }
+    }
+    let clearance = refresh
+        .clear(browser, url, &request.method, vendor)
+        .await
+        .map_err(|error| unresolved(vendor, &error.to_string(), challenged))?;
+    drop(refresh);
+    let mut response = send(page, request).await?;
+    if clearance::challenge(&response).is_some() {
+        return Err(unresolved(
+            vendor,
+            "the retry was challenged again",
+            &response,
+        ));
+    }
+    response.clearance = Some(clearance);
+    Ok(response)
+}
+
+fn unresolved(vendor: ChallengeVendor, why: &str, response: &FetchedResponse) -> ServerError {
+    let vendor = serde_json::to_value(vendor)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let error = ServerError::from_detail(ErrorDetail::new(
+        "challenge_unresolved",
+        format!(
+            "A {vendor} challenge answered the request and a browser tab could not clear it: {why}"
+        ),
+    ));
+    match serde_json::to_value(response) {
+        Ok(result) => error.with_result(result),
+        Err(_) => error,
+    }
 }
