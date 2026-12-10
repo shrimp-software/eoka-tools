@@ -28,6 +28,17 @@ pub fn timestamp() -> u64 {
         )
 }
 
+#[derive(Debug)]
+pub struct OperationIdConflict;
+
+impl std::fmt::Display for OperationIdConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("operation_id_conflict: ID is already bound to different arguments")
+    }
+}
+
+impl std::error::Error for OperationIdConflict {}
+
 pub fn state_directory() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os(eoka_protocol::env::STATE_DIR) {
         return Ok(path.into());
@@ -297,9 +308,7 @@ fn bound_operation(
         .optional()?;
     match prior {
         Some((existing, json)) if existing == digest => Ok(Some(serde_json::from_str(&json)?)),
-        Some(_) => Err(anyhow!(
-            "operation_id_conflict: ID is already bound to different arguments"
-        )),
+        Some(_) => Err(OperationIdConflict.into()),
         None => Ok(None),
     }
 }

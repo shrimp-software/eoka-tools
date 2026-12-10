@@ -464,6 +464,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "retryable": false,
     "hint": "Inspect the operation record before repeating the action."
   },
+  "operation_id_conflict": {
+    "class": "InvalidParams",
+    "retryable": false,
+    "hint": "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action."
+  },
   "invalid_action": {
     "class": "InvalidParams",
     "retryable": false,

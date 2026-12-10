@@ -247,3 +247,38 @@ fn a_reference_from_before_a_restart_never_reaches_a_new_element() {
     );
     assert_ne!(session.run(&["eval", "()=>document.title"]), "deleted");
 }
+
+#[test]
+#[ignore = "requires Chrome; a reused operation ID reports operation_id_conflict"]
+fn reusing_an_operation_id_with_other_arguments_is_a_conflict() {
+    let session = Session::agent("id-conflict");
+    session.run(&[
+        "open",
+        "data:text/html,<button onclick=\"document.title='a'\">A</button><button onclick=\"document.title='b'\">B</button>",
+    ]);
+    let id = uuid::Uuid::new_v4().to_string();
+    let expect =
+        |title: &str| json!({"kind":"text","target":"css:title","value":title}).to_string();
+    session.run(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("a"),
+        "click",
+        "text:A",
+    ]);
+    let (_, response, _) = session.output(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("b"),
+        "click",
+        "text:B",
+    ]);
+    assert_eq!(
+        response["error_detail"]["code"], "operation_id_conflict",
+        "{response}"
+    );
+    assert_eq!(response["data"]["status"], "not_dispatched", "{response}");
+    assert_eq!(session.run(&["eval", "()=>document.title"]), "a");
+}

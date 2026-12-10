@@ -224,6 +224,7 @@ eoka.class Code(StrEnum)
   OUTCOME_UNKNOWN = 'outcome_unknown'
   OPERATION_TRANSPORT_ERROR = 'operation_transport_error'
   OPERATION_ERROR = 'operation_error'
+  OPERATION_ID_CONFLICT = 'operation_id_conflict'
   INVALID_ACTION = 'invalid_action'
   RUNTIME_INTERRUPTED = 'runtime_interrupted'
   CLEANUP_FAILED = 'cleanup_failed'
