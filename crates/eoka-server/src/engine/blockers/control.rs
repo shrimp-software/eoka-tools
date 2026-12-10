@@ -403,7 +403,7 @@ fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> An
         if data.get("observation").is_some() || data.get("observation_error").is_some() {
             data["operation_error"] = json!(detail);
             if data["observation"].is_null() {
-                data["observation_error"] = json!(format!("{}: {}", detail.code, detail.message));
+                data["observation_error"] = json!(detail.labelled());
             }
         }
     }

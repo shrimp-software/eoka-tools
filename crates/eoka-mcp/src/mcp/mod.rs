@@ -265,9 +265,6 @@ impl EokaServer {
     async fn ensure_browser(
         &self,
     ) -> Result<Result<(), eoka_protocol::sidecar::ServerError>, ErrorData> {
-        // The engine forgets a browser whose connection closed (and answers
-        // `browser_lost`), so a closed engine is the only relaunch signal; a
-        // slow or hung page on a live connection never costs the other tabs.
         let mut engine = self.engine.lock().await;
         if !engine.is_open() {
             let proxy = proxy_from_env().map_err(internal)?;

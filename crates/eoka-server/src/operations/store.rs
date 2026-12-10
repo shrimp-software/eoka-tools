@@ -28,6 +28,17 @@ pub fn timestamp() -> u64 {
         )
 }
 
+#[derive(Debug)]
+pub struct OperationIdConflict;
+
+impl std::fmt::Display for OperationIdConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("operation_id_conflict: ID is already bound to different arguments")
+    }
+}
+
+impl std::error::Error for OperationIdConflict {}
+
 pub fn state_directory() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os(eoka_protocol::env::STATE_DIR) {
         return Ok(path.into());
@@ -48,7 +59,7 @@ pub fn state_directory() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(suffix))
 }
 
-fn private_file(path: &Path) -> Result<File> {
+pub(crate) fn private_file(path: &Path) -> Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -128,6 +139,7 @@ impl Store {
         let runtime_lock = private_file(&path.join(format!("runtime-{runtime}.lock")))?;
         runtime_lock.lock_exclusive()?;
         recover_abandoned(&mut connection, path)?;
+        remove_dead_runtime_locks(path, &runtime)?;
         let cutoff = timestamp().saturating_sub(30 * 24 * 60 * 60 * 1000);
         let rows: Vec<(String, String)> = connection
             .prepare("SELECT id,record FROM operations WHERE finished < ? AND state != 'expired'")?
@@ -297,11 +309,37 @@ fn bound_operation(
         .optional()?;
     match prior {
         Some((existing, json)) if existing == digest => Ok(Some(serde_json::from_str(&json)?)),
-        Some(_) => Err(anyhow!(
-            "operation_id_conflict: ID is already bound to different arguments"
-        )),
+        Some(_) => Err(OperationIdConflict.into()),
         None => Ok(None),
     }
+}
+
+fn remove_dead_runtime_locks(path: &Path, own: &str) -> Result<()> {
+    let own = format!("runtime-{own}.lock");
+    for entry in std::fs::read_dir(path)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let is_runtime_lock = name
+            .strip_prefix("runtime-")
+            .and_then(|rest| rest.strip_suffix(".lock"))
+            .is_some();
+        if name == own || !is_runtime_lock {
+            continue;
+        }
+        let file = private_file(&path.join(name))?;
+        if file.try_lock_exclusive().is_ok() {
+            drop(file);
+            match std::fs::remove_file(path.join(name)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into())
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 fn recover_abandoned(connection: &mut Connection, path: &Path) -> Result<()> {

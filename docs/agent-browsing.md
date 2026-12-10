@@ -12,7 +12,8 @@ eoka --agent --session research step '{"action":{"kind":"hover","target":"REFERE
 ```
 
 Copy a control's `target` (`@e12`) from the observation. A reference names one
-element for the life of its document and is never issued again, so a reference
+element for the life of its document and is never issued again, not even after
+the browser or daemon restarts, so a reference
 from an earlier page or another tab fails with `stale_reference` instead of
 reaching a different element. References stay stable for unchanged controls in
 the same document and are never rebound to replacement elements. `max_controls`

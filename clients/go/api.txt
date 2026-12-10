@@ -823,6 +823,9 @@ const (
 	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
 	CodeOperationError Code = "operation_error"
 
+	// CodeOperationIDConflict is the "operation_id_conflict" reason, reported in class InvalidParams. This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.
+	CodeOperationIDConflict Code = "operation_id_conflict"
+
 	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
 	CodeInvalidAction Code = "invalid_action"
 

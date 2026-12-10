@@ -389,6 +389,9 @@ const (
 	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
 	CodeOperationError Code = "operation_error"
 
+	// CodeOperationIDConflict is the "operation_id_conflict" reason, reported in class InvalidParams. This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.
+	CodeOperationIDConflict Code = "operation_id_conflict"
+
 	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
 	CodeInvalidAction Code = "invalid_action"
 
@@ -663,6 +666,7 @@ var codeHints = map[Code]string{
 	CodeOutcomeUnknown:                  "Inspect the operation ID and the page before further input; do not repeat the action.",
 	CodeOperationTransportError:         "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.",
 	CodeOperationError:                  "Inspect the operation record before repeating the action.",
+	CodeOperationIDConflict:             "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.",
 	CodeInvalidAction:                   "Fix the action description; nothing was dispatched.",
 	CodeRuntimeInterrupted:              "The runtime restarted while the operation ran. Inspect the page before repeating it.",
 	CodeCleanupFailed:                   "Cleanup did not finish. Release all held inputs and observe the page before more input.",
@@ -818,6 +822,7 @@ var codeClasses = map[Code]ErrorClass{
 	CodeOutcomeUnknown:                  ClassOperation,
 	CodeOperationTransportError:         ClassOperation,
 	CodeOperationError:                  ClassOperation,
+	CodeOperationIDConflict:             ClassInvalidParams,
 	CodeInvalidAction:                   ClassInvalidParams,
 	CodeRuntimeInterrupted:              ClassOperation,
 	CodeCleanupFailed:                   ClassOperation,
