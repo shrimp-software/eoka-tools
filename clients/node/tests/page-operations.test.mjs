@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { Page } from '../dist/page.js';
 import { Operation, OperationError } from '../dist/operations.js';
 import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError } from '../dist/errors.js';
+import { toErrorDetail, toOperationRecord, toReceipt } from '../dist/records.js';
+
+const camel = (wire) => wire == null ? undefined : 'runtime_id' in wire ? toOperationRecord(wire) : 'already_satisfied' in wire ? toReceipt(wire) : toErrorDetail(wire);
 
 const id = 'bb4bb8d9-5e7b-4f21-8c3e-50d0722272b1';
 const target = { query: { kind: 'css', selector: '#button' } };
@@ -36,8 +39,8 @@ for (const [name, args] of [
   test(`${name} refuses missing expectations before any request`, async () => {
     let sent = 0;
     const page = new Page({ invoke: async () => { sent++; } }, 'tab');
-    for (const actionOptions of [undefined, {}, { expect: null }]) {
-      await assert.rejects(page[name](...args, { operationId: id, actionOptions }), (error) => {
+    for (const options of [{}, { expect: undefined }, { expect: null }]) {
+      await assert.rejects(page[name](...args, { operationId: id, ...options }), (error) => {
         assert.ok(error instanceof OperationError);
         assert.equal(error.code, 'expectation_required');
         assert.equal(error.operationId, id);
@@ -90,14 +93,15 @@ test('perform returns admission only and Operation.wait exposes the latest runni
     calls.push({ method, params, options });
     return method === 'actions.perform' ? admitted : stillRunning;
   } }, 'tab');
-  const operation = await page.perform({ kind: 'click', target }, { operationId: id, actionOptions: { expect } });
+  const operation = await page.perform({ kind: 'click', target }, { operationId: id, expect });
   assert.ok(operation instanceof Operation);
-  assert.equal(operation.record, admitted);
-  assert.equal(await operation.wait({ waitTimeoutMs: 4, timeoutMs: 50 }), stillRunning);
-  assert.equal(operation.record, stillRunning);
+  assert.deepEqual(operation.record, camel(admitted));
+  assert.deepEqual(await operation.wait({ timeoutMs: 4 }), camel(stillRunning));
+  assert.deepEqual(operation.record, camel(stillRunning));
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].params, { id, timeout_ms: 4 });
-  assert.equal(calls[1].options.timeoutMs, 50);
+  assert.equal(calls[1].options.timeoutMs, 10_004);
+  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /waitTimeoutMs was removed in 0\.31\.0/);
 });
 
 test('a convenience cannot resolve merely because the action was admitted', { timeout: 1_000 }, async () => {
@@ -112,12 +116,12 @@ test('a convenience cannot resolve merely because the action was admitted', { ti
     waitStarted.resolve();
     return waiter.promise;
   } }, 'tab');
-  const action = page.click('#button', { operationId: id, actionOptions: { expect } });
+  const action = page.click('#button', { operationId: id, expect });
   action.then(() => { settled = true; });
   await waitStarted.promise;
   assert.equal(settled, false);
   waiter.resolve(terminal);
-  assert.equal(await action, terminal.receipt);
+  assert.deepEqual(await action, camel(terminal.receipt));
   assert.deepEqual(calls, ['actions.perform', 'operations.wait']);
 });
 
@@ -136,11 +140,11 @@ for (const latest of [
       calls.push(method);
       return method === 'actions.perform' ? record() : latest;
     } }, 'tab');
-    await assert.rejects(page.click('#button', { operationId: id, actionOptions: { expect } }), (error) => {
+    await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
       assert.ok(error instanceof OperationError);
       assert.equal(error.operationId, id);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       return true;
     });
@@ -152,7 +156,7 @@ test('verified admission may resolve directly, but needs the receipt and finishe
   const latest = completed();
   let requests = 0;
   const page = new Page({ invoke: async () => { requests++; return latest; } }, 'tab');
-  assert.equal(await page.goto('https://example.test', { operationId: id }), latest.receipt);
+  assert.deepEqual(await page.goto('https://example.test', { operationId: id }), camel(latest.receipt));
   assert.equal(requests, 1);
 });
 
@@ -161,11 +165,12 @@ test('wire errors retain canonical code, data, receipt, and their original error
   const data = { operation_id: id, receipt: unknownReceipt, detail: { code: 'expectation_timeout', message: 'not observed' } };
   const source = new ServerOperationError({ code: 'Action', message: 'verification failed', data }, { requestId: 9, requestState: 'acknowledged' });
   const page = new Page({ invoke: async () => { throw source; } }, 'tab');
-  await assert.rejects(page.click('#button', { operationId: id, actionOptions: { expect } }), (error) => {
-    assert.equal(error.code, 'Action');
+  await assert.rejects(page.click('#button', { operationId: id, expect }), (error) => {
+    assert.equal(error.code, 'expectation_timeout');
+    assert.equal(error.class, 'Action');
     assert.equal(error.message, 'verification failed');
     assert.equal(error.data, data);
-    assert.equal(error.receipt, unknownReceipt);
+    assert.deepEqual(error.receipt, camel(unknownReceipt));
     assert.equal(error.operationId, id);
     assert.equal(error.requestId, 9);
     assert.equal(error.requestState, 'acknowledged');
@@ -175,13 +180,18 @@ test('wire errors retain canonical code, data, receipt, and their original error
 });
 
 for (const requestState of ['not_sent', 'may_have_been_sent']) {
-  test(`local abort preserves ${requestState} and recovers by ID without performing again`, async () => {
+  test(`local abort preserves ${requestState}, cancels a possibly-sent action and recovers by ID without performing again`, async () => {
     const controller = new AbortController();
     const dispatched = Promise.withResolvers();
     const calls = [];
     const page = new Page({ invoke: (method, params, options) => {
       calls.push(method);
       if (method === 'operations.get') return Promise.resolve(completed());
+      if (method === 'operations.cancel') {
+        assert.deepEqual(params, { id });
+        assert.equal(options.signal, undefined);
+        return Promise.resolve(record({ state: 'cancelled' }));
+      }
       assert.equal(params.operation_id, id);
       assert.equal(options.signal, controller.signal);
       dispatched.resolve();
@@ -189,7 +199,7 @@ for (const requestState of ['not_sent', 'may_have_been_sent']) {
         options.signal.addEventListener('abort', () => reject(new TransportError('Aborted', 'local caller aborted', { requestState })), { once: true });
       });
     } }, 'tab');
-    const action = page.click('#button', { operationId: id, signal: controller.signal, actionOptions: { expect } });
+    const action = page.click('#button', { operationId: id, signal: controller.signal, expect });
     await dispatched.promise;
     controller.abort();
     await assert.rejects(action, (error) => {
@@ -200,7 +210,7 @@ for (const requestState of ['not_sent', 'may_have_been_sent']) {
     });
     const recovered = await page.operation(id).get();
     assert.equal(recovered.id, id);
-    assert.deepEqual(calls, ['actions.perform', 'operations.get']);
+    assert.deepEqual(calls, requestState === 'not_sent' ? ['actions.perform', 'operations.get'] : ['actions.perform', 'operations.cancel', 'operations.get']);
   });
 }
 
@@ -213,14 +223,14 @@ test('a lost wait response preserves the admission record and supports later rec
       throw new TransportError('Timeout', 'local wait timed out', { requestState: 'may_have_been_sent', requestId: 3 });
     }
     return completed();
-  } }, id, admitted);
-  await assert.rejects(operation.wait({ waitTimeoutMs: 100, timeoutMs: 5 }), (error) => {
+  } }, id, camel(admitted));
+  await assert.rejects(operation.wait({ timeoutMs: 100 }), (error) => {
     assert.equal(error.operationId, id);
-    assert.equal(error.record, admitted);
+    assert.deepEqual(error.record, camel(admitted));
     assert.equal(error.requestId, 3);
     return true;
   });
-  assert.equal(operation.record, admitted);
+  assert.deepEqual(operation.record, camel(admitted));
   assert.equal((await operation.get()).outcome, 'verified_complete');
   assert.equal(waits, 1);
 });
@@ -243,34 +253,13 @@ test('a lone timeoutMs becomes the server action deadline and the local deadline
     now = 180;
     return completed();
   } }, 'tab');
-  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, actionOptions: { expect } })).outcome, 'verified_complete');
+  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, expect })).outcome, 'verified_complete');
   assert.equal(calls.length, 2);
-});
-
-test('timeoutMs and actionOptions.timeout_ms given together are both respected as written', async (t) => {
-  let now = 100;
-  t.mock.method(performance, 'now', () => now);
-  const calls = [];
-  const page = new Page({ invoke: async (method, params, options) => {
-    calls.push(method);
-    if (method === 'actions.perform') {
-      assert.equal(params.options.timeout_ms, 50);
-      assert.equal(options.timeoutMs, 100);
-      now = 160;
-      return record();
-    }
-    assert.equal(options.timeoutMs, 40);
-    assert.equal(params.timeout_ms, 40);
-    now = 180;
-    return completed();
-  } }, 'tab');
-  assert.equal((await page.click('#button', { operationId: id, timeoutMs: 100, actionOptions: { expect, timeout_ms: 50 } })).outcome, 'verified_complete');
-  assert.deepEqual(calls, ['actions.perform', 'operations.wait']);
 });
 
 for (const [name, options, actionMs, localMs] of [
   ['no timeout options use the schema default action deadline', {}, 30_000, 40_000],
-  ['a lone actionOptions.timeout_ms stretches the local deadline past it', { actionOptions: { timeout_ms: 90_000 } }, 90_000, 100_000],
+  ['timeoutMs sets the action deadline and the local deadline waits past it', { timeoutMs: 90_000 }, 90_000, 100_000],
   ['a fractional timeoutMs rounds the action deadline up', { timeoutMs: 10.5 }, 11, 10_011],
 ]) {
   test(name, async () => {
@@ -289,17 +278,12 @@ for (const [name, options, actionMs, localMs] of [
 
 test('a zero or invalid timeoutMs never reaches the sidecar', async () => {
   let sent = 0;
-  const page = new Page({ invoke: async (method, params, options) => {
-    sent++;
-    assert.equal(options.timeoutMs, 0);
-    throw new TransportError('DeadlineExceeded', 'expired before dispatch', { requestState: 'not_sent' });
-  } }, 'tab');
-  await assert.rejects(page.fill('#input', 'value', { timeoutMs: 0 }), error => error.code === 'DeadlineExceeded' && error.requestState === 'not_sent');
-  assert.equal(sent, 1);
-  for (const timeoutMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+  const page = new Page({ invoke: async () => { sent++; return record(); } }, 'tab');
+  for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
     await assert.rejects(page.fill('#input', 'value', { timeoutMs }), error => error instanceof ConfigurationError && error.requestState === 'not_sent' && /timeoutMs/.test(error.message));
+    await assert.rejects(page.waitFor('#input', { timeoutMs }), error => error instanceof ConfigurationError && /timeoutMs/.test(error.message));
   }
-  assert.equal(sent, 1);
+  assert.equal(sent, 0);
 });
 
 test('an exhausted admission deadline does not start a fresh wait deadline', async (t) => {
@@ -311,7 +295,7 @@ test('an exhausted admission deadline does not start a fresh wait deadline', asy
   await assert.rejects(page.fill('#input', 'value', { operationId: id, timeoutMs: 100 }), (error) => {
     assert.equal(error.code, 'DeadlineExceeded');
     assert.equal(error.operationId, id);
-    assert.equal(error.record, admitted);
+    assert.deepEqual(error.record, camel(admitted));
     assert.equal(error.requestState, 'acknowledged');
     return true;
   });
@@ -330,8 +314,8 @@ test('a verified record arriving past the local deadline is recoverable, not loc
   await assert.rejects(page.fill('#input', 'value', { operationId: id, timeoutMs: 100 }), (error) => {
     assert.equal(error.code, 'DeadlineExceeded');
     assert.equal(error.operationId, id);
-    assert.equal(error.record, latest);
-    assert.equal(error.receipt, latest.receipt);
+    assert.deepEqual(error.record, camel(latest));
+    assert.deepEqual(error.receipt, camel(latest.receipt));
     return true;
   });
 });
@@ -356,10 +340,10 @@ for (const [name, run, serverMessage, expected] of [
   ['a missing fill target whose value shreds the server text', page => page.fill('#missing', 'o', { operationId: id, timeoutMs: 2_000 }),
     'Time[redacted]ut: Acti[redacted]n deadline exceeded during preparati[redacted]n: target n[redacted]t f[redacted]und',
     'fill "#missing" timed out after 2000 ms: target not found. The page received no input.'],
-  ['a missing click target', page => page.click('#missing', { operationId: id, timeoutMs: 2_000, actionOptions: { expect } }),
+  ['a missing click target', page => page.click('#missing', { operationId: id, timeoutMs: 2_000, expect }),
     'Timeout: Action deadline exceeded during preparation: target not found',
     'click "#missing" timed out after 2000 ms: target not found. The page received no input.'],
-  ['a disabled click target', page => page.click('#off', { operationId: id, actionOptions: { expect, timeout_ms: 1_500 } }),
+  ['a disabled click target', page => page.click('#off', { operationId: id, expect, timeoutMs: 1_500 }),
     'Timeout: Action deadline exceeded during preparation: target disabled',
     'click "#off" timed out after 1500 ms: target disabled. The page received no input.'],
   ['a readonly fill target', page => page.fill('#ro', 'y', { operationId: id, timeoutMs: 2_000 }),
@@ -376,13 +360,13 @@ for (const [name, run, serverMessage, expected] of [
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, expected);
       assert.doesNotMatch(error.message, /dispatched|was sent/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       assert.ok(error.cause instanceof EokaError);
       assert.equal(error.cause.code, 'action_timeout');
       assert.equal(error.cause.message, serverMessage);
-      assert.equal(error.cause.data, latest.error);
+      assert.deepEqual(error.cause.data, camel(latest.error));
       return true;
     });
   });
@@ -392,11 +376,11 @@ for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_hav
   test(`an unmet expectation after ${dispatch} input names what was expected and never suggests a blind repeat`, async () => {
     const latest = timedOut('click', 'Timeout: Action deadline exceeded during verification', dispatch);
     const unmet = { kind: 'url', value: '/never', contains: true };
-    await assert.rejects(failingPage(latest).click('#real', { operationId: id, timeoutMs: 2_000, actionOptions: { expect: unmet } }), (error) => {
+    await assert.rejects(failingPage(latest).click('#real', { operationId: id, timeoutMs: 2_000, expect: unmet }), (error) => {
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, `click "#real" ${wording}, but its expectation (url contains "/never") was not met within 2000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
       assert.doesNotMatch(error.message, /retry|try again|repeat/i);
-      assert.equal(error.record, latest);
+      assert.deepEqual(error.record, camel(latest));
       assert.equal(error.receipt.dispatch, dispatch);
       assert.equal(error.cause.message, 'Timeout: Action deadline exceeded during verification');
       return true;
@@ -418,7 +402,7 @@ test('expectation and failure descriptions cover every kind without leaking subm
   ];
   for (const [unmet, description] of cases) {
     const latest = timedOut('type', 'Timeout: Action deadline exceeded during verification', 'acknowledged');
-    await assert.rejects(failingPage(latest).type('#secret', 'hunter2', { operationId: id, actionOptions: { expect: unmet } }), (error) => {
+    await assert.rejects(failingPage(latest).type('#secret', 'hunter2', { operationId: id, expect: unmet }), (error) => {
       assert.equal(error.message, `type "#secret" was dispatched, but its expectation (${description}) was not met within 30000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
       assert.doesNotMatch(error.message, /hunter2/);
       return true;
@@ -439,19 +423,22 @@ test('expectation and failure descriptions cover every kind without leaking subm
     error: { code: 'unsupported_input', message: 'unsupported_input: target does not support this input action', retryable: false },
     receipt: receipt({ action: 'type', outcome: 'not_dispatched', dispatch: 'not_sent', verification: null }),
   });
-  await assert.rejects(failingPage(unsupported).type('#date', 'x', { operationId: id, actionOptions: { expect } }), (error) => {
+  await assert.rejects(failingPage(unsupported).type('#date', 'x', { operationId: id, expect }), (error) => {
     assert.equal(error.message, 'type "#date" failed: unsupported_input: target does not support this input action. The page received no input.');
     return true;
   });
 });
 
-test('unknown actionOptions keys are refused before any request and name the valid keys', async () => {
+test('unknown action options are refused before any request and name the valid options', async () => {
   let sent = 0;
   const page = new Page({ invoke: async () => { sent++; return completed(); } }, 'tab');
   for (const [run, pattern] of [
-    [() => page.fill('#input', 'value', { operationId: id, actionOptions: { timeoutMs: 2_000 } }), /Unknown actionOptions key "timeoutMs"; did you mean "timeout_ms"\? Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
-    [() => page.click('#button', { operationId: id, actionOptions: { expct: expect } }), /Unknown actionOptions key "expct"\. Valid keys: destination, expect, missing_target_ms, timeout_ms, wait_for_target\./],
-    [() => page.perform({ kind: 'history', delta: 0 }, { operationId: id, actionOptions: { waitForTarget: false } }), /Unknown actionOptions key "waitForTarget"; did you mean "wait_for_target"\?/],
+    [() => page.fill('#input', 'value', { operationId: id, timeout_ms: 2_000 }), /Unknown action option "timeout_ms"; did you mean "timeoutMs"\? Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget, inputMode\./],
+    [() => page.click('#button', { operationId: id, expect, inputMode: 'human' }), /Unknown action option "inputMode"\. Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget\./],
+    [() => page.goto('https://example.com', { operationId: id, exact: true }), /Unknown action option "exact"/],
+    [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
+    [() => page.perform({ kind: 'history', delta: 0 }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
+    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.31\.0/],
   ]) {
     await assert.rejects(run(), (error) => {
       assert.ok(error instanceof ConfigurationError);
@@ -463,7 +450,7 @@ test('unknown actionOptions keys are refused before any request and name the val
     });
   }
   assert.equal(sent, 0);
-  await page.fill('#input', 'value', { operationId: id, actionOptions: { destination: 'current', expect: null, timeout_ms: 5, wait_for_target: true } });
+  await page.fill('#input', 'value', { operationId: id, destination: 'current', expect: null, timeoutMs: 5, waitForTarget: true });
   assert.equal(sent, 1);
 });
 
@@ -508,9 +495,9 @@ test('rejections from every layer carry the frame of the code that made the call
     ['ElementNotFound', () => failing.ops.getText({ selector: '#missing' })],
     ['ElementNotFound', () => failing.fill('#missing', 'x')],
     ['ElementNotFound', () => failing.operation(id).get()],
-    ['DeadlineExceeded', () => waiting.click('#button', { operationId: id, actionOptions: { expect } })],
+    ['DeadlineExceeded', () => waiting.click('#button', { operationId: id, expect })],
     ['action_timeout', () => failingPage(timedOut('fill', 'Timeout: Action deadline exceeded during preparation: target not found')).fill('#missing', 'x', { operationId: id })],
-    ['Configuration', () => failing.fill('#input', 'x', { actionOptions: { timeoutMs: 1 } })],
+    ['Configuration', () => failing.fill('#input', 'x', { timeout_ms: 1 })],
     ['expectation_required', () => failing.click('#button')],
   ]) {
     const error = await settled(call());
@@ -556,9 +543,10 @@ test('reads on a blocked tab keep the server text, add the Node next step and ex
       const error = await settled(read());
       assert.ok(error instanceof EokaError);
       assert.ok(error instanceof ServerOperationError);
-      assert.equal(error.code, wire.code);
+      assert.equal(error.class, wire.code);
+      assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
       assert.equal(error.message, `${wire.message} ${step}`);
-      assert.equal(error.wireError.message, wire.message);
+      assert.equal(error.serverMessage, wire.message);
       assert.equal(error.data, wire.data);
       assert.deepEqual(error.blocker, wire.data.blocker);
       assert.equal(error.requestState, 'acknowledged');
@@ -581,7 +569,7 @@ test('an action whose input opened a dialog says it was dispatched and how to cl
   const serverText = 'A JavaScript confirm dialog is open on this tab ("Delete it?"). Chrome answers no page commands until the dialog is accepted or dismissed, so `click` returned without a result.';
   for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_have_been_sent', 'may have been dispatched']]) {
     const latest = blockedRecord('click', 'dialog_open', serverText, dispatch);
-    await assert.rejects(failingPage(latest).click('#delete', { operationId: id, actionOptions: { expect } }), (error) => {
+    await assert.rejects(failingPage(latest).click('#delete', { operationId: id, expect }), (error) => {
       assert.ok(error instanceof OperationError);
       assert.equal(error.code, 'dialog_open');
       assert.equal(error.message, `click "#delete" ${wording}, then a dialog blocked the page before the result could be verified. ${serverText} ${dialogStep} ${inspect}`);
@@ -589,12 +577,12 @@ test('an action whose input opened a dialog says it was dispatched and how to cl
       assert.match(error.message, /dispatched|was sent/i);
       assert.match(error.message, /dialogAccept|dialogDismiss/);
       assert.doesNotMatch(error.message, /retry|try again|repeat/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
       assert.equal(error.cause.code, 'dialog_open');
       assert.equal(error.cause.message, serverText);
-      assert.equal(error.cause.data, latest.error);
+      assert.deepEqual(error.cause.data, camel(latest.error));
       assert.equal(error.blocker, undefined);
       return true;
     });
@@ -610,7 +598,8 @@ test('an action refused because a dialog is already open carries the wire code, 
   const page = new Page({ invoke: async () => { sent++; throw source; } }, 'tab');
   await assert.rejects(page.fill('#name', 'Ada', { operationId: id }), (error) => {
     assert.ok(error instanceof OperationError);
-    assert.equal(error.code, 'DialogOpen');
+    assert.equal(error.code, 'dialog_open');
+    assert.equal(error.class, 'DialogOpen');
     assert.equal(error.message, `${wire.message} ${dialogStep}`);
     assert.deepEqual(error.blocker, wire.data.blocker);
     assert.equal(error.data, wire.data);
@@ -625,13 +614,13 @@ for (const [name, run, latest, expected] of [
   ['a navigation that got no response', page => page.goto('https://example.test/slow?token=hunter2', { operationId: id, timeoutMs: 3_000 }),
     blockedRecord('navigate', 'navigation_timeout', 'No response from https://example.test/slow after 3.0 s. The pending load was stopped, so the tab still shows the page it had before and accepts commands.'),
     'navigate "https://example.test/slow" was dispatched, but the navigation got no response. No response from https://example.test/slow after 3.0 s. The pending load was stopped, so the tab still shows the page it had before and accepts commands. Allow more time if the site is slow (timeoutMs on page.goto), or check the URL, network and proxy.'],
-  ['an action interrupted by a pending navigation', page => page.click('#next', { operationId: id, actionOptions: { expect } }),
+  ['an action interrupted by a pending navigation', page => page.click('#next', { operationId: id, expect }),
     blockedRecord('click', 'navigation_pending', 'This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so `click` returned without a result.'),
     `click "#next" was dispatched, then a pending navigation blocked the page before the result could be verified. This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so \`click\` returned without a result. ${navigationStep} ${inspect}`],
   ['an action refused by a pending navigation', page => page.fill('#name', 'Ada', { operationId: id }),
     blockedRecord('fill', 'navigation_pending', 'This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so `fill` was not started', 'not_sent'),
     `fill "#name" could not start because the page is waiting on a navigation. This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so \`fill\` was not started. ${navigationStep} The page received no input.`],
-  ['an action on a page that stopped answering', page => page.click('#busy', { operationId: id, actionOptions: { expect } }),
+  ['an action on a page that stopped answering', page => page.click('#busy', { operationId: id, expect }),
     blockedRecord('click', 'page_unresponsive', "`click` timed out and the page does not answer a liveness probe. No dialog or pending navigation is known, so the page's main thread is busy or frozen."),
     `click "#busy" was dispatched, then the page stopped answering before the result could be verified. \`click\` timed out and the page does not answer a liveness probe. No dialog or pending navigation is known, so the page's main thread is busy or frozen. ${frozenStep} ${inspect}`],
   ['an action refused because a dialog is open', page => page.hover('#menu', { operationId: id }),
@@ -644,8 +633,8 @@ for (const [name, run, latest, expected] of [
       assert.equal(error.code, latest.error_code);
       assert.equal(error.message, expected);
       assert.doesNotMatch(error.message, /retry|try again|hunter2/i);
-      assert.equal(error.record, latest);
-      assert.equal(error.receipt, latest.receipt);
+      assert.deepEqual(error.record, camel(latest));
+      assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.cause.message, latest.error.message);
       return true;
     });
@@ -660,7 +649,8 @@ test('a blocker passed in error details wins over one found in the data', () => 
 });
 
 test('canonical locator identity and intrinsic conveniences remain unchanged', async () => {
-  const locator = { query: { kind: 'role', role: 'button' }, frame_id: 'frame', index: 2 };
+  const locator = { query: { kind: 'role', role: 'button' }, frameId: 'frame', index: 2 };
+  const wire = { query: { kind: 'role', role: 'button' }, frame_id: 'frame', index: 2 };
   const actions = [];
   const page = new Page({ invoke: async (method, params) => {
     assert.equal(method, 'actions.perform');
@@ -670,9 +660,11 @@ test('canonical locator identity and intrinsic conveniences remain unchanged', a
   await page.fill(locator, 'text');
   await page.select('#select', ['a', 'b']);
   await page.hover(locator);
-  assert.equal(actions[0].target, locator);
+  assert.deepEqual(actions[0].target, wire);
   assert.deepEqual(actions[1], { kind: 'select', target: { query: { kind: 'css', selector: '#select' } }, values: ['a', 'b'] });
-  assert.equal(actions[2].target, locator);
+  assert.deepEqual(actions[2].target, wire);
+  await assert.rejects(page.hover(wire), (error) => error.requestState === 'not_sent' && /takes frameId, not frame_id/.test(error.message));
+  await assert.rejects(page.do({ kind: 'fill', target: '#a', value: 'x', input_mode: 'bulk' }), (error) => /takes inputMode, not input_mode/.test(error.message));
 });
 
 test('cancel returns its actual record, which can still be running and unknown', async () => {
@@ -683,8 +675,8 @@ test('cancel returns its actual record, which can still be running and unknown',
     assert.equal(options.operationId, id);
     return latest;
   } }, id);
-  assert.equal(await operation.cancel(), latest);
-  assert.equal(operation.record, latest);
+  assert.deepEqual(await operation.cancel(), camel(latest));
+  assert.deepEqual(operation.record, camel(latest));
 });
 
 test('agent step fixes a durable operation ID before dispatch and never replays lost responses', async () => {
@@ -721,9 +713,8 @@ test('fetch reads the catalog fetch result, keeps opaque bodies and refuses trun
     return replies.shift();
   } }, 'tab');
   assert.deepEqual(await page.fetch('https://a.test/', { redirect: 'manual' }), { url: 'https://a.test/', status: 302, ok: false, headers: {}, body: '' });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'FetchBodyUnavailable');
-  }
+  await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'fetch_body_truncated' && error.class === 'MessageTooLarge');
+  await assert.rejects(page.fetch('https://a.test/'), error => error.code === 'fetch_binary_body' && error.class === 'InvalidParams');
   assert.deepEqual(calls[0], { method: 'fetch', params: { redirect: 'manual', pageId: 'tab', url: 'https://a.test/', max_body: 16777216 } });
 });
 
@@ -743,7 +734,12 @@ test('evaluation preserves dynamic JSON and propagates canonical non-JSON errors
 });
 
 test('read wrappers decode canonical state and PNG bytes while raw invoke remains typed escape hatch', async () => {
-  const state = { url: 'https://example.test', userAgent: 'test', cookies: [], localStorage: { key: 'value' } };
+  const state = { url: 'https://example.test', userAgent: 'test', localStorage: { key: 'value' }, cookies: [
+    { name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: true, same_site: 'Lax', expires: null, partition_key: { top_level_site: 'https://a.test', has_cross_site_ancestor: false } },
+  ] };
+  const camelState = { url: 'https://example.test', userAgent: 'test', localStorage: { key: 'value' }, cookies: [
+    { name: 'sid', value: '1', domain: 'a.test', path: '/', httpOnly: true, secure: true, sameSite: 'Lax', partitionKey: { topLevelSite: 'https://a.test', hasCrossSiteAncestor: false } },
+  ] };
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const page = new Page({ supports: () => true, hasCapability: name => name === 'screenshotOptions', invoke: async (method) => {
     if (method === 'page.capture_state') return { state };
@@ -752,13 +748,13 @@ test('read wrappers decode canonical state and PNG bytes while raw invoke remain
     if (method === 'operations.list') return [completed()];
     throw new Error(`unexpected method ${method}`);
   } }, 'tab');
-  assert.equal(await page.captureState(), state);
+  assert.deepEqual(await page.captureState(), camelState);
   assert.deepEqual(await page.screenshot(), png);
   assert.equal(await page.getAttribute('#missing', 'attribute'), null);
   assert.equal((await page.invoke('operations.list', {}))[0].id, id);
 });
 
-test('page waits keep the server wait timeout distinct from local cancellation and deadlines', async () => {
+test('page waits send timeoutMs to the server and wait 10s longer locally', async () => {
   const controller = new AbortController();
   const observed = [];
   const page = new Page({ invoke: async (method, params, options) => {
@@ -766,12 +762,20 @@ test('page waits keep the server wait timeout distinct from local cancellation a
     return {};
   } }, 'tab');
   for (const [method, value] of [['waitFor', '#target'], ['waitForVisible', '#target'], ['waitForText', 'ready']]) {
-    await page[method](value, { waitTimeoutMs: 25, timeoutMs: 10, signal: controller.signal });
+    await page[method](value, { timeoutMs: 25, signal: controller.signal });
   }
+  await page.waitUntil({ kind: 'text', target: '#total', value: '42' }, { timeoutMs: 25, signal: controller.signal });
+  assert.deepEqual(observed.at(-1).params.expect, { kind: 'text', target: { query: { kind: 'css', selector: '#total' } }, value: '42' });
+  assert.deepEqual(observed.find(call => call.params.expect?.kind === 'visible').params.expect.target, { query: { kind: 'css', selector: '#target' } });
+  await assert.rejects(page.waitUntil(undefined), /waitUntil needs an expectation/);
+  await page.waitFor('#default');
+  assert.equal(observed.at(-1).params.timeout, 30_000);
+  assert.equal(observed.pop().options.timeoutMs, 40_000);
+  await assert.rejects(page.waitFor('#target', { waitTimeoutMs: 25 }), /waitTimeoutMs was removed/);
   for (const call of observed) {
     assert.equal(call.method, 'wait');
     assert.equal(call.params.timeout, 25);
-    assert.equal(call.options.timeoutMs, 10);
+    assert.equal(call.options.timeoutMs, 10_025);
     assert.equal(call.options.signal, controller.signal);
     assert.equal(Object.hasOwn(call.params, 'signal'), false);
     assert.equal(Object.hasOwn(call.options, 'waitTimeoutMs'), false);
@@ -781,6 +785,92 @@ test('page waits keep the server wait timeout distinct from local cancellation a
 test('legitimate already-satisfied verified receipts need no dispatched mutation', async () => {
   const latest = completed({ receipt: receipt({ already_satisfied: true, dispatch: 'not_sent' }) });
   const page = new Page({ invoke: async () => latest }, 'tab');
-  assert.equal(await page.fill('#input', 'value', { operationId: id }), latest.receipt);
+  assert.deepEqual(await page.fill('#input', 'value', { operationId: id }), camel(latest.receipt));
   assert.equal((await new Operation({ invoke: async () => latest }, id).get()).receipt.dispatch, 'not_sent');
+});
+
+test('OperationError.uncertain is false only when input surely never landed or the outcome is known', () => {
+  assert.equal(new OperationError('Aborted', 'x', id, undefined, { requestState: 'not_sent' }).uncertain, false);
+  assert.equal(new OperationError('DeadlineExceeded', 'x', id, undefined, { requestState: 'acknowledged' }).uncertain, true);
+  assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'not_dispatched' })), { requestState: 'acknowledged' }).uncertain, false);
+  assert.equal(new OperationError('Operation', 'x', id, camel(record({ outcome: 'outcome_unknown' })), { requestState: 'acknowledged' }).uncertain, true);
+});
+
+test('nth and inFrame add index and frameId to any locator', async () => {
+  const { nth, inFrame, css, role } = await import('../dist/index.js');
+  assert.deepEqual(nth('li', 2), { query: { kind: 'css', selector: 'li' }, index: 2 });
+  assert.deepEqual(inFrame(nth(role('button', { name: 'Save' }), 0), 'F1'), { query: { kind: 'role', role: 'button', name: 'Save' }, index: 0, frameId: 'F1' });
+  assert.deepEqual(inFrame(css('#a'), 'F2'), { query: { kind: 'css', selector: '#a' }, frameId: 'F2' });
+  assert.throws(() => nth('li', -1), ConfigurationError);
+});
+
+test('observe, step, frames and tabs return camelCase records', async () => {
+  const wireObservation = {
+    observation_id: 'o1', tab_id: 'tab', total_controls: 1, next_cursor: 'c2', truncated: false, warnings: [],
+    tabs: [{ id: 'tab', selected: true, title: 'T', url: 'https://a.test/' }],
+    page: { tab_id: 'tab', ready_state: 'complete', url: 'https://a.test/', title: 'T', headings: [], messages: [], text_excerpt: 'hi', truncated: false },
+    controls: [{ target: 'role:button:Go', role: 'button', name: 'Go', focused: false, editable: false, readonly: false, required: false, invalid: false, disabled: false, validation_message: null }],
+  };
+  const page = new Page({ invoke: async (method) => {
+    if (method === 'agent.observe') return wireObservation;
+    if (method === 'agent.step') return { operation_id: id, status: 'verified_complete', operation: record({ state: 'finished', outcome: 'verified_complete' }), observation: wireObservation };
+    if (method === 'frames') return [{ id: 'F1', url: 'https://a.test/', name: null }];
+    throw new Error(method);
+  } }, 'tab');
+  const observation = await page.observe();
+  assert.equal(observation.nextCursor, 'c2');
+  assert.equal(observation.totalControls, 1);
+  assert.equal(observation.page.textExcerpt, 'hi');
+  assert.equal(observation.page.readyState, 'complete');
+  assert.equal('validationMessage' in observation.controls[0], false);
+  const step = await page.step({ kind: 'click', target: 'role:button:Go' }, { operationId: id, mode: 'explore' });
+  assert.equal(step.operationId, id);
+  assert.equal(step.operation.startedAtMs, 10);
+  assert.equal(step.observation.tabId, 'tab');
+  assert.deepEqual(await page.frames(), [{ id: 'F1', url: 'https://a.test/' }]);
+});
+
+test('perform accepts null options', async () => {
+  const page = new Page({ invoke: async () => record({ state: 'running', outcome: 'outcome_unknown' }) }, 'tab');
+  const operation = await page.perform({ kind: 'history', delta: 0 }, null);
+  assert.ok(operation.id);
+});
+
+test('fetchBounded, restoreState, setViewport, clickShadow and evaluateRaw send their wire params', async () => {
+  const calls = [];
+  const replies = {
+    fetch: { url: 'https://a.test/x', status: 200, statusText: 'OK', type: 'basic', redirected: false, headers: {}, body: 'he', truncated: true },
+    'page.restore_state': {},
+    emulate: {},
+    click_shadow: { frame_id: 'F1', selector: '#go', x: 4, y: 5 },
+    eval: { a: 1 },
+  };
+  const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return replies[method]; } }, 'tab');
+  const bounded = await page.fetchBounded('https://a.test/x', { maxBytes: 2, redirect: 'manual' });
+  assert.equal(bounded.truncated, true);
+  await page.restoreState({ url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }] });
+  await assert.rejects(page.restoreState({ url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: false }] }), /camelCase/);
+  await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
+  assert.deepEqual(await page.clickShadow('#go', { frameId: 'F1', timeoutMs: 3000 }), { frameId: 'F1', selector: '#go', x: 4, y: 5 });
+  assert.deepEqual(await page.evaluateRaw('({a:1})'), { a: 1 });
+  assert.deepEqual(calls.map(call => [call.method, call.params]), [
+    ['fetch', { pageId: 'tab', url: 'https://a.test/x', redirect: 'manual', max_body: 2 }],
+    ['page.restore_state', { pageId: 'tab', state: { url: 'https://a.test/', userAgent: 'UA', cookies: [{ name: 'sid', value: '1', domain: 'a.test', path: '/', http_only: true, secure: false, same_site: 'Lax' }] } }],
+    ['emulate', { pageId: 'tab', width: 800, height: 600, dpr: 2, desktop: true }],
+    ['click_shadow', { pageId: 'tab', selector: '#go', frame_id: 'F1', timeout_ms: 3000 }],
+    ['eval', { pageId: 'tab', code: '({a:1})', raw: true, json: true }],
+  ]);
+  const bare = new Page({ invoke: async () => 'body' }, 'tab');
+  await assert.rejects(bare.fetch('https://a.test/'), ProtocolError);
+});
+
+test('do runs any action verified and refuses null-safe options', async () => {
+  const calls = [];
+  const done = record({ state: 'finished', outcome: 'verified_complete', receipt: { action: 'navigate', outcome: 'verified_complete', dispatch: 'acknowledged', target_id: 'tab', already_satisfied: false, cleanup_pending: false, elapsed_ms: 1, started_at_ms: 1, finished_at_ms: 2, preparation_may_have_executed: true } });
+  const page = new Page({ invoke: async (method, params) => { calls.push({ method, params }); return done; } }, 'tab');
+  const receipt = await page.do({ kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' }, { operationId: id });
+  assert.equal(receipt.outcome, 'verified_complete');
+  assert.deepEqual(calls[0].params.action, { kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' });
+  await page.do({ kind: 'history', delta: 0 }, null);
+  await assert.rejects(page.do({ kind: 'click', target: 'css:#a' }), error => error.code === 'expectation_required');
 });

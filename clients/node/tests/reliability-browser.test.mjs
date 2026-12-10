@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { Browser } from '../dist/index.js';
+import { randomUUID } from 'node:crypto';
+import { Browser, Page, TransportError } from '../dist/index.js';
 
 test('real browser preserves sequential input, scoped references, exceptions and popup destinations', {
   skip: !process.env.EOKA_RELIABILITY_SERVER,
@@ -28,7 +29,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
     const filled = await page.step({ kind: 'fill', target: field, value: 'aé😀' });
     assert.equal(filled.status, 'verified_complete');
     assert.equal(await page.evaluate('()=>window.events'), 3);
-    await page.pressKey('Tab', { actionOptions: { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } } });
+    await page.pressKey('Tab', { expect: { kind: 'focused', target: { query: { kind: 'css', selector: 'a' } } } });
     assert.equal(await page.evaluate('()=>window.blurred'), true);
     for (let count = 0; count < 2; count++) {
       assert.equal(await page.evaluate('value=>{const local=value;return Object.hasOwn(local,"__proto__")}', [JSON.parse('{"__proto__":42}')]), true);
@@ -38,7 +39,7 @@ test('real browser preserves sequential input, scoped references, exceptions and
       await assert.rejects(page.evaluate(fn), /JSON|number/);
     }
     assert.equal((await page.evaluate("()=> 'é'.repeat(524287)")).length, 524287);
-    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.code === 'MessageTooLarge');
+    await assert.rejects(page.evaluate("()=> 'é'.repeat(524288)"), error => error.class === 'MessageTooLarge');
     await page.execute('()=>{const v={};v.self=v;return v}');
     const rejected = await page.step({ kind: 'click', target: link });
     assert.equal(rejected.status, 'not_dispatched');
@@ -47,8 +48,23 @@ test('real browser preserves sequential input, scoped references, exceptions and
       { kind: 'enabled', target: { query: { kind: 'css', selector: '#ready' } }, enabled: true },
     ] }, destination: 'new_tab' });
     assert.equal(clicked.status, 'verified_complete');
-    assert.notEqual(clicked.observation.tab_id, page.id);
-    assert.equal(await browser.page(clicked.observation.tab_id).evaluate('()=>document.querySelector("#ready").disabled'), false);
+    assert.notEqual(clicked.observation.tabId, page.id);
+    assert.equal(await browser.page(clicked.observation.tabId).evaluate('()=>document.querySelector("#ready").disabled'), false);
+
+    const lossy = new Page({
+      supports: method => browser.supports(method),
+      hasCapability: name => browser.hasCapability(name),
+      invoke: async (method, params, options) => {
+        const result = await browser.invoke(method, params, options);
+        if (method === 'actions.perform') throw new TransportError('Transport', 'the reply to actions.perform was lost', { requestState: 'may_have_been_sent' });
+        return result;
+      },
+    }, page.id);
+    const operationId = randomUUID();
+    await assert.rejects(lossy.fill('#name', 'Lin', { operationId }), error => error.operationId === operationId && error.uncertain === true);
+    const recovered = await page.operation(operationId).wait({ timeoutMs: 10000 });
+    assert.equal(recovered.outcome, 'verified_complete');
+    assert.equal(await page.evaluate('()=>document.querySelector("#name").value'), 'Lin');
   } finally {
     try {
       if (browser) await browser.close();
@@ -56,5 +72,26 @@ test('real browser preserves sequential input, scoped references, exceptions and
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
+  }
+});
+
+test('real browser frees a page once a wait is aborted or an evaluation times out', {
+  skip: !process.env.EOKA_RELIABILITY_SERVER,
+  timeout: 60000,
+}, async () => {
+  const browser = await Browser.launch({ serverPath: process.env.EOKA_RELIABILITY_SERVER, executablePath: process.env.EOKA_RELIABILITY_CHROME, headless: true, timeoutMs: 30000 });
+  try {
+    const page = await browser.newPage('data:text/html,<title>Fixture</title>');
+    const quickTitle = async () => {
+      const started = performance.now();
+      assert.equal(await page.title(), 'Fixture');
+      assert.ok(performance.now() - started < 3000, `the page stayed busy ${Math.round(performance.now() - started)} ms`);
+    };
+    await assert.rejects(page.waitFor('#never', { timeoutMs: 20000, signal: AbortSignal.timeout(300) }), error => error.code === 'Aborted');
+    await quickTitle();
+    await assert.rejects(page.evaluate('()=>new Promise(()=>{})', [], { timeoutMs: 500 }), error => error.code === 'DeadlineExceeded');
+    await quickTitle();
+  } finally {
+    await browser.close();
   }
 });

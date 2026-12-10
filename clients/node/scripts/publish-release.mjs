@@ -80,7 +80,8 @@ async function smoke(env, scratch) {
   const { stdout } = await run(process.execPath, ['--input-type=module', '--eval', `
     import assert from 'node:assert/strict';
     import { createRequire } from 'node:module';
-    import { Browser, releaseManifest, detectPlatform } from '@cbxss/eoka';
+    import { Browser } from '@cbxss/eoka';
+    import { releaseManifest, detectPlatform } from '@cbxss/eoka/internal';
     assert.equal(releaseManifest.sdkVersion, ${JSON.stringify(manifest.sdkVersion)});
     const pin = releaseManifest.server.platforms[detectPlatform()];
     assert.ok(createRequire(import.meta.url).resolve(pin.packageName + '/package.json').includes('node_modules'));

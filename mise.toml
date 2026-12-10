@@ -57,6 +57,15 @@ run = "cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema"
 description = "Generate TypeScript sidecar protocol contracts"
 run = "npm --prefix clients/node run generate"
 
+[tasks.sdk-api]
+description = "Regenerate the Node, Go and Python public API snapshots"
+run = [
+  "npm --prefix clients/node run build",
+  "npm --prefix clients/node run api",
+  "{ go -C clients/go doc -all . && go -C clients/go doc -all ./ops; } > clients/go/api.txt",
+  "python3 clients/python/scripts/api_snapshot.py",
+]
+
 [tasks.node-build]
 description = "Build the compiled ESM SDK and TypeScript declarations"
 run = "npm --prefix clients/node run build"
@@ -95,6 +104,19 @@ run = [
   "cargo test --locked -p eoka-protocol -p eoka-server",
   "mise run go-check",
   "mise run node-check",
+]
+
+[tasks.python-check]
+description = "Lint, type-check and test the Python SDK against the fake server"
+dir = "clients/python"
+run = [
+  "ruff check .",
+  "ruff format --check .",
+  "mypy",
+  "pyright",
+  "python3 scripts/generate_sync.py --check",
+  "python3 scripts/api_snapshot.py --check",
+  "python3 -m pytest",
 ]
 
 [tasks.go-check]

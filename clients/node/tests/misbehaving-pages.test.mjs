@@ -328,7 +328,7 @@ describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, c
   const saved = { kind: 'text', target: { query: { kind: 'css', selector: '#s' } }, value: 'Saved' };
   const countVisibilityChanges = "()=>{window.visibilityChanges=0;document.addEventListener('visibilitychange',()=>{window.visibilityChanges++})}";
   const visibilityReport = '()=>({state:document.visibilityState,changes:window.visibilityChanges})';
-  const click = page => page.click('#b', { timeoutMs: 8000, actionOptions: { expect: saved } });
+  const click = page => page.click('#b', { timeoutMs: 8000, expect: saved });
   const scenarios = {
     click: async ({ a }) => ({ behind: await settle(async () => await click(a), 3000) }),
     hover: async ({ a }) => ({ behind: await settle(async () => await a.hover('#b', { timeoutMs: 8000 }), 3000) }),

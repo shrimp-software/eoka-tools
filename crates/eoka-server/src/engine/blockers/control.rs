@@ -240,16 +240,30 @@ pub async fn answer(
     page: &Page,
     answer: DialogAnswer<'_>,
 ) -> Result<String, eoka_protocol::sidecar::ServerError> {
-    match answer {
-        DialogAnswer::Accept { prompt_text } => page
-            .handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
+    let waiting: Vec<String> = running_on(operations, page)
+        .await
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    let (reply, recorded) = match answer {
+        DialogAnswer::Accept { prompt_text } => (
+            page.handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
                 eoka::DialogResponse::Prompt(text.to_owned())
             }))
             .await
             .map(|()| "Dialog accepted".into()),
-        DialogAnswer::Dismiss => dismiss(operations, page).await,
-    }
-    .map_err(unanswered)
+            prompt_text.map_or(eoka_protocol::ScriptDialog::Accept, |text| {
+                eoka_protocol::ScriptDialog::Prompt(text.to_owned())
+            }),
+        ),
+        DialogAnswer::Dismiss => (
+            dismiss(operations, page).await,
+            eoka_protocol::ScriptDialog::Dismiss,
+        ),
+    };
+    let reply = reply.map_err(unanswered)?;
+    operations.script().answered(waiting, &recorded);
+    Ok(reply)
 }
 
 const NO_DIALOG: &str =

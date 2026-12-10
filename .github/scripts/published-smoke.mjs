@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { Browser, releaseManifest } from '@cbxss/eoka';
+import { Browser } from '@cbxss/eoka';
+import { releaseManifest } from '@cbxss/eoka/internal';
 
 const expectedNode = process.env.EXPECTED_NODE_VERSION;
 if (expectedNode) assert.equal(process.versions.node, expectedNode, 'the smoke is not running on the Node version under test');

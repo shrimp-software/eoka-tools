@@ -1,9 +1,9 @@
 mod frontdoor;
 #[cfg(test)]
+#[cfg(unix)]
 mod idle_file_tests;
 
 use std::time::{Duration, Instant};
-use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 
 use eoka_protocol::LaunchSpec;
@@ -19,16 +19,47 @@ pub fn idle_timeout() -> Duration {
     Duration::from_millis(ms)
 }
 
-#[expect(clippy::unwrap_used, reason = "signal handlers install on Unix")]
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        }
+    })
+}
+
+#[cfg(windows)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+    let mut interrupt = ctrl_c()?;
+    let mut brk = ctrl_break()?;
+    let mut close = ctrl_close()?;
+    let mut shutdown = ctrl_shutdown()?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => "Ctrl-C",
+            _ = brk.recv() => "Ctrl-Break",
+            _ = close.recv() => "console close",
+            _ = shutdown.recv() => "system shutdown",
+        }
+    })
+}
+
+fn maintenance_period(idle_timeout: Duration) -> Duration {
+    (idle_timeout / 4).clamp(Duration::from_millis(25), Duration::from_secs(1))
+}
+
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
     let _session_lock = session::acquire_daemon_lock(session_name)?;
 
     let sock_path = session::trusted_socket_path(session_name)?;
     let pid_path = session::pid_path(session_name);
 
-    let _ = std::fs::remove_file(&sock_path);
-
-    let listener = UnixListener::bind(&sock_path)?;
+    let listener = eoka_sdk::ipc::Listener::bind(session_name)?;
     session::write_pid_file(session_name)?;
 
     eprintln!(
@@ -51,15 +82,10 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let mut waiters = tokio::task::JoinSet::new();
 
     let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
+    let shutdown = shutdown_signal()?;
     tokio::spawn(async move {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-        let mut sigint =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
-        tokio::select! {
-            _ = sigterm.recv() => eprintln!("[eoka] received SIGTERM"),
-            _ = sigint.recv() => eprintln!("[eoka] received SIGINT"),
-        }
+        let name = shutdown.await;
+        eprintln!("[eoka] received {name}");
         let _ = shutdown_tx.send(()).await;
     });
 
@@ -75,7 +101,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
         accepted,
     ));
 
-    let mut maintenance = tokio::time::interval(Duration::from_millis(25));
+    let mut maintenance = tokio::time::interval(maintenance_period(timeout));
     maintenance.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -101,17 +127,44 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     });
                     continue;
                 }
+                if let Request::HandoffWait(args) = req {
+                    let live = handler.live();
+                    waiters.spawn(async move {
+                        tokio::select! {
+                            response = live.wait(&args) => {
+                                let response = response.and_then(eoka_protocol::Reply::json);
+                                let _ = writer.send(&Response::answered(response)).await;
+                            },
+                            () = frontdoor::hung_up(&mut reader) => {},
+                        }
+                    });
+                    continue;
+                }
                 let (caller_left, left) = tokio::sync::watch::channel(false);
                 let watchdog = tokio::spawn(async move {
                     frontdoor::hung_up(&mut reader).await;
                     let _ = caller_left.send(true);
                 });
                 board.started(req.cmd(), &args);
-                let resp = eoka_server::engine::blockers::abandonable(
-                    left,
-                    handler.handle(req.clone()),
-                )
-                .await;
+                // SIGTERM/SIGINT must not wait out the command limit: the
+                // command is dropped and the browser closed below.
+                let resp = tokio::select! {
+                    resp = eoka_server::engine::blockers::abandonable(
+                        left,
+                        handler.handle(req.clone()),
+                    ) => resp,
+                    _ = shutdown_rx.recv() => {
+                        watchdog.abort();
+                        eprintln!("[eoka] shutting down during `{}`", req.cmd());
+                        let stopped = eoka_protocol::sidecar::ServerError::coded(
+                            eoka_protocol::DetailCode::ShuttingDown,
+                            "The daemon was asked to stop before this command finished; its effect is unknown",
+                        );
+                        let _ = writer.send(&Response::answered(Err(stopped))).await;
+                        let _ = handler.handle(Request::Close).await;
+                        break;
+                    }
+                };
                 watchdog.abort();
                 board.finished(handler.current_page());
                 last_activity = Instant::now();
@@ -122,7 +175,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
             }
             _ = maintenance.tick() => {
                 last_activity = last_activity.max(board.last_request());
-                if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() { last_activity = Instant::now(); }
+                if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
                 if last_activity.elapsed() > timeout && !handler.is_network_recording().await {
                     eprintln!("[eoka] idle timeout ({}s), shutting down", timeout.as_secs());
                     let _ = handler.handle(Request::Close).await;
@@ -143,6 +196,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     waiters.shutdown().await;
     drop(board);
     drop(handler);
+    #[cfg(unix)]
     let _ = std::fs::remove_file(&sock_path);
     let _ = std::fs::remove_file(&pid_path);
     eprintln!("[eoka] daemon stopped");
@@ -231,6 +285,7 @@ fn headless_launch() -> LaunchSpec {
         clone_state_from: None,
         no_stealth: false,
         proxy: None,
+        proxy_pool: Vec::new(),
         no_js: false,
         js_allow: Vec::new(),
         js_block: Vec::new(),
@@ -244,6 +299,19 @@ fn headless_launch() -> LaunchSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn maintenance_wakes_at_most_once_a_second() {
+        assert_eq!(maintenance_period(idle_timeout()), Duration::from_secs(1));
+        assert_eq!(
+            maintenance_period(Duration::from_millis(50)),
+            Duration::from_millis(25)
+        );
+        assert_eq!(
+            maintenance_period(Duration::from_secs(2)),
+            Duration::from_millis(500)
+        );
+    }
+
     #[tokio::test]
     async fn idle_timeout_shuts_daemon_down_with_no_clients() {
         let session_name = format!("eoka-idle-test-{}", std::process::id());

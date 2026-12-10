@@ -104,10 +104,28 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     let mut broken: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
     let click = &mut broken["actions"][2]["perform"];
     click["action"]["target"]["query"]["name"] = "Sign up".into();
-    click["options"]["timeout_ms"] = 2000.into();
+    click["options"]["missing_target_ms"] = 1000.into();
     let broken_path = session.directory.path().join("broken.yaml");
     std::fs::write(&broken_path, serde_yaml::to_string(&broken).unwrap()).unwrap();
     let broken_arg = broken_path.to_string_lossy().into_owned();
+    let healed = session.run(&[
+        "script",
+        "run",
+        &broken_arg,
+        "--param",
+        "email=a@b.c",
+        "--param",
+        "password=pw",
+    ]);
+    assert_eq!(healed["completed"], 4, "{healed}");
+    assert_eq!(healed["retargeted"][0]["step"], 4, "{healed}");
+    assert_eq!(healed["retargeted"][0]["recorded"], "role:button:Sign up");
+
+    broken["actions"][2]["perform"]
+        .as_mapping_mut()
+        .unwrap()
+        .remove("fallback");
+    std::fs::write(&broken_path, serde_yaml::to_string(&broken).unwrap()).unwrap();
     let (output, report, _) = session.output(&[
         "script",
         "run",
@@ -125,7 +143,13 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     assert_eq!(data["failed_step"]["index"], 4);
     assert_eq!(data["failed_step"]["action"], "click");
     assert_eq!(data["failed_step"]["locator"], "role:button:Sign up");
-    assert!(data["failed_step"]["error"]["code"].is_string(), "{report}");
+    assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
+    let message = data["failed_step"]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("role:button:Sign up matched nothing")
+            && message.contains("button controls on the page now"),
+        "{message}"
+    );
     assert_eq!(data["remaining"], json!([]));
     assert!(target(&data["observation"], "Sign in").starts_with('@'));
     assert!(data["next"]
@@ -136,4 +160,127 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
 
     let partial = session.run(&["script", "show"]);
     assert_eq!(partial["steps"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+#[ignore = "requires Chrome; a kept script is listed on its site and runs by name"]
+fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
+    let session = Session::agent("script-kept");
+    let site = Site::start(route);
+    let login = site.url("/login");
+
+    session.run(&["open", &login]);
+    session.run(&["fill", "label:Email", "ada@example.com"]);
+    session.run(&["fill", "label:Password", "hunter2-secret"]);
+    let expect = json!({"kind": "url", "value": "/account", "contains": true}).to_string();
+    session.run(&["--expect", &expect, "click", "role:button:Sign in"]);
+    let kept = session.run(&["script", "save", "--name", "Log in"]);
+    assert_eq!(kept["kept"], "log-in", "{kept}");
+    assert_eq!(kept["path"], Value::Null, "{kept}");
+    let library = session.state_dir().join("scripts").join("log-in.yaml");
+    assert!(!std::fs::read_to_string(&library)
+        .unwrap()
+        .contains("hunter2"));
+
+    let listed = session.run(&["script", "list", "--url", &site.url("/elsewhere")]);
+    assert_eq!(listed["scripts"][0]["name"], "log-in", "{listed}");
+    assert_eq!(listed["scripts"][0]["params"], json!(["email", "password"]));
+    assert_eq!(
+        session.run(&["script", "list", "--url", "https://other.test/"])["scripts"],
+        json!([])
+    );
+
+    let agent = Session::new("script-kept-agent")
+        .flags(&["--agent"])
+        .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
+        .env(eoka_protocol::env::STATE_DIR, session.state_dir().display());
+    let opened = agent.run_text(&["--headless", "open", &login]);
+    assert!(
+        opened.contains("kept scripts for this site")
+            && opened.contains("log-in \"Log in\" starts at")
+            && opened.contains("params: email, password"),
+        "{opened}"
+    );
+    let ran = agent.run_text(&[
+        "script",
+        "run",
+        "log-in",
+        "--param",
+        "email=grace@example.com",
+        "--param",
+        "password=pw",
+    ]);
+    assert!(
+        ran.starts_with("Ran 4 steps of log-in (Log in).\n"),
+        "{ran}"
+    );
+    assert!(ran.contains("Account | "), "{ran}");
+    assert!(ran.contains("# Welcome"), "{ran}");
+
+    let (output, missing, _) = session.output(&["script", "run", "checkout"]);
+    assert!(!output.status.success());
+    assert!(
+        missing["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("kept scripts: log-in")
+            || missing.to_string().contains("kept scripts: log-in"),
+        "{missing}"
+    );
+}
+
+const NEWSLETTER: &str = r#"<html><head><title>News</title></head><body>
+<form id=f><label>Email<input name=email></label><button>Subscribe</button></form>
+<p id=status role=status>Not subscribed</p>
+<script>f.onsubmit=e=>{e.preventDefault();if(confirm("Subscribe "+f.email.value+"?"))document.querySelector('[role=status]').textContent="Subscribed "+f.email.value}</script>
+</body></html>"#;
+
+fn newsletter(path: &str) -> Option<Reply> {
+    if path == "/news" {
+        Reply::html(NEWSLETTER)
+    } else {
+        Reply::not_found()
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome; a dialog answered by hand replays without a hand-back"]
+fn a_dialog_answered_during_a_step_is_answered_again_on_replay() {
+    let session = Session::agent("script-dialog");
+    let site = Site::start(newsletter);
+    session.run(&["open", &site.url("/news")]);
+    session.run(&["fill", "label:Email", "ada@example.com"]);
+    let step = json!({
+        "action": {"kind": "click", "target": "role:button:Subscribe"},
+        "expect": {"kind": "text", "target": {"query": {"kind": "role", "role": "status"}}, "value": "Subscribed", "contains": true}
+    })
+    .to_string();
+    let (output, opened, _) = session.output(&["step", &step]);
+    assert_eq!(output.status.code(), Some(3), "{opened}");
+    let operation = opened["data"]["operation_id"].as_str().unwrap().to_owned();
+    session.run(&["dialog", "accept"]);
+    let finished = session.run(&["operations", "wait", &operation]);
+    assert_eq!(finished["status"], "verified_complete", "{finished}");
+    let kept = session.run(&["script", "save", "--name", "Subscribe"]);
+    assert_eq!(kept["kept"], "subscribe");
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts").join("subscribe.yaml"))
+        .unwrap();
+    assert!(yaml.contains("dialog: accept"), "{yaml}");
+
+    session.run(&["open", "about:blank"]);
+    let replayed = session.run(&[
+        "script",
+        "run",
+        "subscribe",
+        "--param",
+        "email=grace@example.com",
+    ]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    let text = session.run(&["text"]);
+    assert!(
+        text.as_str()
+            .unwrap()
+            .contains("Subscribed grace@example.com"),
+        "{text}"
+    );
 }

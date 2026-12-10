@@ -14,6 +14,7 @@ pub const MAX_RECORDING_FPS: u32 = 120;
 pub const CAPABILITIES: &[&str] = &[
     "durableActions",
     "operationCancellation",
+    "requestCancellation",
     "gracefulShutdown",
     "explicitExecutablePath",
     "browserAttachment",

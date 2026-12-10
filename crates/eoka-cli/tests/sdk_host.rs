@@ -15,6 +15,7 @@ async fn a_program_other_than_the_cli_starts_the_daemon() {
             clone_state_from: None,
             no_stealth: false,
             proxy: None,
+            proxy_pool: Vec::new(),
             no_js: false,
             js_allow: Vec::new(),
             js_block: Vec::new(),

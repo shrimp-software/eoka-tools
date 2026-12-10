@@ -84,7 +84,7 @@ impl StagedArtifact {
                     None,
                 )
             })?;
-            let parent = std::fs::canonicalize(parent)
+            let parent = dunce::canonicalize(parent)
                 .map_err(|error| FileFailure::new(RecordingFailureStage::Start, error, None))?;
             let output = parent.join(name);
             match std::fs::symlink_metadata(&output) {
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(failure.stage, RecordingFailureStage::Publish);
         assert_eq!(std::fs::read(&output).unwrap(), b"previous");
         assert_eq!(std::fs::read(&stage.partial).unwrap(), b"complete image");
-        let published = std::fs::canonicalize(&output).unwrap();
+        let published = dunce::canonicalize(&output).unwrap();
         assert!(published.is_absolute());
         assert!(
             failure.message.contains(published.to_str().unwrap()),
@@ -333,7 +333,7 @@ mod tests {
     #[tokio::test]
     async fn existing_output_is_refused_with_its_absolute_path() {
         let root = tempfile::tempdir().unwrap();
-        let directory = std::fs::canonicalize(root.path()).unwrap();
+        let directory = dunce::canonicalize(root.path()).unwrap();
         let output = directory.join("capture.png");
         std::fs::write(&output, b"previous").unwrap();
         let requested = root.path().join(".").join("capture.png");

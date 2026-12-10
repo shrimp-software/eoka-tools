@@ -35,6 +35,8 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "Read the page",
         &[
+            "read",
+            "extract",
             "info",
             "text",
             "find",
@@ -43,7 +45,6 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "exists",
             "content",
             "snapshot",
-            "observe",
             "screenshot",
             "frames",
             "console",
@@ -72,6 +73,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "download",
             "headers",
             "recording",
+            "live",
             "fake-camera",
         ],
     ),

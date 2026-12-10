@@ -9,7 +9,7 @@ a completely lost response is required; retain it rather than issuing a new star
 ## Start and completion
 
 Use an existing Eoka-owned browser; borrowed browsers cannot start downloads.
-Observe first and select the actual scoped target or live text/CSS locator.
+Run `view` first and select the actual `@eN` reference or live text/CSS locator.
 `download --click` performs the click itself. `--url` is only for a native
 attachment URL, not the page hosting the control or a login page. It uses a
 temporary tab. Snapshot labels and numeric observation indices are not targets.
@@ -23,7 +23,9 @@ eoka --agent --session files download list
 ```
 
 Replace the selector and `JOB_ID` with observed values. The output parent must
-exist; relative paths resolve in the calling shell's directory. Publication never
+exist; relative paths resolve in the calling shell's directory. An existing
+directory as `--out` saves under the browser's suggested name (`published_path`
+says which). Publication never
 overwrites an existing destination. `--expect-bytes` verifies a known size.
 `--start-timeout-ms` bounds native-start detection (default 30000, maximum 300000);
 `--timeout-ms` only bounds a wait. Neither wait timeout nor client exit cancels the

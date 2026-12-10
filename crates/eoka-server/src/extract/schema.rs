@@ -1,0 +1,441 @@
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{DetailCode, ExtractedGroup, PageExtract};
+use serde_json::{Map, Number, Value};
+
+const SYNONYMS: &[&[&str]] = &[
+    &[
+        "title",
+        "name",
+        "headline",
+        "heading",
+        "titleline",
+        "label",
+        "product",
+    ],
+    &["price", "cost", "amount", "fee", "pricecolor"],
+    &[
+        "author", "by", "user", "hnuser", "byline", "creator", "username", "poster",
+    ],
+    &[
+        "date",
+        "time",
+        "age",
+        "published",
+        "datetime",
+        "posted",
+        "updated",
+        "created",
+    ],
+    &["rating", "stars", "starrating", "review"],
+    &["points", "score", "votes", "upvotes", "karma"],
+    &["comments", "replies", "comment"],
+    &["image", "img", "thumbnail", "photo", "picture"],
+    &[
+        "description",
+        "summary",
+        "snippet",
+        "excerpt",
+        "text",
+        "body",
+        "content",
+        "blurb",
+    ],
+    &["rank", "position", "index", "number", "no"],
+    &["site", "domain", "source", "host", "sitestr", "comhead"],
+    &["stock", "availability", "instock", "available"],
+    &["category", "tag", "tags", "genre", "section"],
+    &["location", "place", "city", "address"],
+    &[
+        "company",
+        "employer",
+        "organization",
+        "brand",
+        "manufacturer",
+    ],
+];
+
+const URL_WORDS: &[&str] = &["url", "link", "href", "website", "uri"];
+
+fn tokens(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for character in text.chars() {
+        if character.is_alphanumeric() {
+            if character.is_uppercase() && previous_lower && !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            previous_lower = character.is_lowercase() || character.is_numeric();
+            word.extend(character.to_lowercase());
+        } else {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            previous_lower = false;
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+fn canonical(word: &str) -> &str {
+    SYNONYMS
+        .iter()
+        .find(|group| group.contains(&word))
+        .map_or(word, |group| group[0])
+}
+
+struct Name {
+    words: Vec<String>,
+    url: bool,
+}
+
+impl Name {
+    fn of(text: &str) -> Self {
+        let all = tokens(text);
+        let url = all.iter().any(|word| URL_WORDS.contains(&word.as_str()));
+        let words = all
+            .into_iter()
+            .filter(|word| !URL_WORDS.contains(&word.as_str()))
+            .collect();
+        Self { words, url }
+    }
+
+    fn joined(&self) -> String {
+        self.words.concat()
+    }
+}
+
+fn wants_url(name: &str, schema: &Value) -> bool {
+    Name::of(name).url || schema["format"] == "uri" || schema["format"] == "url"
+}
+
+fn similarity(property: &str, schema: &Value, column: &str) -> u32 {
+    let wanted = Name::of(property);
+    let url = wants_url(property, schema);
+    let candidate = Name::of(column);
+    if url != candidate.url {
+        return 0;
+    }
+    if wanted.words.is_empty() {
+        let main = candidate.words.is_empty()
+            || candidate
+                .words
+                .iter()
+                .any(|word| canonical(word) == "title" || word == "a");
+        return if main { 6 } else { 1 };
+    }
+    if wanted.joined() == candidate.joined() {
+        return 12;
+    }
+    let mut score = 0;
+    for word in &wanted.words {
+        if candidate.words.contains(word) {
+            score += 4;
+        } else if candidate
+            .words
+            .iter()
+            .any(|other| canonical(other) == canonical(word))
+        {
+            score += 3;
+        }
+    }
+    if score == 0 {
+        let (left, right) = (wanted.joined(), candidate.joined());
+        if left.len() >= 3 && right.len() >= 3 && (left.contains(&right) || right.contains(&left)) {
+            score = 2;
+        }
+    }
+    score
+}
+
+fn best<'a>(property: &str, schema: &Value, names: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut found = None;
+    let mut top = 0;
+    for (index, name) in names.enumerate() {
+        let score = similarity(property, schema, name);
+        if score > top {
+            top = score;
+            found = Some(index);
+        }
+    }
+    found
+}
+
+fn primary_type(schema: &Value) -> &str {
+    match &schema["type"] {
+        Value::String(kind) => kind,
+        Value::Array(kinds) => kinds
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|kind| *kind != "null")
+            .unwrap_or("string"),
+        _ if schema.get("properties").is_some() => "object",
+        _ => "string",
+    }
+}
+
+fn number(text: &str) -> Option<f64> {
+    let characters: Vec<char> = text.chars().collect();
+    let first = characters.iter().position(char::is_ascii_digit)?;
+    let negative = first > 0 && characters[first - 1] == '-';
+    let mut digits = String::from(if negative { "-" } else { "" });
+    let mut end = first;
+    while let Some(&character) = characters.get(end) {
+        let grouping =
+            character == ',' && characters.get(end + 1).is_some_and(char::is_ascii_digit);
+        let decimal = character == '.'
+            && !digits.contains('.')
+            && characters.get(end + 1).is_some_and(char::is_ascii_digit);
+        if character.is_ascii_digit() || decimal {
+            digits.push(character);
+        } else if !grouping {
+            break;
+        }
+        end += 1;
+    }
+    let value: f64 = digits.parse().ok()?;
+    let rest: String = characters
+        .get(end..)
+        .unwrap_or_default()
+        .iter()
+        .collect::<String>()
+        .trim_start()
+        .to_lowercase();
+    let scale = if rest.starts_with("min") {
+        1.0
+    } else {
+        match rest.chars().next() {
+            Some('k') => 1e3,
+            Some('m') => 1e6,
+            Some('b') => 1e9,
+            _ => 1.0,
+        }
+    };
+    Some(value * scale)
+}
+
+fn coerce(text: &str, schema: &Value) -> Value {
+    match primary_type(schema) {
+        "number" => number(text)
+            .and_then(Number::from_f64)
+            .map_or(Value::Null, Value::Number),
+        "integer" => number(text).map_or(Value::Null, |value| {
+            let rounded = value.round();
+            if rounded.abs() < 9.0e15 {
+                Value::Number(Number::from(rounded as i64))
+            } else {
+                Value::Null
+            }
+        }),
+        "boolean" => {
+            let lower = text.to_lowercase();
+            if ["out of stock", "unavailable", "sold out", "false", "no"]
+                .iter()
+                .any(|word| lower.contains(word))
+            {
+                Value::Bool(false)
+            } else if ["in stock", "available", "true", "yes"]
+                .iter()
+                .any(|word| lower.contains(word))
+            {
+                Value::Bool(true)
+            } else {
+                Value::Null
+            }
+        }
+        "array" => Value::Array(vec![Value::String(text.to_owned())]),
+        _ => Value::String(text.to_owned()),
+    }
+}
+
+fn properties(schema: &Value) -> Vec<(&String, &Value)> {
+    schema["properties"]
+        .as_object()
+        .map(|properties| properties.iter().collect())
+        .unwrap_or_default()
+}
+
+fn list_schema(schema: &Value) -> Option<&Value> {
+    (primary_type(schema) == "array" && primary_type(&schema["items"]) == "object")
+        .then(|| &schema["items"])
+}
+
+fn mentioned(property: &str, group: &ExtractedGroup, taken: &[Option<usize>]) -> Option<usize> {
+    let wanted = Name::of(property);
+    if wanted.url || wanted.words.is_empty() {
+        return None;
+    }
+    let sample: Vec<&Vec<String>> = group.rows.iter().take(10).collect();
+    (0..group.columns.len())
+        .filter(|index| !taken.contains(&Some(*index)) && !Name::of(&group.columns[*index]).url)
+        .find(|index| {
+            let hits = sample
+                .iter()
+                .filter(|row| {
+                    row.get(*index).is_some_and(|value| {
+                        tokens(value).iter().any(|word| {
+                            wanted.words.iter().any(|want| {
+                                canonical(word) == canonical(want)
+                                    || word.trim_end_matches('s') == want.trim_end_matches('s')
+                            })
+                        })
+                    })
+                })
+                .count();
+            hits * 2 > sample.len()
+        })
+}
+
+fn fill_list(
+    item: &Value,
+    groups: &[ExtractedGroup],
+    path: &str,
+    missing: &mut Vec<String>,
+) -> Value {
+    let props = properties(item);
+    let mut chosen: Option<(&ExtractedGroup, Vec<Option<usize>>, usize)> = None;
+    for group in groups {
+        let mut mapping: Vec<Option<usize>> = props
+            .iter()
+            .map(|(name, schema)| best(name, schema, group.columns.iter().map(String::as_str)))
+            .collect();
+        for (index, (name, _)) in props.iter().enumerate() {
+            if mapping[index].is_none() {
+                mapping[index] = mentioned(name, group, &mapping);
+            }
+        }
+        let mapped = mapping.iter().flatten().count();
+        let better = chosen.as_ref().is_none_or(|(other, _, count)| {
+            mapped > *count || (mapped == *count && group.rows.len() > other.rows.len())
+        });
+        if mapped > 0 && better {
+            chosen = Some((group, mapping, mapped));
+        }
+    }
+    let Some((group, mapping, _)) = chosen else {
+        missing.extend(props.iter().map(|(name, _)| format!("{path}[].{name}")));
+        return Value::Array(Vec::new());
+    };
+    for ((name, _), column) in props.iter().zip(&mapping) {
+        if column.is_none() {
+            missing.push(format!("{path}[].{name}"));
+        }
+    }
+    Value::Array(
+        group
+            .rows
+            .iter()
+            .map(|row| {
+                let mut object = Map::new();
+                for ((name, schema), column) in props.iter().zip(&mapping) {
+                    if let Some(text) = column.and_then(|index| row.get(index)) {
+                        if !text.is_empty() {
+                            object.insert((*name).clone(), coerce(text, schema));
+                        }
+                    }
+                }
+                Value::Object(object)
+            })
+            .collect(),
+    )
+}
+
+fn flatten(value: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(object) => {
+            for (key, inner) in object {
+                if key.starts_with('@') {
+                    continue;
+                }
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix} {key}")
+                };
+                flatten(inner, &path, out);
+            }
+        }
+        Value::Array(items) => {
+            if let Some(first) = items.first() {
+                flatten(first, prefix, out);
+            }
+        }
+        Value::String(text) => out.push((prefix.to_owned(), text.clone())),
+        Value::Number(number) => out.push((prefix.to_owned(), number.to_string())),
+        Value::Bool(flag) => out.push((prefix.to_owned(), flag.to_string())),
+        Value::Null => {}
+    }
+}
+
+fn fill_object(
+    schema: &Value,
+    page: &PageExtract,
+    sources: &[(String, String)],
+    path: &str,
+    missing: &mut Vec<String>,
+) -> Value {
+    let mut object = Map::new();
+    for (name, property) in properties(schema) {
+        let here = if path.is_empty() {
+            name.clone()
+        } else {
+            format!("{path}.{name}")
+        };
+        if let Some(item) = list_schema(property) {
+            object.insert(name.clone(), fill_list(item, &page.groups, &here, missing));
+            continue;
+        }
+        if primary_type(property) == "object" {
+            object.insert(
+                name.clone(),
+                fill_object(property, page, sources, &here, missing),
+            );
+            continue;
+        }
+        let keys = sources
+            .iter()
+            .map(|(key, _)| key.rsplit(' ').next().unwrap_or(key.as_str()));
+        let index = best(name, property, keys)
+            .or_else(|| best(name, property, sources.iter().map(|(key, _)| key.as_str())));
+        match index {
+            Some(index) => {
+                object.insert(name.clone(), coerce(&sources[index].1, property));
+            }
+            None => missing.push(here),
+        }
+    }
+    Value::Object(object)
+}
+
+pub(super) fn fill(
+    schema: &Value,
+    page: &PageExtract,
+    title: &str,
+) -> Result<(Value, Vec<String>), ServerError> {
+    let mut missing = Vec::new();
+    if let Some(item) = list_schema(schema) {
+        let data = fill_list(item, &page.groups, "", &mut missing);
+        return Ok((data, missing));
+    }
+    if primary_type(schema) != "object" || properties(schema).is_empty() {
+        return Err(ServerError::coded(
+            DetailCode::InvalidArgument,
+            "schema must be an object with properties, or an array whose items are such an object",
+        ));
+    }
+    let mut sources: Vec<(String, String)> = page
+        .fields
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for entry in &page.structured {
+        flatten(entry, "", &mut sources);
+    }
+    sources.push(("title".into(), title.to_owned()));
+    sources.push(("page url".into(), page.url.clone()));
+    let data = fill_object(schema, page, &sources, "", &mut missing);
+    Ok((data, missing))
+}

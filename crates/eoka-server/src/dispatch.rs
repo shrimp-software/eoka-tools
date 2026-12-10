@@ -25,21 +25,22 @@ pub async fn dispatch_shared(
     }
     let parsed = Method::parse(method);
     let addressed = match parsed {
-        Some(Method::ServerHello | Method::ServerShutdown) => None,
+        Some(Method::ServerHello | Method::ServerShutdown | Method::RequestsCancel) => None,
         None if catalog_operation(method).is_some() => None,
         _ => params
             .get("pageId")
             .and_then(Value::as_str)
             .and_then(|id| state.page(id).ok()),
     };
-    match addressed {
+    let result = match addressed {
         Some(page) => {
             let call = blocked::Call::new(parsed, method, &params);
             let routed = Box::pin(route(state, parsed, method, params));
             blocked::guarded(&state.operations, &page, call, routed).await
         }
         None => Box::pin(route(state, parsed, method, params)).await,
-    }
+    };
+    result.map_err(|error| state.explain_lost_browser(error))
 }
 
 pub fn clears_a_blocked_page(state: &AppState, method: &str, params: &Value) -> bool {
@@ -101,6 +102,10 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             state.shutdown().await?;
             Ok(serde_json::json!({}))
         }
+        Method::RequestsCancel => {
+            validate_params(method.name(), &params)?;
+            Ok(serde_json::json!({}))
+        }
         Method::BrowserLaunch => browser::launch(state, params).await,
         Method::BrowserConnect => browser::connect(state, params).await,
         Method::BrowserNewPage => browser::new_page(state, params).await,
@@ -137,7 +142,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let result = agent
-                .observe(&browser, &page, args.args)
+                .observe(browser.as_ref(), &page, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
             encode(result)
@@ -148,7 +153,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let mut result = agent
-                .step(&browser, state, &page, &state.operations, args.args)
+                .step(browser.as_ref(), state, &page, &state.operations, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
             drop(browser);

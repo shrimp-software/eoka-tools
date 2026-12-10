@@ -253,9 +253,10 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("open", json!({"url":format!("{origin}/page")}), true),
         ("info", json!({}), true),
         ("text", json!({}), true),
+        ("read", json!({}), true),
+        ("extract", json!({}), true),
         ("content", json!({}), true),
         ("find", json!({"text":"Go"}), true),
-        ("observe", json!({}), true),
         ("snapshot", json!({}), true),
         ("exists", json!({"selector":"#go"}), true),
         ("get_text", json!({"selector":"h1"}), true),
@@ -344,6 +345,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("fetch", json!({"url":format!("{origin}/data")}), true),
         ("network.log", json!({}), true),
         ("network.show", json!({"id":1}), false),
+        ("network.replay", json!({"id":1}), false),
         (
             "network.wait",
             json!({"timeout":200,"pattern":"*never*"}),
@@ -393,6 +395,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             json!({"yaml":format!("name: sweep\ntarget: {{ url: {origin}/page }}\n")}),
             true,
         ),
+        ("script.list", json!({}), true),
         ("script.clear", json!({}), true),
         (
             "exec",
@@ -422,6 +425,10 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             false,
         ),
         ("fake_camera", json!({"file":file("missing.mp4")}), false),
+        ("live.start", json!({"control":false}), true),
+        ("live.handoff", json!({"reason":"Enter the code"}), true),
+        ("live.wait", json!({"timeout_ms":50}), true),
+        ("live.stop", json!({}), true),
     ];
 
     let mut called = std::collections::BTreeSet::new();
@@ -557,6 +564,8 @@ fn hand_written_sidecar_methods_match_the_lock() {
     let calls: Vec<(&str, Value)> = vec![
         ("text", json!({"pageId":p})),
         ("text", json!({"pageId":"no-such-page"})),
+        ("read", json!({"pageId":p,"max_chars":40})),
+        ("extract", json!({"pageId":p})),
         ("content", json!({"pageId":p})),
         ("info", json!({"pageId":p})),
         ("info", json!({"pageId":p})),

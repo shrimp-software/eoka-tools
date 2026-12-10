@@ -117,6 +117,10 @@ impl LaunchParams {
 dto!(NewPageParams { url: Option<String> });
 
 dto!(PageIdParams { page_id: String });
+dto!(RequestCancelParams {
+    #[schemars(range(min = 1))]
+    request_id: u64,
+});
 dto!(CloudflareAutoSolve {
     #[serde(default = "default_cloudflare_interval_ms")]
     #[schemars(range(min = 100, max = 60000))]
@@ -159,7 +163,13 @@ dto!(SolveCaptchaParams {
     #[serde(default)] enterprise_payload: Option<Value>,
     #[serde(default)] api_domain: Option<String>,
     #[serde(default)] callback: Option<String>,
+    #[serde(default = "default_captcha_timeout_ms")]
+    #[schemars(range(min = 1, max = 600000))]
+    timeout_ms: u64,
 });
+fn default_captcha_timeout_ms() -> u64 {
+    crate::CAPTCHA_SOLVE_TIMEOUT_MS
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SessionCookie {

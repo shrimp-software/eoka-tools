@@ -440,6 +440,7 @@ pub(super) async fn process_fetch_paused_event(
                     &json!({
                         "requestId": request_id,
                         "responseCode": rule.respond_status,
+                        "responseHeaders": [{"name": "Content-Type", "value": content_type(path)}],
                         "body": base64::engine::general_purpose::STANDARD
                             .encode(&body),
                     }),
@@ -501,4 +502,37 @@ pub(super) async fn continue_fetch_pause(
         context.count_failure();
     }
     confirmed
+}
+
+fn content_type(path: &std::path::Path) -> &'static str {
+    let extension = path
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("json") => "application/json",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript",
+        Some("css") => "text/css",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("csv") => "text/csv",
+        Some("xml") => "application/xml",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod content_type_tests {
+    #[test]
+    fn mocked_responses_are_typed_by_extension() {
+        let typed = |name: &str| super::content_type(std::path::Path::new(name));
+        assert_eq!(typed("/tmp/mock.JSON"), "application/json");
+        assert_eq!(typed("page.html"), "text/html; charset=utf-8");
+        assert_eq!(typed("blob"), "application/octet-stream");
+    }
 }

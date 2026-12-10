@@ -349,6 +349,7 @@ fn disabling_the_sandbox_is_a_creation_setting() {
         clone_state_from: None,
         no_stealth: false,
         proxy: None,
+        proxy_pool: Vec::new(),
         no_js: false,
         js_allow: Vec::new(),
         js_block: Vec::new(),
@@ -365,6 +366,50 @@ fn disabling_the_sandbox_is_a_creation_setting() {
     );
 }
 
+#[test]
+fn only_settings_the_caller_names_must_match_the_running_session() {
+    let spec = |proxy: Option<&str>, pool: &[&str], sandbox| LaunchSpec::Launch {
+        headless: true,
+        from_profile: None,
+        clone_state_from: None,
+        no_stealth: false,
+        proxy: proxy.map(str::to_owned),
+        proxy_pool: pool.iter().map(|line| (*line).to_owned()).collect(),
+        no_js: false,
+        js_allow: Vec::new(),
+        js_block: Vec::new(),
+        persist: false,
+        geo_align: false,
+        auto_solve_cloudflare: false,
+        sandbox,
+    };
+    let hello = |running: &LaunchSpec| serde_json::json!({"configurationFingerprint": running.configuration_fingerprint(), "settingFingerprints": running.setting_fingerprints()});
+    let running = hello(&spec(Some("http://b:1"), &[], false));
+    assert_eq!(conflicting_setting(&spec(None, &[], false), &running), None);
+    assert_eq!(
+        conflicting_setting(
+            &spec(Some("http://a:1"), &["http://a:1", "http://b:1"], false),
+            &running
+        ),
+        None
+    );
+    assert_eq!(
+        conflicting_setting(&spec(Some("http://a:1"), &["http://a:1"], false), &running).as_deref(),
+        Some("proxy")
+    );
+    assert_eq!(
+        conflicting_setting(&spec(None, &[], true), &hello(&spec(None, &[], true))),
+        None
+    );
+    let without_sandbox = hello(&spec(None, &[], true));
+    assert_eq!(
+        conflicting_setting(&spec(None, &[], false), &without_sandbox).as_deref(),
+        Some("sandbox")
+    );
+    let old_daemon = serde_json::json!({"configurationFingerprint": "elsewhere"});
+    assert!(conflicting_setting(&spec(None, &[], false), &old_daemon).is_some());
+}
+
 fn test_client(session: &str) -> EokaClient {
     EokaClient::new(
         session,
@@ -374,6 +419,7 @@ fn test_client(session: &str) -> EokaClient {
             clone_state_from: None,
             no_stealth: false,
             proxy: None,
+            proxy_pool: Vec::new(),
             no_js: false,
             js_allow: Vec::new(),
             js_block: Vec::new(),
@@ -645,4 +691,21 @@ async fn killing_a_daemon_stops_its_process_and_removes_its_files() {
     assert!(!reaper.join().unwrap().success());
     assert!(!socket.exists());
     drop(listener);
+}
+
+#[test]
+fn a_daemon_that_exits_at_start_is_reported_with_its_own_error() {
+    let log = std::env::temp_dir().join(format!("eoka-start-{}.log", uuid::Uuid::new_v4()));
+    std::fs::write(
+        &log,
+        "[eoka] daemon error: Session x already has a running daemon\n[eoka] daemon started\n[eoka] daemon error: path must be shorter than SUN_LEN\n",
+    )
+    .unwrap();
+    assert_eq!(
+        last_daemon_error(&log).as_deref(),
+        Some("path must be shorter than SUN_LEN")
+    );
+    std::fs::write(&log, "[eoka] daemon started\n").unwrap();
+    assert_eq!(last_daemon_error(&log), None);
+    std::fs::remove_file(&log).unwrap();
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const serverReleaseVersion = "0.28.19"
+const serverReleaseVersion = "0.52.0"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
@@ -26,21 +26,21 @@ func assetSuffixFor(goos, goarch string) (string, error) {
 	switch goos {
 	case "linux":
 		if goarch != "amd64" && goarch != "arm64" {
-			return "", fmt.Errorf("eoka: no prebuilt eoka-server binary for linux/%s", goarch)
+			return "", launchError(nil, "no prebuilt eoka-server binary for linux/%s", goarch)
 		}
 		return "linux-" + goarch, nil
 	case "darwin":
 		if goarch != "amd64" && goarch != "arm64" {
-			return "", fmt.Errorf("eoka: no prebuilt eoka-server binary for darwin/%s", goarch)
+			return "", launchError(nil, "no prebuilt eoka-server binary for darwin/%s", goarch)
 		}
 		return "darwin-" + goarch, nil
 	case "windows":
 		if goarch != "amd64" {
-			return "", fmt.Errorf("eoka: no prebuilt eoka-server binary for windows/%s", goarch)
+			return "", launchError(nil, "no prebuilt eoka-server binary for windows/%s", goarch)
 		}
 		return "windows-amd64.exe", nil
 	default:
-		return "", fmt.Errorf("eoka: no prebuilt eoka-server binary for %s/%s", goos, goarch)
+		return "", launchError(nil, "no prebuilt eoka-server binary for %s/%s", goos, goarch)
 	}
 }
 
@@ -55,18 +55,18 @@ func fetchRelease(ctx context.Context, path string) ([]byte, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("eoka: downloading %s: %w", path, err)
+		return nil, launchError(err, "downloading %s", path)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("eoka: downloading %s: unexpected status %s", path, resp.Status)
+		return nil, launchError(nil, "downloading %s: unexpected status %s", path, resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxReleaseAssetBytes)+1))
 	if err != nil {
-		return nil, fmt.Errorf("eoka: downloading %s: %w", path, err)
+		return nil, launchError(err, "downloading %s", path)
 	}
 	if len(data) > maxReleaseAssetBytes {
-		return nil, fmt.Errorf("eoka: downloading %s: larger than %d bytes", path, maxReleaseAssetBytes)
+		return nil, launchError(nil, "downloading %s: larger than %d bytes", path, maxReleaseAssetBytes)
 	}
 	return data, nil
 }
@@ -78,7 +78,7 @@ func checksumFor(checksums []byte, asset string) (string, error) {
 			return fields[0], nil
 		}
 	}
-	return "", fmt.Errorf("eoka: no checksum entry for %s", asset)
+	return "", launchError(nil, "no checksum entry for %s", asset)
 }
 
 func ensureServerBinary(ctx context.Context) (string, error) {
@@ -90,11 +90,11 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 
 	cacheDir, err := userCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("eoka: locating user cache dir: %w", err)
+		return "", launchError(err, "locating user cache dir")
 	}
 	dest := filepath.Join(cacheDir, "eoka", "eoka-server-"+serverReleaseVersion+"-"+suffix)
 
-	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() {
+	if cachedBinaryVerified(dest) {
 		return dest, nil
 	}
 
@@ -115,16 +115,32 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 	sum := sha256.Sum256(data)
 	gotSum := hex.EncodeToString(sum[:])
 	if gotSum != wantSum {
-		return "", fmt.Errorf("eoka: checksum mismatch for %s: got %s, want %s", asset, gotSum, wantSum)
+		return "", launchError(nil, "checksum mismatch for %s: got %s, want %s", asset, gotSum, wantSum)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-		return "", fmt.Errorf("eoka: creating cache dir: %w", err)
+		return "", launchError(err, "creating cache dir")
 	}
 	if err := installExecutable(dest, data); err != nil {
-		return "", fmt.Errorf("eoka: installing downloaded binary: %w", err)
+		return "", launchError(err, "installing downloaded binary")
+	}
+	if err := os.WriteFile(dest+".sha256", []byte(gotSum+"\n"), 0o600); err != nil {
+		return "", launchError(err, "recording the downloaded binary's checksum")
 	}
 	return dest, nil
+}
+
+func cachedBinaryVerified(dest string) bool {
+	want, err := os.ReadFile(dest + ".sha256")
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]) == strings.TrimSpace(string(want))
 }
 
 func installExecutable(dest string, data []byte) error {

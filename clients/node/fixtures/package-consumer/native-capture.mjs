@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { Browser, RecordingError, releaseManifest } from '@cbxss/eoka';
+import { Browser, RecordingError } from '@cbxss/eoka';
+import { releaseManifest } from '@cbxss/eoka/internal';
 
 const directory = resolve('captures');
 await mkdir(directory);
@@ -35,7 +36,7 @@ try {
   assert.equal(fullImage.readUInt32BE(20), 2400);
   const existing = `${directory}/existing.png`;
   await writeFile(existing, 'do-not-replace');
-  await assert.rejects(page.screenshotToFile({ path: existing }), error => error.code === 'FileOutput');
+  await assert.rejects(page.screenshotToFile({ path: existing }), error => error.class === 'FileOutput');
   assert.equal(await readFile(existing, 'utf8'), 'do-not-replace');
   await page.execute("()=>{document.querySelector('.box').style.animationPlayState='running'}");
   const recording = await page.record({ path: `${directory}/animation.mp4`, maxWidth: 640, maxHeight: 480, fps: 30 });
@@ -78,7 +79,7 @@ try {
     context.putImageData(image, 0, 0);
   }`);
   await assert.rejects(page.screenshot({ format: 'png', timeoutMs: 30000 }), error => {
-    assert.equal(error.code, 'ScreenshotTooLarge');
+    assert.equal(error.class, 'ScreenshotTooLarge');
     assert.match(error.message, /16 MiB inline limit/);
     return true;
   });

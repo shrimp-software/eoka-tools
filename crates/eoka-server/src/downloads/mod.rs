@@ -2,7 +2,8 @@ pub(crate) mod durable;
 mod files;
 mod worker;
 
-use eoka::{Browser, Page};
+use crate::engine::state::BrowserState;
+use eoka::Page;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
     ActionStatus, Answer, DownloadRecord, DownloadStartArgs, DownloadState, ErrorContext,
@@ -362,7 +363,7 @@ impl DownloadManager {
 
     pub async fn start(
         &self,
-        browser: &Browser,
+        browser: &BrowserState,
         source: &Page,
         args: DownloadStartArgs,
         selector: Option<eoka::LocatorSpec>,
@@ -372,7 +373,7 @@ impl DownloadManager {
         }
         args.validate()
             .map_err(|message| failure("invalid_input", message))?;
-        if !browser.owns_process() {
+        if !browser.can_download() {
             return Err(failure(
                 "download_unsupported",
                 "Only Eoka-owned Chrome supports downloads",
@@ -593,7 +594,16 @@ pub async fn resolve_click(
             .locator(locator.clone())
             .state()
             .await
-            .map_err(|error| failure("download_target_resolution_failed", error.to_string()))?;
+            .map_err(|error| {
+                failure(
+                    if pinned {
+                        "download_target_stale"
+                    } else {
+                        "download_target_resolution_failed"
+                    },
+                    error.to_string(),
+                )
+            })?;
         match state {
             None => Err(failure(
                 if pinned {

@@ -2,7 +2,7 @@
 
 These examples run in an already-open `work` session. Observe first and
 substitute actual page targets, expected results and fresh operation UUIDs.
-`step` takes an `action` whose target is a scoped string from `view` or a live
+`step` takes an `action` whose target is an `@eN` reference from `view` or a live
 locator such as `css:#save` or `text:Save`. Expectations instead use typed
 locator objects, as shown below. Do not copy
 `step`'s action shape into the lower-level `action` command; inspect
@@ -15,7 +15,7 @@ enables Save, use sequential fill, native Tab and a verified click. These select
 are illustrative: use the controls and completion evidence on the actual page.
 Generate a new canonical lowercase UUID for each new action; the example UUID
 below must be replaced for a new submission and retained for its recovery.
-After Tab, copy Save's target from the fresh `view` into `SAVE_TARGET_FROM_VIEW`.
+After Tab, use Save's `@eN` reference from the fresh `view` as `SAVE_TARGET_FROM_VIEW`.
 
 ```bash
 eoka --agent --session work view

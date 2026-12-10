@@ -22,14 +22,13 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-use eoka_protocol::{OperationId, OperationNeeds, OperationReply, Request as Operation};
+use eoka_protocol::{DetailCode, OperationNeeds, OperationReply, Request as Operation};
 
-use error::{internal, invalid, is_transport_error_msg};
+use error::{internal, invalid};
 
 #[derive(Clone)]
 pub struct EokaServer {
     engine: Arc<Mutex<eoka_server::engine::Engine>>,
-    unhealthy: Arc<std::sync::atomic::AtomicBool>,
     running: Arc<std::sync::Mutex<Option<(String, std::time::Instant)>>>,
     busy_limit: std::time::Duration,
     turn: Arc<Mutex<()>>,
@@ -38,6 +37,7 @@ pub struct EokaServer {
     listing: Arc<routes::Listing>,
     downloads: eoka_server::downloads::DownloadManager,
     operations: eoka_server::operations::OperationManager,
+    live: eoka_server::live::Live,
 }
 
 impl EokaServer {
@@ -66,8 +66,8 @@ impl EokaServer {
         Self {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),
+            live: engine.live(),
             engine: Arc::new(Mutex::new(engine)),
-            unhealthy: Default::default(),
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
             turn: Default::default(),
@@ -91,15 +91,25 @@ impl EokaServer {
         let arguments = route.arguments(&given);
         let request = match eoka_protocol::request_from_cmd(operation.cmd, arguments.clone()) {
             Ok(request) => request,
-            Err(error) => return Ok(reply::unparsed(error)),
+            Err(error) => {
+                return Ok(route
+                    .missing_argument(&arguments)
+                    .map_or_else(|| reply::unparsed(error), reply::tool_error))
+            }
         };
-        eoka_server::url_policy::ensure_args_allowed(&arguments).map_err(invalid)?;
+        if let Err(error) = eoka_server::url_policy::ensure_args_allowed(&arguments) {
+            return Ok(reply::tool_error(error));
+        }
+        if let Err(error) =
+            eoka_server::file_policy::ensure_request_allowed(operation.cmd, &arguments)
+        {
+            return Ok(reply::tool_error(
+                serde_json::to_string(&eoka_protocol::Response::err_detail(error.detail()))
+                    .unwrap_or(error.message),
+            ));
+        }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
-        }
-        if operation.id == OperationId::Close {
-            self.unhealthy
-                .store(false, std::sync::atomic::Ordering::Release);
         }
         if operation.auto_launch {
             if let Err(error) = self.ensure_browser().await? {
@@ -109,12 +119,67 @@ impl EokaServer {
         if operation.reply == OperationReply::Action {
             return self.action(tool, operation.cmd, arguments).await;
         }
-        let (response, page) = self.respond(tool, request, operation.needs).await?;
+        let (mut response, page) = self.respond(tool, request, operation.needs).await?;
+        if let Ok(eoka_protocol::Reply::Script(result, _)) = &mut response {
+            if result.status == eoka_protocol::OperationStatus::VerifiedComplete {
+                result.observation = self.observe(tool).await?.ok();
+            }
+        }
+        if operation.cmd == "open" {
+            if let Ok(eoka_protocol::Reply::Action(record)) = &response {
+                if record.status() == eoka_protocol::OperationStatus::VerifiedComplete {
+                    return self.opened(tool, record.clone()).await;
+                }
+            }
+        }
         match operation.reply {
+            OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
+                reply::agent(operation.cmd, response)
+            }
             OperationReply::Envelope => reply::envelope(response),
             OperationReply::Image => reply::image(response, page.as_ref()),
+            OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
+    }
+
+    async fn observe(
+        &self,
+        tool: &str,
+    ) -> Result<Result<eoka_protocol::AgentObservation, String>, ErrorData> {
+        let (observed, _) = self
+            .respond(
+                tool,
+                Operation::AgentObserve(eoka_protocol::AgentObserveArgs::default()),
+                OperationNeeds::Page,
+            )
+            .await?;
+        Ok(match observed {
+            Ok(eoka_protocol::Reply::Data(data)) => {
+                serde_json::from_value(data).map_err(|error| error.to_string())
+            }
+            Ok(_) => Err("unreadable page state".to_owned()),
+            Err(error) => Err(error.message),
+        })
+    }
+
+    async fn opened(
+        &self,
+        tool: &str,
+        record: eoka_protocol::OperationRecord,
+    ) -> Result<CallToolResult, ErrorData> {
+        let observed = self.observe(tool).await?;
+        let kept = observed
+            .as_ref()
+            .ok()
+            .and_then(|observation| observation.page.as_ref())
+            .map(|page| eoka_server::script::library::list(Some(&page.url)))
+            .unwrap_or_default();
+        reply::text_ok(format!(
+            "{}{}",
+            eoka_protocol::opened_text(record, observed),
+            eoka_protocol::kept_scripts_text(&kept, "run: script_run with name and params")
+        ))
     }
 
     async fn query(
@@ -123,15 +188,18 @@ impl EokaServer {
         arguments: &Value,
         request: &Operation,
     ) -> eoka_protocol::Answer {
-        let response = match self.operations.query(cmd, arguments).await {
-            Some(response) => response,
-            None => self.downloads.query(request).await.unwrap_or_else(|| {
+        let response = if let Some(response) = self.operations.query(cmd, arguments).await {
+            response
+        } else if let Some(response) = self.live.query(request).await {
+            response
+        } else {
+            self.downloads.query(request).await.unwrap_or_else(|| {
                 Err(eoka_protocol::ErrorDetail::new(
                     "unknown_command",
                     format!("Unknown command: {cmd}"),
                 )
                 .into())
-            }),
+            })
         };
         #[cfg(test)]
         decoded::record(cmd, &response);
@@ -178,52 +246,29 @@ impl EokaServer {
         let answered = tokio::spawn(async move {
             let mut engine = engine.lock_owned().await;
             if needs != OperationNeeds::Nothing && !engine.is_open() {
-                return Err(invalid("No browser open. Use navigate first."));
+                return Ok((Err(not_open(DetailCode::NoBrowserOpen, "browser")), None));
             }
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
-                return Err(invalid("No tab open. Use navigate first."));
+                return Ok((Err(not_open(DetailCode::NoActiveTab, "tab")), None));
             }
             let response = Box::pin(engine.answer_as(Some(&spoken), operation)).await;
             Ok((response, engine.current_page()))
         })
         .await
         .map_err(internal)?;
-        let (mut response, page) = answered?;
+        let (response, page) = answered?;
         #[cfg(test)]
         decoded::record(cmd, &response);
-        if let Err(error) = response.as_mut() {
-            let answered_late = error.message.to_ascii_lowercase().contains("timed out")
-                && page
-                    .as_ref()
-                    .is_some_and(|page| !page.session().transport().is_closed());
-            if is_transport_error_msg(&error.message) && !answered_late {
-                eprintln!(
-                    "[eoka-mcp] connection lost, marking unhealthy: {}",
-                    error.message
-                );
-                self.unhealthy
-                    .store(true, std::sync::atomic::Ordering::Release);
-                let lost = " (connection lost - will relaunch on next call)";
-                let mut detail = error.detail();
-                detail.message.push_str(lost);
-                error.message.push_str(lost);
-                error.data.get_or_insert_with(Default::default).detail = Some(detail);
-            }
-        }
         Ok((response, page))
     }
 
     async fn ensure_browser(
         &self,
     ) -> Result<Result<(), eoka_protocol::sidecar::ServerError>, ErrorData> {
+        // The engine forgets a browser whose connection closed (and answers
+        // `browser_lost`), so a closed engine is the only relaunch signal; a
+        // slow or hung page on a live connection never costs the other tabs.
         let mut engine = self.engine.lock().await;
-        if self
-            .unhealthy
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            eprintln!("[eoka-mcp] browser unhealthy, relaunching...");
-            let _ = Box::pin(engine.handle_as(None, Operation::Close)).await;
-        }
         if !engine.is_open() {
             let proxy = proxy_from_env().map_err(internal)?;
             return Ok(Box::pin(engine.launch_with(launch_spec(self.headless, proxy))).await);
@@ -240,6 +285,13 @@ impl ServerHandler for EokaServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool = request.name.to_string();
+        if !self.listing.shows(&tool) {
+            return Ok(reply::tool_error(format!(
+                "{tool} is not enabled on this server. The person running it can enable it with {}=core,{tool} (`all` lists every tool).",
+                eoka_protocol::env::MCP_TOOLS
+            ))
+            .into());
+        }
         if routes::route(&tool).is_some_and(|route| route.operation.lock_free) {
             let context = ToolCallContext::new(self, request, context);
             return self.tool_router.call(context).await;
@@ -301,17 +353,67 @@ impl ServerHandler for EokaServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("eoka-tools", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
+            .with_instructions([
                 "Browser automation in real Chrome.\n\n\
                  LOOP: navigate, then agent_observe to list controls with refs, then act with agent_step or click/fill/select/type_key.\n\
                  TARGETS: a ref from agent_observe, or a locator string: text:Submit, label:Email, placeholder:Email, role:button:Save, css:form button, id:btn. A bare action target is matched as text; targets inside expect need a prefix.\n\
                  VERIFY: actions take expect, a condition that is false now and true after the action, such as {kind:'url', value:'/done', contains:true} or {kind:'text', target:'css:#flash', value:'Welcome', contains:true}. Without it the action runs and is reported as not verified.\n\
                  RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
-                 REPLAY: script_save turns the steps that succeeded into a script; script_run replays it with new params.\n\
-                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard lists every tool (downloads, fetch, storage, network, frames, batch), and EOKA_MCP_TOOLS=core,fetch adds single tools."
-            )
+                 REPLAY: after a task you may repeat, script_save with a name and keep:true stores the steps that succeeded. navigate lists the kept scripts for the site; script_run with that name and new params replays one without step-by-step calls.\n\
+                 MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard adds downloads, fetch, storage, frames and batch; EOKA_MCP_TOOLS=all also adds network capture and interception; EOKA_MCP_TOOLS=core,fetch adds single tools.\n\
+                 FILES: ",
+                &files_note(),
+            ]
+            .concat())
     }
+}
+
+fn file_roots() -> Option<Vec<std::path::PathBuf>> {
+    match std::env::var_os(eoka_protocol::env::MCP_FILE_ROOTS) {
+        Some(value) if value == "*" => None,
+        Some(value) if !value.is_empty() => Some(std::env::split_paths(&value).collect()),
+        _ => Some(vec![default_file_root()]),
+    }
+}
+
+fn default_file_root() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .or_else(|| {
+            cfg!(windows)
+                .then(|| std::env::var_os("USERPROFILE"))
+                .flatten()
+                .filter(|home| !home.is_empty())
+        })
+        .map_or_else(
+            || std::env::temp_dir().join("eoka-mcp-files"),
+            |home| {
+                std::path::PathBuf::from(home)
+                    .join("Downloads")
+                    .join("eoka")
+            },
+        )
+}
+
+fn listed(roots: &[std::path::PathBuf]) -> String {
+    roots
+        .iter()
+        .map(|root| root.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn files_note() -> String {
+    eoka_server::file_policy::roots().map_or_else(
+        || "local file paths are not limited.".to_owned(),
+        |roots| {
+            format!(
+                "tools read and write local files (downloads, state, scripts, uploads) only under {}; use absolute paths there.",
+                listed(roots)
+            )
+        },
+    )
 }
 
 async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
@@ -324,22 +426,10 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
 }
 
 fn proxy_from_env() -> anyhow::Result<Option<String>> {
-    let Ok(path) = std::env::var(eoka_protocol::env::PROXY_FILE) else {
-        return Ok(std::env::var(eoka_protocol::env::PROXY).ok());
-    };
-    let contents = std::fs::read_to_string(path)?;
-    let lines: Vec<&str> = contents
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    if lines.is_empty() {
-        anyhow::bail!("proxy file does not contain a proxy");
-    }
-    let index = std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos() as usize % lines.len());
-    Ok(Some(lines[index].to_owned()))
+    let proxy = std::env::var(eoka_protocol::env::PROXY).ok();
+    let proxy_file = std::env::var_os(eoka_protocol::env::PROXY_FILE).map(std::path::PathBuf::from);
+    eoka_protocol::launch_spec::resolve_proxy_spec(proxy.as_deref(), proxy_file.as_deref())
+        .map_err(anyhow::Error::msg)
 }
 
 fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_spec::LaunchSpec {
@@ -349,6 +439,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         clone_state_from: None,
         no_stealth: false,
         proxy,
+        proxy_pool: Vec::new(),
         no_js: false,
         js_allow: Vec::new(),
         js_block: Vec::new(),
@@ -361,22 +452,56 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
     }
 }
 
-#[expect(clippy::expect_used, reason = "signal handlers install on Unix")]
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        }
+    })
+}
+
+#[cfg(windows)]
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+    let mut interrupt = ctrl_c()?;
+    let mut brk = ctrl_break()?;
+    let mut close = ctrl_close()?;
+    let mut shutdown = ctrl_shutdown()?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => "Ctrl-C",
+            _ = brk.recv() => "Ctrl-Break",
+            _ = close.recv() => "console close",
+            _ = shutdown.recv() => "system shutdown",
+        }
+    })
+}
+
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
+
+    if let Some(roots) = file_roots() {
+        let roots = eoka_server::file_policy::confine(&roots).map_err(|error| {
+            anyhow::anyhow!(
+                "cannot prepare the folders in {}: {error}",
+                eoka_protocol::env::MCP_FILE_ROOTS
+            )
+        })?;
+        eprintln!("[eoka-mcp] local files limited to: {}", listed(roots));
+    }
 
     let server = EokaServer::new();
     let engine = Arc::clone(&server.engine);
     let signal_engine = Arc::clone(&engine);
+    let shutdown = shutdown_signal()?;
     tokio::spawn(async move {
-        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to register SIGTERM handler");
-        let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
-            .expect("failed to register SIGINT handler");
-        tokio::select! {
-            _ = sigterm.recv() => eprintln!("[eoka-mcp] received SIGTERM"),
-            _ = sigint.recv() => eprintln!("[eoka-mcp] received SIGINT"),
-        }
+        let name = shutdown.await;
+        eprintln!("[eoka-mcp] received {name}");
         cleanup_browser(&signal_engine).await;
         std::process::exit(0);
     });
@@ -387,4 +512,8 @@ pub async fn run_server() -> anyhow::Result<()> {
     eprintln!("[eoka-mcp] MCP connection closed, cleaning up.");
     cleanup_browser(&engine).await;
     Ok(())
+}
+
+fn not_open(code: DetailCode, what: &str) -> eoka_protocol::sidecar::ServerError {
+    eoka_protocol::sidecar::ServerError::coded(code, format!("No {what} open. Use navigate first."))
 }

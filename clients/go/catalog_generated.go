@@ -3,181 +3,98 @@
 package eoka
 
 const (
-	OpBack                = "back"
-	OpCaptchaDatadome     = "captcha.datadome"
-	OpCaptchaDetect       = "captcha.detect"
-	OpCaptchaInject       = "captcha.inject"
-	OpCaptchaTurnstile    = "captcha.turnstile"
-	OpClearCookies        = "clear_cookies"
-	OpClick               = "click"
-	OpClickShadow         = "click_shadow"
-	OpCloneFrom           = "clone_from"
-	OpConsole             = "console"
-	OpContent             = "content"
-	OpCookies             = "cookies"
-	OpDeleteCookie        = "delete_cookie"
-	OpDialogAccept        = "dialog.accept"
-	OpDialogDismiss       = "dialog.dismiss"
-	OpDoubleClick         = "double_click"
-	OpDownloadCancel      = "download.cancel"
-	OpDownloadGet         = "download.get"
-	OpDownloadList        = "download.list"
-	OpDownloadStart       = "download.start"
-	OpDownloadWait        = "download.wait"
-	OpDumpStorage         = "dump_storage"
-	OpEmulate             = "emulate"
-	OpErrors              = "errors"
-	OpEval                = "eval"
-	OpExec                = "exec"
-	OpExists              = "exists"
-	OpFakeCamera          = "fake_camera"
-	OpFetch               = "fetch"
-	OpFill                = "fill"
-	OpFind                = "find"
-	OpForward             = "forward"
-	OpFrameEval           = "frame_eval"
-	OpFrames              = "frames"
-	OpGetAttribute        = "get_attribute"
-	OpGetText             = "get_text"
-	OpHeaders             = "headers"
-	OpHover               = "hover"
-	OpInfo                = "info"
-	OpInterceptAdd        = "intercept.add"
-	OpInterceptList       = "intercept.list"
-	OpInterceptLog        = "intercept.log"
-	OpInterceptRemove     = "intercept.remove"
-	OpJsAllow             = "js.allow"
-	OpJsBlock             = "js.block"
-	OpJsList              = "js.list"
-	OpJsMode              = "js.mode"
-	OpJsRemove            = "js.remove"
-	OpKey                 = "key"
-	OpKeyDown             = "key.down"
-	OpKeyUp               = "key.up"
-	OpLoadState           = "load_state"
-	OpMouseDown           = "mouse.down"
-	OpMouseMove           = "mouse.move"
-	OpMouseUp             = "mouse.up"
-	OpNetworkClear        = "network.clear"
-	OpNetworkExport       = "network.export"
-	OpNetworkLog          = "network.log"
-	OpNetworkRecordStart  = "network.record.start"
-	OpNetworkRecordStatus = "network.record.status"
-	OpNetworkRecordStop   = "network.record.stop"
-	OpNetworkShow         = "network.show"
-	OpNetworkWait         = "network.wait"
-	OpObserve             = "observe"
-	OpOpen                = "open"
-	OpReleaseAllInputs    = "release_all_inputs"
-	OpReload              = "reload"
-	OpSaveState           = "save_state"
-	OpScreenshot          = "screenshot"
-	OpScriptClear         = "script.clear"
-	OpScriptRun           = "script.run"
-	OpScriptSave          = "script.save"
-	OpScriptShow          = "script.show"
-	OpScroll              = "scroll"
-	OpSelect              = "select"
-	OpSetCookie           = "set_cookie"
-	OpSetStorage          = "set_storage"
-	OpSnapshot            = "snapshot"
-	OpSpaInfo             = "spa.info"
-	OpSpaNavigate         = "spa.navigate"
-	OpStorage             = "storage"
-	OpText                = "text"
-	OpWait                = "wait"
-	OpWasmFind            = "wasm.find"
-	OpWasmInfo            = "wasm.info"
-	OpWasmRead            = "wasm.read"
-	OpWasmWrite           = "wasm.write"
+	opBack                = "back"
+	opCaptchaDatadome     = "captcha.datadome"
+	opCaptchaDetect       = "captcha.detect"
+	opCaptchaInject       = "captcha.inject"
+	opCaptchaTurnstile    = "captcha.turnstile"
+	opClearCookies        = "clear_cookies"
+	opClick               = "click"
+	opClickShadow         = "click_shadow"
+	opCloneFrom           = "clone_from"
+	opConsole             = "console"
+	opContent             = "content"
+	opCookies             = "cookies"
+	opDeleteCookie        = "delete_cookie"
+	opDialogAccept        = "dialog.accept"
+	opDialogDismiss       = "dialog.dismiss"
+	opDoubleClick         = "double_click"
+	opDownloadCancel      = "download.cancel"
+	opDownloadGet         = "download.get"
+	opDownloadList        = "download.list"
+	opDownloadStart       = "download.start"
+	opDownloadWait        = "download.wait"
+	opDumpStorage         = "dump_storage"
+	opEmulate             = "emulate"
+	opErrors              = "errors"
+	opEval                = "eval"
+	opExec                = "exec"
+	opExists              = "exists"
+	opExtract             = "extract"
+	opFakeCamera          = "fake_camera"
+	opFetch               = "fetch"
+	opFill                = "fill"
+	opFind                = "find"
+	opForward             = "forward"
+	opFrameEval           = "frame_eval"
+	opFrames              = "frames"
+	opGetAttribute        = "get_attribute"
+	opGetText             = "get_text"
+	opHeaders             = "headers"
+	opHover               = "hover"
+	opInfo                = "info"
+	opInterceptAdd        = "intercept.add"
+	opInterceptList       = "intercept.list"
+	opInterceptLog        = "intercept.log"
+	opInterceptRemove     = "intercept.remove"
+	opJSAllow             = "js.allow"
+	opJSBlock             = "js.block"
+	opJSList              = "js.list"
+	opJSMode              = "js.mode"
+	opJSRemove            = "js.remove"
+	opKey                 = "key"
+	opKeyDown             = "key.down"
+	opKeyUp               = "key.up"
+	opLiveHandoff         = "live.handoff"
+	opLiveStart           = "live.start"
+	opLiveStop            = "live.stop"
+	opLiveWait            = "live.wait"
+	opLoadState           = "load_state"
+	opMouseDown           = "mouse.down"
+	opMouseMove           = "mouse.move"
+	opMouseUp             = "mouse.up"
+	opNetworkClear        = "network.clear"
+	opNetworkExport       = "network.export"
+	opNetworkLog          = "network.log"
+	opNetworkRecordStart  = "network.record.start"
+	opNetworkRecordStatus = "network.record.status"
+	opNetworkRecordStop   = "network.record.stop"
+	opNetworkReplay       = "network.replay"
+	opNetworkShow         = "network.show"
+	opNetworkWait         = "network.wait"
+	opOpen                = "open"
+	opRead                = "read"
+	opReleaseAllInputs    = "release_all_inputs"
+	opReload              = "reload"
+	opSaveState           = "save_state"
+	opScreenshot          = "screenshot"
+	opScriptClear         = "script.clear"
+	opScriptList          = "script.list"
+	opScriptRun           = "script.run"
+	opScriptSave          = "script.save"
+	opScriptShow          = "script.show"
+	opScroll              = "scroll"
+	opSelect              = "select"
+	opSetCookie           = "set_cookie"
+	opSetStorage          = "set_storage"
+	opSnapshot            = "snapshot"
+	opSPAInfo             = "spa.info"
+	opSPANavigate         = "spa.navigate"
+	opStorage             = "storage"
+	opText                = "text"
+	opWait                = "wait"
+	opWasmFind            = "wasm.find"
+	opWasmInfo            = "wasm.info"
+	opWasmRead            = "wasm.read"
+	opWasmWrite           = "wasm.write"
 )
-
-var CatalogMethods = []string{
-	OpBack,
-	OpCaptchaDatadome,
-	OpCaptchaDetect,
-	OpCaptchaInject,
-	OpCaptchaTurnstile,
-	OpClearCookies,
-	OpClick,
-	OpClickShadow,
-	OpCloneFrom,
-	OpConsole,
-	OpContent,
-	OpCookies,
-	OpDeleteCookie,
-	OpDialogAccept,
-	OpDialogDismiss,
-	OpDoubleClick,
-	OpDownloadCancel,
-	OpDownloadGet,
-	OpDownloadList,
-	OpDownloadStart,
-	OpDownloadWait,
-	OpDumpStorage,
-	OpEmulate,
-	OpErrors,
-	OpEval,
-	OpExec,
-	OpExists,
-	OpFakeCamera,
-	OpFetch,
-	OpFill,
-	OpFind,
-	OpForward,
-	OpFrameEval,
-	OpFrames,
-	OpGetAttribute,
-	OpGetText,
-	OpHeaders,
-	OpHover,
-	OpInfo,
-	OpInterceptAdd,
-	OpInterceptList,
-	OpInterceptLog,
-	OpInterceptRemove,
-	OpJsAllow,
-	OpJsBlock,
-	OpJsList,
-	OpJsMode,
-	OpJsRemove,
-	OpKey,
-	OpKeyDown,
-	OpKeyUp,
-	OpLoadState,
-	OpMouseDown,
-	OpMouseMove,
-	OpMouseUp,
-	OpNetworkClear,
-	OpNetworkExport,
-	OpNetworkLog,
-	OpNetworkRecordStart,
-	OpNetworkRecordStatus,
-	OpNetworkRecordStop,
-	OpNetworkShow,
-	OpNetworkWait,
-	OpObserve,
-	OpOpen,
-	OpReleaseAllInputs,
-	OpReload,
-	OpSaveState,
-	OpScreenshot,
-	OpScriptClear,
-	OpScriptRun,
-	OpScriptSave,
-	OpScriptShow,
-	OpScroll,
-	OpSelect,
-	OpSetCookie,
-	OpSetStorage,
-	OpSnapshot,
-	OpSpaInfo,
-	OpSpaNavigate,
-	OpStorage,
-	OpText,
-	OpWait,
-	OpWasmFind,
-	OpWasmInfo,
-	OpWasmRead,
-	OpWasmWrite,
-}

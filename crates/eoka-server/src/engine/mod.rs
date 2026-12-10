@@ -21,7 +21,8 @@ mod proxy_forward;
 mod scope;
 mod script;
 mod script_policy;
-mod state;
+pub mod shared_chrome;
+pub(crate) mod state;
 mod storage;
 mod tabs;
 mod target;
@@ -35,15 +36,15 @@ use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
     DeleteCookieArgs, EmulateArgs, FakeCameraArgs, HeadersArgs, IdArgs, InterceptAddArgs,
     LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs, NetworkShowArgs,
-    NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs,
-    RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs,
-    TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
+    NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs, RecordingStartArgs,
+    ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs,
+    TabNewArgs, TargetArgs, TextArgs,
 };
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
+use crate::annotate;
 use crate::recordings::RecordingControl;
-use crate::{annotate, observe, snapshot};
 use ::eoka_solvers::{build_captcha_inject_js, parse_captcha_inject_kind};
 use base64::Engine as _;
 use eoka::cdp::{CommandDispatch, RequestPause, Session as CdpSession};
@@ -104,8 +105,10 @@ pub struct Engine {
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
     fetch_sessions: HashMap<String, CdpSession>,
     recordings: crate::recordings::RecordingManager,
+    live: crate::live::Live,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
+    browser_lost: bool,
 }
 
 impl Engine {
@@ -142,8 +145,10 @@ impl Engine {
             fetch_dropped: Default::default(),
             fetch_sessions: HashMap::new(),
             recordings: Default::default(),
+            live: Default::default(),
             patch_binary: None,
             runner: None,
+            browser_lost: false,
         }
     }
 
@@ -207,13 +212,6 @@ impl Engine {
     }
 
     pub async fn answer_as(&mut self, spoken: Option<&str>, request: Request) -> Answer {
-        if let Some(tab) = self
-            .state
-            .as_ref()
-            .and_then(state::BrowserState::current_tab)
-        {
-            tab.invalidate();
-        }
         self.spoken = spoken.map(str::to_owned);
         let response = self.handle(request).await;
         self.spoken = None;
@@ -226,15 +224,35 @@ impl Engine {
     }
 
     async fn stop_session_services(&mut self) {
+        self.live.stop().await;
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
-            let _ = recorder.stop().await;
+            recorder.stop().await;
         }
         self.disable_all_fetch_sessions().await;
     }
 
+    pub fn live(&self) -> crate::live::Live {
+        self.live.clone()
+    }
+
     pub fn is_recording(&self) -> bool {
         self.recordings.is_active()
+    }
+
+    async fn forget_lost_browser(&mut self) -> bool {
+        let lost = self
+            .state
+            .as_ref()
+            .is_some_and(|state| !state.is_connected());
+        if lost {
+            eprintln!(
+                "[eoka] Chrome exited or its connection dropped; the next open relaunches it"
+            );
+            self.release().await;
+            self.browser_lost = true;
+        }
+        lost
     }
 
     async fn ensure_browser(&mut self) -> Result<(), ServerError> {
@@ -298,7 +316,7 @@ impl Engine {
         };
 
         if state.is_live && state.current_tab_id.is_none() {
-            if let Ok(tabs) = state.browser.tabs().await {
+            if let Ok(tabs) = state.list_tabs().await {
                 if let Some(t) = tabs.into_iter().find(|t| !t.url.starts_with("devtools://")) {
                     let _ = state.attach_existing_tab(t.id.as_str()).await;
                 }
@@ -318,6 +336,7 @@ impl Engine {
             );
         }
         self.state = Some(state);
+        self.browser_lost = false;
         Ok(())
     }
 
@@ -331,11 +350,13 @@ impl Engine {
     }
 
     fn require_state(&self) -> Result<&BrowserState, ServerError> {
-        self.state.as_ref().ok_or_else(no_browser)
+        let lost = self.browser_lost;
+        self.state.as_ref().ok_or_else(|| missing_browser(lost))
     }
 
     fn require_state_mut(&mut self) -> Result<&mut BrowserState, ServerError> {
-        self.state.as_mut().ok_or_else(no_browser)
+        let lost = self.browser_lost;
+        self.state.as_mut().ok_or_else(|| missing_browser(lost))
     }
 
     fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
@@ -357,6 +378,7 @@ impl Engine {
             session: self.session_name.clone(),
             mode,
             configuration_fingerprint: self.spec.configuration_fingerprint(),
+            setting_fingerprints: self.spec.setting_fingerprints(),
             command_limit_ms: None,
             activity: None,
         }
@@ -371,12 +393,22 @@ impl Engine {
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
+        self.forget_lost_browser().await;
         let guard = self.guard();
-        if let Some(refusal) = guard.refuse(cmd, args, policy).await {
-            return Err(refusal);
+        let answer = if let Some(refusal) = guard.refuse(cmd, args, policy).await {
+            Err(refusal)
+        } else {
+            let answer = Box::pin(self.handle_command(request, args)).await;
+            if answer.is_err() && self.forget_lost_browser().await {
+                return answer.map_err(lost_mid_command);
+            }
+            self.guard().diagnose(cmd, args, policy, answer).await
+        };
+        self.live.follow(self.current_page().as_ref());
+        if self.browser_lost && self.state.is_none() {
+            return answer.map_err(explain_lost_browser);
         }
-        let answer = Box::pin(self.handle_command(request, args)).await;
-        self.guard().diagnose(cmd, args, policy, answer).await
+        answer
     }
 
     async fn handle_command(&mut self, request: Request, args: &Value) -> Answer {
@@ -387,6 +419,7 @@ impl Engine {
             ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
         })?;
         let cmd = request.cmd();
+        crate::file_policy::ensure_request_allowed(cmd, args)?;
         match request {
             Request::AgentObserve(observe) => {
                 self.handle_agent(agent::AgentCall::Observe(observe)).await
@@ -398,6 +431,7 @@ impl Engine {
             | Request::OperationWait(_)
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
+            | Request::ScriptList(_)
             | Request::ScriptShow
             | Request::ScriptClear => self
                 .operations
@@ -413,6 +447,16 @@ impl Engine {
                 .await
                 .unwrap_or_else(|| Err(unknown_command(cmd))),
             Request::ScriptRun(run) => self.script_run(run).await,
+            Request::LiveStart(args) => {
+                let page = self.require_tab()?.page.clone();
+                Reply::json(self.live.start(&page, Some(args.control)).await?)
+            }
+            Request::Handoff(args) => {
+                let page = self.require_tab()?.page.clone();
+                Reply::json(self.live.handoff(&page, &args).await?)
+            }
+            Request::HandoffWait(args) => Reply::json(self.live.wait(&args).await?),
+            Request::LiveStop => Reply::json(self.live.stop().await),
             Request::ActionPerform(_) => self.handle_action(cmd, args).await,
             Request::ActionBatch(batch) => self.action_batch(batch).await,
             action if action.is_convenience_action() => self.handle_action(cmd, args).await,
@@ -513,6 +557,10 @@ impl Engine {
             Request::NetworkRecordStatus => self.cmd_network_record_status().await,
             Request::NetworkLog(args) => self.cmd_network_log(&args).await,
             Request::NetworkShow(args) => self.cmd_network_show(&args).await,
+            Request::NetworkReplay(args) => {
+                let fetch = self.network_replay_fetch(args).await?;
+                Box::pin(self.dispatch(Request::Fetch(fetch))).await
+            }
             Request::NetworkExport(args) => self.cmd_network_export(&args).await,
             Request::NetworkWait(args) => self.cmd_network_wait(&args).await,
             Request::NetworkClear => self.cmd_network_clear().await,
@@ -528,6 +576,11 @@ impl Engine {
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
             | Request::ScriptRun(_)
+            | Request::LiveStart(_)
+            | Request::LiveStop
+            | Request::Handoff(_)
+            | Request::HandoffWait(_)
+            | Request::ScriptList(_)
             | Request::ScriptShow
             | Request::ScriptClear
             | Request::Click(_)
@@ -553,6 +606,43 @@ fn unknown_command(cmd: &str) -> ServerError {
         eoka_protocol::DetailCode::UnknownCommand,
         format!("Unknown command: {cmd}"),
     )
+}
+
+const BROWSER_LOST: &str = "Chrome exited or its connection dropped (it crashed or was killed), so its tabs are gone. Open a URL to relaunch it.";
+
+fn explain_lost_browser(error: ServerError) -> ServerError {
+    let code = error.detail().code;
+    let missing = [
+        eoka_protocol::DetailCode::NoBrowserOpen,
+        eoka_protocol::DetailCode::NoActiveTab,
+    ]
+    .iter()
+    .any(|missing| code == missing.as_str());
+    if missing {
+        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
+    } else {
+        error
+    }
+}
+
+fn lost_mid_command(mut error: ServerError) -> ServerError {
+    let context = error.detail().context;
+    let mut detail = eoka_protocol::ErrorDetail::coded(
+        eoka_protocol::DetailCode::BrowserLost,
+        format!("{BROWSER_LOST} The command failed with: {}", error.message),
+    );
+    detail.context = context;
+    error.message.clone_from(&detail.message);
+    error.data.get_or_insert_with(Default::default).detail = Some(detail);
+    error
+}
+
+fn missing_browser(lost: bool) -> ServerError {
+    if lost {
+        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
+    } else {
+        no_browser()
+    }
 }
 
 fn no_browser() -> ServerError {

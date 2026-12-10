@@ -2,63 +2,110 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use eoka::cdp::{Session as CdpSession, Transport};
+use eoka::cdp::{CdpEvent, Session as CdpSession, Transport};
+use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
-    NetworkCleared, NetworkCompactEntry, NetworkExport, NetworkLog, NetworkLogEntry,
-    NetworkLogFilters, NetworkLogRow, NetworkMatch, NetworkMeta, NetworkRecording, NetworkShow,
+    FetchArgs, NetworkCleared, NetworkCompactEntry, NetworkExport, NetworkLog, NetworkLogFilters,
+    NetworkLogRow, NetworkMatch, NetworkMeta, NetworkRecording, NetworkReplayArgs, NetworkShow,
     NetworkShowEntry, NetworkStatus,
 };
-use tokio::sync::{mpsc, oneshot, Mutex, Notify, Semaphore};
+use serde_json::{json, Map, Value};
+use tokio::sync::{broadcast, Mutex, Notify, Semaphore};
 
-mod body;
 mod har;
 mod model;
-mod runtime;
 
 use har::{atomic_write_json, build_har, build_json_export};
 pub use model::NetworkConfig;
 use model::{
-    entry_key, now_secs, BodyCapture, NetworkEntry, NetworkStore, DEFAULT_TOTAL_BUFFER_SIZE,
+    Applied, BodyCapture, NetworkEntry, NetworkStore, ResponseBody, DEFAULT_TOTAL_BUFFER_SIZE,
 };
-use runtime::{network_enable, run_recorder, NetworkControl};
 
 #[derive(Clone)]
 pub struct NetworkRecorder {
     namespace: String,
     store: Arc<Mutex<NetworkStore>>,
-    control: mpsc::Sender<(NetworkControl, oneshot::Sender<NetworkStatus>)>,
     notify: Arc<Notify>,
 }
 
 impl NetworkRecorder {
-    async fn apply(&self, command: NetworkControl) -> Result<NetworkStatus, String> {
-        let (reply, result) = oneshot::channel();
-        self.control
-            .send((command, reply))
-            .await
-            .map_err(|_| "Network recorder stopped before applying control".to_string())?;
-        result
-            .await
-            .map_err(|_| "Network recorder stopped before acknowledging control".to_string())
-    }
     pub fn spawn(namespace: impl Into<String>, transport: Arc<Transport>) -> Self {
-        let store = Arc::new(Mutex::new(NetworkStore::default()));
-        let notify = Arc::new(Notify::new());
-        let (control, control_rx) = mpsc::channel(32);
-        tokio::spawn(run_recorder(
-            store.clone(),
-            transport.clone(),
-            transport.subscribe(),
-            control_rx,
-            Arc::new(Semaphore::new(8)),
-            notify.clone(),
-        ));
-        Self {
+        let recorder = Self {
             namespace: namespace.into(),
-            store,
-            control,
-            notify,
+            store: Arc::default(),
+            notify: Arc::default(),
+        };
+        tokio::spawn(recorder.clone().follow(transport.subscribe(), transport));
+        recorder
+    }
+
+    async fn follow(
+        self,
+        mut events: broadcast::Receiver<Arc<CdpEvent>>,
+        transport: Arc<Transport>,
+    ) {
+        let permits = Arc::new(Semaphore::new(8));
+        loop {
+            let event = match events.recv().await {
+                Ok(event) => event,
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    self.store.lock().await.lagged_events += skipped;
+                    continue;
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            };
+            let CdpEvent {
+                method,
+                params,
+                session_id,
+                ..
+            } = &*event;
+            let Some(session_id) = session_id
+                .as_ref()
+                .map(eoka::SessionId::as_str)
+                .filter(|_| method.starts_with("Network."))
+            else {
+                continue;
+            };
+            let applied = self.store.lock().await.apply(session_id, method, params);
+            if matches!(applied, Applied::Ignored) {
+                continue;
+            }
+            self.notify.notify_waiters();
+            if let Applied::FetchBody {
+                entry_id,
+                request_id,
+                max_body_bytes,
+            } = applied
+            {
+                let recorder = self.clone();
+                let (transport, permits) = (transport.clone(), permits.clone());
+                let session_id = session_id.to_owned();
+                tokio::spawn(async move {
+                    let _permit = permits.acquire_owned().await;
+                    let body = match transport
+                        .send_to_session::<_, ResponseBody>(
+                            &eoka::SessionId::from(session_id.as_str()),
+                            "Network.getResponseBody",
+                            &json!({ "requestId": request_id }),
+                        )
+                        .await
+                    {
+                        Ok(response) => BodyCapture::decode(response, max_body_bytes),
+                        Err(error) => BodyCapture::omitted(format!("body unavailable: {error}")),
+                    };
+                    recorder.store.lock().await.store_body(entry_id, body);
+                    recorder.notify.notify_waiters();
+                });
+            }
         }
+    }
+
+    async fn update(&self, apply: impl FnOnce(&mut NetworkStore)) -> NetworkRecording {
+        let mut store = self.store.lock().await;
+        apply(&mut store);
+        self.notify.notify_waiters();
+        self.recording(&store)
     }
 
     pub async fn start(
@@ -66,53 +113,36 @@ impl NetworkRecorder {
         session: &CdpSession,
         config: NetworkConfig,
     ) -> Result<NetworkRecording, String> {
-        network_enable(session, &config).await?;
-        let status = self
-            .apply(NetworkControl::Start {
-                session_id: session.session_id().to_string(),
-                target_id: session.target_id().to_string(),
-                config,
-            })
-            .await?;
-        Ok(NetworkRecording {
-            meta: self.meta().await,
-            status,
-        })
+        enable(session, &config).await?;
+        let (session_id, target_id) = ids(session);
+        Ok(self
+            .update(|store| store.start(session_id, target_id, config))
+            .await)
     }
 
     pub async fn update_session(&self, session: &CdpSession) -> Result<(), String> {
-        let config = { self.store.lock().await.config.clone() };
-        network_enable(session, &config).await?;
-        self.apply(NetworkControl::SetSession {
-            session_id: session.session_id().to_string(),
-            target_id: session.target_id().to_string(),
-        })
-        .await
-        .map(|_| ())
+        let config = self.store.lock().await.config.clone();
+        enable(session, &config).await?;
+        let (session_id, target_id) = ids(session);
+        self.update(|store| store.follow(session_id, target_id))
+            .await;
+        Ok(())
     }
 
-    pub async fn stop(&self) -> Result<NetworkRecording, String> {
-        let status = self.apply(NetworkControl::Stop).await?;
-        Ok(NetworkRecording {
-            meta: self.meta().await,
-            status,
-        })
+    pub async fn stop(&self) -> NetworkRecording {
+        self.update(NetworkStore::stop).await
     }
 
-    pub async fn clear(&self) -> Result<NetworkCleared, String> {
-        self.apply(NetworkControl::Clear).await?;
-        Ok(NetworkCleared {
+    pub async fn clear(&self) -> NetworkCleared {
+        let recording = self.update(NetworkStore::clear).await;
+        NetworkCleared {
             cleared: true,
-            meta: self.meta().await,
-        })
+            meta: recording.meta,
+        }
     }
 
     pub async fn status(&self) -> NetworkRecording {
-        let status = self.store.lock().await.status();
-        NetworkRecording {
-            meta: self.meta().await,
-            status,
-        }
+        self.recording(&*self.store.lock().await)
     }
 
     pub async fn is_active(&self) -> bool {
@@ -129,13 +159,11 @@ impl NetworkRecorder {
         compact: bool,
     ) -> NetworkLog {
         let store = self.store.lock().await;
-        let host = pattern.and_then(pattern_exact_host);
         let mut rows: Vec<NetworkLogRow> = store
-            .candidate_ids(method, status, None, host.as_deref())
-            .into_iter()
-            .filter_map(|id| store.entries.get(&id))
-            .filter(|entry| since.is_none_or(|id| entry.id > id))
-            .filter(|entry| pattern.is_none_or(|p| url_matches(p, &entry.url)))
+            .entries
+            .range(since.map_or(0, |since| since.saturating_add(1))..)
+            .map(|(_, entry)| entry)
+            .filter(|entry| entry.matches(pattern, method, status))
             .rev()
             .take(limit)
             .map(|entry| {
@@ -154,16 +182,15 @@ impl NetworkRecorder {
             .collect();
         rows.reverse();
         let next_since = rows
-            .iter()
+            .last()
             .map(|row| match row {
                 NetworkLogRow::Full(entry) => entry.id,
                 NetworkLogRow::Compact(entry) => entry.id,
             })
-            .max()
             .or(since)
             .unwrap_or(0);
         NetworkLog {
-            meta: self.meta_from_store(&store, next_since),
+            meta: self.meta(&store, next_since),
             count: rows.len(),
             entries: rows,
             filters: NetworkLogFilters {
@@ -184,14 +211,22 @@ impl NetworkRecorder {
         max_body: Option<usize>,
     ) -> Option<NetworkShow> {
         let store = self.store.lock().await;
-        store.entry_by_id(id).map(|entry| NetworkShow {
-            meta: self.meta_from_store(&store, id),
+        store.entries.get(&id).map(|entry| NetworkShow {
+            meta: self.meta(&store, id),
             entry: if include_body {
                 NetworkShowEntry::WithBody(entry.full_detail_with_body_limit(max_body))
             } else {
                 NetworkShowEntry::Metadata(entry.metadata_detail())
             },
         })
+    }
+
+    pub async fn replay(&self, args: NetworkReplayArgs) -> Option<Result<FetchArgs, ServerError>> {
+        let store = self.store.lock().await;
+        store
+            .entries
+            .get(&args.id)
+            .map(|entry| replay_args(entry, args))
     }
 
     pub async fn entry_id_for_network(
@@ -203,8 +238,8 @@ impl NetworkRecorder {
     ) -> Option<u64> {
         let store = self.store.lock().await;
         if let (Some(session_id), Some(request_id)) = (session_id, request_id) {
-            if let Some(id) = store.active_by_key.get(&entry_key(session_id, request_id)) {
-                return Some(*id);
+            if let Some(id) = store.in_flight_id(session_id, request_id) {
+                return Some(id);
             }
             if let Some(entry) = store
                 .entries
@@ -230,10 +265,8 @@ impl NetworkRecorder {
         settle_ms: Option<u64>,
     ) -> Result<NetworkExport, String> {
         self.settle(settle_ms.unwrap_or(5000)).await;
-        let snapshot = {
-            let store = self.store.lock().await;
-            store.entries.values().cloned().collect::<Vec<_>>()
-        };
+        let snapshot: Vec<NetworkEntry> =
+            self.store.lock().await.entries.values().cloned().collect();
         let output = match format {
             "har" => build_har(&snapshot),
             "json" => build_json_export(&snapshot),
@@ -241,32 +274,20 @@ impl NetworkRecorder {
         };
         atomic_write_json(path, &output)?;
         let in_flight = snapshot.iter().filter(|entry| !entry.complete).count();
-        let exported = snapshot.len().saturating_sub(in_flight);
         let store = self.store.lock().await;
-        let body_pending = store.body_pending;
-        let body_omitted = snapshot
-            .iter()
-            .flat_map(|entry| {
-                [
-                    entry.request_post_data.as_ref(),
-                    entry.response_body.as_ref(),
-                ]
-            })
-            .flatten()
-            .filter(|body| body.omitted.is_some())
-            .count();
         Ok(NetworkExport {
-            meta: self.meta_from_store(
-                &store,
-                snapshot.iter().map(|entry| entry.id).max().unwrap_or(0),
-            ),
+            meta: self.meta(&store, snapshot.last().map_or(0, |entry| entry.id)),
             path: path.to_string_lossy().into_owned(),
             format: format.to_owned(),
             entries: snapshot.len(),
-            exported,
+            exported: snapshot.len() - in_flight,
             skipped_in_flight: in_flight,
-            body_pending,
-            body_omitted,
+            body_pending: store.body_pending,
+            body_omitted: snapshot
+                .iter()
+                .flat_map(NetworkEntry::bodies)
+                .filter(|body| body.omitted.is_some())
+                .count(),
             warnings: Vec::new(),
         })
     }
@@ -284,101 +305,96 @@ impl NetworkRecorder {
         include_existing: bool,
         timeout_ms: u64,
     ) -> Option<NetworkMatch> {
-        let floor = if include_existing {
-            since.unwrap_or(0)
-        } else {
-            match since {
-                Some(id) => id,
-                None => self.high_water_id().await,
-            }
+        let floor = match (since, include_existing) {
+            (Some(id), _) => id,
+            (None, true) => 0,
+            (None, false) => self.high_water_id().await,
         };
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         loop {
-            if let Some(entry) = self.find_match(pattern, method, status, floor).await {
-                return Some(NetworkMatch {
-                    meta: self.meta_with_next_since(entry.id).await,
-                    entry,
-                    matched: true,
-                });
+            {
+                let store = self.store.lock().await;
+                if let Some(entry) = store
+                    .entries
+                    .range(floor.saturating_add(1)..)
+                    .map(|(_, entry)| entry)
+                    .find(|entry| entry.matches(pattern, method, status))
+                {
+                    return Some(NetworkMatch {
+                        meta: self.meta(&store, entry.id),
+                        entry: entry.log_entry(),
+                        matched: true,
+                    });
+                }
             }
-            if !wait_for_notify(&self.notify, deadline).await {
+            if !self.notified_before(deadline).await {
                 return None;
             }
         }
     }
 
-    async fn find_match(
-        &self,
-        pattern: Option<&str>,
-        method: Option<&str>,
-        status: Option<u16>,
-        since: u64,
-    ) -> Option<NetworkLogEntry> {
-        let store = self.store.lock().await;
-        let host = pattern.and_then(pattern_exact_host);
-        store
-            .candidate_ids(method, status, None, host.as_deref())
-            .into_iter()
-            .filter_map(|id| store.entries.get(&id))
-            .find(|entry| {
-                entry.id > since
-                    && pattern.is_none_or(|p| url_matches(p, &entry.url))
-                    && method.is_none_or(|m| entry.method.eq_ignore_ascii_case(m))
-                    && status.is_none_or(|s| entry.status == Some(s))
-            })
-            .map(NetworkEntry::log_entry)
-    }
-
     pub async fn settle(&self, timeout_ms: u64) {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        loop {
-            if self.store.lock().await.body_pending == 0 {
-                return;
-            }
-            if !wait_for_notify(&self.notify, deadline).await {
-                return;
-            }
+        while self.store.lock().await.body_pending > 0 && self.notified_before(deadline).await {}
+    }
+
+    async fn notified_before(&self, deadline: Instant) -> bool {
+        tokio::time::timeout_at(deadline.into(), self.notify.notified())
+            .await
+            .is_ok()
+    }
+
+    fn recording(&self, store: &NetworkStore) -> NetworkRecording {
+        NetworkRecording {
+            meta: self.meta(store, store.next_id),
+            status: store.status(),
         }
     }
 
-    async fn meta(&self) -> NetworkMeta {
-        let store = self.store.lock().await;
-        self.meta_from_store(&store, store.next_id)
-    }
-
-    async fn meta_with_next_since(&self, next_since: u64) -> NetworkMeta {
-        let store = self.store.lock().await;
-        self.meta_from_store(&store, next_since)
-    }
-
-    fn meta_from_store(&self, store: &NetworkStore, next_since: u64) -> NetworkMeta {
+    fn meta(&self, store: &NetworkStore, next_since: u64) -> NetworkMeta {
         NetworkMeta {
             namespace: self.namespace.clone(),
             active: store.active,
             entry_count: store.entries.len(),
-            in_flight: store.active_by_key.len(),
+            in_flight: store.in_flight.len(),
             last_id: store.next_id,
             next_since,
             body_pending: store.body_pending,
             body_failed: store.body_failed,
             warnings: Vec::new(),
-            suggested_commands: suggested_commands(next_since),
+            suggested_commands: vec![
+                format!("eoka network log --since {next_since} --compact"),
+                "eoka network show <id> --body".to_string(),
+                "eoka network har /tmp/session.har".to_string(),
+            ],
         }
     }
 }
 
-pub fn idle_status() -> NetworkStatus {
-    NetworkStore::default().status()
+fn ids(session: &CdpSession) -> (String, String) {
+    (
+        session.session_id().to_string(),
+        session.target_id().to_string(),
+    )
 }
 
-async fn wait_for_notify(notify: &Notify, deadline: Instant) -> bool {
-    let now = Instant::now();
-    if now >= deadline {
-        return false;
-    }
-    tokio::time::timeout(deadline.saturating_duration_since(now), notify.notified())
+async fn enable(session: &CdpSession, config: &NetworkConfig) -> Result<(), String> {
+    session
+        .send::<_, Value>(
+            "Network.enable",
+            &json!({
+                "maxTotalBufferSize": DEFAULT_TOTAL_BUFFER_SIZE,
+                "maxResourceBufferSize": config.max_body_bytes,
+                "maxPostDataSize": config.max_body_bytes,
+            }),
+        )
         .await
-        .is_ok()
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+pub fn idle_status() -> NetworkStatus {
+    NetworkStore::default().status()
 }
 
 #[expect(clippy::string_slice, reason = "indices come from find")]
@@ -406,27 +422,72 @@ pub fn url_matches(pattern: &str, url: &str) -> bool {
     true
 }
 
-fn pattern_exact_host(pattern: &str) -> Option<String> {
-    if pattern.contains('*') || pattern.contains('/') {
-        return None;
-    }
-    Some(pattern.to_string())
-}
+const BROWSER_HEADERS: &[&str] = &[
+    "accept-encoding",
+    "connection",
+    "content-length",
+    "cookie",
+    "host",
+    "origin",
+    "referer",
+    "user-agent",
+];
 
-fn suggested_commands(next_since: u64) -> Vec<String> {
-    vec![
-        format!("eoka network log --since {} --compact", next_since),
-        "eoka network show <id> --body".to_string(),
-        "eoka network har /tmp/session.har".to_string(),
-    ]
+fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArgs, ServerError> {
+    let invalid =
+        |message: &str| ServerError::coded(eoka_protocol::DetailCode::InvalidParams, message);
+    let mut headers: Map<String, Value> = entry
+        .request_headers
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.to_ascii_lowercase();
+            !(BROWSER_HEADERS.contains(&name.as_str())
+                || name.starts_with("sec-")
+                || name.starts_with("proxy-")
+                || name.starts_with(':'))
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    if let Some(overrides) = args.headers {
+        let Value::Object(overrides) = overrides else {
+            return Err(invalid("Headers must be an object of string values"));
+        };
+        for (name, value) in overrides {
+            headers.retain(|existing, _| !existing.eq_ignore_ascii_case(&name));
+            if value.as_str().is_some_and(|value| !value.is_empty()) {
+                headers.insert(name, value);
+            }
+        }
+    }
+    let body = match (args.body, &entry.request_post_data) {
+        (Some(body), _) => Some(body),
+        (None, None) => None,
+        (None, Some(capture)) if capture.base64_encoded || capture.omitted.is_some() => {
+            return Err(invalid(
+                "The recorded request body is binary or was not captured; pass body to replay it",
+            ))
+        }
+        (None, Some(capture)) => Some(String::from_utf8_lossy(&capture.bytes).into_owned()),
+    };
+    Ok(FetchArgs {
+        url: args.url.unwrap_or_else(|| entry.url.clone()),
+        method: Some(args.method.unwrap_or_else(|| entry.method.clone())),
+        headers: Some(Value::Object(headers)),
+        body,
+        redirect: None,
+        body_only: args.body_only,
+        max_body: args.max_body,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Map, Value};
 
+    use std::collections::BTreeMap;
+
+    use super::model::Applied;
     use super::*;
-    use crate::engine::network::body::capture_text_body;
 
     fn sample_entry() -> NetworkEntry {
         let mut request_headers = Map::new();
@@ -442,7 +503,6 @@ mod tests {
             session_id: "session-1".into(),
             target_id: "target-1".into(),
             request_id: "request-1".into(),
-            hop: 0,
             url: "https://example.com/api/data?x=1&y=two".into(),
             method: "POST".into(),
             resource_type: Some("Fetch".into()),
@@ -451,50 +511,37 @@ mod tests {
             request_headers,
             request_post_data: Some(BodyCapture {
                 bytes: br#"{"hello":"world"}"#.to_vec(),
-                base64_encoded: false,
                 mime_type: Some("application/json".into()),
-                omitted: None,
+                ..BodyCapture::default()
             }),
             status: Some(201),
             status_text: Some("Created".into()),
             protocol: Some("h2".into()),
             mime_type: Some("application/json".into()),
             response_headers,
-            response_headers_text: None,
-            request_headers_text: None,
             remote_ip: Some("127.0.0.1".into()),
             remote_port: Some(443),
             encoded_data_length: Some(42.0),
-            response_timing: None,
-            redirect_url: None,
             response_body: Some(BodyCapture {
                 bytes: br#"{"ok":true}"#.to_vec(),
-                base64_encoded: false,
                 mime_type: Some("application/json".into()),
-                omitted: None,
+                ..BodyCapture::default()
             }),
             finished_at: Some(2.25),
-            failed_at: None,
-            failure_text: None,
-            canceled: false,
             complete: true,
+            ..NetworkEntry::default()
         }
     }
 
     fn recorder_with_entries(entries: Vec<NetworkEntry>) -> NetworkRecorder {
         let mut store = NetworkStore::default();
-        let body_bytes = entries.iter().map(NetworkEntry::body_bytes).sum();
-        for mut entry in entries {
-            entry.id = 0;
+        for entry in entries {
             store.push_entry(entry);
         }
-        store.body_bytes = body_bytes;
-        let (control, _rx) = mpsc::channel(1);
         NetworkRecorder {
             namespace: "session:test".into(),
             store: Arc::new(Mutex::new(store)),
-            control,
-            notify: Arc::new(Notify::new()),
+            notify: Arc::default(),
         }
     }
 
@@ -507,7 +554,7 @@ mod tests {
 
     #[test]
     fn body_limit_omits_large_bodies() {
-        let body = capture_text_body("abcdef", 3, true);
+        let body = BodyCapture::text("abcdef", 3, true);
 
         assert_eq!(body.omitted.as_deref(), Some("too large"));
     }
@@ -590,7 +637,7 @@ mod tests {
         entry.response_headers_text = Some("HTTP/1.1 302 Found\r\nLocation: /next\r\n\r\n".into());
         entry.request_headers_text = Some("POST /api HTTP/1.1\r\nCookie: sid=abc\r\n\r\n".into());
         entry.redirect_url = Some("/next".into());
-        entry.response_timing = Some(json!({
+        entry.response_timing = serde_json::from_value(json!({
             "dnsStart": 1.0,
             "dnsEnd": 2.0,
             "connectStart": 2.0,
@@ -600,7 +647,8 @@ mod tests {
             "sendStart": 5.0,
             "sendEnd": 6.0,
             "receiveHeadersEnd": 10.0,
-        }));
+        }))
+        .ok();
 
         let har = build_har(&[entry]);
         let entry = &har["log"]["entries"][0];
@@ -629,13 +677,9 @@ mod tests {
             },
             ..NetworkStore::default()
         };
-        let entry = sample_entry();
-        let body_bytes = entry.body_bytes();
+        store.push_entry(sample_entry());
 
-        store.push_entry(entry);
-        store.add_body_bytes(body_bytes);
-
-        let entry = store.entry_by_id(1).unwrap();
+        let entry = &store.entries[&1];
         assert_eq!(entry.url, "https://example.com/api/data?x=1&y=two");
         assert_eq!(
             entry.request_post_data.as_ref().unwrap().omitted.as_deref(),
@@ -665,11 +709,8 @@ mod tests {
         store.push_entry(first);
         store.push_entry(second);
 
-        assert!(store.entry_by_id(1).is_none());
-        assert_eq!(
-            store.entry_by_id(2).unwrap().url,
-            "https://example.com/api/second"
-        );
+        assert!(!store.entries.contains_key(&1));
+        assert_eq!(store.entries[&2].url, "https://example.com/api/second");
     }
 
     #[tokio::test]
@@ -761,18 +802,152 @@ mod tests {
     }
 
     #[test]
-    fn status_index_updates_candidates() {
-        let mut store = NetworkStore::default();
-        let mut entry = sample_entry();
-        entry.status = None;
-        store.push_entry(entry);
+    fn a_bare_host_pattern_matches_only_that_host() {
+        let entry = sample_entry();
+        assert!(entry.matches(Some("example.com"), Some("post"), Some(201)));
+        assert!(!entry.matches(Some("ample.com"), None, None));
+        assert!(entry.matches(Some("*ample.com/*"), None, None));
+        assert!(!entry.matches(None, Some("GET"), None));
+        assert!(!entry.matches(None, None, Some(200)));
+    }
 
-        assert!(store.candidate_ids(None, Some(201), None, None).is_empty());
-        store.set_status(1, Some(201));
-        assert_eq!(store.candidate_ids(None, Some(201), None, None), vec![1]);
-        store.set_status(1, Some(500));
-        assert!(store.candidate_ids(None, Some(201), None, None).is_empty());
-        assert_eq!(store.candidate_ids(None, Some(500), None, None), vec![1]);
+    #[test]
+    fn every_recorded_tab_keeps_its_own_target_and_stop_forgets_them() {
+        let mut store = NetworkStore::default();
+        let send = |store: &mut NetworkStore, session: &str, request: &str| {
+            let params = json!({
+                "requestId": request,
+                "request": {"url": format!("https://fixture.invalid/{request}"), "method": "GET"},
+            });
+            store.apply(session, "Network.requestWillBeSent", &params);
+        };
+        store.start("first".into(), "tab-1".into(), NetworkConfig::default());
+        store.follow("second".into(), "tab-2".into());
+        send(&mut store, "first", "a");
+        send(&mut store, "second", "b");
+        send(&mut store, "unrecorded", "c");
+        let targets: Vec<_> = store
+            .entries
+            .values()
+            .map(|entry| (entry.request_id.as_str(), entry.target_id.as_str()))
+            .collect();
+        assert_eq!(targets, [("a", "tab-1"), ("b", "tab-2")]);
+        assert_eq!(store.status().target_id.as_deref(), Some("tab-2"));
+        store.stop();
+        store.start("third".into(), "tab-3".into(), NetworkConfig::default());
+        send(&mut store, "second", "d");
+        assert_eq!(store.entries.len(), 2);
+    }
+
+    #[test]
+    fn replay_keeps_page_headers_and_applies_overrides() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        store.apply("s", "Network.requestWillBeSent", &json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/api", "method": "POST", "postData": "q=1"}}));
+        store.apply("s", "Network.requestWillBeSentExtraInfo", &json!({"requestId": "r", "headers": {"Cookie": "sid=1", "X-Api-Key": "k", "Accept": "application/json", "sec-ch-ua": "x", "Host": "a.test"}}));
+        let entry = store.entries.values().next().unwrap();
+        let args = |headers| NetworkReplayArgs {
+            id: 1,
+            headers,
+            ..Default::default()
+        };
+        let fetch = replay_args(entry, args(None)).unwrap();
+        assert_eq!(fetch.url, "https://a.test/api");
+        assert_eq!(fetch.method.as_deref(), Some("POST"));
+        assert_eq!(fetch.body.as_deref(), Some("q=1"));
+        assert_eq!(
+            fetch.headers.unwrap(),
+            json!({"Accept": "application/json", "X-Api-Key": "k"})
+        );
+        let fetch =
+            replay_args(entry, args(Some(json!({"x-api-key": "", "X-Page": "2"})))).unwrap();
+        assert_eq!(
+            fetch.headers.unwrap(),
+            json!({"Accept": "application/json", "X-Page": "2"})
+        );
+    }
+
+    #[test]
+    fn extra_info_after_loading_finished_still_reaches_the_entry() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        store.apply(
+            "s",
+            "Network.requestWillBeSent",
+            &json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/api"}}),
+        );
+        store.apply(
+            "s",
+            "Network.loadingFinished",
+            &json!({"requestId": "r", "timestamp": 2.0, "encodedDataLength": 1}),
+        );
+        store.apply(
+            "s",
+            "Network.requestWillBeSentExtraInfo",
+            &json!({"requestId": "r", "headers": {"Cookie": "sid=1"}}),
+        );
+        store.apply(
+            "s",
+            "Network.responseReceivedExtraInfo",
+            &json!({"requestId": "r", "statusCode": 200, "headers": {"Set-Cookie": "a=b"}}),
+        );
+        let entry = store.entries.values().next().unwrap();
+        assert!(entry.complete);
+        assert_eq!(entry.request_headers["Cookie"], "sid=1");
+        assert_eq!(entry.response_headers["Set-Cookie"], "a=b");
+    }
+
+    #[test]
+    fn events_fill_one_entry_per_hop_and_queue_its_body() {
+        let mut store = NetworkStore::default();
+        store.start("s".into(), "t".into(), NetworkConfig::default());
+        let sent = json!({"requestId": "r", "timestamp": 1.0, "request": {"url": "https://a.test/", "method": "POST", "postData": "x=1"}});
+        store.apply("s", "Network.requestWillBeSent", &sent);
+        store.apply("s", "Network.responseReceived", &json!({"requestId": "r", "response": {"status": 302, "headers": {"Location": "/next"}, "timing": {"dnsStart": 1, "label": "x"}}}));
+        store.apply(
+            "s",
+            "Network.requestWillBeSent",
+            &json!({"requestId": "r", "timestamp": 2.0, "request": {"url": "https://a.test/next"}}),
+        );
+        store.apply("s", "Network.responseReceivedExtraInfo", &json!({"requestId": "r", "statusCode": 200, "headers": {"a": "b"}, "headersText": "HTTP/1.1 200"}));
+        let finished = store.apply(
+            "s",
+            "Network.loadingFinished",
+            &json!({"requestId": "r", "timestamp": 3.0, "encodedDataLength": 10}),
+        );
+
+        let Applied::FetchBody {
+            entry_id: 2,
+            request_id,
+            ..
+        } = finished
+        else {
+            panic!("the finished hop must queue its body");
+        };
+        assert_eq!(request_id, "r");
+        let (first, second) = (&store.entries[&1], &store.entries[&2]);
+        assert_eq!(
+            (first.hop, first.status, first.complete),
+            (0, Some(302), true)
+        );
+        assert_eq!(first.redirect_url.as_deref(), Some("/next"));
+        assert_eq!(first.response_timing.as_ref().map(BTreeMap::len), Some(1));
+        assert_eq!(
+            first.request_post_data.as_ref().map(BodyCapture::len),
+            Some(3)
+        );
+        assert_eq!(
+            (second.hop, second.status, second.method.as_str()),
+            (1, Some(200), "GET")
+        );
+        assert_eq!(second.duration_ms(), 1000.0);
+        assert_eq!(store.status().body_pending, 1);
+        store.store_body(2, BodyCapture::text("ok", 10, true));
+        assert_eq!(store.status().body_pending, 0);
+        assert!(matches!(
+            store.apply("s", "Network.loadingFailed", &json!({"requestId": "r"})),
+            Applied::Ignored
+        ));
     }
 
     #[tokio::test]

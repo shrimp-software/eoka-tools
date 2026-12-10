@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map, Number, Value};
 
-use super::body::BodyCaptureExt;
+use super::model::{header_text, BodyCapture};
 use super::NetworkEntry;
 
 pub(super) fn build_har(entries: &[NetworkEntry]) -> Value {
@@ -83,7 +83,7 @@ fn har_headers(headers: &Map<String, Value>) -> Vec<Value> {
         .map(|(name, value)| {
             json!({
                 "name": name,
-                "value": value.as_str().map_or_else(|| value.to_string(), str::to_string),
+                "value": header_text(value),
             })
         })
         .collect()
@@ -134,49 +134,27 @@ fn response_body_size(entry: &NetworkEntry) -> i64 {
 }
 
 fn har_timings(entry: &NetworkEntry) -> Value {
-    let Some(timing) = entry.response_timing.as_ref().and_then(Value::as_object) else {
+    let Some(timing) = &entry.response_timing else {
         return json!({
             "send": 0,
             "wait": entry.duration_ms(),
             "receive": 0,
         });
     };
-    let send_start = timing
-        .get("sendStart")
-        .and_then(Value::as_f64)
-        .unwrap_or(-1.0);
-    let send_end = timing
-        .get("sendEnd")
-        .and_then(Value::as_f64)
-        .unwrap_or(-1.0);
-    let receive_headers_end = timing
-        .get("receiveHeadersEnd")
-        .and_then(Value::as_f64)
-        .unwrap_or(-1.0);
-    let wait = if send_end >= 0.0 && receive_headers_end >= send_end {
-        receive_headers_end - send_end
-    } else {
-        entry.duration_ms()
+    let span = |start: &str, end: &str| {
+        let at = |name| timing.get(name).and_then(Number::as_f64).unwrap_or(-1.0);
+        let (start, end) = (at(start), at(end));
+        (start >= 0.0 && end >= start).then_some(end - start)
     };
     json!({
         "blocked": -1,
-        "dns": timing_span(timing, "dnsStart", "dnsEnd"),
-        "connect": timing_span(timing, "connectStart", "connectEnd"),
-        "ssl": timing_span(timing, "sslStart", "sslEnd"),
-        "send": if send_start >= 0.0 && send_end >= send_start { send_end - send_start } else { 0.0 },
-        "wait": wait,
+        "dns": span("dnsStart", "dnsEnd").unwrap_or(-1.0),
+        "connect": span("connectStart", "connectEnd").unwrap_or(-1.0),
+        "ssl": span("sslStart", "sslEnd").unwrap_or(-1.0),
+        "send": span("sendStart", "sendEnd").unwrap_or(0.0),
+        "wait": span("sendEnd", "receiveHeadersEnd").unwrap_or_else(|| entry.duration_ms()),
         "receive": 0,
     })
-}
-
-fn timing_span(timing: &Map<String, Value>, start: &str, end: &str) -> f64 {
-    let start = timing.get(start).and_then(Value::as_f64).unwrap_or(-1.0);
-    let end = timing.get(end).and_then(Value::as_f64).unwrap_or(-1.0);
-    if start >= 0.0 && end >= start {
-        end - start
-    } else {
-        -1.0
-    }
 }
 
 fn har_query(url: &str) -> Vec<Value> {
@@ -193,7 +171,7 @@ fn har_post_data(entry: &NetworkEntry) -> Value {
     match entry
         .request_post_data
         .as_ref()
-        .and_then(BodyCaptureExt::to_text)
+        .and_then(BodyCapture::to_text)
     {
         Some(text) => json!({
             "mimeType": header_value(&entry.request_headers, "content-type")
@@ -211,7 +189,7 @@ fn har_content(entry: &NetworkEntry) -> Value {
         .as_deref()
         .or_else(|| body.and_then(|body| body.mime_type.as_deref()))
         .unwrap_or("application/octet-stream");
-    let text = body.and_then(BodyCaptureExt::to_text).unwrap_or_default();
+    let text = body.and_then(BodyCapture::to_text).unwrap_or_default();
     let encoding = body
         .filter(|body| body.base64_encoded)
         .map(|_| "base64".to_string());

@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 
 use eoka::{Action, ActionOptions, Expectation};
 use eoka_protocol::{
-    rebind_script_frame, script_frame_ids, FrameSummary, ScriptFrame, ScriptStep, ScriptStepKind,
-    ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
+    rebind_script_frame, script_frame_ids, FrameSummary, ScriptDialog, ScriptFrame, ScriptStep,
+    ScriptStepKind, ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
 };
 use serde_json::{json, Value};
 
@@ -35,6 +35,7 @@ pub struct Recorder {
     dropped: usize,
     url: Option<String>,
     awaiting: Option<String>,
+    answers: std::collections::HashMap<String, ScriptDialog>,
 }
 
 fn without_query(url: &str) -> &str {
@@ -71,11 +72,14 @@ pub fn typed_key(action: &Value) -> Option<&'static str> {
 
 pub fn redacted(step: &ScriptStep) -> ScriptStep {
     let mut step = step.clone();
-    if let ScriptStepKind::Perform { action, .. } = &mut step.kind {
+    if let ScriptStepKind::Perform { action, dialog, .. } = &mut step.kind {
         if let Some(key) = typed_key(action) {
             if let Some(text) = action[key].as_str() {
                 action[key] = json!(format!("<{} characters>", text.chars().count()));
             }
+        }
+        if let Some(ScriptDialog::Prompt(text)) = dialog {
+            *text = format!("<{} characters>", text.chars().count());
         }
     }
     step
@@ -118,6 +122,7 @@ pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>)
 fn address(
     action: &mut Value,
     options: &mut Value,
+    fallback: &mut Value,
     frames: &[FrameSummary],
     reasons: &mut Vec<String>,
 ) -> Option<ScriptFrame> {
@@ -125,6 +130,7 @@ fn address(
     script_frame_ids(action, &mut ids);
     script_frame_ids(options, &mut ids);
     if let Some(top) = frames.first() {
+        rebind_script_frame(fallback, &top.id, None);
         if ids.contains(&top.id) {
             rebind_script_frame(action, &top.id, None);
             rebind_script_frame(options, &top.id, None);
@@ -154,6 +160,7 @@ fn address(
     };
     rebind_script_frame(action, id, Some(SCRIPT_FRAME_MARKER));
     rebind_script_frame(options, id, Some(SCRIPT_FRAME_MARKER));
+    rebind_script_frame(fallback, id, Some(SCRIPT_FRAME_MARKER));
     Some(frame)
 }
 
@@ -186,22 +193,40 @@ impl Recorder {
         self.steps.clear();
         self.dropped = 0;
         self.awaiting = None;
+        self.answers.clear();
         cleared
+    }
+
+    pub fn answered(
+        &mut self,
+        operation_ids: impl IntoIterator<Item = String>,
+        dialog: &ScriptDialog,
+    ) {
+        for id in operation_ids {
+            self.answers.insert(id, dialog.clone());
+        }
+    }
+
+    pub fn forget_answer(&mut self, operation_id: &str) {
+        self.answers.remove(operation_id);
     }
 
     pub fn record(
         &mut self,
+        operation_id: &str,
         origin: Option<&Origin>,
         action: &Action,
         options: &ActionOptions,
         frames: &[FrameSummary],
     ) {
         self.awaiting = None;
-        self.store(origin, action, options, frames, false);
+        let dialog = self.answers.remove(operation_id);
+        self.store(origin, action, options, frames, false, dialog);
     }
 
     pub fn record_unverified(
         &mut self,
+        operation_id: &str,
         target_id: &str,
         origin: Option<&Origin>,
         action: &Action,
@@ -209,7 +234,8 @@ impl Recorder {
         frames: &[FrameSummary],
     ) {
         self.awaiting = None;
-        if self.store(origin, action, options, frames, true) {
+        let dialog = self.answers.remove(operation_id);
+        if self.store(origin, action, options, frames, true, dialog) {
             self.awaiting = Some(target_id.to_owned());
         }
     }
@@ -256,6 +282,7 @@ impl Recorder {
         options: &ActionOptions,
         frames: &[FrameSummary],
         unverified: bool,
+        dialog: Option<ScriptDialog>,
     ) -> bool {
         if !recordable(action) {
             return false;
@@ -275,12 +302,24 @@ impl Recorder {
             _ => {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();
+                let mut fallback = Value::Array(Vec::new());
                 if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
                     action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
                     reasons.extend(target.unstable.clone());
+                    fallback = serde_json::to_value(&target.fallback).unwrap_or(fallback);
                 }
                 let mut options = options_value(options);
-                let frame = address(&mut action, &mut options, frames, &mut reasons);
+                let frame = address(
+                    &mut action,
+                    &mut options,
+                    &mut fallback,
+                    frames,
+                    &mut reasons,
+                );
+                let fallback = match fallback {
+                    Value::Array(fallback) if reasons.is_empty() => fallback,
+                    _ => Vec::new(),
+                };
                 flag_unstable(&action, &mut reasons);
                 flag_unstable(&options, &mut reasons);
                 self.push(ScriptStep {
@@ -290,6 +329,8 @@ impl Recorder {
                         action,
                         options,
                         frame,
+                        fallback,
+                        dialog,
                     },
                     unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
                     unverified,

@@ -14,16 +14,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing::{debug, info};
 
-impl From<&ImapConfigAction> for ImapConfig {
-    fn from(a: &ImapConfigAction) -> Self {
-        Self {
-            host: a.host.clone(),
-            port: a.port,
-            tls: a.tls,
-            username: a.username.clone(),
-            password: a.password.clone(),
-            mailbox: a.mailbox.clone(),
-        }
+fn imap_config(a: &ImapConfigAction) -> ImapConfig {
+    ImapConfig {
+        host: a.host.clone(),
+        port: a.port,
+        tls: a.tls,
+        username: a.username.clone(),
+        password: a.password.clone(),
+        mailbox: a.mailbox.clone(),
     }
 }
 
@@ -95,14 +93,16 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (mut request, optional) = super::operations::prepare(action)?;
-            if let Action::Perform(PerformAction {
-                frame: Some(frame), ..
-            }) = action
-            {
-                request = super::operations::framed(page, frame, request).await?;
+            let (request, optional) = super::operations::prepare(action)?;
+            match action {
+                Action::Perform(PerformAction {
+                    frame, fallback, ..
+                }) => {
+                    super::operations::perform(page, ctx, request, frame.as_ref(), fallback)
+                        .await?;
+                }
+                _ => super::operations::run(page, ctx, request, optional).await?,
             }
-            super::operations::run(page, ctx, request, optional).await?;
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
@@ -160,6 +160,7 @@ pub async fn execute_with_context(
         }
         Action::Screenshot(a) => {
             info!("screenshot: {}", a.path);
+            super::policy::ensure_writable(&a.path)?;
             let data = page.screenshot().await?;
             tokio::fs::write(&a.path, data).await?;
         }
@@ -245,6 +246,7 @@ pub async fn execute_with_context(
         Action::Include(a) => {
             let path = ctx.resolve_path(&a.path);
             info!("include: {}", path.display());
+            super::policy::ensure_readable(&path.to_string_lossy())?;
 
             let params = a
                 .params
@@ -269,7 +271,7 @@ pub async fn execute_with_context(
 }
 
 async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> {
-    let imap = ImapConfig::from(&action.imap);
+    let imap = imap_config(&action.imap);
 
     let criteria = build_email_criteria(&action.filter);
 
@@ -294,6 +296,7 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
             let link =
                 link.ok_or_else(|| Error::ActionFailed("no link extracted from email".into()))?;
             info!("opening the link from the email");
+            super::policy::ensure_url_allowed(&link)?;
             page.goto(&link).await?;
         }
         Some(EmailAction::Fill(fill)) => {

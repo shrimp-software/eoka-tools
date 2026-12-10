@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,10 +19,13 @@ const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
 const maxRequestID int64 = 1<<53 - 1
 const defaultCallTimeout = 120 * time.Second
+const cancelRequestTimeout = 5 * time.Second
 
-var serverWaitFields = []string{"timeout_ms", "timeout", "action_timeout_ms", "start_timeout_ms", "ms", "settle_ms"}
+// ErrClosed matches every error from a session that has ended: after Close,
+// or when eoka-server exited or sent a malformed reply. Start a new Browser.
+var ErrClosed = errors.New("eoka: session closed")
 
-var errTransportClosed = errors.New("eoka: transport closed")
+var errTransportClosed = ErrClosed
 
 type transportFailure struct {
 	err error
@@ -35,6 +39,22 @@ func (e *transportFailure) Unwrap() error {
 	return e.err
 }
 
+func (e *transportFailure) Is(target error) bool {
+	return target == ErrClosed || target == ClassTransport || target == CodeSessionClosed
+}
+
+type notSent struct {
+	err error
+}
+
+func (e *notSent) Error() string {
+	return e.err.Error()
+}
+
+func (e *notSent) Unwrap() error {
+	return e.err
+}
+
 type rpcRequest struct {
 	ID     int64  `json:"id"`
 	Method string `json:"method"`
@@ -42,7 +62,7 @@ type rpcRequest struct {
 }
 
 type rpcError struct {
-	Code    string          `json:"code"`
+	Code    ErrorClass      `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
@@ -75,10 +95,12 @@ type transport struct {
 	closeErr      error
 	messageLimit  int
 	inFlightLimit int
+	slotFreed     chan struct{}
 	methods       map[string]bool
 	capabilities  map[string]bool
 
 	defaultTimeout time.Duration
+	loseReply      func(method string) bool
 
 	nextID atomic.Int64
 	writes chan queuedRequest
@@ -93,6 +115,7 @@ func newTransport(w io.WriteCloser, r io.Reader) *transport {
 		abandoned:      make(map[int64]struct{}),
 		messageLimit:   maxMessageBytes,
 		inFlightLimit:  maxInFlight,
+		slotFreed:      make(chan struct{}),
 		defaultTimeout: defaultCallTimeout,
 		writes:         make(chan queuedRequest, maxInFlight+1),
 		done:           make(chan struct{}),
@@ -115,7 +138,7 @@ func (t *transport) readLoop() {
 				payload = part[:len(part)-1]
 			}
 			if len(line)+len(payload) > limit {
-				t.fail(&Error{Code: ErrCodeMessageTooLarge, Message: "response exceeds negotiated message limit"})
+				t.fail(codedError(CodeMessageTooLarge, "response exceeds negotiated message limit"))
 				return
 			}
 			line = append(line, payload...)
@@ -177,12 +200,14 @@ func (t *transport) handleLine(line []byte) bool {
 	call, ok := t.pending[resp.ID]
 	if ok && call.sent {
 		delete(t.pending, resp.ID)
+		t.freeSlotLocked()
 		call.response <- &resp
 		t.mu.Unlock()
 		return true
 	}
 	if _, cancelled := t.abandoned[resp.ID]; cancelled {
 		delete(t.abandoned, resp.ID)
+		t.freeSlotLocked()
 		t.mu.Unlock()
 		return true
 	}
@@ -226,6 +251,10 @@ func (t *transport) fail(err error) {
 		t.mu.Unlock()
 		return
 	}
+	var coded *Error
+	if !errors.As(err, &coded) {
+		err = sdkError(ClassTransport, CodeSessionClosed, err, "the eoka-server session ended")
+	}
 	t.closeErr = &transportFailure{err: err}
 	close(t.done)
 	for id, call := range t.pending {
@@ -254,7 +283,7 @@ func (t *transport) requireCapability(capability string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.capabilities[capability] {
-		return &Error{Code: ErrCodeCapabilityUnavailable, Message: "server does not advertise " + capability}
+		return &notSent{codedError(CodeCapabilityUnavailable, "server does not advertise "+capability)}
 	}
 	return nil
 }
@@ -262,7 +291,7 @@ func (t *transport) requireCapability(capability string) error {
 func (t *transport) call(ctx context.Context, method string, params any, result any) error {
 	if _, bounded := ctx.Deadline(); !bounded && method != "server.shutdown" && method != "browser.close" && t.defaultTimeout > 0 {
 		limit := t.defaultTimeout
-		if wait := requestedServerWait(params); wait > 0 {
+		if wait := requestedServerWait(method, params); wait > 0 {
 			limit = max(limit, wait+serverGrace)
 		}
 		var cancel context.CancelFunc
@@ -274,25 +303,38 @@ func (t *transport) call(ctx context.Context, method string, params any, result 
 
 func (t *transport) dispatch(ctx context.Context, method string, params any, result any) error {
 	if ctx.Err() != nil {
-		return contextError(ctx)
+		return &notSent{contextError(ctx)}
 	}
 	t.mu.Lock()
 	if t.closeErr != nil {
 		err := t.closeErr
 		t.mu.Unlock()
-		return err
+		return &notSent{err}
 	}
 	if t.methods != nil && !t.methods[method] {
 		t.mu.Unlock()
-		return &Error{Code: ErrCodeUnknownMethod, Message: "server does not advertise " + method}
+		return &notSent{codedError(CodeUnknownMethod, "server does not advertise "+method)}
 	}
-	if len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
+	for len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
+		freed := t.slotFreed
 		t.mu.Unlock()
-		return &Error{Code: ErrCodeServerBusy, Message: "negotiated in-flight limit reached"}
+		select {
+		case <-freed:
+		case <-t.done:
+			return &notSent{t.closed()}
+		case <-ctx.Done():
+			return &notSent{contextError(ctx)}
+		}
+		t.mu.Lock()
+		if t.closeErr != nil {
+			err := t.closeErr
+			t.mu.Unlock()
+			return &notSent{err}
+		}
 	}
 	if t.nextID.Load() >= maxRequestID {
 		t.mu.Unlock()
-		return errors.New("eoka: safe request IDs exhausted; restart the sidecar explicitly")
+		return &notSent{codedError(CodeInternal, "safe request IDs exhausted; restart the sidecar explicitly")}
 	}
 	id := t.nextID.Add(1)
 	call := &pendingCall{response: make(chan *rpcResponse, 1)}
@@ -302,22 +344,27 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 
 	data, err := json.Marshal(rpcRequest{ID: id, Method: method, Params: params})
 	if err == nil && len(data) > limit {
-		err = &Error{Code: ErrCodeMessageTooLarge, Message: "request exceeds negotiated message limit"}
+		err = codedError(CodeMessageTooLarge, fmt.Sprintf("the %s request exceeds the negotiated message limit of %d bytes", method, limit))
 	}
 	if err != nil {
 		t.mu.Lock()
 		delete(t.pending, id)
+		t.freeSlotLocked()
 		t.mu.Unlock()
-		return fmt.Errorf("eoka: encoding request: %w", err)
+		var coded *Error
+		if errors.As(err, &coded) {
+			return &notSent{coded}
+		}
+		return &notSent{sdkError(ClassInvalidParams, CodeInvalidParams, err, "encoding the %s request", method)}
 	}
 	data = append(data, '\n')
 	select {
 	case t.writes <- queuedRequest{id: id, call: call, data: data}:
 	case <-t.done:
-		return t.closed()
+		return &notSent{t.closed()}
 	case <-ctx.Done():
 		t.abandon(id, call)
-		return contextError(ctx)
+		return &notSent{contextError(ctx)}
 	}
 
 	select {
@@ -325,51 +372,94 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		if !ok {
 			return t.closed()
 		}
+		if t.loseReply != nil && t.loseReply(method) {
+			<-ctx.Done()
+			return contextError(ctx)
+		}
 		if resp.Error != nil {
-			return &Error{Code: resp.Error.Code, Message: resp.Error.Message, Data: resp.Error.Data}
+			return serverError(resp.Error.Code, resp.Error.Message, resp.Error.Data)
 		}
 		if result != nil {
 			if err := json.Unmarshal(resp.Result, result); err != nil {
-				return fmt.Errorf("eoka: decoding result: %w", err)
+				return sdkError(ClassProtocol, CodeDecodeFailed, err, "decoding the %s result", method)
 			}
 		}
 		return nil
 	case <-ctx.Done():
-		t.abandon(id, call)
+		if t.abandon(id, call) {
+			t.cancelOnServer(id, method)
+		}
 		return contextError(ctx)
 	}
 }
 
-func (t *transport) abandon(id int64, call *pendingCall) {
+func (t *transport) abandon(id int64, call *pendingCall) (sent bool) {
 	t.mu.Lock()
-	if t.pending[id] == call {
-		delete(t.pending, id)
-		if call.sent {
-			t.abandoned[id] = struct{}{}
-		}
+	defer t.mu.Unlock()
+	if t.pending[id] != call {
+		return false
 	}
-	t.mu.Unlock()
+	delete(t.pending, id)
+	if call.sent {
+		t.abandoned[id] = struct{}{}
+	} else {
+		t.freeSlotLocked()
+	}
+	return call.sent
 }
 
-func requestedServerWait(params any) time.Duration {
-	fields, ok := params.(map[string]any)
-	if !ok {
-		return 0
+func cancellableOnServer(method string) bool {
+	switch {
+	case strings.HasPrefix(method, "server."), strings.HasPrefix(method, "browser."), strings.HasPrefix(method, "requests."):
+		return false
+	case method == "actions.perform", method == "agent.step":
+		return false
 	}
+	return true
+}
+
+func (t *transport) cancelOnServer(id int64, method string) {
+	if !cancellableOnServer(method) || t.requireCapability("requestCancellation") != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), cancelRequestTimeout)
+		defer cancel()
+		_ = t.dispatch(ctx, "requests.cancel", map[string]any{"requestId": id}, nil)
+	}()
+}
+
+func (t *transport) freeSlotLocked() {
+	close(t.slotFreed)
+	t.slotFreed = make(chan struct{})
+}
+
+func requestedServerWait(method string, params any) time.Duration {
+	fields, _ := params.(map[string]any)
 	var total time.Duration
-	for _, name := range serverWaitFields {
-		total += milliseconds(fields[name])
+	for path, fallback := range serverWaits[method] {
+		if wait, set := waitField(fields, path); set {
+			total += wait
+		} else {
+			total += time.Duration(fallback) * time.Millisecond
+		}
 	}
-	switch options := fields["options"].(type) {
+	return min(total, maxOperationWait)
+}
+
+func waitField(fields map[string]any, path string) (time.Duration, bool) {
+	parent, name, nested := strings.Cut(path, ".")
+	if !nested {
+		value, set := fields[path]
+		return milliseconds(value), set && value != nil
+	}
+	switch inner := fields[parent].(type) {
 	case ActionOptions:
-		total += time.Duration(options.TimeoutMS) * time.Millisecond
+		return inner.Timeout, name == "timeout_ms" && inner.Timeout > 0
 	case map[string]any:
-		total += milliseconds(options["timeout_ms"])
+		return waitField(inner, name)
 	}
-	if cloudflare, ok := fields["autoSolveCloudflare"].(map[string]any); ok {
-		total += milliseconds(cloudflare["timeoutMs"])
-	}
-	return total
+	return 0, false
 }
 
 func milliseconds(value any) time.Duration {

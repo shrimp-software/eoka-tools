@@ -36,6 +36,8 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 rmcp = { version = "3.0.1", features = ["client"] }
+tempfile = "3"
+dunce = "1"
 
 [lints]
 workspace = true

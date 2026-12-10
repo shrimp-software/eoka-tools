@@ -1,16 +1,16 @@
 mod lanes;
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
 use eoka_protocol::sidecar::{
     validate_params, validate_safe_numbers, ErrorCode, ErrorData, Method, RecordingStartParams,
-    Request, Response, ServerError, MAX_IN_FLIGHT,
+    Request, RequestCancelParams, Response, ServerError, MAX_IN_FLIGHT,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufRead, AsyncWrite, AsyncWriteExt},
-    sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
+    sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
 };
 
@@ -158,6 +158,9 @@ fn lane(request: &Request) -> Lane {
     ) {
         return Lane::Barrier;
     }
+    if request.method == "live.wait" {
+        return Lane::Independent;
+    }
     request
         .params
         .get("pageId")
@@ -191,6 +194,46 @@ fn protected(request: &Request) -> bool {
     ) || request.params.get("operation_id").is_some()
 }
 
+fn cancellable(request: &Request) -> bool {
+    if protected(request) {
+        return false;
+    }
+    let spec = eoka_protocol::sidecar::catalog_operation(&request.method).or_else(|| {
+        eoka_protocol::all_operations()
+            .iter()
+            .find(|operation| operation.path == request.method)
+    });
+    spec.is_some_and(|operation| {
+        operation.read_only
+            || operation.capability == eoka_protocol::OperationCapability::JavaScript
+            || operation.path == "fetch"
+    })
+}
+
+fn request_key(id: &Value) -> String {
+    id.to_string()
+}
+
+fn cancelled_by_client(job: Job) -> Outgoing {
+    Outgoing::result(
+        job,
+        Err(ServerError::new(
+            ErrorCode::Cancelled,
+            "request was cancelled by the client before it ran",
+        )),
+    )
+}
+
+async fn requested(cancel: Option<oneshot::Receiver<()>>) {
+    let sent = match cancel {
+        Some(cancel) => cancel.await.is_ok(),
+        None => false,
+    };
+    if !sent {
+        std::future::pending::<()>().await;
+    }
+}
+
 fn undispatched(job: Job) -> Outgoing {
     Outgoing::result(
         job,
@@ -206,6 +249,7 @@ async fn execute<B: Backend>(
     ticket: u64,
     mut job: Job,
     mut shutdown: watch::Receiver<bool>,
+    cancel: Option<oneshot::Receiver<()>>,
 ) -> (u64, Outgoing) {
     let protected = protected(&job.request);
     let result = {
@@ -224,6 +268,7 @@ async fn execute<B: Backend>(
                     Err(ServerError::new(ErrorCode::Cancelled, "request interrupted by server shutdown"))
                 }
             },
+            () = requested(cancel) => Err(ServerError::new(ErrorCode::Cancelled, "request was cancelled by the client")),
             result = &mut dispatch => result,
         }
     };
@@ -244,12 +289,14 @@ fn settled(finished: Result<(u64, Outgoing), tokio::task::JoinError>) -> (u64, O
 async fn worker<B: Backend>(
     backend: B,
     mut jobs: mpsc::Receiver<Job>,
+    mut cancels: mpsc::UnboundedReceiver<Value>,
     output: mpsc::Sender<Outgoing>,
     mut shutdown: watch::Receiver<bool>,
     stop: watch::Sender<bool>,
 ) -> Result<(), ServerError> {
     let mut lanes = Lanes::default();
     let mut running = JoinSet::new();
+    let mut cancellers: HashMap<u64, (String, oneshot::Sender<()>)> = HashMap::new();
     loop {
         tokio::select! {
             biased;
@@ -257,6 +304,7 @@ async fn worker<B: Backend>(
             Some(finished) = running.join_next(), if !running.is_empty() => {
                 let (ticket, response) = settled(finished);
                 lanes.finish(ticket);
+                cancellers.remove(&ticket);
                 if emit(&output, response).is_err() || backend.should_shutdown() {
                     break;
                 }
@@ -265,9 +313,32 @@ async fn worker<B: Backend>(
                 Some(job) => admit(&backend, &mut lanes, job),
                 None => break,
             },
+            Some(id) = cancels.recv() => {
+                let key = request_key(&id);
+                if let Some(job) = lanes.withdraw(|job| cancellable(&job.request) && request_key(&job.request.id) == key) {
+                    if emit(&output, cancelled_by_client(job)).is_err() {
+                        break;
+                    }
+                } else if let Some(ticket) = cancellers.iter().find(|(_, (running, _))| *running == key).map(|(ticket, _)| *ticket) {
+                    if let Some((_, cancel)) = cancellers.remove(&ticket) {
+                        let _ = cancel.send(());
+                    }
+                }
+            },
         }
         for (ticket, job) in lanes.ready() {
-            running.spawn(execute(backend.clone(), ticket, job, shutdown.clone()));
+            let cancel = cancellable(&job.request).then(|| {
+                let (cancel, requested) = oneshot::channel();
+                cancellers.insert(ticket, (request_key(&job.request.id), cancel));
+                requested
+            });
+            running.spawn(execute(
+                backend.clone(),
+                ticket,
+                job,
+                shutdown.clone(),
+                cancel,
+            ));
         }
     }
     stop.send_replace(true);
@@ -321,12 +392,14 @@ where
     let recordings = state.recordings.clone();
     let pending = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
     let (jobs, job_receiver) = mpsc::channel(MAX_IN_FLIGHT);
+    let (cancels, cancel_receiver) = mpsc::unbounded_channel();
     let (responses, response_receiver) = mpsc::channel(MAX_IN_FLIGHT + 1);
     let (stop, shutdown) = watch::channel(false);
     let mut intake_shutdown = shutdown.clone();
     let mut worker = tokio::spawn(worker(
         state,
         job_receiver,
+        cancel_receiver,
         responses.clone(),
         shutdown.clone(),
         stop.clone(),
@@ -392,6 +465,19 @@ where
                             continue;
                         },
                     }
+                }
+                if method == Some(Method::RequestsCancel) {
+                    let result = RequestCancelParams::deserialize(&request.params)
+                        .map_err(|error| ServerError::invalid_params(error.to_string()))
+                        .map(|params| {
+                            let _ = cancels.send(json!(params.request_id));
+                            json!({})
+                        });
+                    if let Err(error) = emit(&responses, Outgoing::new(request.id, result, None, None)) {
+                        intake_error = Some(error);
+                        break;
+                    }
+                    continue;
                 }
                 let Ok(permit) = pending.clone().try_acquire_owned() else {
                     let id = operation_id(&request);

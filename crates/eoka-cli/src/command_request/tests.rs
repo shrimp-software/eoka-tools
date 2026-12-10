@@ -7,7 +7,7 @@ use serde_json::json;
 
 fn assert_command_maps_to_cataloged_operation(args: &[&str]) -> &'static str {
     let (_cli, command) = parsed_command(args);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert!(
         operation_by_cmd(request.cmd()).is_some(),
         "command {:?} mapped to uncataloged protocol command {}",
@@ -21,7 +21,7 @@ fn assert_command_maps_to_cataloged_operation(args: &[&str]) -> &'static str {
 fn new_command_flags_reach_their_requests() {
     let args = |argv: &[&str]| {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         (request.cmd(), request.args_json())
     };
     let (cmd, shot) = args(&[
@@ -72,7 +72,7 @@ fn new_command_flags_reach_their_requests() {
         "640",
     ]);
     assert_eq!(cmd, "recording_start");
-    assert_eq!(start["path"], "/tmp/a.mp4");
+    assert_eq!(start["path"], absolute_path("/tmp/a.mp4".into()));
     assert_eq!(start["fps"], 24);
     assert_eq!(start["max_width"], 640);
 
@@ -118,13 +118,23 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "network", "log"], json!({})),
         (&["eoka", "network", "show", "1"], json!({"id": 1})),
         (&["eoka", "network", "wait"], json!({})),
+        (
+            &[
+                "eoka",
+                "network",
+                "replay",
+                "3",
+                "--headers",
+                r#"{"X-Page":"2"}"#,
+            ],
+            json!({"id": 3, "headers": {"X-Page": "2"}, "body_only": false}),
+        ),
         (&["eoka", "operations", "wait", "op"], json!({"id": "op"})),
         (&["eoka", "captcha", "datadome"], json!({})),
         (&["eoka", "captcha", "turnstile"], json!({})),
         (&["eoka", "hover", "Menu"], json!({"target": "Menu"})),
         (&["eoka", "open", "u"], json!({"url": "u"})),
         (&["eoka", "fetch", "u"], json!({"url": "u"})),
-        (&["eoka", "observe"], json!({})),
         (&["eoka", "screenshot"], json!({})),
         (&["eoka", "click", "b"], json!({"target": "b"})),
         (
@@ -148,7 +158,7 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "clone-from", "9222"], json!({"source": "9222"})),
         (
             &["eoka", "network", "export", "/e.har"],
-            json!({"path": "/e.har"}),
+            json!({"path": absolute_path("/e.har".into())}),
         ),
         (
             &["eoka", "network", "intercept", "add", "*a*"],
@@ -163,16 +173,22 @@ fn derived_cli_args_default_like_protocol_input() {
         (&["eoka", "operations", "list"], json!({})),
         (
             &["eoka", "recording", "start", "/a.mp4"],
-            json!({"path": "/a.mp4"}),
+            json!({"path": absolute_path("/a.mp4".into())}),
         ),
         (
             &["eoka", "recording", "status", "i"],
             json!({"recording_id": "i"}),
         ),
+        (&["eoka", "live", "start"], json!({})),
+        (
+            &["eoka", "live", "handoff", "Enter the code"],
+            json!({"reason": "Enter the code"}),
+        ),
+        (&["eoka", "live", "wait"], json!({})),
     ];
     for (argv, input) in cases {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         let protocol = eoka_protocol::request_from_cmd(request.cmd(), input.clone())
             .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
         assert_eq!(request.args_json(), protocol.args_json(), "{argv:?}");
@@ -182,7 +198,7 @@ fn derived_cli_args_default_like_protocol_input() {
 #[test]
 fn turnstile_maps_to_catalog_operation_with_timeout() {
     let (_, command) = parsed_command(&["eoka", "captcha", "turnstile", "--timeout-ms", "5000"]);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert_eq!(request.cmd(), "captcha_turnstile");
     assert_eq!(request.args_json(), json!({"timeout_ms":5000}));
     assert!(Cli::try_parse_from(["eoka", "captcha", "turnstile", "--timeout-ms", "0"]).is_err());
@@ -191,7 +207,7 @@ fn turnstile_maps_to_catalog_operation_with_timeout() {
 #[test]
 fn datadome_maps_to_existing_session_operation() {
     let (_, command) = parsed_command(&["eoka", "captcha", "datadome"]);
-    let request = command_to_request(&command, false);
+    let request = command_to_request(&command);
     assert_eq!(request.cmd(), "captcha_datadome");
     assert_eq!(
         request.args_json(),
@@ -207,7 +223,7 @@ fn datadome_maps_to_existing_session_operation() {
         "5000",
     ]);
     assert_eq!(
-        command_to_request(&command, false).args_json(),
+        command_to_request(&command).args_json(),
         json!({"max_attempts":2,"timeout_ms":5000})
     );
     for extra in [
@@ -321,7 +337,7 @@ fn cli_flags_reach_their_request_fields() {
     ];
     for (argv, cmd, fields) in cases {
         let (_cli, command) = parsed_command(argv);
-        let request = command_to_request(&command, false);
+        let request = command_to_request(&command);
         assert_eq!(request.cmd(), *cmd, "{argv:?}");
         let args = request.args_json();
         for (field, value) in fields.as_object().unwrap() {
@@ -332,16 +348,14 @@ fn cli_flags_reach_their_request_fields() {
     let (cli, _) = parsed_command(&["eoka", "network", "intercept", "add", "*api*", "--json"]);
     assert!(cli.json);
     let (_cli, command) = parsed_command(&["eoka", "network", "export", "capture.json"]);
-    let path = command_to_request(&command, false).args_json()["path"].clone();
+    let path = command_to_request(&command).args_json()["path"].clone();
     assert!(
         std::path::Path::new(path.as_str().unwrap()).is_absolute(),
         "{path}"
     );
-    assert!(path.as_str().unwrap().ends_with("/capture.json"), "{path}");
-    let (_cli, command) = parsed_command(&["eoka", "observe"]);
-    assert_eq!(
-        command_to_request(&command, true).args_json()["structured"],
-        true
+    assert!(
+        std::path::Path::new(path.as_str().unwrap()).ends_with("capture.json"),
+        "{path}"
     );
 }
 
@@ -399,7 +413,6 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "forward"],
     &["eoka", "reload"],
     &["eoka", "snapshot"],
-    &["eoka", "observe"],
     &["eoka", "screenshot"],
     &["eoka", "emulate"],
     &["eoka", "info"],
@@ -440,6 +453,10 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
         "cancel",
         "b9b87b7a-cc6d-4a25-b098-73271cc9c4cb",
     ],
+    &["eoka", "live", "start", "--control"],
+    &["eoka", "live", "handoff", "Enter the SMS code"],
+    &["eoka", "live", "wait", "--timeout-ms", "5000"],
+    &["eoka", "live", "stop"],
     &["eoka", "get-text", "h1"],
     &["eoka", "get-attribute", "a", "href"],
     &["eoka", "exists", "#save"],
@@ -471,6 +488,13 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "save-state", "state.json"],
     &["eoka", "load-state", "state.json"],
     &["eoka", "headers", r#"{"x-test":"1"}"#],
+    &["eoka", "read", "--selector", "main", "--max-chars", "500"],
+    &[
+        "eoka",
+        "extract",
+        "--schema",
+        r#"{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"}}}}"#,
+    ],
     &["eoka", "console"],
     &["eoka", "errors"],
     &["eoka", "tab", "list"],
@@ -499,6 +523,7 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "network", "log"],
     &["eoka", "network", "show", "1"],
     &["eoka", "network", "wait"],
+    &["eoka", "network", "replay", "1"],
     &["eoka", "network", "har", "capture.har"],
     &["eoka", "network", "export", "capture.har"],
     &["eoka", "network", "clear"],
@@ -553,7 +578,13 @@ fn daemon_backed_cli_commands_map_to_cataloged_protocol_operations() {
         "history_go",
         "shutdown",
     ];
-    let built_by_script_command = ["script_save", "script_run", "script_show", "script_clear"];
+    let built_by_script_command = [
+        "script_save",
+        "script_run",
+        "script_list",
+        "script_show",
+        "script_clear",
+    ];
     let unreachable: Vec<&str> = eoka_protocol::all_operations()
         .iter()
         .map(|operation| operation.cmd)

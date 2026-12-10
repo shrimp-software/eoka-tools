@@ -44,7 +44,7 @@ def sha(path):
 
 def eoka(binary, session, args, env, timeout=120):
     started = time.monotonic()
-    done = subprocess.run([str(binary), "--agent", "--session", session, *args], env=env, text=True, capture_output=True, timeout=timeout)
+    done = subprocess.run([str(binary), "--agent", "--json", "--session", session, *args], env=env, text=True, capture_output=True, timeout=timeout)
     elapsed = time.monotonic() - started
     try:
         reply = json.loads(done.stdout)

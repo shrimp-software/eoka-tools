@@ -13,14 +13,22 @@ export function requireCaptureCapability(client: InvokeClient, method: string, c
   }
 }
 
+/** A recording that failed or could not be controlled. `record` is its last known record. */
 export class RecordingError extends EokaError {
+  /** The recording's ID. */
   readonly recordingId: string;
+  /** The recording's last known record. */
   readonly record: RecordingRecord | undefined;
+  /** The server's account of the failure: stage, code and message. */
   readonly failure: RecordingFailure | undefined;
+  /** The video path the recording was writing to. */
   readonly path: string | undefined;
+  /** A partly written file left behind, when there is one. */
   readonly partialPath: string | undefined;
+  /** Whether cleanup after the failure may not have finished. */
   readonly cleanupUncertain: boolean | undefined;
 
+  /** The SDK raises these; build one only to fake a failure in tests. */
   constructor(code: string, message: string, recordingId: string, record?: RecordingRecord, details: ErrorDetails = {}, path?: string) {
     super(code, message, details);
     this.recordingId = recordingId;
@@ -50,7 +58,7 @@ export function recordingFailure(error: unknown, id: string, record?: RecordingR
     }
   }
   return new RecordingError(
-    error instanceof EokaError ? error.code : 'RecordingFailed',
+    error instanceof EokaError ? error.class : 'RecordingFailed',
     error instanceof Error ? error.message : String(error),
     id,
     record,
@@ -73,11 +81,14 @@ export function validateRecordingRecord(record: RecordingRecord, id: string, pag
   }
 }
 
+/** A native video recording, addressed by ID. */
 export class Recording {
+  /** The recording ID. */
   readonly id: string;
   private readonly client: InvokeClient;
   private latest: RecordingRecord | undefined;
 
+  /** Addresses a recording by ID. Applications get one from `page.record` or `Browser.recording(id)`. */
   constructor(client: InvokeClient, id: string, record?: RecordingRecord) {
     this.client = client;
     this.id = id;
@@ -85,6 +96,7 @@ export class Recording {
     this.latest = record;
   }
 
+  /** The latest record this handle has seen. */
   get record(): RecordingRecord | undefined { return this.latest; }
 
   private remember(record: RecordingRecord): void {
@@ -109,10 +121,12 @@ export class Recording {
     }
   }
 
+  /** Reads the recording's current record. */
   status(options?: CallOptions): Promise<RecordingRecord> {
     return this.call('recording.get', options);
   }
 
+  /** Stops recording, waits for the file and returns it. */
   async stop(options?: CallOptions): Promise<Artifact> {
     const record = await this.call('recording.stop', options);
     if (record.state !== 'completed' || record.artifact == null) {
@@ -121,6 +135,7 @@ export class Recording {
     return record.artifact;
   }
 
+  /** Cancels the recording; no file is published. */
   async cancel(options?: CallOptions): Promise<RecordingRecord> {
     const record = await this.call('recording.cancel', options);
     if (record.state === 'running' || record.state === 'finalizing') {

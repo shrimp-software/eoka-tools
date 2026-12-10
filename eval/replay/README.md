@@ -52,6 +52,31 @@ python3 eval/replay/report.py eval/replay/results/$(date +%F)
 `summary.json`, plus one directory per case. `report.py` joins the replay with
 the baseline, prints the table and writes `comparison.json`.
 
+## Results (2026-12-10)
+
+eoka 0.52.0 release build, Chrome for Testing 158 headless, 5 replays per task.
+Same agent baseline as below.
+
+| Task | Agent s | Replay steps | Replay s (driven / with launch) | Replay passed | Pure replay | Speedup (with launch) |
+|---|---|---|---|---|---|---|
+| pricing | 14.2 | 2 | 0.09 / 0.39 | 5/5 | 5/5 | 37x |
+| form | 32.6 | 5 | 0.17 / 0.49 | 5/5 | 5/5 | 67x |
+| tabs | 23.7 | 2 | 0.13 / 0.43 | 5/5 | 5/5 | 55x |
+| download | 17.9 | 1 | 0.09 / 0.40 | 5/5 | 0/5 | 45x |
+| dynamic | 60.6 | 3 | 1.35 / 1.65 | 5/5 | 5/5 | 37x |
+| pagination | 41.5 | 3 | 0.14 / 0.44 | 5/5 | 5/5 | 95x |
+| dialog | 15.0 | 3 | 0.15 / 0.44 | 5/5 | 5/5 | 34x |
+| silent | 31.7 | 2 | 0.10 / 0.41 | 5/5 | 5/5 | 76x |
+| login | 35.7 | 4 | 0.17 / 0.49 | 5/5 | 5/5 | 73x |
+| leave | 26.5 | 3 | 0.15 / 0.46 | 5/5 | 5/5 | 57x |
+| **Total (10 tasks)** | 299.5 | | 2.53 / 5.60 | | | 54x |
+
+Against the agent's 30 s per task, a replay takes 0.56 s with the browser launch
+(about 0.3 s of it) and 0.25 s without: 54x and 118x. Nine of ten tasks now
+replay on their own: scripts record dialog answers (`dialog: accept`), and
+`script run` follows the tab a step opened. Only the download is still a
+follow-up command. `dynamic` waits 1.2 s for the fixture's button.
+
 ## Results (2026-12-07)
 
 eoka 0.28.8 debug build, Chrome for Testing 158 headless, 5 replays per task.

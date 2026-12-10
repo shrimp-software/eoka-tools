@@ -291,7 +291,8 @@ fn located(text: &str, origin: &str, scratch: &str) -> String {
         &text
             .replace(origin, "http://fixture")
             .replace(host, "fixture")
-            .replace(scratch, "<scratch>"),
+            .replace(scratch, "<scratch>")
+            .replace("/private<scratch>", "<scratch>"),
     )
 }
 
@@ -305,8 +306,26 @@ fn stable(reply: &str, origin: &str, scratch: &str) -> Value {
             }
             parsed
         }
-        _ => Value::String(reply),
+        _ => Value::String(without_elapsed(&reply)),
     }
+}
+
+fn without_elapsed(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(" (") {
+        let (head, tail) = rest.split_at(start + 2);
+        out.push_str(head);
+        let after = tail.trim_start_matches(|character: char| character.is_ascii_digit());
+        if after.len() < tail.len() && after.starts_with(" ms)") {
+            out.push('0');
+            rest = after;
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[expect(clippy::string_slice, reason = "indices come from find")]
@@ -332,12 +351,17 @@ async fn every_mcp_tool_answers() {
         ("navigate", json!({"url": format!("{origin}/")})),
         ("page_info", json!({})),
         ("page_text", json!({})),
+        ("read", json!({})),
+        ("read", json!({"selector": "#absent"})),
+        ("extract", json!({})),
+        (
+            "extract",
+            json!({"schema": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}}}}}),
+        ),
         ("find_text", json!({"text": "Heading"})),
         ("find_text", json!({"text": "Next"})),
         ("find_text", json!({"text": "Absent"})),
         ("snapshot", json!({})),
-        ("observe", json!({})),
-        ("observe", json!({"structured": true, "max": 2})),
         ("spa_info", json!({})),
         ("cookies", json!({})),
         ("set_cookie", json!({"name": "added", "value": "yes"})),
@@ -442,6 +466,7 @@ async fn every_mcp_tool_answers() {
         ("fill", json!({"target": "css:#i", "text": "Ada"})),
         ("script_show", json!({})),
         ("script_save", json!({"name": "sweep"})),
+        ("script_list", json!({})),
         (
             "script_run",
             json!({"yaml": format!("name: sweep\nparams:\n  name: {{required: true}}\ntarget:\n  url: {origin}/\nactions:\n- perform:\n    action:\n      kind: fill\n      target: {{query: {{kind: css, selector: '#i'}}}}\n      value: ${{name}}\n"), "params": {"name": "Grace"}}),
@@ -451,12 +476,9 @@ async fn every_mcp_tool_answers() {
             "batch",
             json!({"actions": [{"operation_id": batched, "action": {"kind": "reload"}}]}),
         ),
-        ("extract", json!({"code": "() => document.title"})),
-        ("extract", json!({"code": "document.title", "raw": true})),
-        (
-            "extract",
-            json!({"code": "() => { throw new Error('boom') }"}),
-        ),
+        ("eval", json!({"code": "() => document.title"})),
+        ("eval", json!({"code": "document.title", "raw": true})),
+        ("eval", json!({"code": "() => { throw new Error('boom') }"})),
         (
             "exec",
             json!({"code": "() => { document.body.dataset.done = '1' }"}),
@@ -624,6 +646,10 @@ const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "recording_get",
     "recording_stop",
     "recording_cancel",
+    "live_view",
+    "live_stop",
+    "handoff",
+    "handoff_wait",
     "click",
     "dblclick",
     "fill",
@@ -654,6 +680,7 @@ const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "network_record_status",
     "network_log",
     "network_show",
+    "network_replay",
     "network_wait",
     "network_export",
     "network_clear",
@@ -731,8 +758,9 @@ async fn a_lost_browser_is_noticed_by_an_engine_tool_and_relaunched() {
     page.session().transport().close().await.unwrap();
     let lost = call(&client, "page_text", json!({})).await.unwrap();
     assert_eq!(lost.is_error, Some(true), "{}", text(&lost));
-    assert!(text(&lost).contains("connection lost"), "{}", text(&lost));
-    assert!(server.unhealthy.load(std::sync::atomic::Ordering::Acquire));
+    assert!(text(&lost).contains("browser_lost"), "{}", text(&lost));
+    assert!(text(&lost).contains("Chrome exited"), "{}", text(&lost));
+    assert!(!server.engine.lock().await.is_open());
     let relaunched = call(
         &client,
         "navigate",
@@ -743,6 +771,29 @@ async fn a_lost_browser_is_noticed_by_an_engine_tool_and_relaunched() {
     assert_ne!(relaunched.is_error, Some(true), "{}", text(&relaunched));
     let read = call(&client, "page_text", json!({})).await.unwrap();
     assert!(text(&read).contains("second"), "{}", text(&read));
+    call(&client, "close", json!({})).await.unwrap();
+    let _ = client.cancel().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; a hung page is reported without relaunching the browser"]
+async fn a_hung_page_does_not_relaunch_the_browser() {
+    let server = EokaServer::listing(false);
+    let client = connect(server.clone()).await;
+    call(
+        &client,
+        "navigate",
+        json!({"url": "data:text/html,<title>hung</title><p>busy</p><script>setTimeout(()=>{for(;;){}},300)</script>"}),
+    )
+    .await
+    .unwrap();
+    let before = server.engine.lock().await.current_page().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let stuck = call(&client, "page_text", json!({})).await.unwrap();
+    assert_eq!(stuck.is_error, Some(true), "{}", text(&stuck));
+    assert!(!text(&stuck).contains("browser_lost"), "{}", text(&stuck));
+    assert!(server.engine.lock().await.is_open());
+    assert!(!before.session().transport().is_closed());
     call(&client, "close", json!({})).await.unwrap();
     let _ = client.cancel().await;
 }

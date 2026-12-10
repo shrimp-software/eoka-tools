@@ -16,7 +16,7 @@ func TestHelloAcceptsCompatibleMinorAndNegotiatesLimits(t *testing.T) {
 	info.Capabilities = append(info.Capabilities, "futureCapability")
 	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "server.hello" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		var request map[string]json.RawMessage
 		if err := json.Unmarshal(params, &request); err != nil || string(request["protocol"]) != `{"major":4,"minor":0}` || len(request) != 1 {
@@ -56,9 +56,9 @@ func TestProtocol13PreservesLegacyScreenshotAndRecordingErrorEvidence(t *testing
 			}
 			return map[string]any{"dataBase64": "AAEC"}, nil
 		case "recording.get":
-			return nil, &rpcError{Code: ErrCodeRecordingFailed, Message: "disk full", Data: evidence}
+			return nil, &rpcError{Code: ClassRecordingFailed, Message: "disk full", Data: evidence}
 		default:
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 	})
 	b := &Browser{t: tr}
@@ -73,7 +73,7 @@ func TestProtocol13PreservesLegacyScreenshotAndRecordingErrorEvidence(t *testing
 	}
 	err = tr.call(ctx, "recording.get", map[string]any{"recordingId": "b9b87b7a-cc6d-4a25-b098-73271cc9c4cb"}, nil)
 	var typed *Error
-	if !errors.As(err, &typed) || typed.Code != ErrCodeRecordingFailed || string(typed.Data) != string(evidence) {
+	if !errors.As(err, &typed) || typed.Class != ClassRecordingFailed || string(typed.Data) != string(evidence) {
 		t.Fatalf("recording failure evidence lost: %v", err)
 	}
 }
@@ -108,14 +108,14 @@ func TestHelloRejectsIncompatibleOrIncompleteServers(t *testing.T) {
 			info := fakeServerInfo()
 			mutate(&info)
 			b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) { return info, nil })}
-			if err := b.hello(callContext(t)); !HasCode(err, ErrCodeProtocolMismatch) {
+			if err := b.hello(callContext(t)); !errors.Is(err, ClassProtocolMismatch) {
 				t.Fatalf("incompatible hello error = %v", err)
 			}
 		})
 	}
 	for _, raw := range []json.RawMessage{json.RawMessage(`null`), json.RawMessage(`{"protocol":{"major":1}}`), json.RawMessage(`{"protocol":{"minor":0}}`)} {
 		b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) { return raw, nil })}
-		if err := b.hello(callContext(t)); !HasCode(err, ErrCodeProtocolMismatch) {
+		if err := b.hello(callContext(t)); !errors.Is(err, ClassProtocolMismatch) {
 			t.Fatalf("incomplete protocol error = %v", err)
 		}
 	}
@@ -123,13 +123,13 @@ func TestHelloRejectsIncompatibleOrIncompleteServers(t *testing.T) {
 
 func TestHelloReportsPinnedLegacyServerIncompatibility(t *testing.T) {
 	data := json.RawMessage(`{"supported":{"major":0,"minor":3}}`)
-	for _, code := range []string{ErrCodeUnknownMethod, ErrCodeProtocolMismatch} {
+	for _, code := range []ErrorClass{ClassUnknownMethod, ClassProtocolMismatch} {
 		b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 			return nil, &rpcError{Code: code, Message: "legacy server", Data: data}
 		})}
 		err := b.hello(callContext(t))
 		var typed *Error
-		if !errors.As(err, &typed) || typed.Code != ErrCodeProtocolMismatch || string(typed.Data) != string(data) || !strings.Contains(err.Error(), "WithServerPath") || !strings.Contains(err.Error(), "pinned "+serverReleaseVersion) {
+		if !errors.As(err, &typed) || typed.Class != ClassProtocolMismatch || string(typed.Data) != string(data) || !strings.Contains(err.Error(), "WithServerPath") || !strings.Contains(err.Error(), "pinned "+serverReleaseVersion) {
 			t.Fatalf("legacy compatibility error = %v", err)
 		}
 	}
@@ -152,18 +152,18 @@ func TestCapabilitiesAndMethodListPreventUnsupportedDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(ctx, "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(ctx, Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
-	if !HasCode(err, ErrCodeCapabilityUnavailable) || !errors.As(err, &operationErr) || operationErr.OperationID != "op1" || operationErr.Uncertain {
+	if !errors.Is(err, ClassCapabilityUnavailable) || !errors.As(err, &operationErr) || operationErr.OperationID != "op1" || operationErr.Uncertain {
 		t.Fatalf("unsupported durable action error = %v", err)
 	}
-	if _, err := b.CancelOperation(ctx, "op1"); !HasCode(err, ErrCodeCapabilityUnavailable) {
+	if _, err := b.CancelOperation(ctx, "op1"); !errors.Is(err, ClassCapabilityUnavailable) {
 		t.Fatalf("unsupported cancellation error = %v", err)
 	}
-	if _, err := b.Operation(ctx, "op1"); !HasCode(err, ErrCodeCapabilityUnavailable) {
+	if _, err := b.Operation(ctx, "op1"); !errors.Is(err, ClassCapabilityUnavailable) {
 		t.Fatalf("unsupported recovery error = %v", err)
 	}
-	if _, err := b.Tabs(ctx); !HasCode(err, ErrCodeUnknownMethod) {
+	if _, err := b.Tabs(ctx); !errors.Is(err, ClassUnknownMethod) {
 		t.Fatalf("unadvertised method error = %v", err)
 	}
 	if dispatched.Load() != 0 {
@@ -184,16 +184,16 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 			<-release
 			return OperationRecord{ID: "op1", TargetID: "P1", State: "finished", Outcome: "verified_complete"}, nil
 		case "operations.get":
-			return OperationRecord{ID: "op1", State: "finished", Outcome: "verified_complete", Receipt: json.RawMessage(`{"outcome":"verified_complete"}`)}, nil
+			return OperationRecord{ID: "op1", State: "finished", Outcome: "verified_complete", Receipt: &Receipt{Outcome: OutcomeVerifiedComplete}}, nil
 		default:
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 	})
 	page := &Page{id: "P1", b: b}
 	ctx, cancel := context.WithCancel(callContext(t))
 	done := make(chan error, 1)
 	go func() {
-		_, err := page.Perform(ctx, "op1", map[string]any{"kind": "click"}, expectText)
+		_, err := page.Perform(ctx, Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 		done <- err
 	}()
 	<-started
@@ -204,7 +204,7 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 		t.Fatalf("uncertain action error = %v", err)
 	}
 	record, err := b.Operation(callContext(t), operationErr.OperationID)
-	if err != nil || record.ID != "op1" || record.Outcome != "verified_complete" || len(record.Receipt) == 0 {
+	if err != nil || record.ID != "op1" || record.Outcome != OutcomeVerifiedComplete || record.Receipt == nil {
 		t.Fatalf("operation recovery = %+v, %v", record, err)
 	}
 	if performs.Load() != 1 {
@@ -215,12 +215,12 @@ func TestPerformCancellationRetainsIDAndAllowsRecoveryWithoutReplay(t *testing.T
 func TestPerformServerErrorRetainsReceiptAndDoesNotClaimTransportLoss(t *testing.T) {
 	data := json.RawMessage(`{"operation_id":"op1","receipt":{"outcome":"failed_before_dispatch"}}`)
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ErrCodeInvalidParams, Message: "expectation required", Data: data}
+		return nil, &rpcError{Code: ClassInvalidParams, Message: "expectation required", Data: data}
 	})
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	var typed *Error
-	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || operationErr.OperationID != "op1" || operationErr.Uncertain || string(typed.Data) != string(data) || string(operationErr.Receipt) != `{"outcome":"failed_before_dispatch"}` {
+	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || operationErr.OperationID != "op1" || operationErr.Uncertain || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != "failed_before_dispatch" {
 		t.Fatalf("server action error lost details: %v", err)
 	}
 }
@@ -228,12 +228,12 @@ func TestPerformServerErrorRetainsReceiptAndDoesNotClaimTransportLoss(t *testing
 func TestPerformCanonicalUncertainReceiptRemainsUncertain(t *testing.T) {
 	data := json.RawMessage(`{"operation_id":"op1","receipt":{"outcome":"outcome_unknown","dispatch":"may_have_been_sent"},"detail":{"code":"outcome_unknown","message":"connection interrupted"},"source":{"code":"Cdp","message":"connection interrupted","data":{"cdp":{"code":-32000,"method":"Input.dispatchMouseEvent","message":"connection interrupted"}}}}`)
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ErrCodeAction, Message: "action outcome unknown", Data: data}
+		return nil, &rpcError{Code: ClassAction, Message: "action outcome unknown", Data: data}
 	})
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
 	var typed *Error
-	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || !operationErr.Uncertain || operationErr.OperationID != "op1" || string(typed.Data) != string(data) || string(operationErr.Receipt) != `{"outcome":"outcome_unknown","dispatch":"may_have_been_sent"}` {
+	if !errors.As(err, &operationErr) || !errors.As(err, &typed) || !operationErr.Uncertain || operationErr.OperationID != "op1" || string(typed.Data) != string(data) || operationErr.Receipt == nil || operationErr.Receipt.Outcome != OutcomeUnknown || operationErr.Receipt.Dispatch != DispatchMayHaveBeenSent {
 		t.Fatalf("canonical uncertain action data lost: %v", err)
 	}
 }
@@ -243,18 +243,18 @@ func TestPerformOversizedLostResponseRemainsUncertain(t *testing.T) {
 		return map[string]any{"receipt": strings.Repeat("x", 1024)}, nil
 	})
 	b.t.mu.Lock()
-	b.t.messageLimit = 256
+	b.t.messageLimit = 512
 	b.t.mu.Unlock()
 	page := &Page{id: "P1", b: b}
-	_, err := page.Perform(callContext(t), "op1", map[string]any{"kind": "click"}, expectText)
+	_, err := page.Perform(callContext(t), Click{Target: CSS("#x")}.Expecting(expectSaved), WithOperationID("op1"))
 	var operationErr *OperationError
-	if !HasCode(err, ErrCodeMessageTooLarge) || !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.OperationID != "op1" {
+	if !errors.Is(err, ClassMessageTooLarge) || !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.OperationID != "op1" {
 		t.Fatalf("oversized action reply was not treated as uncertain: %v", err)
 	}
 }
 
 func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
-	receipt := json.RawMessage(`{"outcome":"outcome_unknown","dispatch":"may_have_been_sent","target_id":"P1"}`)
+	receipt := &Receipt{Outcome: OutcomeUnknown, Dispatch: DispatchMayHaveBeenSent, TargetID: "P1"}
 	var performs atomic.Int32
 	browser := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		switch method {
@@ -264,43 +264,43 @@ func TestConvenienceActionKeepsAcceptedRecordWhenWaitFails(t *testing.T) {
 				OperationID string `json:"operation_id"`
 			}
 			if err := json.Unmarshal(params, &request); err != nil {
-				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: err.Error()}
+				return nil, &rpcError{Code: ClassInvalidParams, Message: err.Error()}
 			}
 			return OperationRecord{ID: request.OperationID, TargetID: "P1", State: "running", Outcome: "outcome_unknown", Receipt: receipt}, nil
 		case "operations.wait":
-			return nil, &rpcError{Code: ErrCodeServerBusy, Message: "wait capacity exhausted"}
+			return nil, &rpcError{Code: ClassServerBusy, Message: "wait capacity exhausted"}
 		default:
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 	})
 	page := &Page{id: "P1", b: browser}
-	err := page.Click(callContext(t), "#submit", ActionOptions{Expect: ExpectText("css:#status", "Saved")})
+	_, err := page.Click(callContext(t), CSS("#submit"), ExpectText(CSS("#status"), "Saved"))
 	var operationErr *OperationError
-	if !errors.As(err, &operationErr) || !HasCode(err, ErrCodeServerBusy) {
+	if !errors.As(err, &operationErr) || !errors.Is(err, ClassServerBusy) {
 		t.Fatalf("expected recoverable operation error, got %v", err)
 	}
 	if !operationErr.Uncertain || operationErr.Record.State != "running" || operationErr.Record.ID != operationErr.OperationID {
 		t.Fatalf("accepted action lost uncertainty or recovery record: %+v", operationErr)
 	}
-	if string(operationErr.Receipt) != string(receipt) || performs.Load() != 1 {
-		t.Fatalf("lost receipt or replayed action: receipt=%s performs=%d", operationErr.Receipt, performs.Load())
+	if operationErr.Receipt == nil || *operationErr.Receipt != *receipt || performs.Load() != 1 {
+		t.Fatalf("lost receipt or replayed action: receipt=%+v performs=%d", operationErr.Receipt, performs.Load())
 	}
 }
 
 func TestConvenienceTerminalFailureExposesReceipt(t *testing.T) {
-	receipt := json.RawMessage(`{"outcome":"not_dispatched","dispatch":"not_sent","target_id":"P1"}`)
+	receipt := &Receipt{Outcome: OutcomeNotDispatched, Dispatch: DispatchNotSent, TargetID: "P1"}
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		var request struct {
 			OperationID string `json:"operation_id"`
 		}
 		if err := json.Unmarshal(params, &request); err != nil {
-			return nil, &rpcError{Code: ErrCodeInvalidParams, Message: err.Error()}
+			return nil, &rpcError{Code: ClassInvalidParams, Message: err.Error()}
 		}
 		return OperationRecord{ID: request.OperationID, TargetID: "P1", State: "finished", Outcome: "not_dispatched", Receipt: receipt, ErrorCode: "element_not_found"}, nil
 	})
-	err := page.Fill(callContext(t), "#missing", "value")
+	_, err := page.Fill(callContext(t), CSS("#missing"), "value")
 	var operationErr *OperationError
-	if !errors.As(err, &operationErr) || operationErr.Uncertain || string(operationErr.Receipt) != string(receipt) || !HasCode(err, "element_not_found") {
+	if !errors.As(err, &operationErr) || operationErr.Uncertain || operationErr.Receipt == nil || *operationErr.Receipt != *receipt || !errors.Is(err, CodeElementNotFound) {
 		t.Fatalf("terminal failure lost dispatch evidence: %+v", operationErr)
 	}
 }
@@ -309,19 +309,19 @@ func TestBlockedPageErrorsKeepTheirCodeAndBlockerData(t *testing.T) {
 	info := fakeServerInfo()
 	info.Protocol.Minor = 2
 	info.Capabilities = append(info.Capabilities, "pageBlockers")
-	blockers := map[string]json.RawMessage{
-		ErrCodeDialogOpen:        json.RawMessage(`{"detail":{"code":"dialog_open","message":"A JavaScript alert dialog is open","hint":"Run dialog.accept"},"blocker":{"kind":"dialog","dialogType":"alert","message":"are you sure?","url":"https://example.test/","elapsedMs":1200}}`),
-		ErrCodeNavigationPending: json.RawMessage(`{"detail":{"code":"navigation_pending","message":"waiting"},"blocker":{"kind":"navigation","url":"https://slow.test/hang","elapsedMs":6500}}`),
-		ErrCodePageUnresponsive:  json.RawMessage(`{"detail":{"code":"page_unresponsive","message":"frozen"}}`),
+	blockers := map[ErrorClass]json.RawMessage{
+		ClassDialogOpen:        json.RawMessage(`{"detail":{"code":"dialog_open","message":"A JavaScript alert dialog is open","hint":"Run dialog.accept"},"blocker":{"kind":"dialog","dialogType":"alert","message":"are you sure?","url":"https://example.test/","elapsedMs":1200}}`),
+		ClassNavigationPending: json.RawMessage(`{"detail":{"code":"navigation_pending","message":"waiting"},"blocker":{"kind":"navigation","url":"https://slow.test/hang","elapsedMs":6500}}`),
+		ClassPageUnresponsive:  json.RawMessage(`{"detail":{"code":"page_unresponsive","message":"frozen"}}`),
 	}
-	codes := map[string]string{"info": ErrCodeDialogOpen, "content": ErrCodeNavigationPending, "text": ErrCodePageUnresponsive}
+	codes := map[string]ErrorClass{"info": ClassDialogOpen, "content": ClassNavigationPending, "text": ClassPageUnresponsive}
 	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method == "server.hello" {
 			return info, nil
 		}
 		code, known := codes[method]
 		if !known {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		return nil, &rpcError{Code: code, Message: "blocked", Data: blockers[code]}
 	})
@@ -329,13 +329,13 @@ func TestBlockedPageErrorsKeepTheirCodeAndBlockerData(t *testing.T) {
 	if err := b.hello(callContext(t)); err != nil {
 		t.Fatal(err)
 	}
-	if ErrCodeDialogOpen != "DialogOpen" || ErrCodeNavigationPending != "NavigationPending" || ErrCodePageUnresponsive != "PageUnresponsive" {
+	if ClassDialogOpen != "DialogOpen" || ClassNavigationPending != "NavigationPending" || ClassPageUnresponsive != "PageUnresponsive" {
 		t.Fatal("blocked-page codes do not match the wire protocol")
 	}
 	for method, code := range codes {
 		err := tr.call(callContext(t), method, map[string]any{"pageId": "p"}, nil)
 		var typed *Error
-		if !errors.As(err, &typed) || !HasCode(err, code) || typed.Message != "blocked" || string(typed.Data) != string(blockers[code]) {
+		if !errors.As(err, &typed) || !errors.Is(err, code) || typed.Message != "blocked" || string(typed.Data) != string(blockers[code]) {
 			t.Fatalf("%s: error = %#v", method, err)
 		}
 		var data struct {
@@ -351,7 +351,7 @@ func TestBlockedPageErrorsKeepTheirCodeAndBlockerData(t *testing.T) {
 		if err := json.Unmarshal(typed.Data, &data); err != nil || data.Detail.Code == "" {
 			t.Fatalf("%s: data = %s, error = %v", method, typed.Data, err)
 		}
-		if (code == ErrCodePageUnresponsive) != (data.Blocker == nil) {
+		if (code == ClassPageUnresponsive) != (data.Blocker == nil) {
 			t.Fatalf("%s: blocker = %+v", method, data.Blocker)
 		}
 		if data.Blocker != nil && (data.Blocker.Kind == "" || data.Blocker.URL == "" || data.Blocker.ElapsedMs == 0) {

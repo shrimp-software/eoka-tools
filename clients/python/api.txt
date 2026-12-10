@@ -1,0 +1,1516 @@
+# The public API of the eoka Python package. Regenerate with python scripts/api_snapshot.py.
+
+eoka.Action = Navigate | History | Hover | Fill | Select | Upload | Focus | ScrollIntoView | Expecting
+eoka.AgentAction = Click | Fill | Type | Select | Focus | Hover | ScrollIntoView | PressKey | Navigate | History | Expecting
+eoka.class AgentChanges()
+  url: str | None
+  title: str | None
+  headings: tuple[str, ...]
+  messages: tuple[str, ...]
+  text: str | None
+  added: tuple[AgentControl, ...]
+  changed: tuple[AgentControl, ...]
+  removed: tuple[str, ...]
+  total_controls: int | None
+  tabs: tuple[AgentTab, ...] | None
+eoka.class AgentControl()
+  target: str
+  role: str
+  name: str
+  disabled: bool
+  focused: bool
+  editable: bool
+  readonly: bool
+  required: bool
+  invalid: bool
+  checked: bool | None
+  expanded: bool | None
+  frame: str | None
+  validation_message: str | None
+eoka.class AgentFrame()
+  url: str
+  title: str
+  headings: tuple[str, ...]
+  messages: tuple[str, ...]
+  text_excerpt: str
+  truncated: bool
+eoka.AgentMode = Literal['verify', 'explore']
+eoka.class AgentObservation()
+  observation_id: str
+  tab_id: str
+  tabs: tuple[AgentTab, ...]
+  controls: tuple[AgentControl, ...]
+  total_controls: int
+  truncated: bool
+  warnings: tuple[str, ...]
+  page: AgentPage | None
+  next_cursor: str | None
+eoka.class AgentPage()
+  tab_id: str
+  url: str
+  title: str
+  ready_state: str
+  headings: tuple[str, ...]
+  messages: tuple[str, ...]
+  text_excerpt: str
+  truncated: bool
+  frames: tuple[AgentFrame, ...]
+eoka.class AgentStepResult()
+  status: StepStatus
+  operation_id: str
+  operation: OperationRecord | None
+  operation_error: ErrorDetail | None
+  observation: AgentObservation | None
+  changes: AgentChanges | None
+  observation_error: str | None
+eoka.class AgentTab()
+  id: str
+  url: str
+  title: str
+  selected: bool
+eoka.class Artifact()
+  path: str
+  bytes: int
+  mime_type: str
+  container: str | None
+eoka.class AutoSolveCloudflare()
+  interval: float
+  timeout: float
+eoka.class BoundedFetchResponse()
+  url: str
+  status: int
+  status_text: str
+  type: str
+  redirected: bool
+  headers: Mapping[str, str]
+  body: str
+  truncated: bool
+  bytes_read: int
+  body_omitted: str | None
+eoka.class Browser()
+  async def __aenter__(self) -> 'Self'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  async def cancel_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+  async def close(self) -> 'None'
+  async def close_tab(self, page_id: 'str', *, timeout: 'float | None' = None) -> 'None'
+  property closed
+  async def new_page(self, url: 'str | None' = None, *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None) -> 'Page'
+  async def operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+  async def operations(self, *, limit: 'int | None' = None, before: 'datetime | None' = None, timeout: 'float | None' = None) -> 'list[OperationRecord]'
+  def page(self, page_id: 'str') -> 'Page'
+  async def pages(self, *, timeout: 'float | None' = None) -> 'list[Page]'
+  def recording(self, recording_id: 'str') -> 'Recording'
+  property server_info
+  property session_info
+  async def tabs(self, *, timeout: 'float | None' = None) -> 'list[TabInfo]'
+  async def wait_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+eoka.class BrowserOwnership(StrEnum)
+  OWNED = 'owned'
+  BORROWED = 'borrowed'
+eoka.class BrowserSessionInfo()
+  ownership: BrowserOwnership
+  browser_version: str
+eoka.class BrowserStart()
+  async def __aenter__(self) -> 'Browser'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+eoka.class BrowserState(dict)
+  cookies: list[SessionCookie]
+  user_agent: str
+  url: str
+  local_storage: dict[str, str]
+  session_storage: dict[str, str]
+eoka.class CaptchaInjection()
+  kind: str
+  updated_count: int
+  created: tuple[str, ...]
+  callbacks: tuple[str, ...]
+  errors: tuple[str, ...]
+  solver_user_agent: str | None
+eoka.class Click()
+  target: Locator | str
+  human: bool
+  double: bool
+  def expecting(self, expect: 'Expectation') -> 'Expecting'
+eoka.class Code(StrEnum)
+  ELEMENT_NOT_FOUND = 'element_not_found'
+  ELEMENT_NOT_VISIBLE = 'element_not_visible'
+  TIMEOUT = 'timeout'
+  RETRY_EXHAUSTED = 'retry_exhausted'
+  CDP_ERROR = 'cdp_error'
+  JAVASCRIPT_ERROR = 'javascript_error'
+  INVALID_PAGE = 'invalid_page'
+  INVALID_PARAMS = 'invalid_params'
+  UNKNOWN_METHOD = 'unknown_method'
+  INTERNAL = 'internal'
+  PROTOCOL_MISMATCH = 'protocol_mismatch'
+  MESSAGE_TOO_LARGE = 'message_too_large'
+  SERVER_BUSY = 'server_busy'
+  SHUTTING_DOWN = 'shutting_down'
+  CANCELLED = 'cancelled'
+  ACTION = 'action'
+  OPERATION = 'operation'
+  SCREENSHOT_TOO_LARGE = 'screenshot_too_large'
+  FILE_OUTPUT = 'file_output'
+  RECORDING_UNSUPPORTED = 'recording_unsupported'
+  RECORDING_NOT_FOUND = 'recording_not_found'
+  RECORDING_CONFLICT = 'recording_conflict'
+  RECORDING_ALREADY_ACTIVE = 'recording_already_active'
+  RECORDING_INVALID_STATE = 'recording_invalid_state'
+  RECORDING_FAILED = 'recording_failed'
+  DIALOG_OPEN = 'dialog_open'
+  NAVIGATION_PENDING = 'navigation_pending'
+  PAGE_UNRESPONSIVE = 'page_unresponsive'
+  NAVIGATION_TIMEOUT = 'navigation_timeout'
+  NO_DIALOG = 'no_dialog'
+  ACTION_TIMEOUT = 'action_timeout'
+  LAUNCH_FAILED = 'launch_failed'
+  CHROME_NOT_FOUND = 'chrome_not_found'
+  INVALID_URL = 'invalid_url'
+  RESULT_TOO_LARGE = 'result_too_large'
+  DECODE_FAILED = 'decode_failed'
+  ACTION_FAILED = 'action_failed'
+  INPUT_STATE = 'input_state'
+  UNSUPPORTED_INPUT = 'unsupported_input'
+  INVALID_INPUT_VALUE = 'invalid_input_value'
+  TARGET_UNAVAILABLE = 'target_unavailable'
+  TARGET_STALE = 'target_stale'
+  TARGET_CRASHED = 'target_crashed'
+  TARGET_CLOSED = 'target_closed'
+  UNRESPONSIVE = 'unresponsive'
+  AMBIGUOUS_TARGET = 'ambiguous_target'
+  ACTIONABILITY_CHANGED = 'actionability_changed'
+  HISTORY_UNAVAILABLE = 'history_unavailable'
+  EXPECTATION_REQUIRED = 'expectation_required'
+  EXPECTATION_ALREADY_SATISFIED = 'expectation_already_satisfied'
+  INVALID_EXPECTATION = 'invalid_expectation'
+  INVALID_TIMEOUT = 'invalid_timeout'
+  INVALID_ARGUMENT = 'invalid_argument'
+  AMBIGUOUS_DESTINATION = 'ambiguous_destination'
+  NAVIGATION_FAILED = 'navigation_failed'
+  NAVIGATION_ABORTED = 'navigation_aborted'
+  VALUE_MISMATCH = 'value_mismatch'
+  DOWNLOAD_BUSY = 'download_busy'
+  DOWNLOAD_UNSUPPORTED = 'download_unsupported'
+  UNSUPPORTED = 'unsupported'
+  PRECONDITION_FAILED = 'precondition_failed'
+  BUSY = 'busy'
+  INVALID_STATE = 'invalid_state'
+  CLEANUP_UNCERTAIN = 'cleanup_uncertain'
+  TRANSPORT = 'transport'
+  SERIALIZATION = 'serialization'
+  IO = 'io'
+  PATCHING = 'patching'
+  NO_BROWSER_OPEN = 'no_browser_open'
+  BROWSER_LOST = 'browser_lost'
+  NO_ACTIVE_TAB = 'no_active_tab'
+  SESSION_UNAVAILABLE = 'session_unavailable'
+  INVALID_INPUT = 'invalid_input'
+  UNKNOWN_COMMAND = 'unknown_command'
+  FEATURE_UNAVAILABLE = 'feature_unavailable'
+  UNSUPPORTED_OPERATION = 'unsupported_operation'
+  TRANSPORT_ERROR = 'transport_error'
+  EOKA_ERROR = 'eoka_error'
+  DAEMON_BUSY = 'daemon_busy'
+  DAEMON_UNRESPONSIVE = 'daemon_unresponsive'
+  REPLY_TIMEOUT = 'reply_timeout'
+  FRAME_TRANSPORT_ERROR = 'frame_transport_error'
+  SESSION_MODE_CONFLICT = 'session_mode_conflict'
+  SESSION_CONFIGURATION_CONFLICT = 'session_configuration_conflict'
+  CALLER_LEFT = 'caller_left'
+  BATCH_ERROR = 'batch_error'
+  AGENT_ERROR = 'agent_error'
+  OBSERVATION_TRANSPORT_ERROR = 'observation_transport_error'
+  OPERATION_PENDING = 'operation_pending'
+  NOT_DISPATCHED = 'not_dispatched'
+  OUTCOME_UNKNOWN = 'outcome_unknown'
+  OPERATION_TRANSPORT_ERROR = 'operation_transport_error'
+  OPERATION_ERROR = 'operation_error'
+  INVALID_ACTION = 'invalid_action'
+  RUNTIME_INTERRUPTED = 'runtime_interrupted'
+  CLEANUP_FAILED = 'cleanup_failed'
+  NETWORK_RECORDER_FAILED = 'network_recorder_failed'
+  NETWORK_RECORDER_IDLE = 'network_recorder_idle'
+  NETWORK_ENTRY_NOT_FOUND = 'network_entry_not_found'
+  NETWORK_WAIT_TIMEOUT = 'network_wait_timeout'
+  INTERCEPT_RULE_NOT_FOUND = 'intercept_rule_not_found'
+  FILE_URL_BLOCKED = 'file_url_blocked'
+  STATE_FILE_UNREADABLE = 'state_file_unreadable'
+  WASM_MEMORY_UNAVAILABLE = 'wasm_memory_unavailable'
+  FETCH_FAILED = 'fetch_failed'
+  FETCH_BINARY_BODY = 'fetch_binary_body'
+  FETCH_BODY_TRUNCATED = 'fetch_body_truncated'
+  FILE_START = 'file_start'
+  FILE_STOP = 'file_stop'
+  FILE_READ = 'file_read'
+  FILE_WRITE = 'file_write'
+  FILE_FLUSH = 'file_flush'
+  FILE_CLOSE = 'file_close'
+  FILE_PUBLISH = 'file_publish'
+  FILE_CANCEL = 'file_cancel'
+  FILE_DISCONNECT = 'file_disconnect'
+  DOWNLOAD_ADMISSION_FAILED = 'download_admission_failed'
+  DOWNLOAD_CANCELED = 'download_canceled'
+  DOWNLOAD_CLEANUP_FAILED = 'download_cleanup_failed'
+  DOWNLOAD_DESTINATION_EXISTS = 'download_destination_exists'
+  DOWNLOAD_EVENT_LOSS = 'download_event_loss'
+  DOWNLOAD_FAILED = 'download_failed'
+  DOWNLOAD_INTERRUPTED = 'download_interrupted'
+  DOWNLOAD_INVALID_EVENT = 'download_invalid_event'
+  DOWNLOAD_INVALID_FILE = 'download_invalid_file'
+  DOWNLOAD_IO_ERROR = 'download_io_error'
+  DOWNLOAD_MULTIPLE_FILES = 'download_multiple_files'
+  DOWNLOAD_NO_SPACE = 'download_no_space'
+  DOWNLOAD_NOT_FOUND = 'download_not_found'
+  DOWNLOAD_NOT_STARTED = 'download_not_started'
+  DOWNLOAD_OWNED_ELSEWHERE = 'download_owned_elsewhere'
+  DOWNLOAD_SETUP_CANCELED = 'download_setup_canceled'
+  DOWNLOAD_SETUP_FAILED = 'download_setup_failed'
+  DOWNLOAD_SIZE_MISMATCH = 'download_size_mismatch'
+  DOWNLOAD_STORE_FAILED = 'download_store_failed'
+  DOWNLOAD_TARGET_DISABLED = 'download_target_disabled'
+  DOWNLOAD_TARGET_HIDDEN = 'download_target_hidden'
+  DOWNLOAD_TARGET_NOT_FOUND = 'download_target_not_found'
+  DOWNLOAD_TARGET_RESOLUTION_FAILED = 'download_target_resolution_failed'
+  DOWNLOAD_TARGET_STALE = 'download_target_stale'
+  DOWNLOAD_TRANSPORT_ERROR = 'download_transport_error'
+  DOWNLOAD_TRIGGER_FAILED = 'download_trigger_failed'
+  DOWNLOAD_WAIT_BUSY = 'download_wait_busy'
+  DOWNLOAD_WAIT_TIMEOUT = 'download_wait_timeout'
+  DATADOME_BLOCKED = 'datadome_blocked'
+  DATADOME_IP_BANNED = 'datadome_ip_banned'
+  DATADOME_FAILED = 'datadome_failed'
+  DATADOME_TIMEOUT = 'datadome_timeout'
+  DATADOME_BROWSER_ERROR = 'datadome_browser_error'
+  DATADOME_PUZZLE_ERROR = 'datadome_puzzle_error'
+  DATADOME_CLEANUP_FAILED = 'datadome_cleanup_failed'
+  DATADOME_INTERCEPTION_UNAVAILABLE = 'datadome_interception_unavailable'
+  DATADOME_TRANSPORT_ERROR = 'datadome_transport_error'
+  OPERATION_RUNNING = 'operation_running'
+  SESSION_CLOSED = 'session_closed'
+  DEADLINE_EXCEEDED = 'deadline_exceeded'
+  CAPABILITY_UNAVAILABLE = 'capability_unavailable'
+  SCRIPT_STEP_FAILED = 'script_step_failed'
+eoka.class CookiePartitionKey(dict)
+  top_level_site: str
+  has_cross_site_ancestor: bool
+eoka.class Destination(StrEnum)
+  CURRENT = 'current'
+  NEW_TAB = 'new_tab'
+  CURRENT_OR_NEW = 'current_or_new'
+eoka.class DispatchState(StrEnum)
+  NOT_SENT = 'not_sent'
+  MAY_HAVE_BEEN_SENT = 'may_have_been_sent'
+  ACKNOWLEDGED = 'acknowledged'
+eoka.class Drag()
+  target: Locator | str
+  dx: float
+  dy: float
+  def expecting(self, expect: 'Expectation') -> 'Expecting'
+eoka.class EokaError(Exception)
+  def __init__(self, error_class: 'ErrorClass | str', message: 'str', *, code: 'Code | str | None' = None, data: 'Any' = None, request_state: 'RequestState' = <RequestState.ACKNOWLEDGED: 'acknowledged'>) -> 'None'
+  property blocker
+  property detail
+  property hint
+  def matches(self, *targets: 'Code | ErrorClass | str') -> 'bool'
+  property not_sent
+eoka.class ErrorClass(StrEnum)
+  ELEMENT_NOT_FOUND = 'ElementNotFound'
+  ELEMENT_NOT_VISIBLE = 'ElementNotVisible'
+  TIMEOUT = 'Timeout'
+  RETRY_EXHAUSTED = 'RetryExhausted'
+  CDP = 'Cdp'
+  INVALID_PAGE = 'InvalidPage'
+  INVALID_PARAMS = 'InvalidParams'
+  UNKNOWN_METHOD = 'UnknownMethod'
+  INTERNAL = 'Internal'
+  PROTOCOL_MISMATCH = 'ProtocolMismatch'
+  MESSAGE_TOO_LARGE = 'MessageTooLarge'
+  SERVER_BUSY = 'ServerBusy'
+  SHUTTING_DOWN = 'ShuttingDown'
+  CANCELLED = 'Cancelled'
+  ACTION = 'Action'
+  OPERATION = 'Operation'
+  SCREENSHOT_TOO_LARGE = 'ScreenshotTooLarge'
+  FILE_OUTPUT = 'FileOutput'
+  RECORDING_UNSUPPORTED = 'RecordingUnsupported'
+  RECORDING_NOT_FOUND = 'RecordingNotFound'
+  RECORDING_CONFLICT = 'RecordingConflict'
+  RECORDING_ALREADY_ACTIVE = 'RecordingAlreadyActive'
+  RECORDING_INVALID_STATE = 'RecordingInvalidState'
+  RECORDING_FAILED = 'RecordingFailed'
+  DIALOG_OPEN = 'DialogOpen'
+  NAVIGATION_PENDING = 'NavigationPending'
+  PAGE_UNRESPONSIVE = 'PageUnresponsive'
+  CAPABILITY_UNAVAILABLE = 'CapabilityUnavailable'
+  EVALUATION = 'Evaluation'
+  PROTOCOL = 'Protocol'
+  TRANSPORT = 'Transport'
+  DEADLINE_EXCEEDED = 'DeadlineExceeded'
+eoka.class ErrorDetail()
+  code: Code | str
+  message: str
+  hint: str | None
+  retryable: bool | None
+  context: Mapping[str, Any] | None
+eoka.class Expectation()
+  kind: str
+  fields: Mapping[str, Any]
+eoka.class Expecting()
+  action: Click | Type | PressKey | Submit | Drag
+  expect: Expectation
+eoka.class FetchResponse()
+  url: str
+  status: int
+  headers: Mapping[str, str]
+  body: str
+  property ok
+eoka.class Fill()
+  target: Locator | str
+  value: str
+  mode: InputMode | None
+eoka.class Focus()
+  target: Locator | str
+eoka.class FrameInfo()
+  id: str
+  url: str
+  name: str | None
+eoka.class Handoff()
+  reason: str
+  state: HandoffState
+  requested_at_ms: int
+  note: str | None
+  ended_at_ms: int | None
+eoka.class HandoffState(StrEnum)
+  WITH_HUMAN = 'with_human'
+  RETURNED = 'returned'
+  CANCELLED = 'cancelled'
+eoka.class History()
+  delta: int
+eoka.class Hover()
+  target: Locator | str
+  human: bool
+eoka.class InputMode(StrEnum)
+  SEQUENTIAL = 'sequential'
+  BULK = 'bulk'
+  HUMAN = 'human'
+eoka.class LiveView()
+  url: str
+  control: bool
+  viewers: int
+  tab_id: str | None
+  handoff: Handoff | None
+eoka.class Locator()
+  kind: Literal['css', 'text', 'label', 'placeholder', 'role', 'id']
+  value: str
+  name: str | None
+  exact: bool
+  index: int | None
+  frame_id: str | None
+  def format(self) -> 'str'
+  def in_frame(self, frame_id: 'str') -> 'Locator'
+  def nth(self, index: 'int') -> 'Locator'
+eoka.LocatorKind = Literal['css', 'text', 'label', 'placeholder', 'role', 'id']
+eoka.MouseButton = Literal['left', 'right', 'middle']
+eoka.class Navigate()
+  url: str
+  referrer: str | None
+  headers: Mapping[str, str] | None
+eoka.class OperationError(EokaError)
+  def __init__(self, error_class: 'ErrorClass | str', message: 'str', *, operation_id: 'str', record: 'OperationRecord | None' = None, code: 'Code | str | None' = None, data: 'Any' = None, request_state: 'RequestState' = <RequestState.ACKNOWLEDGED: 'acknowledged'>, receipt: 'Receipt | None' = None) -> 'None'
+  property receipt
+  property uncertain
+eoka.class OperationRecord()
+  id: str
+  runtime_id: str
+  target_id: str
+  action: str
+  state: OperationState
+  outcome: Outcome
+  dispatch_intent: bool
+  preparation_intent: bool
+  started_at_ms: int
+  finished_at_ms: int | None
+  error_code: Code | str | None
+  error: ErrorDetail | None
+  receipt: Receipt | None
+  property finished_at
+  property started_at
+eoka.class OperationState(StrEnum)
+  RUNNING = 'running'
+  FINISHED = 'finished'
+  INTERRUPTED = 'interrupted'
+  EXPIRED = 'expired'
+eoka.class Outcome(StrEnum)
+  NOT_DISPATCHED = 'not_dispatched'
+  OUTCOME_UNKNOWN = 'outcome_unknown'
+  VERIFIED_COMPLETE = 'verified_complete'
+eoka.class Page()
+  async def __aenter__(self) -> 'Self'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  async def back(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def capture_state(self, *, timeout: 'float | None' = None) -> 'BrowserState'
+  async def clear_script(self, *, timeout: 'float | None' = None) -> 'int'
+  async def click(self, target: 'Locator | str', *, expect: 'Expectation', human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def click_shadow(self, selector: 'str', *, frame_id: 'str | None' = None, timeout: 'float | None' = None) -> 'ShadowClick'
+  async def close(self, *, timeout: 'float | None' = None) -> 'None'
+  async def content(self, *, timeout: 'float | None' = None) -> 'str'
+  async def do(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def double_click(self, target: 'Locator | str', *, expect: 'Expectation', human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def drag(self, target: 'Locator | str', dx: 'float', dy: 'float', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def evaluate(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'Any'
+  async def evaluate_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'Any'
+  async def execute(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'None'
+  async def execute_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def exists(self, selector: 'str', *, timeout: 'float | None' = None) -> 'bool'
+  async def extract(self, *, schema: 'Any' = None, selector: 'str | None' = None, full: 'bool' = False, images: 'bool' = False, max_groups: 'int | None' = None, max_rows: 'int | None' = None, timeout: 'float | None' = None) -> 'PageExtract'
+  async def fetch(self, url: 'str', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'FetchResponse'
+  async def fetch_bounded(self, url: 'str', max_bytes: 'int', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'BoundedFetchResponse'
+  async def fill(self, target: 'Locator | str', value: 'str', *, mode: 'InputMode | None' = None, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def focus(self, target: 'Locator | str', *, timeout: 'float | None' = None, missing_target: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def forward(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def frames(self, *, timeout: 'float | None' = None) -> 'list[FrameInfo]'
+  async def get_attribute(self, selector: 'str', name: 'str', *, timeout: 'float | None' = None) -> 'str | None'
+  async def get_text(self, selector: 'str', *, timeout: 'float | None' = None) -> 'str'
+  async def goto(self, url: 'str', *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def handoff(self, reason: 'str', *, timeout: 'float | None' = None) -> 'LiveView'
+  def has_capability(self, name: 'str') -> 'bool'
+  async def hover(self, target: 'Locator | str', *, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  property id
+  async def invoke(self, method: 'str', params: 'Mapping[str, Any] | None' = None, *, timeout: 'float | None' = None) -> 'Any'
+  async def key_down(self, key: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def key_up(self, key: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def mouse_down(self, x: 'float', y: 'float', button: 'MouseButton' = 'left', *, timeout: 'float | None' = None) -> 'None'
+  async def mouse_move(self, x: 'float', y: 'float', *, timeout: 'float | None' = None) -> 'None'
+  async def mouse_up(self, x: 'float', y: 'float', button: 'MouseButton' = 'left', *, timeout: 'float | None' = None) -> 'None'
+  async def observe(self, *, cursor: 'str | None' = None, role: 'str | None' = None, name: 'str | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None) -> 'AgentObservation'
+  property ops
+  async def perform(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'OperationRecord'
+  async def press_key(self, key: 'str', *, expect: 'Expectation', timeout: 'float | None' = None, destination: 'Destination | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def read(self, *, selector: 'str | None' = None, full: 'bool' = False, links: 'bool' = True, images: 'bool' = False, max_chars: 'int | None' = None, offset: 'int | None' = None, timeout: 'float | None' = None) -> 'PageRead'
+  async def record(self, path: 'str | os.PathLike[str]', *, fps: 'int | None' = None, max_width: 'int | None' = None, max_height: 'int | None' = None, recording_id: 'str | None' = None, timeout: 'float | None' = None) -> 'Recording'
+  async def release_all_inputs(self, *, timeout: 'float | None' = None) -> 'None'
+  async def reload(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def reset_viewport(self, *, timeout: 'float | None' = None) -> 'None'
+  async def restore_state(self, state: 'BrowserState', *, timeout: 'float | None' = None) -> 'None'
+  async def run_script(self, yaml: 'str', *, params: 'Mapping[str, str] | None' = None, base_dir: 'str | os.PathLike[str] | None' = None, timeout: 'float | None' = None) -> 'ScriptRunResult'
+  async def save_script(self, *, name: 'str | None' = None, from_step: 'int | None' = None, inline_values: 'bool' = False, allow_unstable: 'bool' = False, timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  async def screenshot(self, *, format: 'ScreenshotFormat | None' = None, quality: 'int | None' = None, clip: 'Mapping[str, float] | None' = None, full_page: 'bool' = False, timeout: 'float | None' = None) -> 'bytes'
+  async def screenshot_to_file(self, path: 'str | os.PathLike[str]', *, format: 'ScreenshotFormat | None' = None, quality: 'int | None' = None, clip: 'Mapping[str, float] | None' = None, full_page: 'bool' = False, timeout: 'float | None' = None) -> 'Artifact'
+  async def scroll_into_view(self, target: 'Locator | str', *, timeout: 'float | None' = None, missing_target: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def select(self, target: 'Locator | str', *values: 'str', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def set_viewport(self, width: 'int', height: 'int', device_scale_factor: 'float' = 1.0, *, timeout: 'float | None' = None) -> 'None'
+  async def show_script(self, *, timeout: 'float | None' = None) -> 'ScriptTrace'
+  async def solve_captcha(self, *, api_key: 'str', website_url: 'str', website_key: 'str', enterprise_payload: 'Any' = None, api_domain: 'str | None' = None, callback: 'str | None' = None, timeout: 'float | None' = None) -> 'CaptchaInjection'
+  async def solve_turnstile(self, *, timeout: 'float | None' = None) -> 'TurnstileResult'
+  async def start_live_view(self, *, control: 'bool' = False, timeout: 'float | None' = None) -> 'LiveView'
+  async def step(self, action: 'AgentAction', *, expect: 'Expectation | None' = None, mode: 'AgentMode | None' = None, destination: 'Destination | None' = None, action_timeout: 'float | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'AgentStepResult'
+  async def stop_live_view(self, *, timeout: 'float | None' = None) -> 'Handoff | None'
+  async def submit(self, target: 'Locator | str', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def supports(self, method: 'str') -> 'bool'
+  async def text(self, *, timeout: 'float | None' = None) -> 'str'
+  async def title(self, *, timeout: 'float | None' = None) -> 'str'
+  async def type(self, target: 'Locator | str', text: 'str', *, expect: 'Expectation', mode: 'InputMode | None' = None, human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def upload(self, target: 'Locator | str', *files: 'str | os.PathLike[str]', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  async def url(self, *, timeout: 'float | None' = None) -> 'str'
+  async def wait_for(self, selector: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def wait_for_handback(self, *, timeout: 'float | None' = None) -> 'LiveView'
+  async def wait_for_text(self, text: 'str', *, timeout: 'float | None' = None) -> 'None'
+  async def wait_for_visible(self, target: 'Locator | str', *, timeout: 'float | None' = None) -> 'None'
+  async def wait_until(self, expect: 'Expectation', *, timeout: 'float | None' = None) -> 'None'
+eoka.class PageBlocker()
+  kind: str
+  dialog_type: str | None
+  message: str | None
+  url: str | None
+  elapsed: float
+eoka.class PressKey()
+  key: str
+  def expecting(self, expect: 'Expectation') -> 'Expecting'
+eoka.class ProtocolVersion()
+  major: int
+  minor: int
+eoka.class Receipt()
+  action: str
+  outcome: Outcome
+  dispatch: DispatchState
+  target_id: str
+  started_at_ms: int
+  finished_at_ms: int
+  elapsed_ms: int
+  already_satisfied: bool
+  preparation_may_have_executed: bool
+  cleanup_pending: bool
+  verification: str | None
+  effect: str | None
+  destination_target_id: str | None
+  download_guid: str | None
+  property elapsed
+  property started_at
+eoka.class Recording()
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  async def cancel(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
+  property id
+  property record
+  async def status(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
+  async def stop(self, *, timeout: 'float | None' = None) -> 'Artifact'
+eoka.class RecordingFailure()
+  stage: str
+  code: ErrorClass | str
+  message: str
+  cleanup_uncertain: bool | None
+  partial_path: str | None
+eoka.class RecordingRecord()
+  recording_id: str
+  page_id: str
+  state: RecordingState
+  path: str
+  artifact: Artifact | None
+  duration_ms: int | None
+  frames: int | None
+  failure: RecordingFailure | None
+eoka.class RecordingState(StrEnum)
+  RUNNING = 'running'
+  FINALIZING = 'finalizing'
+  COMPLETED = 'completed'
+  CANCELLED = 'cancelled'
+  FAILED = 'failed'
+eoka.class RequestState(StrEnum)
+  NOT_SENT = 'not_sent'
+  MAY_HAVE_BEEN_SENT = 'may_have_been_sent'
+  ACKNOWLEDGED = 'acknowledged'
+eoka.ScreenshotFormat = Literal['png', 'jpeg', 'webp']
+eoka.class ScriptFailedStep()
+  index: int
+  action: str
+  status: StepStatus
+  error: ErrorDetail | None
+  operation_id: str | None
+  detail: str | None
+  locator: str | None
+  url: str | None
+  frame: Mapping[str, Any] | None
+  result: Any
+eoka.class ScriptRetarget()
+  step: int
+  recorded: str
+  used: str
+eoka.class ScriptRunError(EokaError)
+  def __init__(self, result: 'ScriptRunResult') -> 'None'
+  property operation_id
+eoka.class ScriptRunResult()
+  status: StepStatus
+  name: str
+  total: int
+  completed: int
+  steps: tuple[ScriptStepSummary, ...]
+  remaining: tuple[ScriptStepSummary, ...]
+  failed_step: ScriptFailedStep | None
+  next: str | None
+  observation: AgentObservation | None
+  observation_error: str | None
+  retargeted: tuple[ScriptRetarget, ...]
+eoka.class ScriptSaveResult()
+  yaml: str
+  name: str
+  url: str
+  steps: int
+  params: tuple[str, ...]
+  warnings: tuple[str, ...]
+eoka.class ScriptStepSummary()
+  index: int
+  action: str
+  detail: str | None
+  locator: str | None
+  url: str | None
+  frame: Mapping[str, Any] | None
+eoka.class ScriptTrace()
+  steps: tuple[Mapping[str, Any], ...]
+  dropped: int
+eoka.class ScrollIntoView()
+  target: Locator | str
+eoka.class Select()
+  target: Locator | str
+  values: Sequence[str]
+eoka.class ServerInfo()
+  protocol: ProtocolVersion
+  server_version: str
+  core_version: str
+  methods: tuple[str, ...]
+  capabilities: tuple[str, ...]
+  limits: TransportLimits
+eoka.class SessionCookie(dict)
+  name: str
+  value: str
+  domain: str
+  path: str
+  secure: bool
+  http_only: bool
+  expires: float | None
+  same_site: str | None
+  partition_key: CookiePartitionKey | None
+eoka.class ShadowClick()
+  frame_id: str
+  selector: str
+  x: float
+  y: float
+eoka.class StepStatus(StrEnum)
+  RUNNING = 'running'
+  VERIFIED_COMPLETE = 'verified_complete'
+  NOT_DISPATCHED = 'not_dispatched'
+  OUTCOME_UNKNOWN = 'outcome_unknown'
+eoka.class Submit()
+  target: Locator | str
+  def expecting(self, expect: 'Expectation') -> 'Expecting'
+eoka.class TabInfo()
+  id: str
+  title: str
+  url: str
+eoka.class TransportLimits()
+  max_message_bytes: int
+  max_in_flight: int
+eoka.class TurnstileResult()
+  clicks: int
+  elapsed_ms: int
+  property elapsed
+eoka.class Type()
+  target: Locator | str
+  text: str
+  mode: InputMode | None
+  def expecting(self, expect: 'Expectation') -> 'Expecting'
+eoka.class Upload()
+  target: Locator | str
+  files: Sequence[str]
+eoka.__version__ = <version>
+eoka.def by_id(element_id: 'str') -> 'Locator'
+eoka.def connect(ws_endpoint: 'str', *, auto_solve_cloudflare: 'bool | AutoSolveCloudflare' = False, server_path: 'str | os.PathLike[str] | None' = None, auto_download: 'bool' = True, default_timeout: 'float | None' = 120.0) -> 'BrowserStart'
+eoka.def css(selector: 'str') -> 'Locator'
+eoka.def expect_all(*conditions: 'Expectation') -> 'Expectation'
+eoka.def expect_checked(target: 'Locator | str', checked: 'bool' = True) -> 'Expectation'
+eoka.def expect_document_ready() -> 'Expectation'
+eoka.def expect_download_started() -> 'Expectation'
+eoka.def expect_enabled(target: 'Locator | str', enabled: 'bool' = True) -> 'Expectation'
+eoka.def expect_focused(target: 'Locator | str') -> 'Expectation'
+eoka.def expect_hidden(target: 'Locator | str') -> 'Expectation'
+eoka.def expect_selected(target: 'Locator | str', *values: 'str') -> 'Expectation'
+eoka.def expect_text(target: 'Locator | str', value: 'str') -> 'Expectation'
+eoka.def expect_text_contains(target: 'Locator | str', value: 'str') -> 'Expectation'
+eoka.def expect_url(value: 'str') -> 'Expectation'
+eoka.def expect_url_contains(value: 'str') -> 'Expectation'
+eoka.def expect_value(target: 'Locator | str', value: 'str') -> 'Expectation'
+eoka.def expect_visible(target: 'Locator | str') -> 'Expectation'
+eoka.def is_eoka_error(error: 'BaseException | None', *targets: 'Code | ErrorClass | str') -> 'bool'
+eoka.def label(value: 'str', *, exact: 'bool' = False) -> 'Locator'
+eoka.def launch(*, headless: 'bool' = True, executable_path: 'str | os.PathLike[str] | None' = None, user_data_dir: 'str | os.PathLike[str] | None' = None, runtime_dir: 'str | os.PathLike[str] | None' = None, sandbox: 'bool' = True, proxy: 'str | None' = None, user_agent: 'str | None' = None, timezone: 'str | None' = None, viewport: 'tuple[int, int] | None' = None, device_scale_factor: 'float | None' = None, extra_args: 'Sequence[str]' = (), auto_solve_cloudflare: 'bool | AutoSolveCloudflare' = False, server_path: 'str | os.PathLike[str] | None' = None, auto_download: 'bool' = True, default_timeout: 'float | None' = 120.0) -> 'BrowserStart'
+eoka.def new_operation_id() -> 'str'
+eoka.ops: module
+eoka.def parse_locator(line: 'str') -> 'Locator'
+eoka.def placeholder(value: 'str') -> 'Locator'
+eoka.def role(role: 'str', *, name: 'str | None' = None, exact: 'bool' = False) -> 'Locator'
+eoka.def text(value: 'str', *, exact: 'bool' = False) -> 'Locator'
+
+eoka.sync.class Browser()
+  def __enter__(self) -> 'Self'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  def cancel_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+  def close(self) -> 'None'
+  def close_tab(self, page_id: 'str', *, timeout: 'float | None' = None) -> 'None'
+  property closed
+  def new_page(self, url: 'str | None' = None, *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None) -> 'Page'
+  def operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+  def operations(self, *, limit: 'int | None' = None, before: 'datetime | None' = None, timeout: 'float | None' = None) -> 'list[OperationRecord]'
+  def page(self, page_id: 'str') -> 'Page'
+  def pages(self, *, timeout: 'float | None' = None) -> 'list[Page]'
+  def recording(self, recording_id: 'str') -> 'Recording'
+  property server_info
+  property session_info
+  def tabs(self, *, timeout: 'float | None' = None) -> 'list[TabInfo]'
+  def wait_operation(self, operation_id: 'str', *, timeout: 'float | None' = None) -> 'OperationRecord'
+eoka.sync.class Page()
+  def __enter__(self) -> 'Self'
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  def back(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def capture_state(self, *, timeout: 'float | None' = None) -> 'BrowserState'
+  def clear_script(self, *, timeout: 'float | None' = None) -> 'int'
+  def click(self, target: 'Locator | str', *, expect: 'Expectation', human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def click_shadow(self, selector: 'str', *, frame_id: 'str | None' = None, timeout: 'float | None' = None) -> 'ShadowClick'
+  def close(self, *, timeout: 'float | None' = None) -> 'None'
+  def content(self, *, timeout: 'float | None' = None) -> 'str'
+  def do(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def double_click(self, target: 'Locator | str', *, expect: 'Expectation', human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def drag(self, target: 'Locator | str', dx: 'float', dy: 'float', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def evaluate(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'Any'
+  def evaluate_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'Any'
+  def execute(self, function: 'str', *args: 'Any', timeout: 'float | None' = None) -> 'None'
+  def execute_raw(self, script: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def exists(self, selector: 'str', *, timeout: 'float | None' = None) -> 'bool'
+  def extract(self, *, schema: 'Any' = None, selector: 'str | None' = None, full: 'bool' = False, images: 'bool' = False, max_groups: 'int | None' = None, max_rows: 'int | None' = None, timeout: 'float | None' = None) -> 'PageExtract'
+  def fetch(self, url: 'str', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'FetchResponse'
+  def fetch_bounded(self, url: 'str', max_bytes: 'int', *, method: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, body: 'str | None' = None, redirect: "Literal['follow', 'manual', 'error'] | None" = None, timeout: 'float | None' = None) -> 'BoundedFetchResponse'
+  def fill(self, target: 'Locator | str', value: 'str', *, mode: 'InputMode | None' = None, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def focus(self, target: 'Locator | str', *, timeout: 'float | None' = None, missing_target: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def forward(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def frames(self, *, timeout: 'float | None' = None) -> 'list[FrameInfo]'
+  def get_attribute(self, selector: 'str', name: 'str', *, timeout: 'float | None' = None) -> 'str | None'
+  def get_text(self, selector: 'str', *, timeout: 'float | None' = None) -> 'str'
+  def goto(self, url: 'str', *, referrer: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def handoff(self, reason: 'str', *, timeout: 'float | None' = None) -> 'LiveView'
+  def has_capability(self, name: 'str') -> 'bool'
+  def hover(self, target: 'Locator | str', *, human: 'bool' = False, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  property id
+  def invoke(self, method: 'str', params: 'Mapping[str, Any] | None' = None, *, timeout: 'float | None' = None) -> 'Any'
+  def key_down(self, key: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def key_up(self, key: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def mouse_down(self, x: 'float', y: 'float', button: 'MouseButton' = 'left', *, timeout: 'float | None' = None) -> 'None'
+  def mouse_move(self, x: 'float', y: 'float', *, timeout: 'float | None' = None) -> 'None'
+  def mouse_up(self, x: 'float', y: 'float', button: 'MouseButton' = 'left', *, timeout: 'float | None' = None) -> 'None'
+  def observe(self, *, cursor: 'str | None' = None, role: 'str | None' = None, name: 'str | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None) -> 'AgentObservation'
+  property ops
+  def perform(self, action: 'Action', *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'OperationRecord'
+  def press_key(self, key: 'str', *, expect: 'Expectation', timeout: 'float | None' = None, destination: 'Destination | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def read(self, *, selector: 'str | None' = None, full: 'bool' = False, links: 'bool' = True, images: 'bool' = False, max_chars: 'int | None' = None, offset: 'int | None' = None, timeout: 'float | None' = None) -> 'PageRead'
+  def record(self, path: 'str | os.PathLike[str]', *, fps: 'int | None' = None, max_width: 'int | None' = None, max_height: 'int | None' = None, recording_id: 'str | None' = None, timeout: 'float | None' = None) -> 'Recording'
+  def release_all_inputs(self, *, timeout: 'float | None' = None) -> 'None'
+  def reload(self, *, expect: 'Expectation | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def reset_viewport(self, *, timeout: 'float | None' = None) -> 'None'
+  def restore_state(self, state: 'BrowserState', *, timeout: 'float | None' = None) -> 'None'
+  def run_script(self, yaml: 'str', *, params: 'Mapping[str, str] | None' = None, base_dir: 'str | os.PathLike[str] | None' = None, timeout: 'float | None' = None) -> 'ScriptRunResult'
+  def save_script(self, *, name: 'str | None' = None, from_step: 'int | None' = None, inline_values: 'bool' = False, allow_unstable: 'bool' = False, timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  def screenshot(self, *, format: 'ScreenshotFormat | None' = None, quality: 'int | None' = None, clip: 'Mapping[str, float] | None' = None, full_page: 'bool' = False, timeout: 'float | None' = None) -> 'bytes'
+  def screenshot_to_file(self, path: 'str | os.PathLike[str]', *, format: 'ScreenshotFormat | None' = None, quality: 'int | None' = None, clip: 'Mapping[str, float] | None' = None, full_page: 'bool' = False, timeout: 'float | None' = None) -> 'Artifact'
+  def scroll_into_view(self, target: 'Locator | str', *, timeout: 'float | None' = None, missing_target: 'float | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def select(self, target: 'Locator | str', *values: 'str', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def set_viewport(self, width: 'int', height: 'int', device_scale_factor: 'float' = 1.0, *, timeout: 'float | None' = None) -> 'None'
+  def show_script(self, *, timeout: 'float | None' = None) -> 'ScriptTrace'
+  def solve_captcha(self, *, api_key: 'str', website_url: 'str', website_key: 'str', enterprise_payload: 'Any' = None, api_domain: 'str | None' = None, callback: 'str | None' = None, timeout: 'float | None' = None) -> 'CaptchaInjection'
+  def solve_turnstile(self, *, timeout: 'float | None' = None) -> 'TurnstileResult'
+  def start_live_view(self, *, control: 'bool' = False, timeout: 'float | None' = None) -> 'LiveView'
+  def step(self, action: 'AgentAction', *, expect: 'Expectation | None' = None, mode: 'AgentMode | None' = None, destination: 'Destination | None' = None, action_timeout: 'float | None' = None, max_controls: 'int | None' = None, timeout: 'float | None' = None, operation_id: 'str | None' = None) -> 'AgentStepResult'
+  def stop_live_view(self, *, timeout: 'float | None' = None) -> 'Handoff | None'
+  def submit(self, target: 'Locator | str', *, expect: 'Expectation', timeout: 'float | None' = None, missing_target: 'float | None' = None, destination: 'Destination | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def supports(self, method: 'str') -> 'bool'
+  def text(self, *, timeout: 'float | None' = None) -> 'str'
+  def title(self, *, timeout: 'float | None' = None) -> 'str'
+  def type(self, target: 'Locator | str', text: 'str', *, expect: 'Expectation', mode: 'InputMode | None' = None, human: 'bool' = False, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def upload(self, target: 'Locator | str', *files: 'str | os.PathLike[str]', expect: 'Expectation | None' = None, timeout: 'float | None' = None, missing_target: 'float | None' = None, wait_for_target: 'bool | None' = None, operation_id: 'str | None' = None) -> 'Receipt'
+  def url(self, *, timeout: 'float | None' = None) -> 'str'
+  def wait_for(self, selector: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def wait_for_handback(self, *, timeout: 'float | None' = None) -> 'LiveView'
+  def wait_for_text(self, text: 'str', *, timeout: 'float | None' = None) -> 'None'
+  def wait_for_visible(self, target: 'Locator | str', *, timeout: 'float | None' = None) -> 'None'
+  def wait_until(self, expect: 'Expectation', *, timeout: 'float | None' = None) -> 'None'
+eoka.sync.class Recording()
+  def __init__(self, *args: 'object', **kwargs: 'object') -> 'None'
+  def cancel(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
+  property id
+  property record
+  def status(self, *, timeout: 'float | None' = None) -> 'RecordingRecord'
+  def stop(self, *, timeout: 'float | None' = None) -> 'Artifact'
+eoka.sync.def connect(ws_endpoint: 'str', *, auto_solve_cloudflare: 'bool | AutoSolveCloudflare' = False, server_path: 'str | os.PathLike[str] | None' = None, auto_download: 'bool' = True, default_timeout: 'float | None' = 120.0) -> 'Browser'
+eoka.sync.def launch(*, headless: 'bool' = True, executable_path: 'str | os.PathLike[str] | None' = None, user_data_dir: 'str | os.PathLike[str] | None' = None, runtime_dir: 'str | os.PathLike[str] | None' = None, sandbox: 'bool' = True, proxy: 'str | None' = None, user_agent: 'str | None' = None, timezone: 'str | None' = None, viewport: 'tuple[int, int] | None' = None, device_scale_factor: 'float | None' = None, extra_args: 'Sequence[str]' = (), auto_solve_cloudflare: 'bool | AutoSolveCloudflare' = False, server_path: 'str | os.PathLike[str] | None' = None, auto_download: 'bool' = True, default_timeout: 'float | None' = 120.0) -> 'Browser'
+
+eoka.ops.class ActionReceipt
+  action: Literal['click', 'double_click', 'hover', 'fill', 'type', 'select', 'upload', 'press_key', 'submit', 'focus', 'scroll_into_view', 'drag', 'navigate', 'reload', 'history', 'back', 'forward']
+  already_satisfied: bool
+  cleanup_pending: bool
+  destination_target_id: str | None
+  dialog: Literal['alert', 'confirm', 'prompt', 'beforeunload'] | None
+  dispatch: Literal['not_sent', 'may_have_been_sent', 'acknowledged']
+  download_guid: str | None
+  effect: Literal['none', 'dom_change', 'value_change', 'same_document_navigation', 'navigation', 'form_submit', 'download', 'new_tab'] | None
+  elapsed_ms: int
+  finished_at_ms: int
+  outcome: Literal['not_dispatched', 'outcome_unknown', 'verified_complete']
+  preparation_may_have_executed: bool
+  started_at_ms: int
+  target_id: str
+  verification: Literal['document_ready', 'download_started', 'already_satisfied', 'all', 'enabled', 'focused', 'hovered', 'inViewport', 'url', 'visible', 'hidden', 'text', 'value', 'checked', 'selected', 'files', 'network_idle'] | None
+eoka.ops.class ActionResult
+  action: str
+  dispatch_intent: bool
+  error: ErrorDetail | None
+  error_code: str | None
+  finished_at_ms: int | None
+  id: str
+  outcome: Literal['not_dispatched', 'outcome_unknown', 'verified_complete']
+  preparation_intent: bool
+  receipt: ActionReceipt | None
+  runtime_id: str
+  started_at_ms: int
+  state: Literal['running', 'finished', 'interrupted', 'expired']
+  status: Literal['running', 'verified_complete', 'not_dispatched', 'outcome_unknown']
+  target_id: str
+eoka.ops.class AgentControl
+  checked: bool | None
+  disabled: bool
+  editable: bool
+  expanded: bool | None
+  focused: bool
+  frame: str | None
+  invalid: bool
+  name: str
+  readonly: bool
+  required: bool
+  role: str
+  target: str
+  validation_message: str | None
+eoka.ops.class AgentObservation
+  controls: list[AgentControl]
+  next_cursor: str | None
+  observation_id: str
+  page: PageContext | None
+  tab_id: str
+  tabs: list[AgentTab]
+  total_controls: int
+  truncated: bool
+  warnings: list[str]
+eoka.ops.class AgentTab
+  id: str
+  selected: bool
+  title: str
+  url: str
+eoka.ops.class AttributeValue
+  value: str | None
+eoka.ops.class CaptchaDatadomeResult
+  elapsed_ms: int
+  outcome: Literal['challenge_cleared', 'not_present', 'blocked', 'ip_banned', 'failed']
+  tab_id: str
+eoka.ops.class CaptchaDetection
+  detected: bool
+  sitekey: str | None
+  type: str | None
+eoka.ops.class CaptchaInjectResult
+  callbacks: list[str]
+  click_after: ClickAfter | None
+  created: list[str]
+  errors: list[str]
+  kind: str
+  next_action: str | None
+  solverUserAgent: str | None
+  updated_count: int
+eoka.ops.class CaptchaTurnstileResult
+  clicks: int
+  elapsed_ms: int
+  tab_id: str
+eoka.ops.class ClickAfter
+  clicked: str
+  target: str
+eoka.ops.class ConsoleEntry
+  level: Literal['log', 'warn', 'error', 'info', 'debug']
+  text: str
+  ts: int
+eoka.ops.class Cookie
+  domain: str
+  expires: float | None
+  httpOnly: bool
+  name: str
+  partitionKey: CookiePartition | None
+  path: str
+  sameSite: str | None
+  secure: bool
+  value: str
+eoka.ops.class CookiePartition
+  hasCrossSiteAncestor: bool
+  topLevelSite: str
+eoka.ops.class DownloadRecord
+  created_at_ms: int
+  error: ErrorDetail | None
+  id: str
+  native_complete: bool
+  native_guid: str | None
+  output: str
+  published_path: str | None
+  received_bytes: int
+  sha256: str | None
+  source_url: str | None
+  staging_path: str | None
+  state: Literal['pending', 'downloading', 'verifying', 'completed', 'canceled', 'failed']
+  suggested_filename: str | None
+  tab_id: str
+  total_bytes: int | None
+  updated_at_ms: int
+eoka.ops.class DownloadResult
+  completion: str | None
+  created_at_ms: int
+  error: ErrorDetail | None
+  id: str
+  native_complete: bool
+  native_guid: str | None
+  output: str
+  published_path: str | None
+  received_bytes: int
+  sha256: str | None
+  source_url: str | None
+  staging_path: str | None
+  state: Literal['pending', 'downloading', 'verifying', 'completed', 'canceled', 'failed']
+  suggested_filename: str | None
+  tab_id: str
+  total_bytes: int | None
+  updated_at_ms: int
+eoka.ops.class ErrorContext
+  action_status: Literal['not_attempted', 'may_have_executed'] | None
+  download_id: str | None
+  operation_id: str | None
+  page: PageContext | None
+  phase: str | None
+eoka.ops.class ErrorDetail
+  code: str
+  context: ErrorContext | None
+  hint: str | None
+  message: str
+  retryable: bool | None
+eoka.ops.class Existence
+  exists: bool
+eoka.ops.class ExtractedGroup
+  columns: list[str]
+  count: int
+  frame: str | None
+  kind: str
+  name: str
+  rows: list[list[str]]
+  selector: str
+eoka.ops.class FetchedResponse
+  body: str
+  bodyOmitted: str | None
+  bytesRead: int
+  headers: dict[str, str]
+  redirected: bool
+  status: int
+  statusText: str
+  truncated: bool
+  type: str
+  url: str
+eoka.ops.class FrameContext
+  headings: list[str]
+  messages: list[str]
+  text_excerpt: str
+  title: str
+  truncated: bool
+  url: str
+eoka.ops.class FrameSummary
+  id: str
+  name: str | None
+  url: str
+eoka.ops.class Handoff
+  ended_at_ms: int | None
+  note: str | None
+  reason: str
+  requested_at_ms: int
+  state: Literal['with_human', 'returned', 'cancelled']
+eoka.ops.class InlineScreenshot
+  dataBase64: str
+  elements: str | None
+eoka.ops.class InterceptLogRecord
+  action: str
+  has_body: bool
+  method: str
+  network_entry_id: int | None
+  network_id: str | None
+  rule_id: int
+  session_id: str | None
+  url: str
+eoka.ops.class InterceptRuleSummary
+  capture: str | None
+  id: int
+  pattern: str
+  respond: str | None
+  status: int
+eoka.ops.class KeptScript
+  name: str
+  params: list[str]
+  steps: int
+  title: str
+  url: str
+eoka.ops.class LiveStopped
+  handoff: Handoff | None
+  stopped: bool
+eoka.ops.class LiveView
+  control: bool
+  handoff: Handoff | None
+  tab_id: str | None
+  url: str
+  viewers: int
+eoka.ops.class NetworkBody
+  base64: bool
+  bytes: int
+  mime_type: str | None
+  omitted: str | None
+  text: str | None
+  truncated: bool | None
+eoka.ops.class NetworkBodySummary
+  base64: bool
+  bytes: int
+  omitted: str | None
+eoka.ops.class NetworkCleared
+  cleared: bool
+  meta: NetworkMeta
+eoka.ops.class NetworkCompactEntry
+  complete: bool
+  id: int
+  method: str
+  status: int | None
+  url: str
+eoka.ops.class NetworkEntryDetail
+  canceled: bool
+  complete: bool
+  duration_ms: float
+  failure: str | None
+  hop: int
+  id: int
+  method: str
+  request: NetworkRequestDetail
+  request_id: str
+  resource_type: str | None
+  response: NetworkResponseDetail
+  session_id: str
+  started_at: float | None
+  target_id: str
+  url: str
+eoka.ops.class NetworkEntryDetail2
+  canceled: bool
+  complete: bool
+  duration_ms: float
+  failure: str | None
+  hop: int
+  id: int
+  method: str
+  request: NetworkRequestDetail2
+  request_id: str
+  resource_type: str | None
+  response: NetworkResponseDetail2
+  session_id: str
+  started_at: float | None
+  target_id: str
+  url: str
+eoka.ops.class NetworkExport
+  body_omitted: int
+  body_pending: int
+  entries: int
+  exported: int
+  format: str
+  meta: NetworkMeta
+  path: str
+  skipped_in_flight: int
+  warnings: list[str]
+eoka.ops.class NetworkLog
+  count: int
+  entries: list[NetworkLogEntry | NetworkCompactEntry]
+  filters: NetworkLogFilters
+  meta: NetworkMeta
+eoka.ops.class NetworkLogEntry
+  complete: bool
+  duration_ms: float
+  failed: str | None
+  id: int
+  method: str
+  request_body: NetworkBodySummary | None
+  resource_type: str | None
+  response_body: NetworkBodySummary | None
+  status: int | None
+  url: str
+eoka.ops.class NetworkLogFilters
+  compact: bool
+  limit: int
+  method: str | None
+  pattern: str | None
+  since: int | None
+  status: int | None
+eoka.ops.class NetworkMatch
+  entry: NetworkLogEntry
+  matched: bool
+  meta: NetworkMeta
+eoka.ops.class NetworkMeta
+  active: bool
+  body_failed: int
+  body_pending: int
+  entry_count: int
+  in_flight: int
+  last_id: int
+  namespace: str
+  next_since: int
+  suggested_commands: list[str]
+  warnings: list[str]
+eoka.ops.class NetworkRecording
+  meta: NetworkMeta
+  status: NetworkStatus
+eoka.ops.class NetworkRequestDetail
+  headers: dict[str, str]
+  headers_text: str | None
+  post_data: NetworkBodySummary | None
+eoka.ops.class NetworkRequestDetail2
+  headers: dict[str, str]
+  headers_text: str | None
+  post_data: NetworkBody | None
+eoka.ops.class NetworkResponseDetail
+  body: NetworkBodySummary | None
+  encoded_data_length: float | None
+  headers: dict[str, str]
+  headers_text: str | None
+  mime_type: str | None
+  protocol: str | None
+  redirect_url: str | None
+  remote_ip: str | None
+  remote_port: int | None
+  status: int | None
+  status_text: str | None
+  timing: dict[str, float] | None
+eoka.ops.class NetworkResponseDetail2
+  body: NetworkBody | None
+  encoded_data_length: float | None
+  headers: dict[str, str]
+  headers_text: str | None
+  mime_type: str | None
+  protocol: str | None
+  redirect_url: str | None
+  remote_ip: str | None
+  remote_port: int | None
+  status: int | None
+  status_text: str | None
+  timing: dict[str, float] | None
+eoka.ops.class NetworkShow
+  entry: NetworkEntryDetail | NetworkEntryDetail2
+  meta: NetworkMeta
+eoka.ops.class NetworkStatus
+  active: bool
+  body_failed: int
+  body_limit_bytes: int
+  body_pending: int
+  captured_body_bytes: int
+  dropped_events: int
+  entry_count: int
+  in_flight: int
+  lagged_events: int
+  last_id: int
+  next_since: int
+  patterns: list[str]
+  per_body_limit_bytes: int
+  session_id: str | None
+  started_at: int | None
+  target_id: str | None
+eoka.ops.class Operations
+  def __init__(self, page: '_AsyncPage') -> 'None'
+  async def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'
+  async def captcha_detect(self, *, call_timeout: 'float | None' = None) -> 'CaptchaDetection'
+  async def captcha_inject(self, *, token: 'str', callback: 'str | None' = None, captcha_type: 'str | None' = None, click_after: 'str | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaInjectResult'
+  async def captcha_turnstile(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaTurnstileResult'
+  async def clear_cookies(self, *, call_timeout: 'float | None' = None) -> 'str'
+  async def click(self, *, target: 'str', expect: 'Expectation | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def click_shadow(self, *, selector: 'str', frame_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ShadowClick'
+  async def clone_from(self, *, source: 'str', to: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def console(self, *, clear: 'bool | None' = None, level: 'str | None' = None, call_timeout: 'float | None' = None) -> 'list[ConsoleEntry]'
+  async def content(self, *, call_timeout: 'float | None' = None) -> 'str'
+  async def cookies(self, *, call_timeout: 'float | None' = None) -> 'list[Cookie]'
+  async def delete_cookie(self, *, name: 'str', domain: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def dialog_accept(self, *, prompt_text: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def dialog_dismiss(self, *, call_timeout: 'float | None' = None) -> 'str'
+  async def double_click(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def download_cancel(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'DownloadResult'
+  async def download_get(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'DownloadResult'
+  async def download_list(self, *, call_timeout: 'float | None' = None) -> 'list[DownloadRecord]'
+  async def download_start(self, *, output: 'str', click: 'str | None' = None, expect_bytes: 'int | None' = None, operation_id: 'str | None' = None, start_timeout_ms: 'int | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'DownloadResult'
+  async def download_wait(self, *, id: 'str', timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'DownloadResult'
+  async def dump_storage(self, *, call_timeout: 'float | None' = None) -> 'StorageDump'
+  async def emulate(self, *, desktop: 'bool | None' = None, dpr: 'float | None' = None, height: 'int | None' = None, reset: 'bool | None' = None, width: 'int | None' = None, call_timeout: 'float | None' = None) -> 'Viewport | str'
+  async def errors(self, *, clear: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'list[PageError]'
+  async def eval(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'Any'
+  async def exec(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
+  async def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
+  async def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  async def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def find(self, *, text: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def forward(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def frame_eval(self, *, frame: 'str', code: 'str | None' = None, file: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def frames(self, *, call_timeout: 'float | None' = None) -> 'list[FrameSummary]'
+  async def get_attribute(self, *, name: 'str', selector: 'str', call_timeout: 'float | None' = None) -> 'AttributeValue'
+  async def get_text(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def headers(self, *, headers_json: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def hover(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def info(self, *, call_timeout: 'float | None' = None) -> 'PageInfo'
+  async def intercept_add(self, *, url_pattern: 'str', capture: 'str | None' = None, respond: 'str | None' = None, status: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def intercept_list(self, *, call_timeout: 'float | None' = None) -> 'list[InterceptRuleSummary]'
+  async def intercept_log(self, *, clear: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'list[InterceptLogRecord]'
+  async def intercept_remove(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def js_allow(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  async def js_block(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  async def js_list(self, *, call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  async def js_mode(self, *, mode: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  async def js_remove(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  async def key(self, *, key: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def key_down(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def key_up(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def live_handoff(self, *, reason: 'str', call_timeout: 'float | None' = None) -> 'LiveView'
+  async def live_start(self, *, control: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  async def live_stop(self, *, call_timeout: 'float | None' = None) -> 'LiveStopped'
+  async def live_wait(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  async def load_state(self, *, path: 'str', no_navigate: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def mouse_down(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  async def mouse_move(self, *, x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  async def mouse_up(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  async def network_clear(self, *, call_timeout: 'float | None' = None) -> 'NetworkCleared'
+  async def network_export(self, *, path: 'str', format: 'str | None' = None, settle_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkExport'
+  async def network_log(self, *, compact: 'bool | None' = None, limit: 'int | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkLog'
+  async def network_record_start(self, *, clear: 'bool | None' = None, max_body_bytes: 'int | None' = None, no_bodies: 'bool | None' = None, patterns: 'list[str] | None' = None, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  async def network_record_status(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  async def network_record_stop(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  async def network_replay(self, *, id: 'int', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  async def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
+  async def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
+  async def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def read(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_chars: 'int | None' = None, no_links: 'bool | None' = None, offset: 'int | None' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageRead'
+  async def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
+  async def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def screenshot(self, *, annotate: 'bool | None' = None, clip: 'ScreenshotClip | None' = None, format: "Literal['png', 'jpeg', 'webp'] | None" = None, full_page: 'bool | None' = None, inline: 'bool | None' = None, output: 'str | None' = None, quality: 'int | None' = None, call_timeout: 'float | None' = None) -> 'InlineScreenshot | ScreenshotFile'
+  async def script_clear(self, *, call_timeout: 'float | None' = None) -> 'ScriptClearResult'
+  async def script_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptList'
+  async def script_run(self, *, base_dir: 'str | None' = None, name: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, yaml: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
+  async def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, keep: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  async def script_show(self, *, call_timeout: 'float | None' = None) -> 'ScriptTrace'
+  async def scroll(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str | ActionResult'
+  async def select(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def set_cookie(self, *, name: 'str', value: 'str', domain: 'str | None' = None, path: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def set_storage(self, *, key: 'str', value: 'str', session_storage: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def snapshot(self, *, all: 'bool | None' = None, interactive: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def spa_info(self, *, call_timeout: 'float | None' = None) -> 'SpaInfo'
+  async def spa_navigate(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
+  async def storage(self, *, key: 'str | None' = None, session_storage: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str | None | dict[str, str]'
+  async def text(self, *, call_timeout: 'float | None' = None) -> 'str'
+  async def wait(self, *, expect: 'Expectation | None' = None, load: 'str | None' = None, ms: 'int | None' = None, network_idle: 'int | None' = None, selector: 'str | None' = None, state: "Literal['attached', 'visible', 'hidden'] | None" = None, text: 'str | None' = None, timeout: 'int | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def wasm_find(self, *, pattern: 'str', end: 'str | None' = None, max: 'int | None' = None, memory: 'str | None' = None, start: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def wasm_info(self, *, call_timeout: 'float | None' = None) -> 'list[WasmMemory]'
+  async def wasm_read(self, *, addr: 'str', len: 'int', memory: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  async def wasm_write(self, *, addr: 'str', hex: 'str', memory: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+eoka.ops.class PageContext
+  frames: list[FrameContext]
+  headings: list[str]
+  messages: list[str]
+  ready_state: str
+  tab_id: str
+  text_excerpt: str
+  title: str
+  truncated: bool
+  url: str
+eoka.ops.class PageError
+  col: int
+  line: int
+  message: str
+  source: str
+  stack: str
+  ts: int
+eoka.ops.class PageExtract
+  data: Any
+  fields: dict[str, str]
+  groups: list[ExtractedGroup]
+  missing: list[str]
+  structured: list[Any]
+  truncated: bool
+  url: str
+eoka.ops.class PageInfo
+  title: str
+  url: str
+eoka.ops.class PageRead
+  next_offset: int | None
+  text: str
+  title: str
+  truncated: bool
+  url: str
+eoka.ops.class ScreenshotClip
+  height: float
+  width: float
+  x: float
+  y: float
+eoka.ops.class ScreenshotFile
+  bytes: int
+  elements: str | None
+  mimeType: str
+  path: str
+  size: int
+eoka.ops.class ScriptClearResult
+  cleared: int
+eoka.ops.class ScriptDialogVariant2
+  prompt: str
+eoka.ops.class ScriptFailedStep
+  action: str
+  detail: str | None
+  error: ErrorDetail | None
+  frame: str | None
+  index: int
+  locator: str | None
+  operation_id: str | None
+  result: Any
+  status: Literal['running', 'verified_complete', 'not_dispatched', 'outcome_unknown']
+  url: str | None
+eoka.ops.class ScriptFrame
+  index: int | None
+  name: str | None
+  url: str | None
+eoka.ops.class ScriptList
+  scripts: list[KeptScript]
+eoka.ops.class ScriptPolicy
+  allow: list[str]
+  block: list[str]
+  mode: Literal['allow-all', 'block-all']
+eoka.ops.class ScriptRetarget
+  recorded: str
+  step: int
+  used: str
+eoka.ops.class ScriptRunResult
+  completed: int
+  failed_step: ScriptFailedStep | None
+  name: str
+  next: str | None
+  observation: AgentObservation | None
+  observation_error: str | None
+  remaining: list[ScriptStepSummary]
+  retargeted: list[ScriptRetarget]
+  status: Literal['running', 'verified_complete', 'not_dispatched', 'outcome_unknown']
+  steps: list[ScriptStepSummary]
+  total: int
+eoka.ops.class ScriptSaveResult
+  kept: str | None
+  name: str
+  params: list[str]
+  steps: int
+  url: str
+  warnings: list[str]
+  yaml: str
+eoka.ops.class ScriptStepSummary
+  action: str
+  detail: str | None
+  frame: str | None
+  index: int
+  locator: str | None
+  url: str | None
+eoka.ops.class ScriptTrace
+  dropped: int
+  steps: list[ScriptTraceStepVariant1 | ScriptTraceStepVariant2]
+eoka.ops.class ScriptTraceStepVariant1
+  step: Literal['goto']
+  url: str
+eoka.ops.class ScriptTraceStepVariant2
+  action: Any
+  dialog: Literal['accept', 'dismiss'] | ScriptDialogVariant2 | None
+  fallback: list[Any]
+  frame: ScriptFrame | None
+  options: Any
+  step: Literal['perform']
+eoka.ops.class ShadowClick
+  frame_id: str
+  selector: str
+  x: float
+  y: float
+eoka.ops.class SpaInfo
+  can_navigate: bool
+  current_path: str
+  router_type: Literal['ReactRouter', 'NextJs', 'VueRouter', 'AngularRouter', 'HistoryApi', 'Unknown']
+eoka.ops.class StorageDump
+  localStorage: dict[str, str]
+  sessionStorage: dict[str, str]
+eoka.ops.class SyncOperations
+  def __init__(self, page: '_SyncPage') -> 'None'
+  def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'
+  def captcha_detect(self, *, call_timeout: 'float | None' = None) -> 'CaptchaDetection'
+  def captcha_inject(self, *, token: 'str', callback: 'str | None' = None, captcha_type: 'str | None' = None, click_after: 'str | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaInjectResult'
+  def captcha_turnstile(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaTurnstileResult'
+  def clear_cookies(self, *, call_timeout: 'float | None' = None) -> 'str'
+  def click(self, *, target: 'str', expect: 'Expectation | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def click_shadow(self, *, selector: 'str', frame_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ShadowClick'
+  def clone_from(self, *, source: 'str', to: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def console(self, *, clear: 'bool | None' = None, level: 'str | None' = None, call_timeout: 'float | None' = None) -> 'list[ConsoleEntry]'
+  def content(self, *, call_timeout: 'float | None' = None) -> 'str'
+  def cookies(self, *, call_timeout: 'float | None' = None) -> 'list[Cookie]'
+  def delete_cookie(self, *, name: 'str', domain: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def dialog_accept(self, *, prompt_text: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def dialog_dismiss(self, *, call_timeout: 'float | None' = None) -> 'str'
+  def double_click(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def download_cancel(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'DownloadResult'
+  def download_get(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'DownloadResult'
+  def download_list(self, *, call_timeout: 'float | None' = None) -> 'list[DownloadRecord]'
+  def download_start(self, *, output: 'str', click: 'str | None' = None, expect_bytes: 'int | None' = None, operation_id: 'str | None' = None, start_timeout_ms: 'int | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'DownloadResult'
+  def download_wait(self, *, id: 'str', timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'DownloadResult'
+  def dump_storage(self, *, call_timeout: 'float | None' = None) -> 'StorageDump'
+  def emulate(self, *, desktop: 'bool | None' = None, dpr: 'float | None' = None, height: 'int | None' = None, reset: 'bool | None' = None, width: 'int | None' = None, call_timeout: 'float | None' = None) -> 'Viewport | str'
+  def errors(self, *, clear: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'list[PageError]'
+  def eval(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'Any'
+  def exec(self, *, arguments: 'list[Any] | None' = None, code: 'str | None' = None, file: 'str | None' = None, function: 'bool | None' = None, json: 'bool | None' = None, max_size: 'int | None' = None, no_await: 'bool | None' = None, raw: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
+  def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
+  def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def find(self, *, text: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def forward(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def frame_eval(self, *, frame: 'str', code: 'str | None' = None, file: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def frames(self, *, call_timeout: 'float | None' = None) -> 'list[FrameSummary]'
+  def get_attribute(self, *, name: 'str', selector: 'str', call_timeout: 'float | None' = None) -> 'AttributeValue'
+  def get_text(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def headers(self, *, headers_json: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def hover(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def info(self, *, call_timeout: 'float | None' = None) -> 'PageInfo'
+  def intercept_add(self, *, url_pattern: 'str', capture: 'str | None' = None, respond: 'str | None' = None, status: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def intercept_list(self, *, call_timeout: 'float | None' = None) -> 'list[InterceptRuleSummary]'
+  def intercept_log(self, *, clear: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'list[InterceptLogRecord]'
+  def intercept_remove(self, *, id: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def js_allow(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  def js_block(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  def js_list(self, *, call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  def js_mode(self, *, mode: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  def js_remove(self, *, domain: 'str', call_timeout: 'float | None' = None) -> 'ScriptPolicy'
+  def key(self, *, key: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def key_down(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def key_up(self, *, key: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def live_handoff(self, *, reason: 'str', call_timeout: 'float | None' = None) -> 'LiveView'
+  def live_start(self, *, control: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  def live_stop(self, *, call_timeout: 'float | None' = None) -> 'LiveStopped'
+  def live_wait(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'LiveView'
+  def load_state(self, *, path: 'str', no_navigate: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def mouse_down(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  def mouse_move(self, *, x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  def mouse_up(self, *, button: "Literal['left', 'middle', 'right', 'back', 'forward']", x: 'float', y: 'float', call_timeout: 'float | None' = None) -> 'str'
+  def network_clear(self, *, call_timeout: 'float | None' = None) -> 'NetworkCleared'
+  def network_export(self, *, path: 'str', format: 'str | None' = None, settle_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkExport'
+  def network_log(self, *, compact: 'bool | None' = None, limit: 'int | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkLog'
+  def network_record_start(self, *, clear: 'bool | None' = None, max_body_bytes: 'int | None' = None, no_bodies: 'bool | None' = None, patterns: 'list[str] | None' = None, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  def network_record_status(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  def network_record_stop(self, *, call_timeout: 'float | None' = None) -> 'NetworkRecording'
+  def network_replay(self, *, id: 'int', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  def network_show(self, *, id: 'int', body: 'bool | None' = None, max_body: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkShow'
+  def network_wait(self, *, include_existing: 'bool | None' = None, method: 'str | None' = None, pattern: 'str | None' = None, since: 'int | None' = None, status: 'int | None' = None, timeout: 'int | None' = None, call_timeout: 'float | None' = None) -> 'NetworkMatch'
+  def open(self, *, url: 'str', bypass_csp: 'bool | None' = None, expect: 'Expectation | None' = None, headers: 'Any' = None, inject_js: 'str | None' = None, load_state: 'str | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, user_agent: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def read(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_chars: 'int | None' = None, no_links: 'bool | None' = None, offset: 'int | None' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageRead'
+  def release_all_inputs(self, *, call_timeout: 'float | None' = None) -> 'str'
+  def reload(self, *, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def screenshot(self, *, annotate: 'bool | None' = None, clip: 'ScreenshotClip | None' = None, format: "Literal['png', 'jpeg', 'webp'] | None" = None, full_page: 'bool | None' = None, inline: 'bool | None' = None, output: 'str | None' = None, quality: 'int | None' = None, call_timeout: 'float | None' = None) -> 'InlineScreenshot | ScreenshotFile'
+  def script_clear(self, *, call_timeout: 'float | None' = None) -> 'ScriptClearResult'
+  def script_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptList'
+  def script_run(self, *, base_dir: 'str | None' = None, name: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, yaml: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
+  def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, keep: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  def script_show(self, *, call_timeout: 'float | None' = None) -> 'ScriptTrace'
+  def scroll(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str | ActionResult'
+  def select(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def set_cookie(self, *, name: 'str', value: 'str', domain: 'str | None' = None, path: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def set_storage(self, *, key: 'str', value: 'str', session_storage: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def snapshot(self, *, all: 'bool | None' = None, interactive: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def spa_info(self, *, call_timeout: 'float | None' = None) -> 'SpaInfo'
+  def spa_navigate(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
+  def storage(self, *, key: 'str | None' = None, session_storage: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str | None | dict[str, str]'
+  def text(self, *, call_timeout: 'float | None' = None) -> 'str'
+  def wait(self, *, expect: 'Expectation | None' = None, load: 'str | None' = None, ms: 'int | None' = None, network_idle: 'int | None' = None, selector: 'str | None' = None, state: "Literal['attached', 'visible', 'hidden'] | None" = None, text: 'str | None' = None, timeout: 'int | None' = None, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def wasm_find(self, *, pattern: 'str', end: 'str | None' = None, max: 'int | None' = None, memory: 'str | None' = None, start: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def wasm_info(self, *, call_timeout: 'float | None' = None) -> 'list[WasmMemory]'
+  def wasm_read(self, *, addr: 'str', len: 'int', memory: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+  def wasm_write(self, *, addr: 'str', hex: 'str', memory: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
+eoka.ops.class Viewport
+  dpr: float
+  height: int
+  mobile: bool
+  width: int
+eoka.ops.class WasmMemory
+  pages: float
+  path: str
+  size: int
+  type: str

@@ -3,6 +3,7 @@ package eoka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func TestLaunchParamsIncludeRedactedProxyFields(t *testing.T) {
 
 func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	o := options{headless: true}
-	WithAutoSolveCloudflare(0, 0)(&o)
+	WithAutoSolveCloudflare(0, 0).applyLaunch(&o)
 	params, err := o.launchParams()
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	if got, ok := params["autoSolveCloudflare"].(map[string]any); !ok || len(got) != 0 {
 		t.Fatalf("autoSolveCloudflare = %#v", params["autoSolveCloudflare"])
 	}
-	WithAutoSolveCloudflare(time.Second, 10*time.Second)(&o)
+	WithAutoSolveCloudflare(time.Second, 10*time.Second).applyLaunch(&o)
 	params, err = o.launchParams()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +50,7 @@ func TestLaunchParamsIncludeAutoSolveCloudflare(t *testing.T) {
 	if got := params["autoSolveCloudflare"].(map[string]any); got["intervalMs"] != want["intervalMs"] || got["timeoutMs"] != want["timeoutMs"] {
 		t.Fatalf("autoSolveCloudflare = %#v", got)
 	}
-	WithAutoSolveCloudflare(50*time.Millisecond, 0)(&o)
+	WithAutoSolveCloudflare(50*time.Millisecond, 0).applyLaunch(&o)
 	if _, err := o.launchParams(); err == nil {
 		t.Fatal("launchParams accepted a 50ms poll interval")
 	}
@@ -109,20 +110,20 @@ func TestLaunchParamsRejectIncompleteViewport(t *testing.T) {
 func TestBrowserCloseTabReturnsCleanupErrorAfterClose(t *testing.T) {
 	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "browser.close_tab" {
-			return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 		var p struct {
 			PageID string `json:"pageId"`
 		}
 		_ = json.Unmarshal(params, &p)
 		if p.PageID != "PAGE1" {
-			return nil, &rpcError{Code: ErrCodeInvalidPage, Message: "unknown pageId"}
+			return nil, &rpcError{Code: ClassInvalidPage, Message: "unknown pageId"}
 		}
 		return map[string]any{"cleanupError": "CDP error: release failed"}, nil
 	})
 
 	err := b.CloseTab(context.Background(), "PAGE1")
-	if err == nil || !strings.Contains(err.Error(), "browser closed tab") || !strings.Contains(err.Error(), "release failed") {
+	if !errors.Is(err, CodeCleanupFailed) || !strings.Contains(err.Error(), "release failed") {
 		t.Fatalf("CloseTab cleanup error = %v", err)
 	}
 }
@@ -144,7 +145,7 @@ func TestBrowserNewPageTabsCloseTab(t *testing.T) {
 			}
 			_ = json.Unmarshal(params, &p)
 			if p.PageID != "PAGE1" || p.Action["kind"] != "navigate" {
-				return nil, &rpcError{Code: ErrCodeInvalidParams, Message: string(params)}
+				return nil, &rpcError{Code: ClassInvalidParams, Message: string(params)}
 			}
 			navigations = append(navigations, p.Action["url"].(string))
 			return verifiedRecord(p.OperationID, "PAGE1"), nil
@@ -156,11 +157,11 @@ func TestBrowserNewPageTabsCloseTab(t *testing.T) {
 			}
 			_ = json.Unmarshal(params, &p)
 			if p.PageID != "PAGE1" {
-				return nil, &rpcError{Code: ErrCodeInvalidPage, Message: "unknown pageId"}
+				return nil, &rpcError{Code: ClassInvalidPage, Message: "unknown pageId"}
 			}
 			return map[string]any{}, nil
 		}
-		return nil, &rpcError{Code: ErrCodeUnknownMethod, Message: method}
+		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 	})
 
 	ctx := context.Background()
@@ -190,7 +191,7 @@ func TestBrowserNewPageTabsCloseTab(t *testing.T) {
 	if err := b.CloseTab(ctx, "PAGE1"); err != nil {
 		t.Fatalf("CloseTab: %v", err)
 	}
-	if err := b.CloseTab(ctx, "NOPE"); !HasCode(err, ErrCodeInvalidPage) {
+	if err := b.CloseTab(ctx, "NOPE"); !errors.Is(err, ClassInvalidPage) {
 		t.Fatalf("expected InvalidPage error, got %v", err)
 	}
 }
@@ -198,7 +199,7 @@ func TestBrowserNewPageTabsCloseTab(t *testing.T) {
 func TestLaunchRejectsInvalidManagedOptionsBeforeStartingSidecar(t *testing.T) {
 	cases := []struct {
 		name string
-		opt  Option
+		opt  LaunchOption
 		want string
 	}{
 		{"relative executable", WithExecutablePath("chrome"), "executable path"},
@@ -217,7 +218,7 @@ func TestLaunchRejectsInvalidManagedOptionsBeforeStartingSidecar(t *testing.T) {
 	if maxInt := int(^uint(0) >> 1); int64(maxInt) > math.MaxInt32 {
 		cases = append(cases, struct {
 			name string
-			opt  Option
+			opt  LaunchOption
 			want string
 		}{"oversized viewport", WithViewport(maxInt, 360), "viewport"})
 	}
@@ -232,7 +233,7 @@ func TestLaunchRejectsInvalidManagedOptionsBeforeStartingSidecar(t *testing.T) {
 }
 
 func TestConnectRejectsLaunchOnlyOptionsBeforeStartingSidecar(t *testing.T) {
-	for name, opt := range map[string]Option{
+	for name, opt := range map[string]LaunchOption{
 		"headless":         WithHeadless(true),
 		"visible":          WithVisible(),
 		"user agent":       WithUserAgent(""),
@@ -246,13 +247,9 @@ func TestConnectRejectsLaunchOnlyOptionsBeforeStartingSidecar(t *testing.T) {
 		"sandbox disabled": WithSandbox(false),
 		"scale":            WithDeviceScaleFactor(1),
 	} {
-		t.Run(name, func(t *testing.T) {
-			b, err := Connect(context.Background(), "ws://localhost:9222/devtools/browser/id",
-				WithServerPath(filepath.Join(t.TempDir(), "missing-sidecar")), opt)
-			if b != nil || err == nil || !strings.Contains(err.Error(), "launch options") {
-				t.Fatalf("Connect accepted launch-only option: browser=%v error=%v", b, err)
-			}
-		})
+		if _, ok := opt.(ConnectOption); ok {
+			t.Errorf("launch-only option %s can be passed to Connect", name)
+		}
 	}
 }
 

@@ -111,9 +111,6 @@ export async function verifyInstallation(root: string, buildId: string, platform
     const marker = JSON.parse(await readFile(markerPath, 'utf8')) as InstallationMarker;
     if (marker.schema !== 1 || marker.buildId !== buildId || marker.platform !== platform || marker.archiveSha256 !== pin.sha256 || marker.archiveUrl !== pin.url || marker.executablePath !== executablePath || !Array.isArray(marker.inventory) || marker.inventorySha256 !== fingerprint(marker.inventory)) throw new Error('Installation inventory does not match the pinned release');
     await validateExecutable(root, executablePath);
-    // The marker is always written from a strict inventory (createMarker).
-    // Chrome's archive never ships `extensions/`; the leniency only covers the
-    // empty directory it creates beside the executable after the first launch.
     const runtimeExtensions = path.posix.join(path.posix.dirname(executablePath), 'extensions');
     const actual = await inventoryTree(root, { ignoreEmptyDirectory: runtimeExtensions });
     if (fingerprint(actual) !== marker.inventorySha256) throw new Error('Browser distribution resources have changed');

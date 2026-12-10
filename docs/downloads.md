@@ -13,7 +13,8 @@ eoka --session work download cancel JOB_ID
 eoka --session work download --url https://example.com/attachment --out ./file.zip --wait
 ```
 
-Starts return a job ID; `--wait` adds a separate wait. Wait timeout or client
+`--out DIR/` (an existing directory) saves under the browser's suggested name,
+numbered if taken. Starts return a job ID; `--wait` adds a separate wait. Wait timeout or client
 exit leaves the transfer running, and active jobs prevent idle shutdown. One file
 may run per session. Closing the session cancels unfinished work. Jobs remain in
 durable SQLite storage; daemon restart preserves job history. Recovery can reconcile
@@ -29,7 +30,8 @@ the selected tab. HTML pages do not count as successful file downloads. Defaults
 background transfer. `--expect-bytes` checks an independently known size.
 
 The output's parent must exist. Relative CLI paths resolve against the caller's
-working directory; SDK/MCP/Tack inputs require absolute filenames. A private
+working directory; SDK/MCP/Tack inputs require absolute filenames, and the MCP server accepts only
+files under its allowed folders (`EOKA_MCP_FILE_ROOTS`, default `~/Downloads/eoka`). A private
 staging directory is created beside the destination. Completion checks the actual
 regular file and byte counts, syncs it, then publishes through an atomic hard link
 that cannot replace an existing file. Filesystems must support hard links.

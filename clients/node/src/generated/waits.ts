@@ -54,6 +54,9 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
   "key": {
     "timeout_ms": 0
   },
+  "live.wait": {
+    "timeout_ms": 30000
+  },
   "network.export": {
     "settle_ms": 0
   },
@@ -65,6 +68,9 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
   },
   "operations.wait": {
     "timeout_ms": 30000
+  },
+  "page.solve_captcha": {
+    "timeoutMs": 600000
   },
   "script.run": {
     "timeout_ms": 300000

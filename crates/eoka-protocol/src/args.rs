@@ -76,7 +76,10 @@ pub struct OpenArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct SnapshotArgs {
-    #[cfg_attr(feature = "clap", arg(short, long, help = "Only interactive nodes"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(short, long, help = "Only controls, as view prints them")
+    )]
     #[serde(default)]
     pub interactive: bool,
     #[cfg_attr(
@@ -85,28 +88,6 @@ pub struct SnapshotArgs {
     )]
     #[serde(default)]
     pub all: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
-#[cfg_attr(feature = "clap", derive(clap::Args))]
-pub struct ObserveArgs {
-    #[cfg_attr(
-        feature = "clap",
-        arg(long, help = "Filter elements: inputs, buttons, or all")
-    )]
-    #[schemars(
-        description = "Filter: 'inputs' for form elements, 'buttons' for buttons and links, or 'all' for all observed elements."
-    )]
-    pub filter: Option<String>,
-    #[cfg_attr(feature = "clap", arg(long, help = "Maximum elements to return"))]
-    #[schemars(description = "Maximum elements to return.")]
-    pub max: Option<usize>,
-    #[cfg_attr(
-        feature = "clap",
-        arg(long, help = "Return structured element objects instead of text")
-    )]
-    #[serde(default)]
-    pub structured: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
@@ -934,7 +915,7 @@ pub struct InterceptAddArgs {
     pub url_pattern: String,
     #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Write matching requests to this file"))]
     pub capture: Option<String>,
-    #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Serve this file's exact bytes as the response"))]
+    #[cfg_attr(feature = "clap", arg(long, value_parser = path_string(), help = "Serve this file's exact bytes as the response, typed by its extension (.json, .html, ...)"))]
     pub respond: Option<String>,
     #[cfg_attr(
         feature = "clap",
@@ -1049,6 +1030,45 @@ pub struct NetworkShowArgs {
     #[serde(default)]
     pub body: bool,
     #[cfg_attr(feature = "clap", arg(long, help = "Maximum body bytes to print"))]
+    pub max_body: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+pub struct NetworkReplayArgs {
+    #[cfg_attr(feature = "clap", arg(help = "Request ID from network log"))]
+    pub id: u64,
+    #[cfg_attr(feature = "clap", arg(long, help = "Send to this URL instead"))]
+    pub url: Option<String>,
+    #[cfg_attr(
+        feature = "clap",
+        arg(short, long, help = "Use this HTTP method instead")
+    )]
+    pub method: Option<String>,
+    #[cfg_attr(feature = "clap", arg(skip))]
+    #[schemars(
+        description = "Headers to add or replace, as an object of strings; an empty string removes one."
+    )]
+    pub headers: Option<serde_json::Value>,
+    #[cfg_attr(feature = "clap", arg(short, long, help = "Send this body instead"))]
+    pub body: Option<String>,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            help = "Print only the body; fails on binary or truncated bodies"
+        )
+    )]
+    #[serde(default)]
+    pub body_only: bool,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            help = "Raw text bytes to retain: default 8192, maximum 16777216"
+        )
+    )]
+    #[schemars(range(max = 16777216))]
     pub max_body: Option<usize>,
 }
 

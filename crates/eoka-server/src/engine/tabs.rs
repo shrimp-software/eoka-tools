@@ -3,7 +3,7 @@ use super::*;
 impl Engine {
     pub(super) async fn cmd_tab_list(&mut self) -> Answer {
         let state = self.require_state()?;
-        let tabs = state.browser.tabs().await?;
+        let tabs = state.list_tabs().await?;
         let current_id = state.current_tab_id.as_deref();
 
         let mut out = String::new();

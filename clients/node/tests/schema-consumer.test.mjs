@@ -39,12 +39,12 @@ test("the consumer refuses unsafe IDs, error/success ambiguity and unavailable m
 });
 
 test("canonical method schemas reject invalid arguments and preserve null optionals", () => {
-  const evaluate = new Ajv2020({ strict: false, validateFormats: false }).compile(bundle.methods["eval"].params);
+  const evaluate = new Ajv2020({ strict: false, validateFormats: false }).compile({ ...bundle.methods["eval"].params, $defs: bundle.$defs });
   assert.equal(evaluate({ pageId: "page-1", code: "()=>42", function: true }), true);
   assert.equal(evaluate({ code: "()=>42" }), false);
   assert.equal(evaluate({ pageId: 7, code: "()=>42" }), false);
   assert.equal(evaluate({ pageId: "page-1", code: 42 }), false);
-  const list = new Ajv2020({ strict: false, validateFormats: false }).compile(bundle.methods["operations.list"].params);
+  const list = new Ajv2020({ strict: false, validateFormats: false }).compile({ ...bundle.methods["operations.list"].params, $defs: bundle.$defs });
   assert.equal(list({ limit: 10, before_ms: null }), true);
   assert.equal(list({ limit: -1 }), false);
   assert.equal(list({ before_ms: Number.MAX_SAFE_INTEGER + 1 }), false);
@@ -63,7 +63,7 @@ test("browser session metadata requires truthful ownership and version fields", 
 });
 
 test("viewport schemas reject malformed CSS dimensions and device scale factors", () => {
-  const viewport = new Ajv2020({ strict: false, validateFormats: false }).compile(bundle.methods["emulate"].params);
+  const viewport = new Ajv2020({ strict: false, validateFormats: false }).compile({ ...bundle.methods["emulate"].params, $defs: bundle.$defs });
   const valid = { pageId: "page-1", width: 640, height: 360, dpr: 2, desktop: true };
   assert.equal(viewport(valid), true);
   assert.equal(viewport({ pageId: "page-1", reset: true }), true);

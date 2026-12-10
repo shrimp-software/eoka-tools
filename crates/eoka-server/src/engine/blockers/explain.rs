@@ -182,10 +182,11 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         Id::Wait if arguments["ms"].is_u64() => Policy::Free,
         Id::Wait => Policy::Wait,
         Id::Snapshot
-        | Id::Observe
         | Id::Info
         | Id::Frames
         | Id::Text
+        | Id::Read
+        | Id::Extract
         | Id::Find
         | Id::Content
         | Id::GetText
@@ -199,7 +200,7 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::WasmInfo
         | Id::WasmRead
         | Id::WasmFind => Policy::Read,
-        Id::Eval | Id::Exec | Id::FrameEval | Id::Fetch => Policy::Script,
+        Id::Eval | Id::Exec | Id::FrameEval | Id::Fetch | Id::NetworkReplay => Policy::Script,
         Id::Screenshot if arguments["annotate"].as_bool().unwrap_or(false) => Policy::Gate,
         Id::Screenshot => Policy::Capture,
         Id::AgentObserve => Policy::Observe,
@@ -229,6 +230,7 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         Id::SessionHello
         | Id::ScriptSave
         | Id::ScriptRun
+        | Id::ScriptList
         | Id::ScriptShow
         | Id::ScriptClear
         | Id::OperationGet
@@ -240,6 +242,10 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::RecordingGet
         | Id::RecordingStop
         | Id::RecordingCancel
+        | Id::LiveStart
+        | Id::LiveStop
+        | Id::Handoff
+        | Id::HandoffWait
         | Id::ReleaseAllInputs
         | Id::DownloadList
         | Id::DownloadGet

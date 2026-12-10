@@ -147,6 +147,11 @@ impl<T> Lanes<T> {
         self.running.retain(|entry| entry.ticket != ticket);
     }
 
+    pub(super) fn withdraw(&mut self, matches: impl Fn(&T) -> bool) -> Option<T> {
+        let index = self.waiting.iter().position(|entry| matches(&entry.item))?;
+        self.waiting.remove(index).map(|entry| entry.item)
+    }
+
     pub(super) fn drain(&mut self) -> Vec<T> {
         self.waiting.drain(..).map(|entry| entry.item).collect()
     }
@@ -242,6 +247,22 @@ mod tests {
         assert!(lanes.ready().is_empty());
         lanes.finish(ticket(&barrier, "close the browser"));
         assert_eq!(names(lanes.ready()), ["accept the dialog"]);
+    }
+
+    #[test]
+    fn withdrawn_work_never_starts_and_frees_its_page() {
+        let mut lanes = Lanes::default();
+        lanes.admit(page("a"), None, "running wait");
+        let running = lanes.ready();
+        lanes.admit(page("a"), None, "queued wait");
+        lanes.admit(page("a"), None, "title");
+        assert_eq!(
+            lanes.withdraw(|item| *item == "queued wait"),
+            Some("queued wait")
+        );
+        assert_eq!(lanes.withdraw(|item| *item == "queued wait"), None);
+        lanes.finish(ticket(&running, "running wait"));
+        assert_eq!(names(lanes.ready()), ["title"]);
     }
 
     #[test]

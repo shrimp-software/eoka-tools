@@ -7,10 +7,7 @@ pub(super) enum AgentCall {
 
 impl Engine {
     pub(super) async fn handle_agent(&mut self, call: AgentCall) -> Answer {
-        let state = self
-            .state
-            .as_ref()
-            .ok_or_else(|| agent_error("Open a browser page first"))?;
+        let state = self.require_state()?;
         let page = state
             .current_tab()
             .ok_or_else(|| agent_error("Open a tab first"))?
@@ -18,12 +15,12 @@ impl Engine {
             .clone();
         let mut result = match call {
             AgentCall::Observe(args) => {
-                let observed = self.agent.observe(&state.browser, &page, args).await;
+                let observed = self.agent.observe(state, &page, args).await;
                 return Reply::json(observed.map_err(|error| agent_error(&format!("{error:#}")))?);
             }
             AgentCall::Step(args) => self
                 .agent
-                .step_selected(&state.browser, state, &page, &self.operations, args)
+                .step_selected(state, state, &page, &self.operations, args)
                 .await
                 .map_err(|error| agent_error(&format!("{error:#}")))?,
         };
