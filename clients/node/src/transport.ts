@@ -323,7 +323,8 @@ export class SidecarTransport implements InvokeClient {
     return this.request(method, params, options, undefined, true);
   }
 
-  private validate(key: string, schema: object, value: unknown): void {
+  private validate(key: string, root: object, value: unknown): void {
+    const schema = { ...root, $defs: bundle.$defs };
     const compiler = ajv ??= new Ajv2020({ strict: false, validateFormats: false });
     let validator = validators.get(key);
     if (!validator) {

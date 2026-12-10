@@ -902,3 +902,30 @@ fn a_root_sandbox_launch_failure_names_the_escape_hatch_and_is_final() {
     assert_eq!(detail.retryable, Some(false));
     assert!(detail.hint.unwrap().contains("sandbox: false"));
 }
+
+#[test]
+fn bundle_schemas_share_one_set_of_definitions() {
+    fn refs(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                assert!(!map.contains_key("$defs"), "nested $defs");
+                if let Some(Value::String(target)) = map.get("$ref") {
+                    found.push(target.clone());
+                }
+                map.values().for_each(|value| refs(value, found));
+            }
+            Value::Array(values) => values.iter().for_each(|value| refs(value, found)),
+            _ => {}
+        }
+    }
+    let mut bundle = schema_bundle();
+    let definitions = bundle.as_object_mut().unwrap().remove("$defs").unwrap();
+    let mut found = Vec::new();
+    refs(&bundle, &mut found);
+    refs(&definitions, &mut found);
+    assert!(!found.is_empty());
+    for target in found {
+        let name = target.strip_prefix("#/$defs/").unwrap();
+        assert!(definitions.get(name).is_some(), "{target} is not defined");
+    }
+}

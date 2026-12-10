@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { generateProtocol, stableJson } from "./schema-to-typescript.mjs";
+import { expandBundle, generateProtocol, stableJson } from "./schema-to-typescript.mjs";
 import { generateGoOperations } from "./go-catalog.mjs";
 import { generatePythonCodes, generatePythonOperations, generatePythonWaits } from "./py-catalog.mjs";
 import { readdirSync, readFileSync } from "node:fs";
@@ -30,7 +30,8 @@ else {
   if (exportResult.status !== 0) throw new Error(`Schema export exited with status ${exportResult.status}`);
   input = exportResult.stdout;
 }
-const bundle = JSON.parse(input);
+const compact = JSON.parse(input);
+const bundle = expandBundle(compact);
 
 const catalog = [...bundle.catalogMethods].sort();
 const pascal = method => method.split(/[._]/).map(part => part[0].toUpperCase() + part.slice(1)).join("");
@@ -155,7 +156,7 @@ const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved:
 
 const artifacts = [
   ["src/generated/protocol.ts", generateProtocol(bundle)],
-  ["src/generated/schema-bundle.json", `${JSON.stringify(stableJson(bundle), null, 2)}\n`],
+  ["src/generated/schema-bundle.json", `${JSON.stringify(stableJson(compact), null, 2)}\n`],
   ["src/generated/catalog.ts", nodeCatalog],
   ["src/generated/waits.ts", nodeWaits],
   ["src/generated/codes.ts", nodeCodes],

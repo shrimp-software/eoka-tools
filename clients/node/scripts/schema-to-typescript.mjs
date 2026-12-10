@@ -22,6 +22,37 @@ export function stableJson(value) {
   return value;
 }
 
+export function expandBundle(bundle) {
+  const standalone = (schema) => {
+    const target = schema.title === undefined ? undefined : `#/$defs/${schema.title}`;
+    const reached = new Set();
+    const visit = (value) => {
+      if (Array.isArray(value)) return value.forEach(visit);
+      if (value === null || typeof value !== "object") return;
+      const name = typeof value.$ref === "string" && value.$ref !== target && value.$ref.startsWith("#/$defs/") ? value.$ref.slice(8) : undefined;
+      if (name !== undefined && !reached.has(name)) {
+        reached.add(name);
+        visit(bundle.$defs[name]);
+      }
+      Object.values(value).forEach(visit);
+    };
+    visit(schema);
+    const restore = (value) => {
+      if (Array.isArray(value)) return value.map(restore);
+      if (value === null || typeof value !== "object") return value;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "$ref" && item === target ? "#" : restore(item)]));
+    };
+    const defs = Object.fromEntries([...reached].sort().map((name) => [name, restore(bundle.$defs[name])]));
+    return reached.size === 0 ? restore(schema) : { ...restore(schema), $defs: defs };
+  };
+  const { $defs: _, ...rest } = bundle;
+  return {
+    ...rest,
+    methods: Object.fromEntries(Object.entries(bundle.methods).map(([method, { params, result }]) => [method, { params: standalone(params), result: standalone(result) }])),
+    types: Object.fromEntries(Object.entries(bundle.types).map(([name, schema]) => [name, standalone(schema)])),
+  };
+}
+
 function literal(value) {
   if (value === null || ["string", "boolean", "number"].includes(typeof value)) {
     return JSON.stringify(value);

@@ -337,5 +337,80 @@ pub fn schema_bundle() -> Value {
             "hint": code.hint(),
         }))
         .collect::<Vec<_>>());
+    hoist_definitions(&mut bundle);
     bundle
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "every bundle schema names each definition once"
+)]
+fn hoist_definitions(bundle: &mut Value) {
+    let mut shared = serde_json::Map::new();
+    let mut add = |name: String, definition: Value| match shared.get(&name) {
+        Some(existing) => assert_eq!(existing, &definition, "two definitions named {name}"),
+        None => {
+            shared.insert(name, definition);
+        }
+    };
+    let methods = bundle["methods"]
+        .as_object()
+        .into_iter()
+        .flat_map(|methods| {
+            methods.keys().flat_map(|method| {
+                ["params", "result"].map(|part| format!("/methods/{method}/{part}"))
+            })
+        });
+    let types = bundle["types"]
+        .as_object()
+        .into_iter()
+        .flat_map(|types| types.keys().map(|name| format!("/types/{name}")));
+    let pointers: Vec<String> = methods.chain(types).collect();
+    for pointer in pointers {
+        let root = bundle
+            .pointer_mut(&pointer)
+            .expect("the pointer was just read");
+        let Some(title) = root["title"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let target = format!("#/$defs/{title}");
+        let referenced = retarget_root_references(root, &target);
+        let definitions = root
+            .as_object_mut()
+            .and_then(|root| root.remove("$defs"))
+            .and_then(|definitions| match definitions {
+                Value::Object(definitions) => Some(definitions),
+                _ => None,
+            })
+            .unwrap_or_default();
+        for (name, definition) in definitions {
+            add(name, definition);
+        }
+        if referenced {
+            let mut definition = root.clone();
+            if let Some(definition) = definition.as_object_mut() {
+                definition.remove("$schema");
+                definition.remove("title");
+            }
+            add(title, definition);
+        }
+    }
+    bundle["$defs"] = Value::Object(shared);
+}
+
+fn retarget_root_references(schema: &mut Value, target: &str) -> bool {
+    let children: Vec<&mut Value> = match schema {
+        Value::Object(map) if map.get("$ref").and_then(Value::as_str) == Some("#") => {
+            map.insert("$ref".into(), Value::String(target.to_owned()));
+            return true;
+        }
+        Value::Object(map) => map.values_mut().collect(),
+        Value::Array(values) => values.iter_mut().collect(),
+        _ => return false,
+    };
+    let mut found = false;
+    for child in children {
+        found |= retarget_root_references(child, target);
+    }
+    found
 }
