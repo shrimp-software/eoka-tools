@@ -236,7 +236,7 @@ test('insecure TLS environment is rejected before download without mutating pare
 
 test('public managed installer has no arbitrary release overrides', { skip: !supported }, async t => {
   const f = await fixture(t);
-  await assert.rejects(installBrowser({ browserCacheDir: f.cacheDir, download: 'never', release: f.release }), { code: 'BrowserNotInstalled' });
+  await assert.rejects(installBrowser({ browserCacheDir: f.cacheDir, download: 'never', release: f.release }), { code: 'Configuration', message: /Unknown installBrowser option "release"/ });
   assert.equal(f.requests.length, 0);
 });
 

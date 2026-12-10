@@ -145,6 +145,10 @@ detail_codes! {
         "The element was replaced. Find it again before acting on it.";
     TargetCrashed = "target_crashed", Operation, NO, 1,
         "The page's renderer crashed. Reload the page or open a URL to continue.";
+    TargetClosed = "target_closed", Operation, NO, 1,
+        "The tab or frame was closed. Switch to another tab or open a new one.";
+    Unresponsive = "unresponsive", PageUnresponsive, YES, 1,
+        "The page did not answer: a script may be blocking it or a dialog may be open. Answer the dialog, wait and retry, or open a new tab.";
     AmbiguousTarget = "ambiguous_target", InvalidParams, NO, 1,
         "More than one element matched. Use a more specific selector or locator.";
     ActionabilityChanged = "actionability_changed", Operation, YES, 1,
@@ -194,6 +198,8 @@ detail_codes! {
 
     NoBrowserOpen = "no_browser_open", Operation, YES, 1,
         "Run eoka open before browser observation or interaction commands.";
+    BrowserLost = "browser_lost", Operation, YES, 1,
+        "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.";
     NoActiveTab = "no_active_tab", Operation, YES, 1,
         "Open a URL or switch to an existing tab before page commands.";
     SessionUnavailable = "session_unavailable", Operation, NO, 1,

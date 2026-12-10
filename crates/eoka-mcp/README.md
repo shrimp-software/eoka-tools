@@ -32,11 +32,11 @@ claude mcp add eoka -e EOKA_CHROME_PATH=/opt/google/chrome/chrome -- eoka-mcp
 
 ## Tools
 
-By default the server lists a core set of about 25 tools, around 6k tokens of
+By default the server lists a core set of about 28 tools, around 6k tokens of
 schema: `navigate`, `back`, `reload`, `agent_observe`, `agent_step`,
 `page_text`, `screenshot`, `click`, `fill`, `select`, `type_key`, `hover`,
-`wait`, `extract`, the tab and dialog tools, `cookies`, `operation_wait`,
-`script_save`, `script_run` and `close`. `EOKA_MCP_TOOLS` picks another set,
+`wait`, `read`, `extract`, `eval`, the tab and dialog tools, `cookies`, `operation_wait`,
+`script_save`, `script_run`, `script_list` and `close`. `EOKA_MCP_TOOLS` picks another set,
 separated by commas: `standard` lists every tool except the opt-in ones,
 `all` (or `EOKA_MCP_ALL_TOOLS=1`) adds those, and tool names add single tools,
 as in `EOKA_MCP_TOOLS=core,fetch,download_start,download_wait`.
@@ -50,7 +50,7 @@ of its own under its catalog name, running on the current tab through the same
 engine as the `eoka` CLI: `content`, `get_text`, `get_attribute`, `exists`,
 `emulate`, `frames`, the `network_*`, `intercept_*`, `js_*` and `wasm_*`
 families, and more. A few established names are aliases over a catalog
-operation: `navigate` is `open`, `extract` is `eval`, `batch` is
+operation: `navigate` is `open`, `batch` is
 `actions.batch`, the `local_storage_*` and `session_storage_*` tools fix
 `session_storage`, the `wait_*` tools show only their own `wait` fields,
 `screenshot` is an annotated inline capture returned as an image, and
@@ -64,14 +64,36 @@ tools generate an operation ID when none is given and return the operation
 record.
 
 Navigations and actions that succeeded are recorded as the agent works,
-including clicks sent without `expect`. `script_save` returns them as
+including clicks sent without `expect`, with the answer to any dialog
+(`accept_dialog`/`dismiss_dialog`) a step waited on. `script_save` returns them as
 eoka-runner YAML (typed text becomes required params unless `inline_values` is
 set); a click without `expect` is saved with the URL it led to, or as an
 `exploratory` step when the URL stayed the same, and listed in `warnings`.
-`script_run` replays that YAML with
-new `params`, stopping at the first step that fails with the steps left and a
-fresh observation. `script_run` also runs any other eoka-runner YAML on the
+With a `name` and `keep: true` it also keeps the script in a local library:
+`navigate` then lists the kept scripts for that site, and `script_list` lists
+them all. `script_run` replays YAML, or a kept script by `name`, with new
+`params`, ending with an observation of the page it reached, or stopping at the
+first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
+
+When the agent is stuck on something only a person can do (MFA, a login, a
+captcha), `handoff` returns a local live-view URL for the agent to give the
+person; they control the current tab and press Hand back, and `handoff_wait`
+returns with `handoff.state` `returned` and their note (untrusted text). The
+opt-in `live_view` and `live_stop` tools show the browser without a handoff.
+The URL holds a secret token and works only on this machine.
+
+## Local files
+
+Page content can steer an agent, so the server keeps local files in one folder.
+Tools that read or write a path (downloads, `save_state`/`load_state`, script
+files, recordings, HAR exports, interception files) and `upload` actions accept
+only paths under `~/Downloads/eoka`, which is created on start. Anything else,
+including a symlink that leads out, fails with `invalid_input` and names the allowed folders. Set
+`EOKA_MCP_FILE_ROOTS` to other folders, separated like `PATH`, or to `*` to lift
+the limit. `script_run` scripts follow the same rule, and they can't open `file:`
+URLs unless `EOKA_ALLOW_FILE_URLS=1`. The server only runs the tools it lists, so a tool
+left out of `EOKA_MCP_TOOLS` can't be called either.
 
 ## Action defaults
 
@@ -79,4 +101,4 @@ current tab; `script_show` and `script_clear` read and reset the recording.
 - `click`, double click and `type_key` can omit `expect`. They then run unverified and return `status: outcome_unknown` with a `note`, so read the page next and do not repeat the action blindly.
 - `fill` and `select` find fields by label. Several matches return `ambiguous_target` instead of a guess.
 - `agent_step` accepts the same targets as `click` and `fill`, as well as refs.
-- `extract` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.
+- `eval` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.

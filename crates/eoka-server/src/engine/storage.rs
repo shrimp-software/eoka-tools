@@ -24,7 +24,6 @@ impl LoadStatePlan {
     pub(super) async fn run(self, tab: Arc<Tab>) -> Answer {
         let saved = &self.saved;
         let reload_after_restore = if self.navigate {
-            tab.invalidate();
             tab.page.goto(&saved.url).await?;
             let _ = wait_for_stable(&tab.page).await;
             state_url_can_reload(&saved.url)
@@ -64,12 +63,10 @@ pub(super) async fn restore_state_and_maybe_reload(
     reload_after_restore: bool,
 ) -> eoka::Result<crate::saved_state::StorageRestoreReport> {
     let restored = restore_state(&tab.page, saved).await?;
-    tab.invalidate();
 
     if reload_after_restore {
         tab.page.act(eoka::Action::reload()).await?;
         let _ = wait_for_stable(&tab.page).await;
-        tab.invalidate();
     }
 
     Ok(restored)
@@ -119,6 +116,8 @@ pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerErro
             format!("{path}: {error}"),
         )
     };
+    crate::file_policy::ensure_path_allowed(path, crate::file_policy::Access::Read)
+        .map_err(|message| ServerError::coded(eoka_protocol::DetailCode::InvalidInput, message))?;
     let json = std::fs::read_to_string(path).map_err(|e| unreadable(&e))?;
     let saved: SavedState = serde_json::from_str(&json).map_err(|e| unreadable(&e))?;
     crate::url_policy::ensure_url_allowed(&saved.url)

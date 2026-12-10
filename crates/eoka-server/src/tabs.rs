@@ -7,11 +7,9 @@ use eoka::Page;
 
 use crate::cloudflare::CloudflareWatcher;
 use crate::sync::lock;
-use crate::InteractiveElement;
 
 pub struct Tab {
     pub page: Page,
-    elements: Mutex<Vec<InteractiveElement>>,
     console_injected: AtomicBool,
 }
 
@@ -19,21 +17,8 @@ impl Tab {
     fn new(page: Page) -> Self {
         Self {
             page,
-            elements: Mutex::new(Vec::new()),
             console_injected: AtomicBool::new(false),
         }
-    }
-
-    pub fn invalidate(&self) {
-        lock(&self.elements).clear();
-    }
-
-    pub fn elements(&self) -> Vec<InteractiveElement> {
-        lock(&self.elements).clone()
-    }
-
-    pub fn set_elements(&self, elements: Vec<InteractiveElement>) {
-        *lock(&self.elements) = elements;
     }
 
     pub fn console_injected(&self) -> bool {

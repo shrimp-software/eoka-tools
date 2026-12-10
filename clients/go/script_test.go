@@ -13,7 +13,7 @@ import (
 func TestSaveScriptSendsSnakeCaseOptionsForThePage(t *testing.T) {
 	var sent map[string]any
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method != OpScriptSave {
+		if method != opScriptSave {
 			t.Fatalf("unexpected method %s", method)
 		}
 		if err := json.Unmarshal(params, &sent); err != nil {
@@ -42,11 +42,13 @@ func TestRunScriptSendsParamsAndTheRunDeadline(t *testing.T) {
 		}
 		return map[string]any{"status": "verified_complete", "name": "Join", "total": 1, "completed": 1, "steps": []any{map[string]any{"index": 1, "action": "goto"}}, "remaining": []any{}}, nil
 	})
-	result, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Params: map[string]string{"email": "a@example.test"}, Timeout: time.Minute})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	result, err := page.RunScript(ctx, "name: Join\n", ScriptRunOptions{Params: map[string]string{"email": "a@example.test"}})
 	if err != nil || result.Completed != 1 {
 		t.Fatalf("%#v %v", result, err)
 	}
-	if sent["timeout_ms"] != float64(60000) || sent["yaml"] != "name: Join\n" || !reflect.DeepEqual(sent["params"], map[string]any{"email": "a@example.test"}) {
+	if ms, _ := sent["timeout_ms"].(float64); ms < 58000 || ms > 59000 || sent["yaml"] != "name: Join\n" || !reflect.DeepEqual(sent["params"], map[string]any{"email": "a@example.test"}) {
 		t.Fatalf("params %#v", sent)
 	}
 }
@@ -67,6 +69,17 @@ func TestRunScriptDefaultsTheRunDeadline(t *testing.T) {
 	}
 	if _, present := sent["params"]; present {
 		t.Fatalf("empty params sent %#v", sent)
+	}
+	long, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{}); err != nil || sent["timeout_ms"] != float64(300000) {
+		t.Fatalf("an hour-long ctx lengthened the run: %#v %v", sent, err)
+	}
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{Timeout: 20 * time.Minute}); err != nil || sent["timeout_ms"] != float64(1200000) {
+		t.Fatalf("Timeout 20m: %#v %v", sent, err)
+	}
+	if _, err := page.RunScript(long, "name: Join\n", ScriptRunOptions{Timeout: -time.Second}); !errors.Is(err, CodeInvalidParams) {
+		t.Fatalf("negative Timeout: %v", err)
 	}
 }
 
@@ -96,21 +109,11 @@ func TestRunScriptReturnsTheFailedStepAndTheWayOn(t *testing.T) {
 	}
 }
 
-func TestRunScriptRefusesASubMillisecondDeadline(t *testing.T) {
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		t.Fatalf("unexpected call %s", method)
-		return nil, nil
-	})
-	if _, err := page.RunScript(context.Background(), "name: Join\n", ScriptRunOptions{Timeout: time.Microsecond}); !HasCode(err, ErrCodeInvalidParams) {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 	var methods []string
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		methods = append(methods, method)
-		if method == OpScriptShow {
+		if method == opScriptShow {
 			return map[string]any{"dropped": 0, "steps": []any{
 				map[string]any{"index": 1, "command": "open", "step": "goto", "url": "https://example.test/"},
 				map[string]any{"index": 2, "command": "click", "step": "perform", "action": map[string]any{"kind": "click"}, "frame": map[string]any{"url": "https://auth.example.test/login", "index": 1}},
@@ -126,7 +129,7 @@ func TestShowAndClearScriptReadTheSessionTrace(t *testing.T) {
 		t.Fatalf("frame %#v", trace.Steps[1].Frame)
 	}
 	cleared, err := page.ClearScript(context.Background())
-	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{OpScriptShow, OpScriptClear}) {
+	if err != nil || cleared != 2 || !reflect.DeepEqual(methods, []string{opScriptShow, opScriptClear}) {
 		t.Fatalf("%d %v %v", cleared, err, methods)
 	}
 }

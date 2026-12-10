@@ -5,6 +5,8 @@ use blockers::Guard;
 macro_rules! scoped_request {
     () => {
         Request::Text
+            | Request::Read(_)
+            | Request::Extract(_)
             | Request::Content
             | Request::Info
             | Request::GetText(_)
@@ -24,7 +26,6 @@ macro_rules! scoped_request {
             | Request::Exec(_)
             | Request::Fetch(_)
             | Request::Snapshot(_)
-            | Request::Observe(_)
             | Request::Screenshot(_)
             | Request::Emulate(_)
             | Request::Find(_)
@@ -63,7 +64,6 @@ pub enum Caller {
 pub struct PageScope {
     tab: Option<Arc<Tab>>,
     caller: Caller,
-    viewport_only: bool,
     pub(super) agent: crate::agent::SharedAgentSession,
     pub(super) operations: crate::operations::OperationManager,
     session: String,
@@ -140,10 +140,6 @@ impl Engine {
         PageScope {
             tab,
             caller: Caller::Session,
-            viewport_only: self
-                .state
-                .as_ref()
-                .is_none_or(|state| state.config.viewport_only),
             agent: self.agent.clone(),
             operations: self.operations.clone(),
             session: self.session_name.clone(),
@@ -179,6 +175,7 @@ impl Engine {
             request,
             Request::Open(_)
                 | Request::NetworkWait(_)
+                | Request::HandoffWait(_)
                 | Request::DownloadList
                 | Request::DownloadGet(_)
                 | Request::DownloadWait(_)
@@ -208,6 +205,14 @@ impl Engine {
                         )
                         .await
                 })
+            }
+            Request::HandoffWait(args) => {
+                let live = self.live.clone();
+                later(
+                    self.guard(),
+                    Request::HandoffWait(args.clone()),
+                    async move { live.wait(&args).await.and_then(eoka_protocol::Reply::json) },
+                )
             }
             query @ (Request::DownloadList
             | Request::DownloadGet(_)
@@ -290,7 +295,6 @@ impl PageScope {
         Self {
             tab: Some(tab),
             caller: Caller::Sidecar,
-            viewport_only: crate::ObserveConfig::default().viewport_only,
             agent,
             operations,
             session: session.to_owned(),
@@ -306,10 +310,6 @@ impl PageScope {
         self.tab.clone().ok_or_else(super::no_tab)
     }
 
-    pub(super) fn tab_with_config(&self) -> Result<(Arc<Tab>, bool), ServerError> {
-        Ok((self.require_tab()?, self.viewport_only))
-    }
-
     fn guard(&self) -> Guard {
         Guard {
             operations: self.operations.clone(),
@@ -321,9 +321,6 @@ impl PageScope {
     }
 
     pub async fn handle(&self, request: Request, prepared: Prepared) -> Answer {
-        if let Some(tab) = &self.tab {
-            tab.invalidate();
-        }
         let cmd = request.cmd();
         let args = &request.args_json();
         let policy = blockers::policy(cmd, args);
@@ -331,11 +328,11 @@ impl PageScope {
         if let Some(refusal) = guard.refuse(cmd, args, policy).await {
             return Err(refusal);
         }
-        let answer = match crate::url_policy::ensure_args_allowed(args) {
-            Err(error) => Err(ServerError::coded(
-                eoka_protocol::DetailCode::FileUrlBlocked,
-                error,
-            )),
+        let allowed = crate::url_policy::ensure_args_allowed(args)
+            .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
+            .and_then(|()| crate::file_policy::ensure_request_allowed(cmd, args));
+        let answer = match allowed {
+            Err(error) => Err(error),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
                 Prepared::Open(plan) => {
@@ -382,8 +379,13 @@ impl PageScope {
             | Request::CaptchaTurnstile(_)) => {
                 page_ops::execute(&self.require_tab()?.page, page_request).await
             }
+            Request::Read(args) => {
+                Reply::json(crate::extract::read(&self.require_tab()?.page, args).await?)
+            }
+            Request::Extract(args) => {
+                Reply::json(crate::extract::extract(&self.require_tab()?.page, args).await?)
+            }
             Request::Snapshot(args) => self.cmd_snapshot(&args).await,
-            Request::Observe(args) => self.cmd_observe(&args).await,
             Request::Screenshot(args) => {
                 if let (Caller::Sidecar, Some(output)) = (self.caller, args.output.as_deref()) {
                     eoka_protocol::sidecar::validate_output_path(output)?;
@@ -529,7 +531,6 @@ impl PageScope {
         if let Some(enabled) = script_enabled {
             tab.page.set_javascript_enabled(enabled).await?;
         }
-        tab.invalidate();
         let record = self
             .operations
             .submit_with(

@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # Both: a collaborator's push to a Dependabot branch must not be approved
+    # with the owner's token.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - id: meta

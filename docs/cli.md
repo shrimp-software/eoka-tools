@@ -70,17 +70,14 @@ receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-
 
 ## Page evidence and download diagnostics
 
-`observe` now includes the selected page URL/title, document readiness, visible
-headings and status/alert messages, and up to 2,000 characters of visible text.
+`view` is the one page read: the selected page URL/title, document readiness
+(when not complete), visible headings and status/alert messages, every control
+with its `@eN` reference, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
-to eight iframes with visible text (each under a `Frame:` line), and excludes
-hidden text, closed shadow roots and form values; a context collection failure leaves element observation usable.
-
-`--agent` and `observe --structured` retain `text` and `elements` and add `page`
-(`null` when unavailable). Unstructured JSON retains string-valued `data`. MCP
-uses the same collector and honors `structured`. Control indices retain their
-existing meaning; re-observe or take a fresh snapshot after page changes.
+to eight iframes with visible text, and excludes hidden text, closed shadow
+roots and form values. The `observe` command was removed; `view --json` gives
+the structured form and `snapshot` the full accessibility tree.
 
 Download failures can include `error_detail.context`: optional `page`,
 `download_id`, and `action_status` (`not_attempted` or `may_have_executed`). Missing,
@@ -142,6 +139,36 @@ successful no-op. Blocks, bans, failed clearance and errors exit nonzero. No
 session is launched/restarted and no preceding application action is replayed.
 See [the DataDome guide](../crates/eoka-solvers/DATADOME.md) for details.
 
+## Live view and handoff
+
+`live start` serves a live view of the current tab on `127.0.0.1` (a free
+port) and prints its URL. The page streams over a WebSocket from Chrome's
+screencast, which runs only while a viewer is connected, and follows the tab
+the session is on. A view is watch-only unless started with `--control`.
+
+`live handoff REASON` asks a person to take over: it starts the view if
+needed, shows REASON at the top, and gives viewers mouse and keyboard until
+they press **Hand back** (with an optional note). `live wait` blocks until then
+(`--timeout-ms`, default 30000, at most 600000) and prints the view with
+`handoff.state`: `returned` (continue, and observe the page first: it may have
+changed), `with_human` (timed out, wait again) or `cancelled` (`live stop` ran
+or the browser closed). While a person is connected or a handoff is open the
+daemon does not idle out. `live stop` disconnects viewers and cancels an open
+handoff.
+
+The URL carries a 256-bit token after `#`, which the browser never sends to a
+server; the viewer page moves it into the WebSocket request and removes it from
+the address bar. The server answers only loopback `Host` headers on its own
+port, refuses WebSocket upgrades from any other `Origin`, and serves the page
+with a CSP that allows nothing but its own inline script. Anyone with the URL
+can control the tab, so share it only with the person who should. To watch a
+remote machine, forward the port over SSH (`ssh -L PORT:127.0.0.1:PORT host`).
+
+Input from the view reaches the page as native, trusted CDP input events, the
+same kind eoka's own actions send: mouse moves, presses, wheel and keys, with
+pasted text typed one key at a time. Nothing is injected into the page, and
+the screencast uses its own CDP session.
+
 ## Save and replay
 
 The browser session keeps the last 500 steps in memory, whichever
@@ -151,11 +178,31 @@ surface sent them (the CLI, MCP or a sidecar SDK):
 outcome is `verified_complete`, and exploratory actions (`step` with
 `mode: "explore"`, MCP clicks and keys without `expect`) that were sent and
 returned `outcome_unknown`. Raw JavaScript, coordinate and held input, and
-failed steps are never recorded. `script show` prints the
+failed steps are never recorded. A JavaScript dialog answered (`dialog
+accept`, `dialog accept --prompt-text`, `dialog dismiss`) while an action waits
+on it is recorded on that action: `script save` writes `dialog: accept`,
+`dialog: dismiss` or `dialog: {prompt: TEXT}` (the text becomes a `${prompt}`
+param unless `--inline-values`), and replay answers the dialog the step opens
+the same way, then waits for the step to verify. eoka-runner refuses such a
+step. `script show` prints the
 recording with typed text redacted; `script clear` forgets it. The CLI commands
 are clients of the catalog operations `script.save`, `script.run`,
-`script.show` and `script.clear`, which return the YAML text and the run report
-to MCP and the SDKs as well.
+`script.list`, `script.show` and `script.clear`, which return the YAML text and
+the run report to MCP and the SDKs as well.
+
+`script save --name NAME` without a file keeps the script in this machine's
+script library (`scripts/` under the state directory, `EOKA_STATE_DIR`), as
+`KEY.yaml` where the key is the name lowercased with other characters turned
+into `-` ("Log in" is `log-in`); a kept script of the same key is replaced, and
+the file is private (0600). `script run KEY` runs it; `script list` lists the
+kept scripts with their start URL and required params (`--url` keeps those of
+one site: same host, ignoring `www.` and the port). With `--agent`, `open`
+ends with the kept scripts for the page's site, so an agent repeating a task
+runs the script instead of redoing it, and a complete `script run` ends with a
+view of the page it reached. Over MCP, `script_save` with `keep: true` keeps the
+script, `navigate` lists the site's kept scripts, `script_run` takes `name`
+instead of `yaml` and returns the final observation, and `script_list` lists
+them.
 
 `script save FILE` writes the recording as eoka-runner YAML: `target.url` is the
 first URL, and every later step is a `goto` or a `perform` without an
@@ -187,6 +234,23 @@ first URL, and every later step is a `goto` or a `perform` without an
       value: ${email}
 ```
 
+Each saved target also gets up to three `fallback` locators for the same
+element, recorded when the step ran: its test id (`data-testid`, `data-test`,
+`data-qa`, `data-cy`), an `id` or form `name` that does not look generated, its
+placeholder, and its label or text. A fallback is kept only when it matched that
+element and nothing else.
+
+```yaml
+- perform:
+    action:
+      kind: click
+      target:
+        query: { kind: role, role: button, name: Sign in }
+    fallback:
+    - css:#signin
+    - text:Sign in
+```
+
 A step whose target cannot be replayed (an unknown reference, an unnamed control
 among several, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
@@ -201,7 +265,7 @@ with `exploratory: true` on its `perform`, and replay (both `script run` and
 eoka-runner) only checks that it was sent. Both kinds are listed as warnings
 when the file is saved; add an `expect` to verify them.
 
-`script run FILE --param NAME=VALUE` checks the whole file first: every required
+`script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by
 step as below; any other eoka-runner YAML runs through the runner on the
@@ -212,11 +276,18 @@ same way. For a saved script, `script run` clears the recording, opens
 expectation. A step with a `frame` first waits, up to its own `timeout_ms`, for a
 matching iframe and sends the action with that iframe's current frame ID; if
 none appears the step fails with `frame_not_found`, naming the address and the
-iframes on the page. At the first step that is not verified it stops and reports
+iframes on the page. When a step has fallbacks, replay tries its target and then
+each fallback, 500 ms at a time, until one matches or the step's
+`missing_target_ms` (5 s) runs out. A step that ran on a fallback is listed in
+`retargeted` (step, recorded and used target): the page changed, so update the
+script. When nothing matched, the step fails with `target_unavailable`, naming
+every target it tried and the controls of the same role on the page now.
+At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`
 observation; the exit code is the failed step's (1 not dispatched, 4 outcome
-unknown). Continue by hand from that step and `script save` again.
+unknown). Continue by hand from that step and `script save` again (`script save
+--name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
 ## Local safety defaults
@@ -260,8 +331,9 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_MCP_TOOLS` | eoka-mcp | Tools the MCP server lists, separated by `,`: `core` (default, about 25 tools), `standard` (every tool but the opt-in ones), `all`, or tool names added to `core` |
 | `EOKA_MCP_ALL_TOOLS` | eoka-mcp | List every tool, opt-in ones included, like `EOKA_MCP_TOOLS=all` (any value but `0` or `false`) |
 | `EOKA_HEADLESS` | eoka-mcp | Launch the MCP browser headless (default); `0` or `false` launches it headed |
-| `EOKA_PROFILE_DIR` | eoka-protocol | Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`) |
+| `EOKA_PROFILE_DIR` | eoka-protocol | Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`, `%LOCALAPPDATA%\eoka\profiles` on Windows) |
 | `EOKA_STATE_DIR` | eoka-server | Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory) |
+| `EOKA_MCP_FILE_ROOTS` | eoka-mcp | Folders the MCP server may read and write local files in, separated like `PATH` (default `~/Downloads/eoka`, created on start); `*` lifts the limit. Paths outside them, uploads included, are refused |
 | `EOKA_ALLOW_FILE_URLS` | eoka-server | Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts |
 | `EOKA_PATCH_BINARY` | eoka-server | Patch the Chrome binary when the launch does not decide (`1` or `true`; default off) |
 | `EOKA_CHROME_PATH` | eoka-server | Chrome executable to launch instead of the discovered one |

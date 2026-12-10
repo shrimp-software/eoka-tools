@@ -31,8 +31,16 @@ fn data(reply: &str) -> Value {
     }
 }
 
+fn target(view: &str, control: &str) -> String {
+    view.lines()
+        .find(|line| line.contains(control))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{control} not in {view}"))
+        .to_owned()
+}
+
 async fn page_value(client: &Client, code: &str) -> Value {
-    data(&done(client, "extract", json!({"code": code})).await)
+    data(&done(client, "eval", json!({"code": code})).await)
 }
 
 fn tab_entries(listing: &str) -> Vec<String> {
@@ -95,15 +103,13 @@ async fn actions_work_without_ids_and_find_fields_by_label() {
         .await,
     );
     assert_eq!(click["outcome"], "verified_complete", "{click}");
-    let step = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({"action": {"kind": "fill", "target": "Name", "text": "Grace"}}),
-        )
-        .await,
-    );
-    assert_eq!(step["operation"]["outcome"], "verified_complete", "{step}");
+    let step = done(
+        &client,
+        "agent_step",
+        json!({"action": {"kind": "fill", "target": "Name", "text": "Grace"}}),
+    )
+    .await;
+    assert!(step.starts_with("fill: verified"), "{step}");
     finish(client).await;
 }
 
@@ -123,53 +129,28 @@ async fn mcp_agent_step_returns_fresh_state_and_preserves_unchanged_targets() {
         json!({"code": "() => { window.hits = 0; document.querySelector('#go').onclick = () => { window.hits++; document.querySelector('#status').textContent = 'Saved' } }"}),
     )
     .await;
-    let view = data(&done(&client, "agent_observe", json!({})).await);
-    let first_tab = view["tab_id"].as_str().unwrap().to_owned();
-    let controls = view["controls"].as_array().unwrap();
-    let field = controls
-        .iter()
-        .find(|control| control["name"] == "Name")
-        .unwrap()["target"]
-        .clone();
-    let button = controls
-        .iter()
-        .find(|control| control["name"] == "Save")
-        .unwrap()["target"]
-        .clone();
-    let fill = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({"action": {"kind": "fill", "target": field, "text": "Ada"}}),
-        )
-        .await,
-    );
-    assert_eq!(fill["operation"]["outcome"], "verified_complete", "{fill}");
-    assert!(fill["observation"]["controls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|control| control["target"] == button));
-    let click = data(
-        &done(
-            &client,
-            "agent_step",
-            json!({
-                "action": {"kind": "click", "target": button},
-                "expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "#status"}}, "value": "Saved"}
-            }),
-        )
-        .await,
-    );
-    assert_eq!(
-        click["operation"]["outcome"], "verified_complete",
-        "{click}"
-    );
-    assert!(click["operation_id"].as_str().is_some());
-    assert!(click["observation"]["page"]["text_excerpt"]
-        .as_str()
-        .unwrap()
-        .contains("Saved"));
+    let view = done(&client, "agent_observe", json!({})).await;
+    let field = target(&view, "textbox \"Name\"");
+    let button = target(&view, "button \"Save\"");
+    let fill = done(
+        &client,
+        "agent_step",
+        json!({"action": {"kind": "fill", "target": field, "text": "Ada"}}),
+    )
+    .await;
+    assert!(fill.starts_with("fill: verified"), "{fill}");
+    assert!(!fill.contains(&format!("- {button}")), "{fill}");
+    let click = done(
+        &client,
+        "agent_step",
+        json!({
+            "action": {"kind": "click", "target": button},
+            "expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "#status"}}, "value": "Saved"}
+        }),
+    )
+    .await;
+    assert!(click.starts_with("click: verified"), "{click}");
+    assert!(click.contains("\ntext: Saved\n"), "{click}");
     assert_eq!(page_value(&client, "() => window.hits").await, 1);
 
     done(
@@ -183,14 +164,21 @@ async fn mcp_agent_step_returns_fresh_state_and_preserves_unchanged_targets() {
         "action": {"kind": "click", "target": button},
         "expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#ready"}}}
     });
-    let first = data(&done(&client, "agent_step", request.clone()).await);
-    let second = data(&done(&client, "agent_step", request).await);
-    assert_eq!(first["operation"], second["operation"]);
-    assert_eq!(
-        first["observation"]["tab_id"],
-        second["observation"]["tab_id"]
-    );
-    assert_ne!(first["observation"]["tab_id"], first_tab.as_str());
+    let first = done(&client, "agent_step", request.clone()).await;
+    let second = done(&client, "agent_step", request).await;
+    assert_eq!(first.lines().next(), second.lines().next());
+    assert!(first.contains(" button \"Ready\""), "{first}");
+    let popup = first
+        .lines()
+        .find(|line| line.starts_with('*'))
+        .unwrap_or_else(|| panic!("no selected tab: {first}"));
+    let first_tab = first
+        .lines()
+        .find(|line| line.starts_with(' ') && line.contains("data:"))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no opener tab: {first}"))
+        .to_owned();
+    assert!(!popup.contains("data:"), "{first}");
     done(&client, "switch_tab", json!({"tab_id": first_tab})).await;
     assert_eq!(page_value(&client, "() => window.hits").await, 2);
     finish(client).await;
@@ -218,7 +206,10 @@ async fn catalog_tools_share_the_mcp_browser_and_current_tab() {
     assert!(attribute.contains("/next"), "{attribute}");
     failed(&client, "get_text", json!({})).await;
     let absent = failed(&client, "get_text", json!({"selector": "#absent"})).await;
-    assert!(absent.contains("ElementNotFound"), "{absent}");
+    assert!(
+        absent.contains("\"code\":\"element_not_found\""),
+        "{absent}"
+    );
     let reload = done(&client, "reload", json!({})).await;
     assert!(reload.contains("verified_complete"), "{reload}");
     let info = done(&client, "page_info", json!({})).await;
@@ -301,8 +292,7 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     )
     .await;
     assert!(navigated.contains("verified_complete"), "{navigated}");
-    let structured = data(&done(&client, "observe", json!({"structured": true, "max": 1})).await);
-    let plain = done(&client, "observe", json!({})).await;
+    let view = done(&client, "agent_observe", json!({})).await;
     let refused = failed(
         &client,
         "download_start",
@@ -314,13 +304,9 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     )
     .await;
     finish(client).await;
-    assert_eq!(structured["page"]["title"], "MCP fixture", "{structured}");
-    assert_eq!(structured["page"]["messages"][0], "Transfer unavailable");
-    assert_eq!(structured["elements"].as_array().unwrap().len(), 1);
-    assert!(
-        plain.contains("Page message: Transfer unavailable"),
-        "{plain}"
-    );
+    assert!(view.starts_with("MCP fixture | data:"), "{view}");
+    assert!(view.contains("\n! Transfer unavailable\n"), "{view}");
+    assert_eq!(view.matches(" button ").count(), 1, "{view}");
     let refused: Value = serde_json::from_str(&refused).expect(&refused);
     let context = &refused["error_detail"]["context"];
     assert_eq!(context["action_status"], "not_attempted", "{refused}");
@@ -359,14 +345,17 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         ("window.runs * 2;", json!(6)),
         ("const n = window.runs;\nreturn n + 1", json!(4)),
         ("await Promise.resolve({a: [1]})", json!({"a": [1]})),
+        ("void (window.runs += 1)", json!(null)),
+        ("window.runs += 1;\nconst unused = 0;", json!(null)),
+        ("window.runs", json!(5)),
     ] {
-        let value = data(&done(&client, "extract", json!({"code": code})).await);
+        let value = data(&done(&client, "eval", json!({"code": code})).await);
         assert_eq!(value, expected, "{code}");
     }
     let sum = data(
         &done(
             &client,
-            "extract",
+            "eval",
             json!({"code": "(a, b) => a + b", "arguments": [2, 3]}),
         )
         .await,
@@ -374,7 +363,7 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
     assert_eq!(sum, json!(5));
     let arguments = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "const x = 1;", "arguments": [1]}),
     )
     .await;
@@ -382,7 +371,7 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         arguments.contains("arguments need code that is a function"),
         "{arguments}"
     );
-    let syntax = failed(&client, "extract", json!({"code": "const = 1"})).await;
+    let syntax = failed(&client, "eval", json!({"code": "const = 1"})).await;
     assert!(syntax.contains("does not parse"), "{syntax}");
     finish(client).await;
 }
@@ -396,7 +385,7 @@ async fn mcp_functions_preserve_arguments_exceptions_and_limits() {
         let value = data(
             &done(
                 &client,
-                "extract",
+                "eval",
                 json!({
                     "code": "value=>{const local=value;return local}",
                     "arguments": [{"quoted": "é😀\""}]
@@ -420,11 +409,11 @@ async fn mcp_functions_preserve_arguments_exceptions_and_limits() {
         "()=>new Date(0)",
         "()=> 'é'.repeat(524288)",
     ] {
-        failed(&client, "extract", json!({"code": code})).await;
+        failed(&client, "eval", json!({"code": code})).await;
     }
     let oversized = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "()=> 'oversized'", "max_size": 2}),
     )
     .await;
@@ -475,7 +464,7 @@ async fn blocked_tabs_are_diagnosed_and_never_relaunch_the_browser() {
     let started = Instant::now();
     let interrupted = failed(
         &client,
-        "extract",
+        "eval",
         json!({"code": "() => new Promise(() => setTimeout(() => alert('later'), 300))"}),
     )
     .await;
@@ -714,6 +703,28 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     assert!(missing.contains("`params`"), "{missing}");
     let broken = yaml.replace("text: Join", "text: Leave");
     assert_ne!(broken, yaml, "{yaml}");
+    let healed = done(
+        &client,
+        "script_run",
+        json!({"yaml": broken, "params": {"name": "Grace"}}),
+    )
+    .await;
+    let healed = data(&healed);
+    assert_eq!(
+        healed["retargeted"][0]["recorded"], "text:Leave",
+        "{healed}"
+    );
+    assert_eq!(healed["retargeted"][0]["used"], "css:#go", "{healed}");
+    let mut listing = false;
+    let broken: String = broken
+        .lines()
+        .filter(|line| {
+            listing = *line == "    fallback:" || (listing && line.starts_with("    - "));
+            !listing
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(!broken.contains("fallback"), "{broken}");
     let report = failed(
         &client,
         "script_run",
@@ -818,6 +829,73 @@ async fn mcp_clicks_without_an_expectation_are_saved_and_replayed() {
     assert_eq!(replayed["completed"], 5, "{replayed}");
     let who = page_value(&client, "() => document.querySelector('#who').textContent").await;
     assert_eq!(who, "grace@example.com yes");
+    finish(client).await;
+    served.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; a kept MCP script is listed on navigate and runs by name"]
+async fn a_kept_script_is_offered_by_navigate_and_runs_by_name() {
+    let (origin, served) = login_site().await;
+    let client = connect(EokaServer::listing(false)).await;
+    let login = format!("{origin}/login.html");
+    done(&client, "navigate", json!({"url": login})).await;
+    done(
+        &client,
+        "fill",
+        json!({"target": "Email", "text": "ada@example.com"}),
+    )
+    .await;
+    let account = json!({"kind": "url", "value": "/account.html", "contains": true});
+    done(
+        &client,
+        "click",
+        json!({"target": "Log in", "expect": account, "timeout_ms": 5000}),
+    )
+    .await;
+    let name = format!("MCP log in {}", uuid::Uuid::new_v4().simple());
+    let kept = data(&done(&client, "script_save", json!({"name": name, "keep": true})).await);
+    let key = kept["kept"].as_str().unwrap().to_owned();
+    assert!(key.starts_with("mcp-log-in-"), "{kept}");
+    let listed = data(&done(&client, "script_list", json!({"url": login})).await);
+    assert!(
+        listed["scripts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|script| script["name"] == key.as_str() && script["params"] == json!(["email"])),
+        "{listed}"
+    );
+
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    let offered = done(&client, "navigate", json!({"url": format!("{origin}/")})).await;
+    assert!(offered.contains("kept scripts for this site"), "{offered}");
+    assert!(offered.contains(&key), "{offered}");
+    assert!(
+        offered.contains("run: script_run with name and params"),
+        "{offered}"
+    );
+
+    let replayed = data(
+        &done(
+            &client,
+            "script_run",
+            json!({"name": key, "params": {"email": "grace@example.com"}}),
+        )
+        .await,
+    );
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        replayed["observation"]["page"]["title"], "Account",
+        "{replayed}"
+    );
+    let both = failed(
+        &client,
+        "script_run",
+        json!({"name": key, "yaml": "name: x"}),
+    )
+    .await;
+    assert!(both.contains("not both"), "{both}");
     finish(client).await;
     served.abort();
 }

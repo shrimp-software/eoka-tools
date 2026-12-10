@@ -1,0 +1,470 @@
+use std::collections::{BTreeMap, HashMap};
+
+use eoka::{FrameSession, Page};
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::{DetailCode, ExtractArgs, ExtractedGroup, PageExtract, PageRead, ReadArgs};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+mod schema;
+
+const READ_JS: &str = include_str!("js/read.js");
+const EXTRACT_JS: &str = include_str!("js/extract.js");
+const BUDGET_MS: u64 = 4000;
+const FRAME_MARK: char = '\u{0}';
+
+#[derive(Deserialize, Default)]
+struct FrameRead {
+    #[serde(default)]
+    markdown: String,
+    #[serde(default)]
+    found: bool,
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    hosts: usize,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    title: String,
+}
+
+#[derive(Deserialize, Default)]
+struct FrameExtract {
+    #[serde(default)]
+    found: bool,
+    #[serde(default)]
+    groups: Vec<ExtractedGroup>,
+    #[serde(default)]
+    fields: BTreeMap<String, String>,
+    #[serde(default)]
+    structured: Vec<Value>,
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    hosts: usize,
+}
+
+struct World {
+    frame: FrameSession,
+    context: i64,
+}
+
+impl World {
+    async fn open(frame: FrameSession, name: &str) -> Result<Self, ServerError> {
+        let world: Value = frame
+            .session()
+            .send(
+                "Page.createIsolatedWorld",
+                &json!({"frameId": frame.info.id, "worldName": name}),
+            )
+            .await?;
+        let context = world["executionContextId"].as_i64().ok_or_else(|| {
+            ServerError::coded(DetailCode::CdpError, "Chrome returned no isolated world")
+        })?;
+        Ok(Self { frame, context })
+    }
+
+    async fn object(&self, backend_node_id: i64) -> Option<String> {
+        let node: Value = self
+            .frame
+            .session()
+            .send(
+                "DOM.resolveNode",
+                &json!({"backendNodeId": backend_node_id, "executionContextId": self.context}),
+            )
+            .await
+            .ok()?;
+        node["object"]["objectId"].as_str().map(str::to_owned)
+    }
+
+    async fn call<T: for<'de> Deserialize<'de>>(
+        &self,
+        script: &str,
+        options: Value,
+        objects: &[String],
+    ) -> Result<T, ServerError> {
+        let mut arguments = vec![json!({ "value": options })];
+        arguments.extend(objects.iter().map(|id| json!({ "objectId": id })));
+        let reply: Value = self
+            .frame
+            .session()
+            .send(
+                "Runtime.callFunctionOn",
+                &json!({
+                    "functionDeclaration": script,
+                    "executionContextId": self.context,
+                    "arguments": arguments,
+                    "returnByValue": true,
+                }),
+            )
+            .await?;
+        if let Some(exception) = reply.get("exceptionDetails") {
+            return Err(ServerError::coded(
+                DetailCode::CdpError,
+                exception["exception"]["description"]
+                    .as_str()
+                    .or_else(|| exception["text"].as_str())
+                    .unwrap_or("page script failed")
+                    .to_owned(),
+            ));
+        }
+        serde_json::from_value(reply["result"]["value"].clone()).map_err(|error| {
+            ServerError::coded(
+                DetailCode::Serialization,
+                format!("page script reply: {error}"),
+            )
+        })
+    }
+
+    async fn closed_roots(&self) -> Vec<String> {
+        let Ok(document) = self
+            .frame
+            .session()
+            .send::<_, Value>("DOM.getDocument", &json!({"depth": -1, "pierce": true}))
+            .await
+        else {
+            return Vec::new();
+        };
+        let mut pairs = Vec::new();
+        let root = &document["root"];
+        let start = if self.frame.info.parent_id.is_none() || self.frame.is_out_of_process() {
+            Some(root)
+        } else {
+            find_frame_document(root, self.frame.info.id.as_str())
+        };
+        if let Some(start) = start {
+            collect_closed(start, &mut pairs);
+        }
+        let mut objects = Vec::new();
+        for (host, shadow) in pairs {
+            if let (Some(host), Some(shadow)) = (self.object(host).await, self.object(shadow).await)
+            {
+                objects.push(host);
+                objects.push(shadow);
+            }
+        }
+        objects
+    }
+}
+
+fn find_frame_document<'a>(node: &'a Value, frame_id: &str) -> Option<&'a Value> {
+    if node["frameId"].as_str() == Some(frame_id) && node.get("contentDocument").is_some() {
+        return node.get("contentDocument");
+    }
+    let nested = node["children"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(node["shadowRoots"].as_array().into_iter().flatten())
+        .chain(node.get("contentDocument"));
+    for child in nested {
+        if let Some(found) = find_frame_document(child, frame_id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn collect_closed(node: &Value, pairs: &mut Vec<(i64, i64)>) {
+    for shadow in node["shadowRoots"].as_array().into_iter().flatten() {
+        if shadow["shadowRootType"] == "closed" {
+            if let (Some(host), Some(root)) = (
+                node["backendNodeId"].as_i64(),
+                shadow["backendNodeId"].as_i64(),
+            ) {
+                pairs.push((host, root));
+            }
+        }
+        collect_closed(shadow, pairs);
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        collect_closed(child, pairs);
+    }
+}
+
+async fn owners(world: &World, children: &[FrameSession]) -> (Vec<String>, Vec<String>) {
+    let mut ids = Vec::new();
+    let mut objects = Vec::new();
+    for child in children {
+        let Ok(owner) = world
+            .frame
+            .session()
+            .send::<_, Value>("DOM.getFrameOwner", &json!({"frameId": child.info.id}))
+            .await
+        else {
+            continue;
+        };
+        let Some(backend) = owner["backendNodeId"].as_i64() else {
+            continue;
+        };
+        if let Some(object) = world.object(backend).await {
+            ids.push(child.info.id.to_string());
+            objects.push(object);
+        }
+    }
+    (ids, objects)
+}
+
+async fn read_frame(
+    frame: FrameSession,
+    children: Vec<FrameSession>,
+    args: ReadArgs,
+    top: bool,
+) -> Result<(FrameRead, Vec<String>), ServerError> {
+    let world = World::open(frame, "eoka-read").await?;
+    let (frames, mut objects) = owners(&world, &children).await;
+    let options = json!({
+        "frames": frames,
+        "budget_ms": BUDGET_MS,
+        "selector": args.selector,
+        "full": args.full || (!top && args.selector.is_none()),
+        "links": !args.no_links,
+        "images": args.images,
+        "title": top && args.selector.is_none(),
+    });
+    let mut read: FrameRead = world.call(READ_JS, options.clone(), &objects).await?;
+    if read.hosts > 0 {
+        let closed = world.closed_roots().await;
+        if !closed.is_empty() {
+            objects.extend(closed);
+            read = world.call(READ_JS, options, &objects).await?;
+        }
+    }
+    Ok((read, frames))
+}
+
+async fn gather<T>(
+    tasks: Vec<tokio::task::JoinHandle<Result<T, ServerError>>>,
+) -> Vec<Result<T, ServerError>> {
+    let mut results = Vec::with_capacity(tasks.len());
+    for task in tasks {
+        results.push(task.await.unwrap_or_else(|error| {
+            Err(ServerError::coded(
+                DetailCode::Internal,
+                format!("frame read stopped: {error}"),
+            ))
+        }));
+    }
+    results
+}
+
+fn children_of(sessions: &[FrameSession], id: &str) -> Vec<FrameSession> {
+    sessions
+        .iter()
+        .filter(|frame| frame.info.parent_id.as_ref().map(eoka::FrameId::as_str) == Some(id))
+        .cloned()
+        .collect()
+}
+
+fn missing_selector(selector: &str) -> ServerError {
+    ServerError::coded(
+        DetailCode::ElementNotFound,
+        format!("no element matches {selector} in the page or its iframes"),
+    )
+}
+
+pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> {
+    let sessions = page.frames().await?;
+    let reads = gather(
+        sessions
+            .iter()
+            .map(|frame| {
+                let top = frame.info.parent_id.is_none();
+                tokio::spawn(read_frame(
+                    frame.clone(),
+                    children_of(&sessions, frame.info.id.as_str()),
+                    args.clone(),
+                    top,
+                ))
+            })
+            .collect(),
+    )
+    .await;
+    let mut by_id: HashMap<String, (FrameRead, Vec<String>)> = HashMap::new();
+    let mut order = Vec::new();
+    for (frame, result) in sessions.iter().zip(reads) {
+        match result {
+            Ok(read) => {
+                order.push(frame.info.id.to_string());
+                by_id.insert(frame.info.id.to_string(), read);
+            }
+            Err(error) if frame.info.parent_id.is_none() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    let main = sessions
+        .iter()
+        .find(|frame| frame.info.parent_id.is_none())
+        .map(|frame| frame.info.id.to_string())
+        .ok_or_else(|| ServerError::coded(DetailCode::CdpError, "the page has no main frame"))?;
+    let (url, title, mut truncated) = by_id
+        .get(&main)
+        .map(|(read, _)| (read.url.clone(), read.title.clone(), read.truncated))
+        .unwrap_or_default();
+    let text = match &args.selector {
+        Some(selector) => {
+            let found = order
+                .iter()
+                .find(|id| by_id.get(*id).is_some_and(|(read, _)| read.found))
+                .cloned()
+                .ok_or_else(|| missing_selector(selector))?;
+            assemble(&found, &by_id, &mut truncated, 0)
+        }
+        None => assemble(&main, &by_id, &mut truncated, 0),
+    };
+    Ok(paginate(text, url, title, truncated, &args))
+}
+
+fn assemble(
+    id: &str,
+    frames: &HashMap<String, (FrameRead, Vec<String>)>,
+    truncated: &mut bool,
+    depth: usize,
+) -> String {
+    let Some((read, _)) = frames.get(id) else {
+        return String::new();
+    };
+    *truncated |= read.truncated;
+    let mut text = String::with_capacity(read.markdown.len());
+    let mut parts = read.markdown.split(FRAME_MARK);
+    if let Some(first) = parts.next() {
+        text.push_str(first);
+    }
+    while let (Some(marker), Some(rest)) = (parts.next(), parts.next()) {
+        if let Some(child) = marker.strip_prefix("frame:") {
+            if depth < 8 {
+                text.push_str(assemble(child, frames, truncated, depth + 1).trim());
+            }
+        }
+        text.push_str(rest);
+    }
+    tidy(&text)
+}
+
+fn tidy(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut blank = true;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if !blank {
+                out.push('\n');
+            }
+            blank = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        blank = false;
+    }
+    out.trim_end().to_owned()
+}
+
+fn paginate(
+    text: String,
+    url: String,
+    title: String,
+    truncated: bool,
+    args: &ReadArgs,
+) -> PageRead {
+    let total = text.chars().count();
+    let start = args.offset.min(total);
+    let mut body: String = text.chars().skip(start).take(args.max_chars).collect();
+    let end = start + body.chars().count();
+    let next_offset = (end < total).then_some(end);
+    if let Some(next) = next_offset {
+        body.push_str(&format!(
+            "\n\n[cut at character {next} of {total}; continue with offset {next}]"
+        ));
+    }
+    PageRead {
+        text: body,
+        url,
+        title,
+        truncated: truncated || next_offset.is_some(),
+        next_offset,
+    }
+}
+
+async fn extract_frame(
+    frame: FrameSession,
+    args: ExtractArgs,
+) -> Result<FrameExtract, ServerError> {
+    let world = World::open(frame, "eoka-extract").await?;
+    let options = json!({
+        "budget_ms": BUDGET_MS,
+        "selector": args.selector,
+        "full": args.full,
+        "images": args.images,
+        "max_groups": args.max_groups,
+        "max_rows": args.max_rows,
+    });
+    let mut extracted: FrameExtract = world.call(EXTRACT_JS, options.clone(), &[]).await?;
+    if extracted.hosts > 0 {
+        let closed = world.closed_roots().await;
+        if !closed.is_empty() {
+            extracted = world.call(EXTRACT_JS, options, &closed).await?;
+        }
+    }
+    Ok(extracted)
+}
+
+pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, ServerError> {
+    let sessions = page.frames().await?;
+    let results = gather(
+        sessions
+            .iter()
+            .map(|frame| tokio::spawn(extract_frame(frame.clone(), args.clone())))
+            .collect(),
+    )
+    .await;
+    let mut result = PageExtract {
+        url: page.url().await?,
+        groups: Vec::new(),
+        fields: BTreeMap::new(),
+        structured: Vec::new(),
+        data: None,
+        missing: Vec::new(),
+        truncated: false,
+    };
+    let mut found = false;
+    for (frame, extracted) in sessions.iter().zip(results) {
+        let extracted = match extracted {
+            Ok(extracted) => extracted,
+            Err(error) if frame.info.parent_id.is_none() => return Err(error),
+            Err(_) => continue,
+        };
+        if !extracted.found || (found && args.selector.is_some()) {
+            continue;
+        }
+        found = true;
+        result.truncated |= extracted.truncated;
+        for mut group in extracted.groups {
+            if frame.info.parent_id.is_some() {
+                group.frame = Some(frame.info.url.clone());
+            }
+            result.groups.push(group);
+        }
+        for (key, value) in extracted.fields {
+            result.fields.entry(key).or_insert(value);
+        }
+        result.structured.extend(extracted.structured);
+    }
+    if !found {
+        return Err(missing_selector(args.selector.as_deref().unwrap_or("body")));
+    }
+    if result.groups.len() > args.max_groups {
+        result.groups.truncate(args.max_groups);
+        result.truncated = true;
+    }
+    if let Some(wanted) = &args.schema {
+        let title = page.title().await.unwrap_or_default();
+        let (data, missing) = schema::fill(wanted, &result, &title)?;
+        result.data = Some(data);
+        result.missing = missing;
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests;

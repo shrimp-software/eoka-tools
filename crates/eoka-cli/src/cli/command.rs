@@ -44,13 +44,17 @@ pub enum Command {
     #[command(about = "Accessibility tree with @eN refs")]
     Snapshot(eoka_protocol::SnapshotArgs),
     #[command(about = "Inspect page context and interactive elements with indices")]
-    Observe(eoka_protocol::ObserveArgs),
     #[command(about = "Take screenshot")]
     Screenshot(eoka_protocol::ScreenshotArgs),
     #[command(about = "Record the current tab to an MP4 file")]
     Recording {
         #[command(subcommand)]
         action: RecordingAction,
+    },
+    #[command(about = "Let a person watch the browser or take it over (MFA, captchas)")]
+    Live {
+        #[command(subcommand)]
+        action: LiveAction,
     },
     #[command(about = "Handle CAPTCHAs locally or solve/inject provider tokens")]
     Captcha {
@@ -63,6 +67,16 @@ pub enum Command {
     Info,
     #[command(about = "Get all visible text on page")]
     Text,
+    #[command(
+        about = "Read the main content as compact markdown",
+        long_about = "Read the main content as compact markdown: headings, paragraphs, lists, tables and links, with iframes and shadow DOM included. Navigation, headers, footers and sidebars are left out unless --full. Long pages are cut at --max-chars and name the --offset to continue from."
+    )]
+    Read(eoka_protocol::ReadArgs),
+    #[command(
+        about = "Turn tables, lists and cards into JSON rows",
+        long_about = "Turn the page's tables, repeated lists and cards into rows (columns plus arrays of values), with labelled fields and JSON-LD, without a model. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
+    )]
+    Extract(eoka_protocol::ExtractArgs),
     #[command(about = "Find elements by text substring")]
     Find(eoka_protocol::TextArgs),
     #[command(about = "Get the page HTML")]
@@ -120,7 +134,7 @@ pub enum Command {
     Scroll(eoka_protocol::TargetArgs),
     #[command(
         about = "Execute JavaScript and return result",
-        long_about = "Execute JavaScript and return its JSON result.\n\nCODE, also when loaded with --file, is a function called with --args, an expression such as document.title, or statements run as an async function body where return gives the value. Syntax is checked before anything runs, so the code runs exactly once, in a fresh scope; promises are awaited and exceptions fail the command. The result must be JSON: undefined, cycles, non-finite numbers and non-JSON objects are rejected. Source, arguments and result are each bounded to 1 MiB. --raw instead evaluates source in global scope and returns display text, not typed JSON."
+        long_about = "Execute JavaScript and return its JSON result.\n\nCODE, also when loaded with --file, is a function called with --args, an expression such as document.title, or statements run as an async function body where return gives the value. Syntax is checked before anything runs, so the code runs exactly once, in a fresh scope; promises are awaited and exceptions fail the command. The result must be JSON: a result of undefined (no return value) is null; cycles, non-finite numbers and non-JSON objects are rejected. Source, arguments and result are each bounded to 1 MiB. --raw instead evaluates source in global scope and returns display text, not typed JSON."
     )]
     Eval {
         #[arg(

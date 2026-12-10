@@ -593,7 +593,16 @@ pub async fn resolve_click(
             .locator(locator.clone())
             .state()
             .await
-            .map_err(|error| failure("download_target_resolution_failed", error.to_string()))?;
+            .map_err(|error| {
+                failure(
+                    if pinned {
+                        "download_target_stale"
+                    } else {
+                        "download_target_resolution_failed"
+                    },
+                    error.to_string(),
+                )
+            })?;
         match state {
             None => Err(failure(
                 if pinned {

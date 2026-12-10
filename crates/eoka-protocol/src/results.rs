@@ -52,6 +52,8 @@ pub struct SessionHello {
     pub session: String,
     pub mode: SessionMode,
     pub configuration_fingerprint: String,
+    #[serde(default)]
+    pub setting_fingerprints: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_limit_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,20 +108,6 @@ pub enum ActionCommandResult {
 pub enum ScrollResult {
     Scrolled(String),
     Action(Box<crate::ActionResult>),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-pub enum ObserveResult {
-    Text(String),
-    Structured(Box<StructuredObservation>),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct StructuredObservation {
-    pub text: String,
-    pub elements: Vec<ObservedElement>,
-    pub page: Option<crate::PageContext>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

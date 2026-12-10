@@ -42,15 +42,17 @@ func ExamplePage_Click() {
 		log.Fatal(err)
 	}
 
-	if err := page.Fill(ctx, "#email", "ada@example.com"); err != nil {
+	if _, err := page.Fill(ctx, eoka.Label("Email"), "ada@example.com"); err != nil {
 		log.Fatal(err)
 	}
-	err = page.Click(ctx, "button[type=submit]", eoka.ActionOptions{
-		Expect: eoka.ExpectURLContains("/home"),
-	})
+	receipt, err := page.Click(ctx, eoka.Role("button").Named("Sign in"),
+		eoka.ExpectURLContains("/home"),
+		eoka.Timeout(10*time.Second),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Println(receipt.Outcome, receipt.Elapsed())
 }
 
 func ExampleOperationError() {
@@ -65,17 +67,43 @@ func ExampleOperationError() {
 		log.Fatal(err)
 	}
 
-	err = page.Click(ctx, "#save", eoka.ActionOptions{Expect: eoka.ExpectText("css:#status", "Saved")})
+	_, err = page.Click(ctx, eoka.CSS("#save"), eoka.ExpectText(eoka.CSS("#status"), "Saved"))
 	var opErr *eoka.OperationError
 	switch {
 	case err == nil:
 		fmt.Println("saved")
 	case errors.As(err, &opErr) && opErr.Uncertain:
-		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID, 0)
+		record, recoverErr := browser.WaitOperation(ctx, opErr.OperationID)
 		fmt.Println("the click may have landed:", record.Outcome, recoverErr)
-	case eoka.HasCode(err, eoka.ErrCodeDialogOpen):
+	case errors.Is(err, eoka.CodeDialogOpen):
 		fmt.Println("a dialog is open; accept or dismiss it first")
 	default:
+		log.Fatal(err)
+	}
+}
+
+func ExamplePage_Do() {
+	ctx := context.Background()
+	browser, err := eoka.Launch(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer browser.Close(ctx)
+	page, err := browser.NewPage(ctx, "https://your-app.example/settings")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	steps := []eoka.Action{
+		eoka.Fill{Target: eoka.Label("Display name"), Value: "Ada"},
+		eoka.Select{Target: eoka.Label("Theme"), Values: []string{"dark"}},
+	}
+	for _, step := range steps {
+		if _, err := page.Do(ctx, step); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if _, err := page.Do(ctx, eoka.Click{Target: eoka.Text("Save"), Human: true}.Expecting(eoka.ExpectVisible(eoka.Text("Saved")))); err != nil {
 		log.Fatal(err)
 	}
 }

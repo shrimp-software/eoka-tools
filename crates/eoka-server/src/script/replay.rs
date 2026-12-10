@@ -1,14 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 
-use eoka::{Action, ActionOptions};
+use eoka_protocol::runner_config::{Action as ScriptAction, Config, ParamDef, Params};
 use eoka_protocol::{
-    bind_script_frame, check_script_frame, ActionPerformArgs, ActionSettings, AgentObserveArgs,
-    ErrorDetail, FrameSummary, OpenArgs, OperationStatus, Request, Response, ScriptFailedStep,
-    ScriptFrame, ScriptRunResult, ScriptStepSummary,
+    bind_script_frame, retarget_script_step, ActionPerformArgs, ActionSettings, AgentObservation,
+    AgentObserveArgs, ErrorDetail, FrameSummary, LocatorQuery, LocatorSpec, OpenArgs,
+    OperationStatus, Request, Response, ScriptDialog, ScriptFailedStep, ScriptFrame,
+    ScriptRetarget, ScriptRunResult, ScriptStepSummary,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -17,11 +18,24 @@ use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
 const FRAME_POLL: Duration = Duration::from_millis(100);
+const FALLBACK_WAIT_MS: u64 = 500;
+
+#[derive(Debug, Clone, Copy)]
+enum Candidate<'a> {
+    Only,
+    Recorded,
+    Fallback(&'a LocatorSpec),
+}
 
 #[derive(Debug, Clone)]
 pub enum Planned {
     Goto(OpenArgs),
-    Perform(ActionPerformArgs, Option<ScriptFrame>),
+    Perform(
+        ActionPerformArgs,
+        Option<ScriptFrame>,
+        Vec<LocatorSpec>,
+        Option<ScriptDialog>,
+    ),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +91,7 @@ impl Planned {
                 summary.action = "goto".into();
                 summary.url = Some(open.url.clone());
             }
-            Planned::Perform(request, frame) => {
+            Planned::Perform(request, frame, ..) => {
                 let action = serde_json::to_value(&request.action).unwrap_or_default();
                 let (kind, detail) = locator::summary(&action);
                 summary.action = kind;
@@ -93,7 +107,7 @@ impl Planned {
     }
 
     fn sent(&self, response: &Response, status: OperationStatus) -> bool {
-        let explored = matches!(self, Planned::Perform(request, _) if request.exploratory);
+        let explored = matches!(self, Planned::Perform(request, ..) if request.exploratory);
         let record = response.data.as_ref();
         explored
             && status == OperationStatus::OutcomeUnknown
@@ -102,30 +116,69 @@ impl Planned {
             })
     }
 
+    fn dialog(&self) -> Option<&ScriptDialog> {
+        match self {
+            Planned::Perform(.., dialog) => dialog.as_ref(),
+            Planned::Goto(_) => None,
+        }
+    }
+
     fn frame(&self) -> Option<&ScriptFrame> {
         match self {
-            Planned::Perform(_, frame) => frame.as_ref(),
+            Planned::Perform(_, frame, ..) => frame.as_ref(),
             Planned::Goto(_) => None,
         }
     }
 
     fn deadline(&self, run: Instant) -> Instant {
         match self {
-            Planned::Perform(request, _) => {
+            Planned::Perform(request, ..) => {
                 run.min(Instant::now() + Duration::from_millis(request.options.timeout_ms))
             }
             Planned::Goto(_) => run,
         }
     }
 
-    fn request(&self, frame_id: Option<&str>) -> Result<(Request, String), String> {
+    fn fallback(&self) -> &[LocatorSpec] {
+        match self {
+            Planned::Perform(_, _, fallback, _) => fallback,
+            Planned::Goto(_) => &[],
+        }
+    }
+
+    fn target(&self) -> Option<LocatorSpec> {
+        let Planned::Perform(request, ..) = self else {
+            return None;
+        };
+        let action = serde_json::to_value(&request.action).ok()?;
+        serde_json::from_value(action.get("target")?.clone()).ok()
+    }
+
+    fn missing_target_ms(&self) -> u64 {
+        match self {
+            Planned::Perform(request, ..) => request.options.missing_target_ms,
+            Planned::Goto(_) => 0,
+        }
+    }
+
+    fn request(
+        &self,
+        frame_id: Option<&str>,
+        candidate: Candidate<'_>,
+    ) -> Result<(Request, String), String> {
         let fresh = uuid::Uuid::new_v4().to_string();
         let request = match self.clone() {
             Planned::Goto(mut open) => {
                 open.operation.operation_id = Some(fresh.clone());
                 Request::Open(open)
             }
-            Planned::Perform(mut request, _) => {
+            Planned::Perform(mut request, ..) => {
+                if let Candidate::Fallback(target) = candidate {
+                    request = retarget_script_step(&request, target)?;
+                }
+                if !matches!(candidate, Candidate::Only) {
+                    request.options.missing_target_ms = FALLBACK_WAIT_MS;
+                }
                 if let Some(frame_id) = frame_id {
                     request = bind_script_frame(request, frame_id)?;
                 }
@@ -201,113 +254,18 @@ async fn locate<D: Driver>(
     }
 }
 
-#[expect(
-    clippy::string_slice,
-    reason = "indices come from find on ASCII delimiters"
-)]
-fn substitute(
-    text: &str,
-    values: &BTreeMap<String, String>,
-    defaults: &BTreeMap<String, Option<String>>,
-) -> String {
-    let mut result = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${") {
-        let Some(length) = rest[start..].find('}') else {
-            break;
-        };
-        let name = &rest[start + 2..start + length];
-        let value = values.get(name).cloned().or_else(|| {
-            defaults
-                .get(name)
-                .map(|default| default.clone().unwrap_or_default())
-        });
-        result.push_str(&rest[..start]);
-        match value {
-            Some(value) => result.push_str(&value),
-            None => result.push_str(&rest[start..=start + length]),
-        }
-        rest = &rest[start + length + 1..];
-    }
-    result.push_str(rest);
-    result
-}
-
-fn substitute_all(
-    value: &mut Value,
-    values: &BTreeMap<String, String>,
-    defaults: &BTreeMap<String, Option<String>>,
-) {
-    match value {
-        Value::String(text) => *text = substitute(text, values, defaults),
-        Value::Object(map) => map
-            .values_mut()
-            .for_each(|child| substitute_all(child, values, defaults)),
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|child| substitute_all(child, values, defaults)),
-        _ => {}
-    }
-}
-
 fn unsupported(index: usize, kind: &str) -> Refusal {
     Refusal::RunnerOnly(format!(
         "actions[{index}] is `{kind}`; script run replays only `goto` and `perform` steps. Run this script with eoka-runner instead."
     ))
 }
 
-fn step(index: usize, entry: &Value) -> Result<Planned, Refusal> {
-    let Some((kind, body)) = entry
-        .as_object()
-        .filter(|map| map.len() == 1)
-        .and_then(|map| map.iter().next())
-    else {
-        return match entry.as_str() {
-            Some(kind) => Err(unsupported(index, kind)),
-            None => Err(format!("actions[{index}] must be a map with one key").into()),
-        };
-    };
-    let invalid = |error: serde_json::Error| format!("actions[{index}].{kind}: {error}");
-    match kind.as_str() {
-        "goto" => {
-            let url = body["url"]
-                .as_str()
-                .ok_or_else(|| format!("actions[{index}].goto needs a url"))?;
-            let mut settings: ActionSettings =
-                serde_json::from_value(body.clone()).map_err(invalid)?;
-            settings.operation_id = None;
-            let mut open: OpenArgs =
-                serde_json::from_value(json!({ "url": url })).map_err(invalid)?;
-            open.operation = settings;
-            Ok(Planned::Goto(open))
-        }
-        "perform" => {
-            let action: Action = serde_json::from_value(body["action"].clone()).map_err(invalid)?;
-            let options: ActionOptions = match body.get("options") {
-                Some(options) if !options.is_null() => {
-                    serde_json::from_value(options.clone()).map_err(invalid)?
-                }
-                _ => ActionOptions::default(),
-            };
-            let frame: Option<ScriptFrame> = match body.get("frame") {
-                Some(frame) if !frame.is_null() => {
-                    Some(serde_json::from_value(frame.clone()).map_err(invalid)?)
-                }
-                _ => None,
-            };
-            let request = ActionPerformArgs {
-                operation_id: String::new(),
-                action,
-                options,
-                exploratory: body["exploratory"].as_bool().unwrap_or(false),
-            };
-            check_script_frame(&request, frame.as_ref()).map_err(|problem| {
-                Refusal::Invalid(format!("actions[{index}].perform: {problem}"))
-            })?;
-            Ok(Planned::Perform(request, frame))
-        }
-        other => Err(unsupported(index, other)),
-    }
+fn names<'a>(names: impl IntoIterator<Item = &'a String>, quote: &str) -> String {
+    names
+        .into_iter()
+        .map(|name| format!("{quote}{name}{quote}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn plan(
@@ -315,79 +273,82 @@ pub fn plan(
     values: &BTreeMap<String, String>,
     remedies: Remedies,
 ) -> Result<Plan, Refusal> {
-    let mut document: Value =
+    let document: serde_yaml::Mapping =
         serde_yaml::from_str(yaml).map_err(|error| format!("Invalid script YAML: {error}"))?;
-    let Some(map) = document.as_object() else {
-        return Err("A script is a YAML map with name, target and actions".into());
-    };
-    if let Some(key) = map.keys().find(|key| !TOP_LEVEL.contains(&key.as_str())) {
+    if let Some(key) = document
+        .keys()
+        .filter_map(serde_yaml::Value::as_str)
+        .find(|key| !TOP_LEVEL.contains(key))
+    {
         return Err(Refusal::RunnerOnly(format!(
             "`{key}` is not supported by script run, which replays name, params, target and actions in the current session. Run this script with eoka-runner instead."
         )));
     }
-    let mut defaults = BTreeMap::new();
-    let mut required = BTreeSet::new();
-    if let Some(params) = map.get("params").and_then(Value::as_object) {
-        for (name, definition) in params {
-            let default = definition["default"].as_str().map(str::to_owned);
-            if definition["required"].as_bool() == Some(true) && default.is_none() {
-                required.insert(name.clone());
-            }
-            defaults.insert(name.clone(), default);
+    for (key, missing) in [
+        ("name", "The script needs a name"),
+        ("target", "The script needs target.url"),
+    ] {
+        if !document.contains_key(key) {
+            return Err(missing.into());
         }
     }
+    let defs: BTreeMap<String, ParamDef> = document
+        .get("params")
+        .map(|params| serde_yaml::from_value(params.clone()))
+        .transpose()
+        .map_err(|error| format!("Invalid script params: {error}"))?
+        .unwrap_or_default();
     let unknown: Vec<&String> = values
         .keys()
-        .filter(|name| !defaults.contains_key(*name))
+        .filter(|name| !defs.contains_key(*name))
         .collect();
     if !unknown.is_empty() {
-        return Err(format!(
-            "The script declares no param named {}",
-            unknown
-                .iter()
-                .map(|name| format!("`{name}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-        .into());
+        return Err(format!("The script declares no param named {}", names(unknown, "`")).into());
     }
-    let missing: Vec<&String> = required
+    let missing: Vec<&String> = defs
         .iter()
-        .filter(|name| !values.contains_key(*name))
+        .filter(|(name, def)| def.required && def.default.is_none() && !values.contains_key(*name))
+        .map(|(name, _)| name)
         .collect();
     if !missing.is_empty() {
         return Err(format!(
             "Missing required params: {}. Pass each with {}.",
-            missing
-                .iter()
-                .map(|name| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
+            names(missing, ""),
             remedies.param()
         )
         .into());
     }
-    if let Some(map) = document.as_object_mut() {
-        map.remove("params");
+    let params = values.iter().fold(Params::new(), |params, (name, value)| {
+        params.set(name, value)
+    });
+    let config = Config::parse_with_params(yaml, &params).map_err(|error| error.to_string())?;
+    let goto = |url: String, operation: ActionSettings| {
+        Planned::Goto(OpenArgs {
+            url,
+            operation: ActionSettings {
+                operation_id: None,
+                ..operation
+            },
+            ..OpenArgs::default()
+        })
+    };
+    let mut steps = vec![goto(config.target.url, ActionSettings::default())];
+    for (index, action) in config.actions.into_iter().enumerate() {
+        steps.push(match action {
+            ScriptAction::Goto(action) => goto(action.url, action.operation),
+            ScriptAction::Perform(perform) => Planned::Perform(
+                perform.request,
+                perform.frame,
+                perform.fallback,
+                perform.dialog,
+            ),
+            other => return Err(unsupported(index, other.name())),
+        });
     }
-    substitute_all(&mut document, values, &defaults);
-    let name = document["name"]
-        .as_str()
-        .filter(|name| !name.is_empty())
-        .ok_or("The script needs a name")?
-        .to_owned();
-    let url = document["target"]["url"]
-        .as_str()
-        .filter(|url| !url.is_empty())
-        .ok_or("The script needs target.url")?;
-    let mut steps = vec![step(0, &json!({ "goto": { "url": url } }))?];
-    if let Some(actions) = document.get("actions").filter(|actions| !actions.is_null()) {
-        let actions = actions.as_array().ok_or("actions must be a list")?;
-        for (index, entry) in actions.iter().enumerate() {
-            steps.push(step(index, entry)?);
-        }
-    }
-    Ok(Plan { name, steps })
+    Ok(Plan {
+        name: config.name,
+        steps,
+    })
 }
 
 fn destination(response: &Response) -> Option<String> {
@@ -448,6 +409,107 @@ fn timed_out(deadline_ms: u64) -> Response {
     response
 }
 
+fn target_missing(response: &Response) -> bool {
+    status(response) == OperationStatus::NotDispatched
+        && response
+            .data
+            .as_ref()
+            .and_then(|data| data.get("error_code"))
+            .and_then(serde_json::Value::as_str)
+            == Some("target_unavailable")
+}
+
+async fn attempt<D: Driver>(
+    driver: &mut D,
+    planned: &Planned,
+    frame_id: Option<&str>,
+    candidate: Candidate<'_>,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> (Response, Option<String>) {
+    match planned.request(frame_id, candidate) {
+        Ok((request, operation_id)) => (
+            tokio::time::timeout_at(deadline, driver.send(request))
+                .await
+                .unwrap_or_else(|_| timed_out(timeout_ms)),
+            Some(operation_id),
+        ),
+        Err(error) => (
+            Response::server_error(crate::script::refused("script_invalid", error)),
+            None,
+        ),
+    }
+}
+
+fn drift(planned: &Planned, observation: Option<&AgentObservation>) -> Option<String> {
+    let target = planned.target()?;
+    let tried: Vec<String> = std::iter::once(&target)
+        .chain(planned.fallback())
+        .map(locator::describe)
+        .collect();
+    let mut message = match tried.as_slice() {
+        [only] => format!(
+            "the page changed since recording: {only} matched nothing within {} ms",
+            planned.missing_target_ms()
+        ),
+        _ => format!(
+            "the page changed since recording: none of its recorded targets matched within {} ms ({})",
+            planned.missing_target_ms(),
+            tried.join(", ")
+        ),
+    };
+    if let (Some(observation), LocatorQuery::Role { role, .. }) = (observation, &target.query) {
+        let peers: Vec<String> = observation
+            .controls
+            .iter()
+            .filter(|control| control.role == *role)
+            .take(5)
+            .map(|control| format!("{} {} \"{}\"", control.target, control.role, control.name))
+            .collect();
+        message.push_str(&match peers.as_slice() {
+            [] => format!("; the page has no {role} now"),
+            _ => format!("; {role} controls on the page now: {}", peers.join(", ")),
+        });
+    }
+    Some(message)
+}
+
+async fn answer<D: Driver>(
+    driver: &mut D,
+    dialog: &ScriptDialog,
+    operation_id: &str,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> Option<Response> {
+    let request = match dialog {
+        ScriptDialog::Accept => Request::DialogAccept(eoka_protocol::DialogAcceptArgs::default()),
+        ScriptDialog::Prompt(text) => Request::DialogAccept(eoka_protocol::DialogAcceptArgs {
+            prompt_text: Some(text.clone()),
+        }),
+        ScriptDialog::Dismiss => Request::DialogDismiss,
+    };
+    if !driver.send(request).await.ok {
+        return None;
+    }
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+        .max(1);
+    Some(
+        tokio::time::timeout_at(
+            deadline,
+            driver.send(Request::OperationWait(eoka_protocol::OperationWaitArgs {
+                id: operation_id.to_owned(),
+                timeout_ms: wait,
+            })),
+        )
+        .await
+        .unwrap_or_else(|_| timed_out(timeout_ms)),
+    )
+}
+
 pub async fn replay<D: Driver>(
     plan: &Plan,
     driver: &mut D,
@@ -467,29 +529,71 @@ pub async fn replay<D: Driver>(
         observation: None,
         observation_error: None,
         next: None,
+        retargeted: Vec::new(),
     };
     for (index, planned) in plan.steps.iter().enumerate() {
         let located = match planned.frame() {
             Some(frame) => Some(locate(driver, frame, planned.deadline(deadline)).await),
             None => None,
         };
+        let mut drifted = false;
         let (response, operation_id) = match located {
             Some(Err(missing)) => (*missing, None),
             located => {
                 let frame_id = located.and_then(Result::ok);
-                match planned.request(frame_id.as_deref()) {
-                    Ok((request, operation_id)) => (
-                        tokio::time::timeout_at(deadline, driver.send(request))
-                            .await
-                            .unwrap_or_else(|_| timed_out(timeout_ms)),
-                        Some(operation_id),
-                    ),
-                    Err(error) => (
-                        Response::server_error(crate::script::refused("script_invalid", error)),
-                        None,
-                    ),
+                let frame_id = frame_id.as_deref();
+                if planned.fallback().is_empty() {
+                    let sent = attempt(
+                        driver,
+                        planned,
+                        frame_id,
+                        Candidate::Only,
+                        deadline,
+                        timeout_ms,
+                    )
+                    .await;
+                    drifted = target_missing(&sent.0);
+                    sent
+                } else {
+                    let budget = Duration::from_millis(planned.missing_target_ms());
+                    let started = Instant::now();
+                    let candidates: Vec<Candidate> = std::iter::once(Candidate::Recorded)
+                        .chain(planned.fallback().iter().map(Candidate::Fallback))
+                        .collect();
+                    let mut round = candidates.iter().copied().cycle();
+                    loop {
+                        let candidate = round.next().unwrap_or(Candidate::Recorded);
+                        let sent =
+                            attempt(driver, planned, frame_id, candidate, deadline, timeout_ms)
+                                .await;
+                        drifted = target_missing(&sent.0);
+                        if !drifted {
+                            if let Candidate::Fallback(used) = candidate {
+                                result.retargeted.push(ScriptRetarget {
+                                    step: index + 1,
+                                    recorded: planned
+                                        .target()
+                                        .as_ref()
+                                        .map_or_else(String::new, locator::describe),
+                                    used: locator::describe(used),
+                                });
+                            }
+                            break sent;
+                        }
+                        if started.elapsed() >= budget {
+                            break sent;
+                        }
+                    }
                 }
             }
+        };
+        let response = match (planned.dialog(), operation_id.as_deref()) {
+            (Some(dialog), Some(id)) if dialog_open(&response) => {
+                answer(driver, dialog, id, planned.deadline(deadline), timeout_ms)
+                    .await
+                    .unwrap_or(response)
+            }
+            _ => response,
         };
         let step_status = status(&response);
         if (step_status == OperationStatus::VerifiedComplete && response.ok)
@@ -513,6 +617,9 @@ pub async fn replay<D: Driver>(
         } else {
             result.observation_error = observed.error;
         }
+        let drift = drifted
+            .then(|| drift(planned, result.observation.as_ref()))
+            .flatten();
         let failed = ScriptFailedStep {
             step: planned.summary(index + 1),
             operation_id,
@@ -520,7 +627,12 @@ pub async fn replay<D: Driver>(
                 OperationStatus::VerifiedComplete => OperationStatus::NotDispatched,
                 other => other,
             },
-            error: response.error_detail.clone(),
+            error: response.error_detail.clone().map(|mut detail| {
+                if let Some(drift) = &drift {
+                    detail.message.clone_from(drift);
+                }
+                detail
+            }),
             result: response.data.clone(),
         };
         let replayed = match index {
@@ -548,12 +660,12 @@ pub async fn replay<D: Driver>(
             "Step {} of {total} ({}) failed: {}",
             index + 1,
             failed.step.action,
-            response
+            drift.unwrap_or_else(|| response
                 .error_detail
                 .as_ref()
                 .map(|detail| detail.message.clone())
                 .or(response.error.clone())
-                .unwrap_or_else(|| "the step was not verified".into())
+                .unwrap_or_else(|| "the step was not verified".into()))
         );
         result.status = failed.status;
         result.failed_step = Some(failed);

@@ -28,8 +28,6 @@ function isSingleton(value: unknown, expected: string): boolean {
   return Array.isArray(value) && value.length === 1 && value[0] === expected;
 }
 
-// npm skips an optional dependency whose engines range rejects the running
-// Node, so a missing platform package often means the wrong Node version.
 export function nodeEngineMismatch(range: string, version: string): boolean {
   const bound = /^(\^|>=)(\d+)\.(\d+)\.(\d+)$/.exec(range);
   const required = bound?.slice(2).map(Number);

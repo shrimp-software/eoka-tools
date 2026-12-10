@@ -10,7 +10,11 @@ import (
 	"time"
 )
 
-var expectText = ActionOptions{Expect: ExpectText("css:#status", "Saved")}
+var expectSaved = ExpectText(CSS("#status"), "Saved")
+
+var expectText = ActionOptions{Expect: expectSaved}
+
+func discard(_ Receipt, err error) error { return err }
 
 func verifiedRecord(id, targetID string) map[string]any {
 	return map[string]any{"id": id, "target_id": targetID, "state": "finished", "outcome": "verified_complete", "receipt": map[string]any{"outcome": "verified_complete", "target_id": targetID}}
@@ -65,20 +69,22 @@ func fakeServerInfo() ServerInfo {
 		ServerVersion: "test-server",
 		CoreVersion:   "test-core",
 		Methods: []string{
-			"server.hello", "server.shutdown", "browser.launch", "browser.connect", "browser.close",
+			"server.hello", "server.shutdown", "requests.cancel", "browser.launch", "browser.connect", "browser.close",
 			"browser.new_page", "browser.tabs", "browser.close_tab",
-			"actions.perform", "operations.get", "operations.wait", "operations.cancel",
-			"agent.observe", "agent.step", "text", "content", "info",
+			"actions.perform", "operations.get", "operations.wait", "operations.cancel", "operations.list",
+			"agent.observe", "agent.step", "text", "content", "info", "frames", "click_shadow",
 			"get_text", "get_attribute", "exists", "wait",
 			"eval", "exec", "fetch", "page.solve_captcha", "captcha.turnstile",
 			"page.capture_state", "page.restore_state", "screenshot",
 			"mouse.down", "mouse.move", "mouse.up",
-			"key.down", "key.up", "release_all_inputs", "emulate",
+			"key.down", "key.up", "release_all_inputs", "emulate", "cookies", "dialog.accept",
 			"script.save", "script.run", "script.show", "script.clear",
+			"recording.start", "recording.get", "recording.stop", "recording.cancel",
+			"live.start", "live.handoff", "live.wait", "live.stop",
 		},
 		Capabilities: []string{"durableActions", "operationCancellation", "gracefulShutdown",
 			"explicitExecutablePath", "browserAttachment", "runtimeIsolation", "sandboxControl", "viewportEmulation",
-			"cloudflareAutoSolve"},
+			"cloudflareAutoSolve", "screenshotOptions", "screenshotFile", "nativeRecording", "requestCancellation"},
 		Limits: TransportLimits{MaxMessageBytes: maxMessageBytes, MaxInFlight: maxInFlight},
 	}
 }

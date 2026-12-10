@@ -1,3 +1,4 @@
+import { checkOptionKeys } from './options.js';
 import { ConfigurationError } from './errors.js';
 
 /** Options for the server-side Cloudflare challenge watcher. */
@@ -16,9 +17,7 @@ export interface ResolvedCloudflareOptions {
 export function resolveCloudflareOptions(value: boolean | CloudflareOptions | undefined): ResolvedCloudflareOptions | undefined {
   if (value === undefined || value === false) return undefined;
   const options = value === true ? {} : value;
-  for (const name of Object.keys(options)) {
-    if (name !== 'intervalMs' && name !== 'timeoutMs') throw new ConfigurationError(`autoSolveCloudflare.${name} is not supported; the server solves challenges and reports them in its log`);
-  }
+  if (value !== true) checkOptionKeys(value, ['intervalMs', 'timeoutMs'], 'autoSolveCloudflare');
   const intervalMs = options.intervalMs ?? 500;
   const timeoutMs = options.timeoutMs ?? 30_000;
   if (!Number.isInteger(intervalMs) || intervalMs < 100 || intervalMs > 60_000) {

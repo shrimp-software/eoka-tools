@@ -308,8 +308,14 @@ impl Transfer {
                         return Err(failure("download_multiple_files", "The trigger started multiple downloads; only single-file actions are supported"));
                     }
                     *guid = Some(begin.guid.clone().into_string());
+                    let named = self
+                        .destination
+                        .name_in_directory(&begin.suggested_filename);
                     self.job
                         .update(|record| {
+                            if let Some(named) = &named {
+                                record.output = named.to_string_lossy().into_owned();
+                            }
                             record.native_guid = Some(begin.guid.clone().into_string());
                             record.state = DownloadState::Downloading;
                             record.source_url = Some(redact_url(&begin.url));

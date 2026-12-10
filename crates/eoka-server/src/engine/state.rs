@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::tabs::{Tab, Tabs};
-use crate::ObserveConfig;
 use eoka::{Browser, BrowserConfig, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::DetailCode;
@@ -38,7 +37,6 @@ pub struct BrowserState {
     pub browser: Arc<Browser>,
     pub tabs: Tabs,
     pub current_tab_id: Option<String>,
-    pub config: ObserveConfig,
     pub is_live: bool,
     adopted: bool,
     _proxy_forwarder: Option<ProxyForwarder>,
@@ -64,6 +62,13 @@ impl crate::agent::AttachTab for BrowserState {
 }
 
 impl BrowserState {
+    pub fn is_connected(&self) -> bool {
+        self.tabs
+            .pages()
+            .first()
+            .is_none_or(|page| !page.session().transport().is_closed())
+    }
+
     pub async fn launched(
         flags: LaunchFlags,
         copy_profile_from: Option<&std::path::Path>,
@@ -195,7 +200,6 @@ impl BrowserState {
             browser,
             tabs,
             current_tab_id: None,
-            config: ObserveConfig::default(),
             is_live: false,
             adopted: false,
             _proxy_forwarder: None,
@@ -206,7 +210,6 @@ impl BrowserState {
     pub async fn ensure_tab(&mut self, url: &str) -> Result<Arc<Tab>> {
         if let Some(existing_id) = self.current_tab_id.clone() {
             if let Some(tab) = self.tabs.get(&existing_id) {
-                tab.invalidate();
                 tab.page.goto(url).await?;
             }
             return self.tabs.get(&existing_id).ok_or_else(|| {

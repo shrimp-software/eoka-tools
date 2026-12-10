@@ -302,3 +302,50 @@ fn download_queries_answer_while_another_command_runs() {
     let mut busy = busy;
     busy.wait().unwrap();
 }
+
+#[test]
+#[ignore = "requires Chrome; SIGTERM stops a daemon that is running a command"]
+fn sigterm_stops_the_daemon_mid_command_and_answers_the_caller() {
+    let site = Site::start(route);
+    let session = session("stuck-sigterm");
+    session.run(&["open", &site.url("/")]);
+    let pid = std::fs::read_to_string(eoka_sdk::session::pid_path(&session.name))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let signal = |signal: &str| {
+        std::process::Command::new("kill")
+            .args([signal, pid.as_str()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    let sleeper = session
+        .command(&["wait", "20000"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while session.run(&["status"])["busy"]["cmd"] != "wait" {
+        assert!(started.elapsed() < Duration::from_secs(5), "wait never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let signalled = Instant::now();
+    assert!(signal("-TERM"));
+    let output = sleeper.wait_with_output().unwrap();
+    let response = support::parse(&["wait", "20000"], &output);
+    assert_eq!(
+        response["error_detail"]["code"], "shutting_down",
+        "{response}"
+    );
+    while signal("-0") {
+        assert!(
+            signalled.elapsed() < Duration::from_secs(10),
+            "the daemon outlived SIGTERM by 10s"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(signalled.elapsed() < Duration::from_secs(10));
+}

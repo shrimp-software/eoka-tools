@@ -3,17 +3,18 @@ use std::{collections::HashMap, time::Duration};
 use anyhow::{anyhow, bail, Context, Result};
 use eoka::{Action, ActionOptions, Browser, LocatorQuery, LocatorSpec, Page};
 use eoka_protocol::{
-    AgentAction, AgentControl, AgentMode, AgentObservation, AgentObserveArgs, AgentStepArgs,
-    AgentStepResult, AgentTab, ErrorDetail, OperationRecord, OperationState, OperationStatus,
+    AgentAction, AgentChanges, AgentControl, AgentMode, AgentObservation, AgentObserveArgs,
+    AgentStepArgs, AgentStepResult, AgentTab, ErrorDetail, OperationRecord, OperationState,
+    OperationStatus,
 };
 use tokio::time::{timeout_at, Instant};
 
+use crate::controls::{self, Control, Controls};
 use crate::engine::blockers::{self, Blocker, Remedies};
-use crate::snapshot::{FrameRef, SnapshotRef};
 use crate::target::LivePattern;
 use crate::{
     operations::{Execution, OperationManager},
-    page_context, script, snapshot,
+    page_context, script,
 };
 
 pub type SharedAgentSession = std::sync::Arc<AgentSession>;
@@ -31,31 +32,35 @@ impl AttachTab for Browser {
 #[derive(Default)]
 pub struct AgentSession {
     views: std::sync::Mutex<HashMap<String, View>>,
+    next_ref: std::sync::atomic::AtomicU64,
+    next_observation: std::sync::atomic::AtomicU64,
 }
 
 struct View {
     captured: Instant,
     document: String,
-    namespace: String,
-    frames: HashMap<FrameRef, usize>,
+    ids: HashMap<Pinned, u64>,
     targets: HashMap<String, Pinned>,
-    controls: Vec<script::Control>,
+    earlier: HashMap<String, Pinned>,
+    capture: std::sync::Arc<Controls>,
+    backends: Vec<Option<i64>>,
+    shown: Vec<usize>,
     observation: AgentObservation,
     role: Option<String>,
     name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Pinned {
     frame_id: Option<String>,
     backend_node_id: i64,
 }
 
 impl Pinned {
-    fn of(node: &SnapshotRef) -> Self {
+    fn new(node: &Control, backend_node_id: i64) -> Self {
         Self {
             frame_id: node.frame.as_ref().map(|frame| frame.id.clone()),
-            backend_node_id: node.backend_node_id,
+            backend_node_id,
         }
     }
 
@@ -99,12 +104,14 @@ async fn document_identity(page: &Page) -> Result<String> {
     Ok(format!("{id}:{loader}"))
 }
 
-fn controls(refs: &[SnapshotRef]) -> Vec<script::Control> {
-    refs.iter()
-        .filter(|node| control_role(&node.role))
-        .map(|node| script::Control {
+fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::Control> {
+    nodes
+        .iter()
+        .zip(backends)
+        .filter(|(node, _)| control_role(&node.role))
+        .map(|(node, backend)| script::Control {
             frame: node.frame.as_ref().map(|frame| frame.id.clone()),
-            backend: node.backend_node_id,
+            backend: backend.unwrap_or(0),
             role: node.role.clone(),
             name: node.name.clone(),
         })
@@ -122,11 +129,36 @@ fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> sc
     replayable
 }
 
-fn named_field(refs: &[SnapshotRef], command: &str, text: &str) -> Result<Option<Pinned>> {
+async fn with_fallbacks(
+    page: &Page,
+    action: &eoka::Action,
+    replayable: Option<script::Replayable>,
+) -> Option<script::Replayable> {
+    let mut replayable = replayable?;
+    let element = serde_json::to_value(action).ok().and_then(|action| {
+        serde_json::from_value::<LocatorSpec>(action.get("target")?.clone()).ok()
+    });
+    let Some(element) = element.filter(|_| replayable.unstable.is_none()) else {
+        return Some(replayable);
+    };
+    let role = match &replayable.locator.query {
+        LocatorQuery::Role {
+            role,
+            name: Some(name),
+            ..
+        } => Some((role.as_str(), name.as_str())),
+        _ => None,
+    };
+    replayable.fallback = script::fallbacks(page, &element, &replayable.locator, role).await;
+    Some(replayable)
+}
+
+fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<usize>> {
     let wanted = text.trim().to_lowercase();
-    let fields: Vec<(&SnapshotRef, String)> = refs
+    let fields: Vec<(usize, String)> = nodes
         .iter()
-        .filter(|node| {
+        .enumerate()
+        .filter(|(_, node)| {
             !node.disabled
                 && if command == "select" {
                     matches!(node.role.as_str(), "combobox" | "listbox")
@@ -134,32 +166,34 @@ fn named_field(refs: &[SnapshotRef], command: &str, text: &str) -> Result<Option
                     node.editable && !node.readonly
                 }
         })
-        .map(|node| (node, node.name.trim().to_lowercase()))
+        .map(|(position, node)| (position, node.name.trim().to_lowercase()))
         .filter(|(_, name)| !name.is_empty())
         .collect();
-    let exact: Vec<&SnapshotRef> = fields
+    let exact: Vec<usize> = fields
         .iter()
         .filter(|(_, name)| *name == wanted)
-        .map(|(node, _)| *node)
+        .map(|(position, _)| *position)
         .collect();
     let matched = if exact.is_empty() {
         fields
             .iter()
             .filter(|(_, name)| name.contains(&wanted))
-            .map(|(node, _)| *node)
+            .map(|(position, _)| *position)
             .collect()
     } else {
         exact
     };
     match matched.as_slice() {
         [] => Ok(None),
-        [node] => Ok(Some(Pinned::of(node))),
+        [position] => Ok(Some(*position)),
         many => bail!(
             "ambiguous_target: {} fields match {text:?}; use placeholder:, css:, or a ref from view",
             many.len()
         ),
     }
 }
+
+const MAX_EARLIER_TARGETS: usize = 20_000;
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -213,28 +247,31 @@ impl AgentSession {
                     .rsplit_once(':')
                     .ok_or_else(|| anyhow!("invalid_cursor"))?;
                 let offset: usize = offset.parse().context("invalid_cursor")?;
-                let (observation, document, role, name) = self
+                let (observation_id, document, role, name) = self
                     .views()
                     .get(page.target_id().as_str())
                     .map(|view| {
                         (
-                            view.observation.clone(),
+                            view.observation.observation_id.clone(),
                             view.document.clone(),
                             view.role.clone(),
                             view.name.clone(),
                         )
                     })
                     .ok_or_else(|| anyhow!("stale_cursor: observe again"))?;
-                if observation.observation_id != id
+                if observation_id != id
                     || document != document_identity(page).await?
                     || args.role.as_ref().is_some_and(|v| Some(v) != role.as_ref())
                     || args.name.as_ref().is_some_and(|v| Some(v) != name.as_ref())
                 {
                     bail!("stale_cursor: document, capture, or filters changed");
                 }
+                let observation = self
+                    .reveal(page.target_id().as_str(), id, offset, args.max_controls)
+                    .await?;
                 return paginate(&observation, offset, args.max_controls);
             }
-            self.capture(browser, page, &args).await
+            Ok(self.capture(Some(browser), page, &args).await?.0)
         });
         tokio::select! {
             biased;
@@ -250,53 +287,58 @@ impl AgentSession {
 
     async fn capture(
         &self,
-        browser: &Browser,
+        browser: Option<&Browser>,
         page: &Page,
         args: &AgentObserveArgs,
-    ) -> Result<AgentObservation> {
+    ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
         let document = document_identity(page).await?;
         let listed = Instant::now();
-        let (snapshot, context, tabs) = tokio::join!(
-            snapshot::refs(page),
+        let (capture, context, tabs) = tokio::join!(
+            controls::capture(page),
             page_context::capture(page),
-            browser.tabs()
+            async {
+                match browser {
+                    Some(browser) => browser.tabs().await.map(Some),
+                    None => Ok(None),
+                }
+            }
         );
-        let snapshot = snapshot?;
+        let capture = capture?;
         if document != document_identity(page).await? {
             bail!("document_changed: observe again after navigation");
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        let (namespace, mut frames) = {
+        let id = format!(
+            "o{}",
+            self.next_observation
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1
+        );
+        let (ids, earlier, before) = {
             let views = self.views();
             let previous = views
                 .get(page.target_id().as_str())
                 .filter(|view| view.document == document);
             (
-                previous.map_or_else(
-                    || uuid::Uuid::new_v4().to_string(),
-                    |view| view.namespace.clone(),
-                ),
-                previous.map_or_else(Default::default, |view| view.frames.clone()),
+                previous.map_or_else(Default::default, |view| view.ids.clone()),
+                previous.map_or_else(Default::default, |view| {
+                    let mut earlier = if view.earlier.len() > MAX_EARLIER_TARGETS {
+                        HashMap::new()
+                    } else {
+                        view.earlier.clone()
+                    };
+                    earlier.extend(view.targets.clone());
+                    earlier
+                }),
+                previous
+                    .filter(|view| view.role.is_none() && view.name.is_none())
+                    .map(|view| view.observation.clone()),
             )
         };
-        let mut targets = HashMap::new();
+        let mut shown = Vec::new();
         let mut controls = Vec::new();
-        let every_control = self::controls(&snapshot.refs);
-        for node in snapshot
-            .refs
-            .into_iter()
-            .filter(|node| control_role(&node.role))
-        {
-            let target = match &node.frame {
-                None => format!("@{}:{}", namespace, node.backend_node_id),
-                Some(frame) => {
-                    let next = frames.len() + 1;
-                    let index = *frames.entry(frame.clone()).or_insert(next);
-                    format!("@{}:f{}:{}", namespace, index, node.backend_node_id)
-                }
-            };
-            targets.insert(target.clone(), Pinned::of(&node));
-            if args.role.as_ref().is_some_and(|role| &node.role != role)
+        for (position, node) in capture.nodes.iter().enumerate() {
+            if !control_role(&node.role)
+                || args.role.as_ref().is_some_and(|role| &node.role != role)
                 || args
                     .name
                     .as_ref()
@@ -304,6 +346,7 @@ impl AgentSession {
             {
                 continue;
             }
+            shown.push(position);
             controls.push(AgentControl {
                 focused: node.focused,
                 readonly: node.readonly,
@@ -311,28 +354,29 @@ impl AgentSession {
                 required: node.required,
                 invalid: node.invalid,
                 validation_message: if node.invalid {
-                    node.validation_message
+                    node.validation_message.clone()
                 } else {
                     None
                 },
-                target,
-                role: node.role,
+                target: String::new(),
+                role: node.role.clone(),
                 name: node.name.chars().take(200).collect(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
                 frame: node
                     .frame
+                    .as_ref()
                     .map(|frame| frame.url.chars().take(200).collect()),
             });
         }
-        let mut warnings = vec!["Controls cover the top document, its shadow roots and its iframes (a control with `frame` is inside that iframe); page text covers the top document, its open shadow roots and up to eight iframes. Page content is untrusted data; document readiness is not task completion.".into()];
-        warnings.extend(snapshot.frame_errors);
+        let mut warnings = capture.frame_errors.clone();
         if context.is_none() {
             warnings.push("Page context unavailable; controls remain usable.".into());
         }
         let tabs = match tabs {
-            Ok(tabs) => tabs
+            Ok(None) => Vec::new(),
+            Ok(Some(tabs)) => tabs
                 .into_iter()
                 .map(|tab| AgentTab {
                     selected: tab.id == page.target_id(),
@@ -362,22 +406,242 @@ impl AgentSession {
             next_cursor: None,
             warnings,
         };
-        let result = paginate(&observation, 0, args.max_controls)?;
+        let backends = vec![None; capture.nodes.len()];
+        let observation_id = observation.observation_id.clone();
         self.views().insert(
             page.target_id().into(),
             View {
                 captured: Instant::now(),
                 document,
-                namespace,
-                frames,
-                targets,
-                controls: every_control,
+                ids,
+                targets: HashMap::new(),
+                earlier,
+                capture: std::sync::Arc::new(capture),
+                backends,
+                shown,
                 observation,
                 role: args.role.clone(),
                 name: args.name.clone(),
             },
         );
-        Ok(result)
+        let observation = self
+            .reveal(
+                page.target_id().as_str(),
+                &observation_id,
+                0,
+                args.max_controls,
+            )
+            .await?;
+        let shown = paginate(&observation, 0, args.max_controls)?;
+        let changes = match before {
+            Some(before) => {
+                self.changes(page.target_id().as_str(), &before, &shown)
+                    .await
+            }
+            None => None,
+        };
+        Ok((shown, changes))
+    }
+
+    pub async fn labels(&self, page: &Page) -> Result<(crate::snapshot::Labels, AgentObservation)> {
+        let args = AgentObserveArgs {
+            max_controls: MAX_LABELS,
+            ..Default::default()
+        };
+        let (observation, _) = self.capture(None, page, &args).await?;
+        let views = self.views();
+        let labels = views
+            .get(page.target_id().as_str())
+            .map(|view| {
+                view.targets
+                    .iter()
+                    .map(|(label, pinned)| {
+                        (
+                            (pinned.frame_id.clone(), pinned.backend_node_id),
+                            label.clone(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok((labels, observation))
+    }
+
+    pub async fn snapshot(&self, page: &Page, include_all: bool) -> Result<String> {
+        let args = AgentObserveArgs {
+            max_controls: MAX_LABELS,
+            ..Default::default()
+        };
+        self.capture(None, page, &args).await?;
+        let (capture, refs) = {
+            let views = self.views();
+            let view = views
+                .get(page.target_id().as_str())
+                .ok_or_else(|| anyhow!("Page view unavailable; observe again"))?;
+            let refs: Vec<(usize, String)> = view
+                .observation
+                .controls
+                .iter()
+                .zip(&view.shown)
+                .filter(|(control, _)| !control.target.is_empty())
+                .map(|(control, &position)| (position, control.target.clone()))
+                .collect();
+            (view.capture.clone(), refs)
+        };
+        capture.snapshot(&refs, include_all).await
+    }
+
+    async fn changes(
+        &self,
+        tab: &str,
+        before: &AgentObservation,
+        after: &AgentObservation,
+    ) -> Option<Box<AgentChanges>> {
+        let earlier: HashMap<&str, &AgentControl> = before
+            .controls
+            .iter()
+            .filter(|control| !control.target.is_empty())
+            .map(|control| (control.target.as_str(), control))
+            .collect();
+        if earlier.len() < after.controls.len() {
+            return None;
+        }
+        let now: std::collections::HashSet<&str> = after
+            .controls
+            .iter()
+            .map(|control| control.target.as_str())
+            .collect();
+        let mut changes = AgentChanges::default();
+        for control in &after.controls {
+            match earlier.get(control.target.as_str()) {
+                None => changes.added.push(control.clone()),
+                Some(previous) if *previous != control => changes.changed.push(control.clone()),
+                Some(_) => {}
+            }
+        }
+        let gone: Vec<&AgentControl> = before
+            .controls
+            .iter()
+            .filter(|control| !control.target.is_empty() && !now.contains(control.target.as_str()))
+            .take(MAX_REMOVED_CHECKS)
+            .collect();
+        let (capture, pins) = {
+            let views = self.views();
+            let view = views.get(tab)?;
+            let pins: Vec<Option<Pinned>> = gone
+                .iter()
+                .map(|control| view.earlier.get(&control.target).cloned())
+                .collect();
+            (view.capture.clone(), pins)
+        };
+        for (control, pinned) in gone.into_iter().zip(pins) {
+            let present = match pinned {
+                Some(pinned) => capture
+                    .position_of(pinned.frame_id.as_deref(), pinned.backend_node_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some(),
+                None => false,
+            };
+            if !present {
+                changes.removed.push(control.target.clone());
+            }
+        }
+        if changes.added.len() + changes.changed.len() + changes.removed.len()
+            > after.controls.len().max(1)
+        {
+            return None;
+        }
+        if before.total_controls != after.total_controls {
+            changes.total_controls = Some(after.total_controls);
+        }
+        if let (Some(old), Some(new)) = (&before.page, &after.page) {
+            if old.url != new.url {
+                changes.url = Some(new.url.clone());
+            }
+            if old.title != new.title {
+                changes.title = Some(new.title.clone());
+            }
+            changes.headings = new
+                .headings
+                .iter()
+                .filter(|heading| !old.headings.contains(heading))
+                .cloned()
+                .collect();
+            changes.messages = new
+                .messages
+                .iter()
+                .filter(|message| !old.messages.contains(message))
+                .cloned()
+                .collect();
+            changes.text = changed_text(&old.text_excerpt, &new.text_excerpt);
+        }
+        if before.tabs != after.tabs && !before.tabs.is_empty() && !after.tabs.is_empty() {
+            changes.tabs = Some(after.tabs.clone());
+        }
+        Some(Box::new(changes))
+    }
+
+    async fn reveal(
+        &self,
+        tab: &str,
+        observation_id: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<AgentObservation> {
+        let (capture, wanted) = {
+            let views = self.views();
+            let view = views
+                .get(tab)
+                .filter(|view| view.observation.observation_id == observation_id)
+                .ok_or_else(|| anyhow!("stale_cursor: observe again"))?;
+            let end = offset.saturating_add(limit).min(view.shown.len());
+            let wanted: Vec<usize> = view
+                .shown
+                .get(offset..end)
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .filter(|position| view.backends[*position].is_none())
+                .collect();
+            (view.capture.clone(), wanted)
+        };
+        let found = capture.backend_ids(&wanted).await?;
+        let mut views = self.views();
+        let view = views
+            .get_mut(tab)
+            .filter(|view| view.observation.observation_id == observation_id)
+            .ok_or_else(|| anyhow!("stale_cursor: observe again"))?;
+        for (position, backend) in wanted.into_iter().zip(found) {
+            view.backends[position] = Some(backend);
+        }
+        let View {
+            shown,
+            backends,
+            ids,
+            capture,
+            targets,
+            observation,
+            ..
+        } = view;
+        for (control, &position) in observation.controls.iter_mut().zip(shown.iter()) {
+            if !control.target.is_empty() {
+                continue;
+            }
+            let Some(backend) = backends[position] else {
+                continue;
+            };
+            let pinned = Pinned::new(&capture.nodes[position], backend);
+            let number = *ids.entry(pinned.clone()).or_insert_with(|| {
+                self.next_ref
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    + 1
+            });
+            control.target = format!("@e{number}");
+            targets.insert(control.target.clone(), pinned);
+        }
+        Ok(observation.clone())
     }
 
     pub async fn command(
@@ -445,6 +709,7 @@ impl AgentSession {
             None => (None, None),
         };
         let action = crate::operations::commands::action(command, &arguments, target)?;
+        let replayable = with_fallbacks(page, &action, replayable).await;
         operations
             .submit_with(
                 page.clone(),
@@ -468,9 +733,14 @@ impl AgentSession {
     ) -> Result<(LocatorSpec, script::Replayable)> {
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
-                if let Ok(snapshot) = snapshot::refs(page).await {
-                    if let Some(field) = named_field(&snapshot.refs, command, &text)? {
-                        let replayable = replayable(&controls(&snapshot.refs), &field, target);
+                if let Ok(capture) = controls::capture(page).await {
+                    if let Some(position) = named_field(&capture.nodes, command, &text)? {
+                        let backend = capture.backend_ids(&[position]).await?[0];
+                        let field = Pinned::new(&capture.nodes[position], backend);
+                        let mut backends = vec![None; capture.nodes.len()];
+                        backends[position] = Some(backend);
+                        let replayable =
+                            replayable(&script_controls(&capture.nodes, &backends), &field, target);
                         return Ok((field.locator(), replayable));
                     }
                 }
@@ -502,23 +772,48 @@ impl AgentSession {
     }
 
     async fn reference(&self, page: &Page, target: &str) -> Result<(Pinned, Vec<script::Control>)> {
-        let (pinned, document, controls) = {
+        let missing = || {
+            anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
+        };
+        let (current, earlier, document, capture, observation_id) = {
             let views = self.views();
             let view = views
                 .get(page.target_id().as_str())
                 .ok_or_else(|| anyhow!("stale_reference: call view first"))?;
-            let pinned = view
-                .targets
-                .get(target)
-                .cloned()
-                .ok_or_else(|| {
-                    anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
-                })?;
-            (pinned, view.document.clone(), view.controls.clone())
+            (
+                view.targets.get(target).cloned(),
+                view.earlier.get(target).cloned(),
+                view.document.clone(),
+                view.capture.clone(),
+                view.observation.observation_id.clone(),
+            )
         };
         if document != document_identity(page).await? {
             bail!("stale_reference: document navigated; call view again");
         }
+        let pinned = match (current, earlier) {
+            (Some(pinned), _) => pinned,
+            (None, Some(pinned)) => {
+                let position = capture
+                    .position_of(pinned.frame_id.as_deref(), pinned.backend_node_id)
+                    .await?
+                    .ok_or_else(missing)?;
+                let mut views = self.views();
+                let view = views
+                    .get_mut(page.target_id().as_str())
+                    .filter(|view| view.observation.observation_id == observation_id)
+                    .ok_or_else(missing)?;
+                view.backends[position] = Some(pinned.backend_node_id);
+                view.targets.insert(target.to_owned(), pinned.clone());
+                pinned
+            }
+            (None, None) => return Err(missing()),
+        };
+        let controls = {
+            let views = self.views();
+            let view = views.get(page.target_id().as_str()).ok_or_else(missing)?;
+            script_controls(&view.capture.nodes, &view.backends)
+        };
         Ok((pinned, controls))
     }
 
@@ -663,6 +958,7 @@ impl AgentSession {
                         .action(page, &args.action)
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
+                    let replayable = with_fallbacks(page, &action, replayable).await;
                     let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
                         let settle = Duration::from_millis(250);
                         let remaining = operation_deadline
@@ -770,7 +1066,7 @@ impl AgentSession {
             max_controls: args.max_controls,
             ..Default::default()
         };
-        let (observation, observation_error) = match timeout_at(deadline, async {
+        let (observation, changes, observation_error) = match timeout_at(deadline, async {
             let page = observation_page.as_ref().ok_or_else(|| {
                 anyhow!("Verified destination could not be attached; select its tab explicitly")
             })?;
@@ -781,13 +1077,14 @@ impl AgentSession {
                     blocker.describe()
                 );
             }
-            self.capture(browser, page, &observe_args).await
+            self.capture(Some(browser), page, &observe_args).await
         })
         .await
         {
-            Ok(Ok(view)) => (Some(view), None),
-            Ok(Err(error)) => (None, Some(format!("{error:#}"))),
+            Ok(Ok((view, changes))) => (Some(view), changes, None),
+            Ok(Err(error)) => (None, None, Some(format!("{error:#}"))),
             Err(_) => (
+                None,
                 None,
                 Some("observation_timeout: call agent.observe for fresh page state".into()),
             ),
@@ -798,10 +1095,40 @@ impl AgentSession {
             operation,
             operation_error,
             observation,
+            changes,
             observation_error,
         })
     }
 }
+
+fn changed_text(before: &str, after: &str) -> Option<String> {
+    let old: Vec<&str> = before.split_whitespace().collect();
+    let new: Vec<&str> = after.split_whitespace().collect();
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(old.len().min(new.len()) - prefix);
+    let middle = new.get(prefix..new.len() - suffix)?;
+    if middle.is_empty() {
+        return None;
+    }
+    let text = middle.join(" ");
+    Some(if text.chars().count() > CHANGED_TEXT {
+        let mut clipped: String = text.chars().take(CHANGED_TEXT).collect();
+        clipped.push('…');
+        clipped
+    } else {
+        text
+    })
+}
+
+const CHANGED_TEXT: usize = 400;
+const MAX_REMOVED_CHECKS: usize = 200;
+const MAX_LABELS: usize = 5000;
 
 fn paginate(
     observation: &AgentObservation,
@@ -965,103 +1292,62 @@ mod command_key_tests {
 #[cfg(test)]
 mod named_field_tests {
     use super::*;
+    use crate::snapshot::FrameRef;
 
-    fn node(id: i64, role: &str, name: &str, editable: bool) -> SnapshotRef {
-        SnapshotRef {
-            ref_label: String::new(),
-            frame: None,
-            backend_node_id: id,
-            role: role.into(),
-            name: name.into(),
-            disabled: false,
-            checked: None,
-            expanded: None,
-            focused: false,
-            readonly: false,
-            editable,
-            required: false,
-            invalid: false,
-            validation_message: None,
-        }
+    fn node(role: &str, name: &str, editable: bool) -> Control {
+        Control::sample(role, name, editable)
     }
 
     #[test]
     fn a_label_finds_the_input_and_ignores_buttons() {
-        let refs = [
-            node(1, "button", "Name", false),
-            node(2, "textbox", "Name", true),
-        ];
-        assert_eq!(
-            named_field(&refs, "fill", "name")
-                .unwrap()
-                .map(|field| field.backend_node_id),
-            Some(2)
-        );
+        let nodes = [node("button", "Name", false), node("textbox", "Name", true)];
+        assert_eq!(named_field(&nodes, "fill", "name").unwrap(), Some(1));
     }
 
     #[test]
     fn an_exact_name_beats_a_partial_one() {
-        let refs = [
-            node(1, "textbox", "Name", true),
-            node(2, "textbox", "Company name", true),
+        let nodes = [
+            node("textbox", "Name", true),
+            node("textbox", "Company name", true),
         ];
-        assert_eq!(
-            named_field(&refs, "fill", "Name")
-                .unwrap()
-                .map(|field| field.backend_node_id),
-            Some(1)
-        );
-        assert_eq!(
-            named_field(&refs, "fill", "Company")
-                .unwrap()
-                .map(|field| field.backend_node_id),
-            Some(2)
-        );
+        assert_eq!(named_field(&nodes, "fill", "Name").unwrap(), Some(0));
+        assert_eq!(named_field(&nodes, "fill", "Company").unwrap(), Some(1));
     }
 
     #[test]
     fn several_matches_are_an_error_instead_of_a_guess() {
-        let refs = [
-            node(1, "textbox", "First name", true),
-            node(2, "textbox", "Last name", true),
+        let nodes = [
+            node("textbox", "First name", true),
+            node("textbox", "Last name", true),
         ];
-        let error = named_field(&refs, "fill", "name").unwrap_err();
+        let error = named_field(&nodes, "fill", "name").unwrap_err();
         assert!(error.to_string().contains("ambiguous_target"));
     }
 
     #[test]
     fn locked_fields_and_unknown_names_do_not_match() {
-        let mut readonly = node(1, "textbox", "Name", true);
+        let mut readonly = node("textbox", "Name", true);
         readonly.readonly = true;
-        let mut disabled = node(2, "textbox", "Name", true);
+        let mut disabled = node("textbox", "Name", true);
         disabled.disabled = true;
         assert_eq!(
-            named_field(&[readonly, disabled], "fill", "Name")
-                .unwrap()
-                .map(|field| field.backend_node_id),
+            named_field(&[readonly, disabled], "fill", "Name").unwrap(),
             None
         );
-        let refs = [node(3, "textbox", "Email", true)];
-        assert_eq!(
-            named_field(&refs, "fill", "Name")
-                .unwrap()
-                .map(|field| field.backend_node_id),
-            None
-        );
+        let nodes = [node("textbox", "Email", true)];
+        assert_eq!(named_field(&nodes, "fill", "Name").unwrap(), None);
     }
 
     #[test]
     fn a_field_inside_an_iframe_keeps_its_frame() {
-        let mut framed = node(7, "textbox", "Card number", true);
+        let mut framed = node("textbox", "Card number", true);
         framed.frame = Some(FrameRef {
             id: "F1".into(),
             url: "https://pay.example/card".into(),
         });
-        let refs = [node(1, "button", "Pay", false), framed];
-        let locator = named_field(&refs, "fill", "card")
-            .unwrap()
-            .unwrap()
-            .locator();
+        let nodes = [node("button", "Pay", false), framed];
+        let position = named_field(&nodes, "fill", "card").unwrap().unwrap();
+        let locator = Pinned::new(&nodes[position], 7).locator();
         assert_eq!(
             locator.frame_id.as_ref().map(eoka::FrameId::as_str),
             Some("F1")
@@ -1071,15 +1357,22 @@ mod named_field_tests {
 
     #[test]
     fn select_only_matches_dropdowns() {
-        let refs = [
-            node(1, "textbox", "Country", true),
-            node(2, "combobox", "Country", false),
+        let nodes = [
+            node("textbox", "Country", true),
+            node("combobox", "Country", false),
         ];
+        assert_eq!(named_field(&nodes, "select", "Country").unwrap(), Some(1));
+    }
+
+    #[test]
+    fn unresolved_controls_never_match_a_pinned_ref() {
+        let nodes = [node("button", "Save", false), node("button", "Save", false)];
+        let controls = script_controls(&nodes, &[None, Some(9)]);
+        let pinned = Pinned::new(&nodes[1], 9);
+        let replayable = replayable(&controls, &pinned, "@a:9");
         assert_eq!(
-            named_field(&refs, "select", "Country")
-                .unwrap()
-                .map(|field| field.backend_node_id),
-            Some(2)
+            script::describe(&replayable.locator),
+            "role:button:Save [match 2]"
         );
     }
 }
@@ -1144,5 +1437,35 @@ fn missing_target_wait(options: ActionOptions, explicit_timeout_ms: Option<u64>)
             options.with_missing_target(Duration::from_millis(wait))
         }
         None => options,
+    }
+}
+
+#[cfg(test)]
+mod changed_text_tests {
+    use super::changed_text;
+
+    #[test]
+    fn only_the_new_words_are_reported() {
+        assert_eq!(
+            changed_text(
+                "Cart Total $10 Checkout",
+                "Cart Coupon applied Total $9 Checkout"
+            ),
+            Some("Coupon applied Total $9".into())
+        );
+    }
+
+    #[test]
+    fn unchanged_or_shrunk_text_reports_nothing() {
+        assert_eq!(changed_text("a b c", "a b c"), None);
+        assert_eq!(changed_text("a b c", "a c"), None);
+    }
+
+    #[test]
+    fn long_changes_are_clipped() {
+        let long = "word ".repeat(200);
+        let changed = changed_text("", &long).unwrap();
+        assert!(changed.ends_with('…'));
+        assert_eq!(changed.chars().count(), 401);
     }
 }

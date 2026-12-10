@@ -3,23 +3,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eoka_protocol::wire;
+use eoka_sdk::ipc::{Listener, ServerStream};
 use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
 use eoka_server::operations::OperationManager;
 use serde_json::Value;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
-    net::{
-        unix::{OwnedReadHalf, OwnedWriteHalf},
-        UnixListener,
-    },
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader, ReadHalf, WriteHalf},
     sync::{mpsc, OwnedMutexGuard},
     task::JoinSet,
 };
 
 use eoka_protocol::{Request, Response};
 
-pub(super) type Reader = BufReader<OwnedReadHalf>;
+pub(super) type Reader = BufReader<ReadHalf<ServerStream>>;
 
 pub(super) struct Admitted {
     pub reader: Reader,
@@ -30,7 +27,7 @@ pub(super) struct Admitted {
 }
 
 pub(super) struct Replier {
-    writer: OwnedWriteHalf,
+    writer: WriteHalf<ServerStream>,
     id: Value,
 }
 
@@ -206,7 +203,7 @@ impl Board {
 }
 
 pub(super) async fn serve(
-    listener: UnixListener,
+    mut listener: Listener,
     board: Arc<Board>,
     operations: OperationManager,
     downloads: DownloadManager,
@@ -218,7 +215,7 @@ pub(super) async fn serve(
             connection = listener.accept() => connection,
             _ = connections.join_next(), if !connections.is_empty() => continue,
         };
-        let Ok((stream, _)) = connection else { break };
+        let Ok(stream) = connection else { break };
         *locked(&board.last_request) = Instant::now();
         if connections.len() >= 256 {
             continue;
@@ -276,13 +273,13 @@ async fn admitted_frame(reader: &mut Reader, writer: &mut Replier) -> Option<wir
 }
 
 async fn connection_task(
-    stream: tokio::net::UnixStream,
+    stream: ServerStream,
     board: Arc<Board>,
     operations: OperationManager,
     downloads: DownloadManager,
     accepted: mpsc::Sender<Admitted>,
 ) {
-    let (reader, writer) = stream.into_split();
+    let (reader, writer) = tokio::io::split(stream);
     let mut reader = BufReader::new(reader);
     let mut writer = Replier {
         writer,

@@ -37,7 +37,14 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 eoka skill install
 ```
 
-The script installs the latest `eoka` and `eoka-mcp` release binaries for Linux or macOS and verifies them against the release `SHA256SUMS`. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
+On Windows (x64), in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eoka-cli/scripts/install.ps1 | iex
+eoka skill install
+```
+
+The scripts install the latest `eoka` and `eoka-mcp` release binaries for Linux, macOS or Windows and verify them against the release `SHA256SUMS`. Release assets from 0.29.1 on also carry GitHub build provenance: `gh attestation verify eoka-x86_64-unknown-linux-gnu.tar.gz --repo shrimp-software/eoka-tools` proves a file was built by this repository's release workflow. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
 
 ## Quick start
 
@@ -58,21 +65,45 @@ An agent can save what it just did and replay it later without a model. The
 browser session records navigations and actions that succeeded (never `eval`,
 coordinates or failed steps); `script save` writes them as eoka-runner YAML,
 with view references turned into `role:<role>:<name>` locators and typed text
-turned into required `${params}`. `script run` replays the file in the current
-session and stops at the first step that fails, reporting the step, its error,
-the steps not run and a fresh view so the agent can finish by hand and save again:
+turned into required `${params}`. `script save --name` keeps it in a local
+script library, and `open` lists the kept scripts for that site, so the next
+agent runs the task in one call instead of a dozen. `script run` replays it in
+the current session and stops at the first step that fails, reporting the
+step, its error, the steps not run and a fresh view so the agent can finish by
+hand and save again:
 
 ```sh
-eoka --session demo script save login.yaml --name "Log in"
-eoka --session demo script run login.yaml --param email=ada@example.com --param password="$PASSWORD"
-eoka --session demo script show
+eoka --session demo script save --name "Log in"
+eoka --session demo script run log-in --param email=ada@example.com --param password="$PASSWORD"
+eoka script list
 ```
+
+`script save login.yaml` writes a file instead, and `script run login.yaml`
+runs one.
 
 `--inline-values` writes typed text, passwords included, into the file instead
 of params; `--from-step N` starts the script at a later recorded step;
 `script clear` forgets the recording. MCP and the SDKs offer the same recording
-as the `script_save`, `script_run`, `script_show` and `script_clear` tools and
-the `script.*` sidecar methods; `script_save` returns the YAML text.
+as the `script_save`, `script_run`, `script_list`, `script_show` and
+`script_clear` tools and the `script.*` sidecar methods; `script_save` returns
+the YAML text, and keeps it by name with `keep`.
+
+When the agent hits something only a person can do (an MFA code, a login, a
+captcha that will not solve), it can hand the browser over. `live handoff`
+starts a live view on `127.0.0.1` and prints its URL; the person opens it,
+sees the page as it is, uses mouse and keyboard, and presses **Hand back**.
+`live wait` returns once they have, with any note they typed:
+
+```sh
+eoka --session demo live handoff "Enter the SMS code"
+eoka --session demo live wait --timeout-ms 300000
+```
+
+`live start` shows the same view without a handoff (watch only, or
+`--control`), and `live stop` ends it. MCP has the `handoff`, `handoff_wait`,
+`live_view` and `live_stop` tools; Node has `page.handoff()`,
+`page.waitForHandback()`, `page.startLiveView()` and `page.stopLiveView()`, Go
+the matching `Page` methods. See [the CLI guide](docs/cli.md#live-view-and-handoff).
 
 **MCP**, with `eoka-mcp` installed by the same script:
 
@@ -92,6 +123,8 @@ await browser.close();
 ```
 
 **Go:** `go get github.com/shrimp-software/eoka-tools/clients/go@latest` (releases are tagged `clients/go/vX.Y.Z`, so `@vX.Y.Z` pins one). See the [Go client](clients/go/README.md).
+
+**Python:** `pip install eoka` (Python 3.11+, async and sync APIs). See the [Python client](clients/python/README.md).
 
 **Rust:** see the [Rust SDK](crates/eoka-sdk/README.md).
 
@@ -120,6 +153,7 @@ actions:
 | [**eoka-sdk**](crates/eoka-sdk) | Rust SDK for typed Eoka browser sessions |
 | [**eoka-tack**](crates/eoka-tack) | Tack `ToolSet` adapter generated from the Eoka protocol catalog |
 | [**@cbxss/eoka**](clients/node) | Node/TypeScript SDK for private sidecar sessions: `npm install @cbxss/eoka` |
+| [**eoka** (Python)](clients/python) | Python SDK, async and sync, for private sidecar sessions: `pip install eoka` |
 | [**eoka-runner**](crates/eoka-runner) | Declarative YAML automation runner |
 | [**eoka-solvers**](crates/eoka-solvers) | Optional CAPTCHA plugins: Anti-Captcha provider and local DataDome slider |
 | [**eoka-email**](crates/eoka-email) | IMAP helpers for OTP and verification-link flows |
@@ -149,7 +183,7 @@ A build without a plugin leaves its operations out of `server.hello`, the MCP to
 - [Downloads and fetch](docs/downloads.md)
 - [Sidecar protocol](docs/protocol.md)
 - [Development](docs/development.md)
-- Per-component guides: [CLI skill](crates/eoka-cli/skill/SKILL.md), [MCP](crates/eoka-mcp/README.md), [Node](clients/node/README.md), [Go](clients/go/README.md), [runner](crates/eoka-runner/README.md)
+- Per-component guides: [CLI skill](crates/eoka-cli/skill/SKILL.md), [MCP](crates/eoka-mcp/README.md), [Node](clients/node/README.md), [Go](clients/go/README.md), [Python](clients/python/README.md), [runner](crates/eoka-runner/README.md)
 
 ## License
 

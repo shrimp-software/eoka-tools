@@ -43,8 +43,7 @@ fn eoka_codes_keep_eoka_retry_advice() {
             assert_eq!(code.retryable(), Some(eoka_code.is_transient()), "{code}");
         }
     }
-    // eoka 0.27 adds dialog_open, which eoka-tools already reported.
-    assert!((42..=43).contains(&eoka_codes), "{eoka_codes}");
+    assert_eq!(eoka_codes, 45);
 }
 
 #[test]

@@ -37,8 +37,9 @@ variables! {
     MCP_TOOLS = "EOKA_MCP_TOOLS", ["eoka-mcp"], "Tools the MCP server lists, separated by `,`: `core` (default, about 25 tools), `standard` (every tool but the opt-in ones), `all`, or tool names added to `core`";
     MCP_ALL_TOOLS = "EOKA_MCP_ALL_TOOLS", ["eoka-mcp"], "List every tool, opt-in ones included, like `EOKA_MCP_TOOLS=all` (any value but `0` or `false`)";
     HEADLESS = "EOKA_HEADLESS", ["eoka-mcp"], "Launch the MCP browser headless (default); `0` or `false` launches it headed";
-    PROFILE_DIR = "EOKA_PROFILE_DIR", ["eoka-protocol"], "Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`)";
+    PROFILE_DIR = "EOKA_PROFILE_DIR", ["eoka-protocol"], "Base directory for `--persist` profiles (default `$XDG_STATE_HOME/eoka/profiles`, `%LOCALAPPDATA%\\eoka\\profiles` on Windows)";
     STATE_DIR = "EOKA_STATE_DIR", ["eoka-server"], "Directory for operation and download history (default `$XDG_STATE_HOME/eoka` or the platform's user state directory)";
+    MCP_FILE_ROOTS = "EOKA_MCP_FILE_ROOTS", ["eoka-mcp"], "Folders the MCP server may read and write local files in, separated like `PATH` (default `~/Downloads/eoka`, created on start); `*` lifts the limit. Paths outside them, uploads included, are refused";
     ALLOW_FILE_URLS = "EOKA_ALLOW_FILE_URLS", ["eoka-server"], "Allow `file:` URLs (`1` or `true`); the CLI session daemon reads it when it starts";
     PATCH_BINARY = "EOKA_PATCH_BINARY", ["eoka-server"], "Patch the Chrome binary when the launch does not decide (`1` or `true`; default off)";
     CHROME_PATH = "EOKA_CHROME_PATH", ["eoka-server"], "Chrome executable to launch instead of the discovered one";

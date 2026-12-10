@@ -1,4 +1,5 @@
-import type { Action, Expectation, OperationRecord } from './generated/protocol.js';
+import type { Action, Expectation } from './locators.js';
+import type { OperationRecord } from './records.js';
 import { fields, type Fields } from './object.js';
 import { blockedPage, inspectBeforeContinuing, nodeNextStep, sentence } from './page-blockers.js';
 
@@ -16,7 +17,7 @@ function locatorLabel(target: unknown): string {
   if (!query) return 'the target';
   if (query.kind === 'css') return `"${String(query.selector)}"`;
   if (query.kind === 'role') return `role "${String(query.role)}"`;
-  if (query.kind === 'text' || query.kind === 'placeholder') return `${query.kind} "${String(query.text)}"`;
+  if (query.kind === 'text' || query.kind === 'placeholder' || query.kind === 'label') return `${query.kind} "${String(query.text)}"`;
   return `${String(query.kind)} ${String(query.id)}`;
 }
 
@@ -69,9 +70,9 @@ export function actionFailureMessage(action: Action, expect: Expectation | null 
     return `Operation ${record.id} is ${record.state} with outcome ${record.outcome}; verified completion was not established.`;
   }
   const what = subject(action);
-  const dispatch = record.receipt?.dispatch ?? (record.dispatch_intent ? 'may_have_been_sent' : 'not_sent');
+  const dispatch = record.receipt?.dispatch ?? (record.dispatchIntent ? 'may_have_been_sent' : 'not_sent');
   const dispatched = dispatch === 'acknowledged' ? 'was dispatched' : 'may have been dispatched';
-  const blocked = blockedPage(record.error_code, detail.code);
+  const blocked = blockedPage(record.errorCode, detail.code);
   if (blocked !== undefined) {
     const report = `${sentence(detail.message)} ${nodeNextStep(blocked)}`;
     if (blocked === 'navigation_timeout') {
@@ -80,7 +81,7 @@ export function actionFailureMessage(action: Action, expect: Expectation | null 
     const [interrupted, refused] = interruptions[blocked];
     return dispatch === 'not_sent' ? `${what} ${refused}. ${report} The page received no input.` : `${what} ${dispatched}, ${interrupted}. ${report} ${notRolledBack}`;
   }
-  if (record.error_code !== 'action_timeout') {
+  if (record.errorCode !== 'action_timeout') {
     const reason = detail.message.replace(/[.\s]+$/, '');
     return dispatch === 'not_sent' ? `${what} failed: ${reason}. The page received no input.` : `${what} ${dispatched} and failed: ${reason}. ${notRolledBack}`;
   }

@@ -46,6 +46,12 @@ it through its constant, and regenerate the table:
 EOKA_UPDATE_LOCKS=1 cargo test -p eoka-protocol env::
 ```
 
+The SDKs' public APIs are snapshotted in `clients/node/api.api.md` (API
+Extractor) and `clients/go/api.txt` (`go doc -all`). CI fails when either is
+stale; regenerate both with `mise run sdk-api` and review the diff. A release
+whose snapshot removes or changes a line since the last `v*` tag must be a new
+minor: `scripts/bump-release.mjs` and the Lint job refuse it as a patch.
+
 ## Pull requests
 
 Keep changes focused and update the relevant crate README when user-facing

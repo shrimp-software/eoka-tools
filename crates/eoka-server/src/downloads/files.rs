@@ -6,18 +6,39 @@ use std::sync::Mutex;
 pub struct Destination {
     pub output: PathBuf,
     pub staging: PathBuf,
+    named: Option<std::sync::OnceLock<PathBuf>>,
 }
 
 impl Destination {
     pub fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
         let path = Path::new(output);
+        if output.ends_with(std::path::is_separator) || path.is_dir() {
+            let directory = existing_directory(path)?;
+            if !directory.is_dir() {
+                return Err(failure(
+                    "invalid_input",
+                    "Output directory is not a directory",
+                ));
+            }
+            ensure_space(&directory, expected.unwrap_or(0))?;
+            let staging = create_staging(&directory, id)?;
+            return Ok(Self {
+                output: directory,
+                staging,
+                named: Some(std::sync::OnceLock::new()),
+            });
+        }
         let parent = path
             .parent()
             .ok_or_else(|| failure("invalid_input", "Output needs a parent directory"))?;
         let name = path
             .file_name()
             .ok_or_else(|| failure("invalid_input", "Output needs a filename"))?;
-        let parent = std::fs::canonicalize(parent).map_err(io_failure)?;
+        let parent = existing_directory(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })?;
         let output = parent.join(name);
         match std::fs::symlink_metadata(&output) {
             Ok(_) => {
@@ -30,16 +51,28 @@ impl Destination {
             Err(error) => return Err(io_failure(error)),
         }
         ensure_space(&parent, expected.unwrap_or(0))?;
-        let staging = parent.join(format!(".eoka-download-{id}"));
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&staging).map_err(io_failure)?;
-        Ok(Self { output, staging })
+        let staging = create_staging(&parent, id)?;
+        Ok(Self {
+            output,
+            staging,
+            named: None,
+        })
+    }
+
+    pub fn output(&self) -> &Path {
+        self.named
+            .as_ref()
+            .and_then(std::sync::OnceLock::get)
+            .unwrap_or(&self.output)
+    }
+
+    pub fn name_in_directory(&self, suggested: &str) -> Option<PathBuf> {
+        let named = self.named.as_ref()?;
+        Some(
+            named
+                .get_or_init(|| free_name(&self.output, suggested))
+                .clone(),
+        )
     }
 
     #[cfg(all(test, unix))]
@@ -95,7 +128,7 @@ impl Destination {
                 "Saved file size does not match expected transfer size",
             ));
         }
-        file.sync_all().map_err(io_failure)?;
+        sync_read_only(&file).map_err(io_failure)?;
         let (hash, device, inode) = verify(&path, received, total, expected)?;
         if let Some(journal) = journal {
             journal.intent(hash, device, inode).map_err(|_| {
@@ -112,7 +145,7 @@ impl Destination {
                 "Download canceled before publication",
             ));
         }
-        crate::file_publication::publish_no_replace(&path, &self.output).map_err(|error| {
+        crate::file_publication::publish_no_replace(&path, self.output()).map_err(|error| {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 failure(
                     "download_destination_exists",
@@ -125,14 +158,12 @@ impl Destination {
         *state = Publication::Publishing;
         drop(state);
         let parent = self
-            .output
+            .output()
             .parent()
             .ok_or_else(|| failure("download_io_error", "Output has no parent directory"))?;
-        std::fs::File::open(parent)
-            .and_then(|parent| parent.sync_all())
-            .map_err(io_failure)?;
+        sync_directory(parent).map_err(io_failure)?;
         let (published_device, published_inode) =
-            verify_file(&self.output, received, total, expected, None)?;
+            verify_file(self.output(), received, total, expected, None)?;
         if (device, inode) != (published_device, published_inode) {
             return Err(failure(
                 "download_invalid_file",
@@ -159,6 +190,57 @@ impl Destination {
             Err(_) => None,
         }
     }
+}
+
+fn create_staging(parent: &Path, id: &str) -> Result<PathBuf, ErrorDetail> {
+    let staging = parent.join(format!(".eoka-download-{id}"));
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "only Unix sets a directory mode")
+    )]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&staging).map_err(io_failure)?;
+    Ok(staging)
+}
+
+fn free_name(directory: &Path, suggested: &str) -> PathBuf {
+    let cleaned: String = suggested
+        .chars()
+        .map(|c| {
+            if std::path::is_separator(c) || c.is_control() || c == ':' {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    let name = Path::new(if cleaned.is_empty() {
+        "download"
+    } else {
+        cleaned
+    });
+    let stem = name
+        .file_stem()
+        .unwrap_or(name.as_os_str())
+        .to_string_lossy()
+        .into_owned();
+    let extension = name
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()));
+    let extension = extension.unwrap_or_default();
+    (1..=10_000)
+        .map(|n| match n {
+            1 => directory.join(format!("{stem}{extension}")),
+            n => directory.join(format!("{stem} ({n}){extension}")),
+        })
+        .find(|candidate| candidate.symlink_metadata().is_err())
+        .unwrap_or_else(|| directory.join(format!("{stem}{extension}")))
 }
 
 impl Drop for Destination {
@@ -230,15 +312,38 @@ fn verify_file(
             "Artifact changed during verification",
         ));
     }
-    file.sync_all().map_err(io_failure)?;
+    sync_read_only(&file).map_err(io_failure)?;
     #[cfg(unix)]
     let identity = {
         use std::os::unix::fs::MetadataExt;
         (metadata.dev(), metadata.ino())
     };
     #[cfg(not(unix))]
-    let identity = (0, 0);
+    let identity = {
+        let (volume, id) = crate::file_publication::identity(&file).map_err(io_failure)?;
+        (volume, (id as u64) ^ ((id >> 64) as u64))
+    };
     Ok(identity)
+}
+
+#[cfg(unix)]
+pub(super) fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::File::open(directory)?.sync_all()
+}
+
+#[cfg(not(unix))]
+pub(super) fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::metadata(directory).map(drop)
+}
+
+#[cfg(unix)]
+fn sync_read_only(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_read_only(_file: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -253,6 +358,23 @@ pub fn safe_guid(guid: &str) -> bool {
     !guid.is_empty()
         && guid.len() <= 128
         && guid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn existing_directory(path: &Path) -> Result<PathBuf, ErrorDetail> {
+    dunce::canonicalize(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            failure(
+                "invalid_input",
+                format!(
+                    "Output directory {} does not exist; create it or choose an existing directory",
+                    path.display()
+                ),
+            )
+            .hint("Nothing was downloaded. Create the directory, or choose an existing one, then start the download again.")
+        } else {
+            io_failure(error)
+        }
+    })
 }
 
 pub fn io_failure(error: std::io::Error) -> ErrorDetail {
@@ -293,11 +415,52 @@ pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[expect(
+    unsafe_code,
+    reason = "GetDiskFreeSpaceExW writes one u64 through the pointer it is given"
+)]
+#[cfg(windows)]
+pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            directory: *const u16,
+            available_to_caller: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    if wide[..wide.len() - 1].contains(&0) {
+        return Err(failure("invalid_input", "Invalid output path"));
+    }
+    let mut available = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &raw mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io_failure(std::io::Error::last_os_error()));
+    }
+    if available < needed.max(1024 * 1024) {
+        return Err(failure(
+            "download_no_space",
+            "Insufficient free space on destination filesystem",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn ensure_space(_path: &Path, _needed: u64) -> Result<(), ErrorDetail> {
     Err(failure(
         "download_unsupported",
-        "Downloads currently require a Unix filesystem",
+        "Downloads require a Unix or Windows filesystem",
     ))
 }
 
@@ -316,6 +479,49 @@ mod tests {
             io_failure(Error::from(ErrorKind::PermissionDenied)).code,
             "download_io_error"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_output_takes_the_suggested_name_without_replacing_files() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("report.csv"), b"old").unwrap();
+        let destination =
+            Destination::prepare(&format!("{}/", root.path().display()), "test", None).unwrap();
+        let named = destination.name_in_directory("../report.csv").unwrap();
+        assert_eq!(
+            named,
+            dunce::canonicalize(root.path())
+                .unwrap()
+                .join("_report.csv")
+        );
+        let destination = Destination::prepare(root.path().to_str().unwrap(), "two", None).unwrap();
+        let named = destination.name_in_directory("report.csv").unwrap();
+        assert!(named.ends_with("report (2).csv"), "{}", named.display());
+        assert_eq!(destination.name_in_directory("other.csv").unwrap(), named);
+        let gate = Mutex::new(Publication::Open);
+        std::fs::write(destination.staging.join("guid"), b"content").unwrap();
+        destination
+            .publish("guid", 7, None, Some(7), &gate)
+            .unwrap();
+        assert_eq!(std::fs::read(&named).unwrap(), b"content");
+        assert_eq!(
+            std::fs::read(root.path().join("report.csv")).unwrap(),
+            b"old"
+        );
+        let missing = format!("{}/new/", root.path().display());
+        for output in [missing.clone(), format!("{missing}file.csv")] {
+            let Err(refused) = Destination::prepare(&output, "three", None) else {
+                panic!("{output} was accepted");
+            };
+            assert_eq!(refused.code, "invalid_input");
+            assert!(refused.message.contains("new"), "{}", refused.message);
+            assert!(
+                refused.message.contains("does not exist"),
+                "{}",
+                refused.message
+            );
+        }
     }
 
     #[cfg(unix)]

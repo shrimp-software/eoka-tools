@@ -53,6 +53,7 @@ fn shipped(relative: &str) -> String {
     .unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn refresh_brings_a_stale_installed_skill_up_to_this_binary() {
     let home = Home::new();

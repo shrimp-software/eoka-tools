@@ -85,6 +85,7 @@ pub(super) const CORE: &[&str] = &[
     "agent_observe",
     "agent_step",
     "page_text",
+    "read",
     "screenshot",
     "click",
     "fill",
@@ -93,6 +94,7 @@ pub(super) const CORE: &[&str] = &[
     "hover",
     "wait",
     "extract",
+    "eval",
     "list_tabs",
     "new_tab",
     "switch_tab",
@@ -103,6 +105,7 @@ pub(super) const CORE: &[&str] = &[
     "operation_wait",
     "script_save",
     "script_run",
+    "script_list",
     "close",
 ];
 
@@ -164,7 +167,6 @@ pub(super) const ALIASES: &[Alias] = &[
     rename("navigate", "open"),
     rename("page_info", "info"),
     rename("page_text", "text"),
-    rename("extract", "eval"),
     rename("list_tabs", "tab_list"),
     rename("new_tab", "tab_new"),
     rename("switch_tab", "tab_switch"),
@@ -221,14 +223,14 @@ pub(super) const ALIASES: &[Alias] = &[
     variant(
         "screenshot",
         "screenshot",
-        "Take annotated screenshot with numbered element boxes. Returns PNG image AND element list. Best way to see the page.",
+        "Take a screenshot with each control boxed and labelled with its agent_observe ref (@e1...). Returns the PNG and the control list.",
     )
     .fixed(r#"{"annotate":true,"inline":true}"#)
     .keep(&[]),
     variant(
         "click_intercept_nav",
         "click",
-        "Install a page navigation diagnostic and admit a durable click. Requires an explicit expect condition. Returns the operation record; wait with operation_wait, then inspect window.__eoka_nav using extract. Intercepts history.pushState/replaceState; location navigation cannot be reliably intercepted by page JavaScript. intercept_nav=allow preserves history navigation.",
+        "Install a page navigation diagnostic and admit a durable click. Requires an explicit expect condition. Returns the operation record; wait with operation_wait, then inspect window.__eoka_nav using eval. Intercepts history.pushState/replaceState; location navigation cannot be reliably intercepted by page JavaScript. intercept_nav=allow preserves history navigation.",
     )
     .keep(&["target", "operation_id", "expect", "timeout_ms", "intercept_nav"])
     .defaults(r#"{"intercept_nav":"block"}"#),
@@ -305,12 +307,44 @@ impl Route {
             .find(|key| !known.contains_key(*key) && !self.renamed(key))
             .map(|key| {
                 let mut accepted: Vec<&str> = known.keys().map(String::as_str).collect();
+                if accepted.is_empty() {
+                    return format!(
+                        "unknown argument `{key}`; `{}` takes no arguments",
+                        self.tool()
+                    );
+                }
                 accepted.sort_unstable();
                 format!(
                     "unknown argument `{key}`; accepted: {}",
                     accepted.join(", ")
                 )
             })
+    }
+
+    pub(super) fn missing_argument(&self, arguments: &Value) -> Option<String> {
+        let schema = self.schema();
+        let missing: Vec<&str> = schema["required"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|name| arguments.get(*name).is_none_or(Value::is_null))
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "`{}` needs {}",
+                self.tool(),
+                missing
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    }
+
+    fn tool(&self) -> String {
+        self.alias
+            .map_or_else(|| tool_name(self.operation), |alias| alias.tool.to_owned())
     }
 
     pub(super) fn arguments(&self, given: &Value) -> Value {
@@ -426,6 +460,21 @@ mod tests {
         assert!(wait
             .unknown_argument(&serde_json::json!({"text": "x", "timeout_ms": 1}))
             .is_some());
+        assert_eq!(
+            route("screenshot")
+                .unwrap()
+                .unknown_argument(&serde_json::json!({"path": "x.png"}))
+                .unwrap(),
+            "unknown argument `path`; `screenshot` takes no arguments"
+        );
+        let close_tab = route("close_tab").unwrap();
+        assert_eq!(
+            close_tab.missing_argument(&serde_json::json!({})).unwrap(),
+            "`close_tab` needs `tab_id`"
+        );
+        assert!(close_tab
+            .missing_argument(&serde_json::json!({"tab_id": "T"}))
+            .is_none());
     }
 
     fn plain(alias: &Alias) -> bool {
@@ -453,15 +502,7 @@ mod tests {
         assert!(default.map.contains_key("content"));
         assert!(default.map.contains_key("reload"));
         assert!(default.map.contains_key("wait"));
-        for covered in [
-            "open",
-            "eval",
-            "info",
-            "text",
-            "storage",
-            "set_storage",
-            "tab_list",
-        ] {
+        for covered in ["open", "info", "text", "storage", "set_storage", "tab_list"] {
             assert!(!every.map.contains_key(covered), "{covered}");
         }
         for opt_in in [

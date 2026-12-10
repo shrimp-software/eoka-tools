@@ -1,6 +1,6 @@
+use crate::ipc::ClientStream;
 use std::process::Command as StdCommand;
 use std::time::Duration;
-use tokio::net::UnixStream;
 
 use crate::launch_spec::LaunchSpec;
 use crate::session;
@@ -10,10 +10,10 @@ use eoka_protocol::{
     ConsoleArgs, DeleteCookieArgs, DomainArgs, EmulateArgs, FakeCameraArgs, FetchArgs, FillArgs,
     FrameEvalArgs, HeadersArgs, HeldKeyArgs, IdArgs, InterceptAddArgs, KeyArgs, LoadStateArgs,
     ModeArgs, MouseButtonArgs, MouseMoveArgs, NetworkExportArgs, NetworkLogArgs,
-    NetworkRecordStartArgs, NetworkShowArgs, NetworkWaitArgs, ObserveArgs, OpenArgs, PathArgs,
-    PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs, SetCookieArgs,
-    SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
-    WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
+    NetworkRecordStartArgs, NetworkReplayArgs, NetworkShowArgs, NetworkWaitArgs, OpenArgs,
+    PathArgs, PathStringArgs, Request, Response, ScreenshotArgs, ScriptArgs, SelectArgs,
+    SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs, TabNewArgs, TargetArgs,
+    TextArgs, WaitArgs, WasmFindArgs, WasmReadArgs, WasmWriteArgs,
 };
 
 macro_rules! forward_requests {
@@ -91,7 +91,6 @@ impl EokaClient {
         fn forward(args: eoka_protocol::ActionSettings) => Forward;
         fn reload() => Reload;
         fn snapshot(args: SnapshotArgs) => Snapshot;
-        fn observe(args: ObserveArgs) => Observe;
         fn screenshot(args: ScreenshotArgs) => Screenshot;
         fn emulate(args: EmulateArgs) => Emulate;
         fn info() => Info;
@@ -156,6 +155,7 @@ impl EokaClient {
         fn network_log(args: NetworkLogArgs) => NetworkLog;
         fn network_show(args: NetworkShowArgs) => NetworkShow;
         fn network_wait(args: NetworkWaitArgs) => NetworkWait;
+        fn network_replay(args: NetworkReplayArgs) => NetworkReplay;
         fn network_export(args: NetworkExportArgs) => NetworkExport;
         fn network_clear() => NetworkClear;
         fn js_mode(args: ModeArgs) => JsMode;
@@ -197,10 +197,8 @@ pub async fn send_command(
                 LaunchSpec::Connect { .. } => Some("connect"),
                 LaunchSpec::Reuse => None,
             };
-            if spec.has_creation_settings()
-                && hello["configurationFingerprint"] != spec.configuration_fingerprint()
-            {
-                return Ok(non_retryable_error("session_configuration_conflict", "Creation settings differ from the existing session. Omit creation flags to reuse it or choose a new session name."));
+            if let Some(setting) = conflicting_setting(&spec, &hello) {
+                return Ok(non_retryable_error("session_configuration_conflict", &format!("Creation setting `{setting}` differs from the existing session. Omit it to reuse the session or choose a new session name.")));
             }
             if required_mode.is_some_and(|mode| hello["mode"] != mode) {
                 return Ok(non_retryable_error("session_mode_conflict", "Existing session mode conflicts with the explicit launch mode. Omit launch flags to reuse it or choose a different session name."));
@@ -251,6 +249,17 @@ pub async fn send_command(
     send_command_once(session_name, request, &spec, reply_limit).await
 }
 
+fn conflicting_setting(spec: &LaunchSpec, hello: &serde_json::Value) -> Option<String> {
+    if !spec.has_creation_settings() {
+        return None;
+    }
+    match serde_json::from_value(hello["settingFingerprints"].clone()) {
+        Ok(running) => spec.conflicting_setting(&running).map(str::to_owned),
+        Err(_) => (hello["configurationFingerprint"] != spec.configuration_fingerprint())
+            .then(|| "launch options".to_owned()),
+    }
+}
+
 #[cfg(not(test))]
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
 #[cfg(test)]
@@ -269,11 +278,11 @@ enum Lost {
 }
 
 async fn exchange(
-    stream: UnixStream,
+    stream: ClientStream,
     frame: Option<&serde_json::Value>,
     limit: Duration,
 ) -> Result<Response, Lost> {
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = tokio::io::BufReader::new(reader);
     let reply = wire::call(&mut reader, &mut writer, frame);
     match tokio::time::timeout(limit, reply).await {
@@ -304,7 +313,7 @@ fn reply_budget(request: &Request, command_limit_ms: Option<u64>) -> Duration {
             .max(number(&args["timeout"]))
             .or(Some(10_000)),
         Request::NetworkWait(_) => number(&args["timeout"]).or(Some(10_000)),
-        Request::OperationWait(_) | Request::DownloadWait(_) => {
+        Request::OperationWait(_) | Request::DownloadWait(_) | Request::HandoffWait(_) => {
             number(&args["timeout_ms"]).or(Some(30_000))
         }
         Request::CaptchaDatadome(_) => number(&args["timeout_ms"])
@@ -522,12 +531,7 @@ async fn send_download(
     let stream = match connect_session(session_name).await {
         Ok(stream) => stream,
         Err(_) if !matches!(request, Request::DownloadStart(_)) => {
-            match async {
-                launch_daemon(session_name, spec)?;
-                wait_for_socket(session_name).await
-            }
-            .await
-            {
+            match async { start_daemon(session_name, spec).await }.await {
                 Ok(stream) => stream,
                 Err(_) => {
                     return disconnected(
@@ -649,8 +653,7 @@ async fn send_command_once(
                 || (matches!(request, Request::TabAttach(_))
                     && matches!(spec, LaunchSpec::Connect { .. })) =>
         {
-            launch_daemon(session_name, spec)?;
-            wait_for_socket(session_name).await?
+            start_daemon(session_name, spec).await?
         }
         Err(_) => return Ok(no_session(session_name)),
     };
@@ -664,25 +667,45 @@ async fn send_command_once(
     )
 }
 
-async fn connect_session(session_name: &str) -> std::io::Result<UnixStream> {
-    UnixStream::connect(session::trusted_socket_path(session_name)?).await
+async fn connect_session(session_name: &str) -> std::io::Result<ClientStream> {
+    crate::ipc::connect(session_name).await
 }
 
-async fn wait_for_socket(session_name: &str) -> anyhow::Result<UnixStream> {
-    let sock = session::socket_path(session_name);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+async fn start_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<ClientStream> {
+    let (mut daemon, log) = launch_daemon(session_name, spec)?;
+    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut exited = false;
     loop {
-        if tokio::time::Instant::now() > deadline {
-            anyhow::bail!(
-                "Daemon failed to start (socket {} not found after 5s)",
-                sock.display()
-            );
-        }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        if let Ok(s) = connect_session(session_name).await {
-            return Ok(s);
+        if let Ok(stream) = connect_session(session_name).await {
+            return Ok(stream);
+        }
+        if !exited && matches!(daemon.try_wait(), Ok(Some(_))) {
+            exited = true;
+            deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(1));
+        }
+        if tokio::time::Instant::now() > deadline {
+            let sock = session::socket_path(session_name);
+            match exited.then(|| last_daemon_error(&log)).flatten() {
+                Some(reason) => {
+                    anyhow::bail!("Daemon failed to start: {reason} (log {})", log.display())
+                }
+                None => anyhow::bail!(
+                    "Daemon failed to start (socket {} not found after 5s; log {})",
+                    sock.display(),
+                    log.display()
+                ),
+            }
         }
     }
+}
+
+fn last_daemon_error(log: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(log).ok()?;
+    text.lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("[eoka] daemon error: "))
+        .map(str::to_owned)
 }
 
 static DAEMON_PROGRAM: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -704,7 +727,11 @@ fn daemon_program(
         .unwrap_or_else(|| "eoka".into())
 }
 
-fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
+fn launch_daemon(
+    session_name: &str,
+    spec: &LaunchSpec,
+) -> anyhow::Result<(std::process::Child, std::path::PathBuf)> {
+    session::check_name(session_name).map_err(anyhow::Error::msg)?;
     session::ensure_runtime_dir()?;
 
     let program = daemon_program(
@@ -723,6 +750,7 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
             clone_state_from,
             no_stealth,
             proxy,
+            proxy_pool: _,
             no_js,
             js_allow,
             js_block,
@@ -789,6 +817,15 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        keep_standard_handles_private();
+        cmd.creation_flags(
+            windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP
+                | windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+        );
+    }
 
     let mut child = cmd.spawn().map_err(|error| {
         anyhow::anyhow!(
@@ -809,17 +846,37 @@ fn launch_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<()> {
         session_name,
         log_path.display()
     );
-    Ok(())
+    Ok((child, log_path))
+}
+
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "clears the inherit flag on this process's own standard handles"
+)]
+fn keep_standard_handles_private() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
 }
 
 pub fn is_daemon_running(session_name: &str) -> bool {
-    session::trusted_socket_path(session_name)
-        .is_ok_and(|sock| std::os::unix::net::UnixStream::connect(sock).is_ok())
+    crate::ipc::is_listening(session_name)
 }
 
+#[cfg(unix)]
 pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     let sock = session::trusted_socket_path(session_name)?;
-    let daemon_is_listening = std::os::unix::net::UnixStream::connect(&sock).is_ok();
+    let daemon_is_listening = crate::ipc::is_listening(session_name);
     let pid_path = session::pid_path(session_name);
     let original_pid = std::fs::read_to_string(&pid_path).ok();
     let pid = original_pid
@@ -848,9 +905,53 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     Ok(killed)
 }
 
+#[cfg(unix)]
 #[expect(unsafe_code, reason = "kill has no memory-safety preconditions")]
 fn signal(pid: libc::pid_t, signal: libc::c_int) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
+}
+
+#[cfg(windows)]
+pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
+    let pid_path = session::pid_path(session_name);
+    let original_pid = std::fs::read_to_string(&pid_path).ok();
+    if !crate::ipc::is_listening(session_name) {
+        if original_pid.is_some() {
+            let _ = std::fs::remove_file(&pid_path);
+        }
+        return Ok(false);
+    }
+    let name = session_name.to_owned();
+    let asked = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .is_ok_and(|runtime| {
+                runtime.block_on(async {
+                    let Ok(stream) = connect_session(&name).await else {
+                        return false;
+                    };
+                    let frame = wire::request(&Request::Shutdown);
+                    exchange(stream, Some(&frame), Duration::from_secs(15))
+                        .await
+                        .is_ok()
+                })
+            })
+    })
+    .join()
+    .unwrap_or(false);
+    if asked {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while std::fs::read_to_string(&pid_path).ok() == original_pid
+            && crate::ipc::is_listening(session_name)
+        {
+            if std::time::Instant::now() >= deadline {
+                anyhow::bail!("Daemon is still shutting down; its pipe was retained");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    Ok(asked)
 }
 
 async fn send_operation(
@@ -882,8 +983,7 @@ async fn send_operation(
     let stream = match connect_session(session_name).await {
         Ok(stream) => stream,
         Err(_) if request.cmd().starts_with("operation_") => {
-            launch_daemon(session_name, spec)?;
-            wait_for_socket(session_name).await?
+            start_daemon(session_name, spec).await?
         }
         Err(_) if matches!(request, Request::AgentObserve(_)) => {
             return Ok(no_session(session_name))
@@ -921,4 +1021,5 @@ async fn send_operation(
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;

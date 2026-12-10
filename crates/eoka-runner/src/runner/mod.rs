@@ -1,5 +1,6 @@
 mod executor;
 mod operations;
+mod policy;
 
 use crate::config::{BrowserConfig, Config};
 use crate::Result;
@@ -150,6 +151,10 @@ impl Runner {
             .map_or(0, |d| d.as_secs());
         let path = screenshot_path.replace("{timestamp}", &timestamp.to_string());
         info!("Saving failure screenshot to: {}", path);
+        if let Err(error) = policy::ensure_writable(&path) {
+            warn!("Failed to save screenshot: {}", error);
+            return;
+        }
         if let Ok(data) = self.page.screenshot().await {
             if let Err(e) = tokio::fs::write(&path, data).await {
                 warn!("Failed to save screenshot: {}", e);

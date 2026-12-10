@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![expect(
     clippy::expect_used,
     clippy::panic,
@@ -72,6 +73,7 @@ impl Session {
         serde_json::from_str(&encoded).unwrap()
     }
 
+    #[cfg(target_os = "linux")]
     #[expect(clippy::unused_self, reason = "kept beside the methods that use self")]
     fn children(&self, pid: &str) -> Vec<u32> {
         let mut children = Vec::new();
@@ -310,6 +312,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     browser.close().await.unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "local Chrome CLI/daemon fixture, not live DataDome acceptance"]
 async fn datadome_cli_preserves_owned_session_and_reports_outcomes() {

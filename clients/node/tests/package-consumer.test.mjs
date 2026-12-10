@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { detectPlatform, releaseManifest } from "../dist/index.js";
+import { detectPlatform, releaseManifest } from "../dist/internal.js";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));

@@ -1,3 +1,4 @@
+pub mod ipc;
 pub mod session;
 
 mod client;

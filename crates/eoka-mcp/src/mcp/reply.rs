@@ -7,7 +7,7 @@ use super::error::internal;
 
 const EXPECT_REQUIRED_HINT: &str = "Add expect with what the action should change, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. If the result is unknown, use the click tool without expect.";
 const EXPECT_SATISFIED_HINT: &str = "This expect was already true before the action, so it cannot prove the action worked. Use a condition that is false now, or omit expect if the result is unknown.";
-const UNVERIFIED_NOTE: &str = "The action ran, but its result was not verified because no expect was given. Read the page with page_text or observe to see what happened. Do not repeat the action unless the page shows it failed.";
+const UNVERIFIED_NOTE: &str = "The action ran, but its result was not verified because no expect was given. Read the page with agent_observe to see what happened. Do not repeat the action unless the page shows it failed.";
 
 pub(super) fn text_ok(text: impl Into<String>) -> Result<CallToolResult, ErrorData> {
     Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
@@ -23,6 +23,15 @@ pub(super) fn unparsed(error: impl std::fmt::Display) -> CallToolResult {
 
 pub(super) fn envelope(answer: Answer) -> Result<CallToolResult, ErrorData> {
     sent(Response::answered(answer))
+}
+
+pub(super) fn agent(cmd: &str, answer: Answer) -> Result<CallToolResult, ErrorData> {
+    let response = Response::answered(answer);
+    match eoka_protocol::agent_text(cmd, &response) {
+        Some(text) if response.ok => text_ok(text),
+        Some(text) => Ok(tool_error(text)),
+        None => sent(response),
+    }
 }
 
 fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
@@ -43,8 +52,9 @@ fn data(response: Answer, page: Option<&eoka_server::eoka::Page>) -> Result<Valu
     if let Some(detail) = blocked::blocked_detail(&error) {
         return Err(blocked::refusal(detail));
     }
+    let message = error.message.clone();
     Err(tool_error(
-        serde_json::to_string(&error).unwrap_or_else(|_| error.message.clone()),
+        serde_json::to_string(&Response::answered(Err(error))).unwrap_or(message),
     ))
 }
 
@@ -55,6 +65,19 @@ pub(super) fn unwrapped(
     match data(response, page) {
         Ok(Value::String(text)) => text_ok(text),
         Ok(data) => text_ok(serde_json::to_string(&data).map_err(internal)?),
+        Err(failed) => Ok(failed),
+    }
+}
+
+pub(super) fn text(
+    response: Answer,
+    page: Option<&eoka_server::eoka::Page>,
+) -> Result<CallToolResult, ErrorData> {
+    match data(response, page) {
+        Ok(data) => match data["text"].as_str() {
+            Some(text) => text_ok(text),
+            None => text_ok(serde_json::to_string(&data).map_err(internal)?),
+        },
         Err(failed) => Ok(failed),
     }
 }

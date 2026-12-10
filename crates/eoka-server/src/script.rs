@@ -1,3 +1,5 @@
+mod fallback;
+pub mod library;
 mod locator;
 mod replay;
 mod save;
@@ -6,11 +8,14 @@ mod tests;
 mod trace;
 
 use eoka_protocol::sidecar::ServerError;
-use eoka_protocol::{Answer, ErrorDetail, Reply, ScriptClearResult, ScriptSaveArgs};
+use eoka_protocol::{
+    Answer, ErrorDetail, Reply, ScriptClearResult, ScriptListArgs, ScriptSaveArgs, ScriptSaveResult,
+};
 use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
+pub use fallback::collect as fallbacks;
 pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
 pub use replay::{plan, replay, Driver, Plan, Planned, Refusal, Sent};
 pub use save::{build as save, DEFAULT_NAME};
@@ -49,9 +54,42 @@ pub fn answer(recorder: &std::sync::Mutex<Recorder>, cmd: &str, args: &Value) ->
                 Err(error) => return Some(Err(refused("invalid_input", error.to_string()))),
             };
             save(&recorder.steps(), &options, Remedies::new(None))
+                .and_then(|saved| kept(saved, &options))
                 .map_err(|message| refused("script_not_saved", message))
                 .and_then(Reply::json)
         }
+        "script_list" => {
+            let options: ScriptListArgs = match serde_json::from_value(args.clone()) {
+                Ok(options) => options,
+                Err(_) if args.is_null() => ScriptListArgs::default(),
+                Err(error) => return Some(Err(refused("invalid_input", error.to_string()))),
+            };
+            Reply::json(library::list(options.url.as_deref()))
+        }
         _ => return None,
     })
+}
+
+pub fn source(run: &eoka_protocol::ScriptRunArgs) -> Result<String, String> {
+    match (run.yaml.trim().is_empty(), run.name.as_deref()) {
+        (true, Some(name)) => library::load(name),
+        (false, None) => Ok(run.yaml.clone()),
+        (false, Some(_)) => Err("Give yaml or name, not both".into()),
+        (true, None) => Err("Give the script's yaml, or the name of a kept script".into()),
+    }
+}
+
+fn kept(mut saved: ScriptSaveResult, options: &ScriptSaveArgs) -> Result<ScriptSaveResult, String> {
+    if !options.keep {
+        return Ok(saved);
+    }
+    let Some(name) = options
+        .name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+    else {
+        return Err("keep needs a name to keep the script under".into());
+    };
+    saved.kept = Some(library::keep(name, &saved.yaml)?);
+    Ok(saved)
 }

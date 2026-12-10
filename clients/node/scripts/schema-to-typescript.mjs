@@ -22,6 +22,37 @@ export function stableJson(value) {
   return value;
 }
 
+export function expandBundle(bundle) {
+  const standalone = (schema) => {
+    const target = schema.title === undefined ? undefined : `#/$defs/${schema.title}`;
+    const reached = new Set();
+    const visit = (value) => {
+      if (Array.isArray(value)) return value.forEach(visit);
+      if (value === null || typeof value !== "object") return;
+      const name = typeof value.$ref === "string" && value.$ref !== target && value.$ref.startsWith("#/$defs/") ? value.$ref.slice(8) : undefined;
+      if (name !== undefined && !reached.has(name)) {
+        reached.add(name);
+        visit(bundle.$defs[name]);
+      }
+      Object.values(value).forEach(visit);
+    };
+    visit(schema);
+    const restore = (value) => {
+      if (Array.isArray(value)) return value.map(restore);
+      if (value === null || typeof value !== "object") return value;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "$ref" && item === target ? "#" : restore(item)]));
+    };
+    const defs = Object.fromEntries([...reached].sort().map((name) => [name, restore(bundle.$defs[name])]));
+    return reached.size === 0 ? restore(schema) : { ...restore(schema), $defs: defs };
+  };
+  const { $defs: _, ...rest } = bundle;
+  return {
+    ...rest,
+    methods: Object.fromEntries(Object.entries(bundle.methods).map(([method, { params, result }]) => [method, { params: standalone(params), result: standalone(result) }])),
+    types: Object.fromEntries(Object.entries(bundle.types).map(([name, schema]) => [name, standalone(schema)])),
+  };
+}
+
 function literal(value) {
   if (value === null || ["string", "boolean", "number"].includes(typeof value)) {
     return JSON.stringify(value);
@@ -89,7 +120,9 @@ export function schemaDeclarations(root, name) {
       if (!own(schema, key)) continue;
       if (!Array.isArray(schema[key]) || schema[key].length === 0) throw new Error(`${path}: invalid ${key}`);
       const values = schema[key].map((item, index) => convert(item, `${path}.${key}[${index}]`));
-      if (key !== "allOf" && schema[key].every((item) => item?.type === "object" && item.additionalProperties === false)) {
+      const discriminated = Object.keys(schema[key][0]?.properties ?? {}).some((field) =>
+        schema[key].every((item) => own(item?.properties?.[field] ?? {}, "const")));
+      if (key !== "allOf" && !discriminated && schema[key].every((item) => item?.type === "object" && (item.additionalProperties ?? false) === false)) {
         const keys = [...new Set(schema[key].flatMap((item) => Object.keys(item.properties ?? {})))];
         for (let index = 0; index < values.length; index += 1) {
           const properties = schema[key][index].properties ?? {};
@@ -101,10 +134,13 @@ export function schemaDeclarations(root, name) {
       }
       parts.push(key === "allOf" ? `(${values.join(" & ")})` : union(values));
     }
-    if (Array.isArray(schema.type)) {
+    const scalar = (type) => ["string", "number", "integer", "boolean", "null"].includes(type);
+    const literalOnly = (own(schema, "const") || own(schema, "enum"))
+      && (Array.isArray(schema.type) ? schema.type.every(scalar) : !own(schema, "type") || scalar(schema.type));
+    if (!literalOnly && Array.isArray(schema.type)) {
       if (schema.type.length === 0) throw new Error(`${path}: empty type union`);
       parts.push(union(schema.type.map((type) => primitive({ ...schema, type }, path))));
-    } else if (own(schema, "type")) {
+    } else if (!literalOnly && own(schema, "type")) {
       parts.push(primitive(schema, path));
     } else if (own(schema, "properties") || own(schema, "additionalProperties") || own(schema, "required")) {
       parts.push(object(schema, path));
@@ -149,7 +185,7 @@ export function schemaDeclarations(root, name) {
       const optional = requiredKeys.has(key) ? "" : "?";
       return `${JSON.stringify(key)}${optional}: ${convert(value, `${path}.properties.${key}`)};`;
     });
-    if (additional !== false) rows.push(`[key: string]: ${extra};`);
+    if (own(schema, "additionalProperties") && additional !== false) rows.push(`[key: string]: ${extra};`);
     return `{ ${rows.join(" ")} }`;
   }
 
@@ -186,6 +222,28 @@ function methodName(method) {
   return method.split(/[^A-Za-z0-9]+/).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("");
 }
 
+const typeDocs = {
+  AgentMode: "How `agent.step` runs its action: `verify` (the default) needs proof that it worked, `explore` may end with `outcome_unknown`.",
+  Artifact: "A file eoka-server wrote, such as a finished recording.",
+  ArtifactContainer: "The container format of a recording artifact.",
+  DetailCode: "Every precise snake_case error reason the server can report.",
+  ErrorCode: "Every PascalCase error class the server can report.",
+  OperationState: "Where an operation is in its life: running, finished, interrupted or expired.",
+  PageBlocker: "What kept a page from answering: an open JavaScript dialog or a navigation that has not committed.",
+  RecordingFailure: "Why a native recording failed, and at which stage.",
+  RecordingFailureStage: "The stage at which a native recording failed.",
+  RecordingRecord: "The state of a native recording, as the server reports it.",
+  RecordingState: "Where a native recording is in its life.",
+  ScreenshotClip: "A page region to capture, in CSS pixels.",
+  ScreenshotFormat: "A screenshot image format.",
+  ServerError: "An error exactly as eoka-server sends it.",
+};
+
+function typeDoc(name, schema) {
+  const text = (typeof schema?.description === "string" && schema.description.trim()) || typeDocs[name] || `The protocol type ${name}, generated from the eoka-protocol schema.`;
+  return `/** ${text.replace(/\*\//g, "*\\/").replace(/\s*\n\s*/g, " ")} */`;
+}
+
 export function generateProtocol(bundle) {
   if (!bundle || typeof bundle !== "object" || !bundle.methods || !bundle.types || !bundle.protocolVersion) {
     throw new Error("Expected canonical schema_bundle with protocolVersion, methods and types");
@@ -198,6 +256,7 @@ export function generateProtocol(bundle) {
       const symbol = line.match(/^export type ([A-Za-z0-9_$]+)/)[1];
       if (symbols.has(symbol)) throw new Error(`Duplicate declaration name: ${symbol}`);
       symbols.add(symbol);
+      if (symbol === name) lines.push(typeDoc(name, schema));
       lines.push(line);
     }
     lines.push("");
@@ -215,15 +274,17 @@ export function generateProtocol(bundle) {
     return { method, params, result };
   });
   if (!symbols.has("ServerError")) throw new Error("Canonical types must include ServerError");
-  lines.push("export type MethodParams = {");
+  lines.push("/** The params of every protocol method, by method name. */", "export type MethodParams = {");
   for (const { method, params } of entries) lines.push(`  ${JSON.stringify(method)}: ${params};`);
-  lines.push("};", "", "export type MethodResults = {");
+  lines.push("};", "", "/** The result of every protocol method, by method name. */", "export type MethodResults = {");
   for (const { method, result } of entries) lines.push(`  ${JSON.stringify(method)}: ${result};`);
-  lines.push("};", "", "export type MethodName = keyof MethodParams;", "");
+  lines.push("};", "", "/** A protocol method name. */", "export type MethodName = keyof MethodParams;", "");
   lines.push("export type ProtocolRequest<M extends MethodName = MethodName> = {", "  [K in M]: { id: number; method: K; params: MethodParams[K] };", "}[M];", "");
   lines.push("export type ProtocolSuccessResponse<M extends MethodName = MethodName> = {", "  [K in M]: { id: number; result: MethodResults[K]; error?: never };", "}[M];", "");
   lines.push("export type ProtocolErrorResponse = { id: number | null; error: ServerError; result?: never };", "", "export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSuccessResponse<M> | ProtocolErrorResponse;", "");
+  lines.push("/** The sidecar protocol version this SDK speaks. */");
   lines.push(`export const protocolVersion = ${JSON.stringify(stableJson(bundle.protocolVersion))} as const;`);
+  lines.push("/** Every protocol method name. */");
   lines.push(`export const methodNames = ${JSON.stringify(entries.map(({ method }) => method))} as const;`, "");
   return lines.join("\n");
 }

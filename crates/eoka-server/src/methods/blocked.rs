@@ -38,6 +38,7 @@ pub(crate) fn policy(method: Option<Method>, params: &Value) -> Policy {
         Method::ActionsPerform | Method::AgentStep | Method::PageSolveCaptcha => Policy::Gate,
         Method::ServerHello
         | Method::ServerShutdown
+        | Method::RequestsCancel
         | Method::BrowserLaunch
         | Method::BrowserConnect
         | Method::BrowserNewPage

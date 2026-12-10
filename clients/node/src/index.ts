@@ -4,25 +4,32 @@ export type { CloudflareOptions } from "./cloudflare.js";
 export { installBrowser } from "./browser-install.js";
 export type { InstallBrowserOptions, InstallProgress, BrowserInstallation } from "./browser-install.js";
 export { InstallationError } from "./install-errors.js";
-export { releaseManifest } from "./release.js";
-export type {
-  ReleaseManifest,
-  ChromeRelease,
-  ChromePlatformRelease,
-  ServerRelease,
-  ServerPlatformRelease,
-} from "./release.js";
-export { detectPlatform, selectPlatform } from "./platform.js";
 export type { PlatformId } from "./platform.js";
 export { Page } from "./page.js";
+export { css, text, label, placeholder, role, locator, nth, inFrame, expectation, parseLocator, formatLocator } from "./locators.js";
+export {
+  expectText, expectTextContains, expectURL, expectURLContains, expectValue, expectVisible, expectHidden,
+  expectFocused, expectEnabled, expectChecked, expectSelected, expectDocumentReady, expectDownloadStarted, expectAll,
+} from "./expectations.js";
+export type { LocatorInput, LocatorObject, ExactOptions, RoleOptions, Action, AgentAction, Expectation } from "./locators.js";
+export type { CatalogOperations, CatalogMethod, CatalogInput, Declared } from "./generated/catalog.js";
 export type {
-  ActionOptions,
   PageFunction,
+  JsonValue,
+  Jsonified,
   PerformOptions,
-  LocatorInput,
+  ExpectingOptions,
+  ExpectingAction,
+  SelfVerifyingAction,
+  InputOptions,
   PageWaitOptions,
   AgentStepOptions,
   AgentObserveOptions,
+  ReadOptions,
+  PageRead,
+  ExtractOptions,
+  ExtractedGroup,
+  PageExtract,
   FetchOptions,
   BoundedFetchOptions,
   FetchResult,
@@ -43,14 +50,19 @@ export type {
   ScriptSaveOptions,
   ScriptRunOptions,
   ScriptSaveResult,
-  ScriptRunResult,
-  ScriptTrace,
+  LiveView,
+  LiveViewOptions,
+  Handoff,
+  HandoffState,
+  HandbackWaitOptions,
 } from "./page.js";
 export { Operation, OperationError } from "./operations.js";
-export type { WaitOptions } from "./operations.js";
+export type {
+  Receipt, OperationRecord, ErrorDetail, ErrorContext, AgentObservation, AgentStepResult, AgentChanges, AgentControl, AgentPage, AgentFrame, AgentTab, FrameInfo, TabInfo,
+  BrowserState, SessionCookie, CookiePartitionKey, ScriptRunResult, ScriptTrace, StepStatus, ScriptTraceStep, ScriptStepSummary, ScriptFailedStep, ScriptRetarget,
+} from "./records.js";
+export type { OperationListOptions, WaitOptions } from "./operations.js";
 export { Recording, RecordingError } from "./recording.js";
-export { SidecarTransport } from "./transport.js";
-export type { SidecarStartOptions } from "./transport.js";
 export {
   EokaError,
   ConfigurationError,
@@ -58,19 +70,15 @@ export {
   ProtocolError,
   ServerOperationError,
   ScriptRunError,
+  EokaAggregateError,
+  isEokaError,
 } from "./errors.js";
-export type { ErrorDetails, RequestState } from "./errors.js";
+export type { ClientErrorCode, EokaErrorCode, ErrorClass, ErrorDetails, RequestState } from "./errors.js";
 export type { CallOptions, InvokeClient } from "./client.js";
 export { protocolVersion, methodNames } from "./generated/protocol.js";
 export type {
-  Action,
   ActionOutcome,
-  ActionReceipt,
-  AgentAction,
   AgentMode,
-  AgentObservation,
-  AgentStepResult,
-  BrowserState,
   Artifact,
   ArtifactContainer,
   ScreenshotClip,
@@ -80,23 +88,12 @@ export type {
   RecordingFailure,
   RecordingFailureStage,
   DispatchState,
+  Destination,
+  InputMode,
+  DetailCode,
   ErrorCode,
-  ErrorData,
-  ErrorDetail,
-  Expectation,
-  HelloParams,
-  HelloResult,
   LocatorQuery,
-  LocatorSpec,
   MethodName,
-  MethodParams,
-  MethodResults,
-  OperationRecord,
   OperationState,
   PageBlocker,
-  ProtocolRequest,
-  ProtocolResponse,
-  ProtocolVersion,
-  ServerError,
-  TransportLimits,
 } from "./generated/protocol.js";

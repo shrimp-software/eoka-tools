@@ -242,7 +242,7 @@ fn unknown_top_level_keys_are_refused_with_a_suggestion() {
         .to_string();
     assert_eq!(
         error,
-        "config error: unknown key `actoins` in `config`; valid keys: `actions`, `browser`, \
+        "unknown key `actoins` in `config`; valid keys: `actions`, `browser`, \
          `name`, `on_failure`, `params`, `success`, `target`; did you mean `actions`?"
     );
 }
@@ -421,4 +421,21 @@ fn a_perform_step_can_address_an_iframe() {
         .to_string();
         assert!(error.contains(expected), "{step}: {error}");
     }
+}
+
+#[test]
+fn a_perform_step_that_answers_a_dialog_is_refused_by_the_runner() {
+    let config = Config::parse(
+        "name: t\ntarget:\n  url: https://example.com\nactions:\n  - perform:\n      action: { kind: click, target: { query: { kind: role, role: button, name: Delete } } }\n      dialog: { prompt: yes }\n",
+    )
+    .unwrap();
+    let Action::Perform(perform) = &config.actions[0] else {
+        panic!("perform was not parsed");
+    };
+    assert_eq!(
+        perform.dialog,
+        Some(eoka_protocol::ScriptDialog::Prompt("yes".into()))
+    );
+    let refused = crate::runner::prepare_for_tests(&config.actions[0]).unwrap_err();
+    assert!(refused.to_string().contains("eoka script run"), "{refused}");
 }

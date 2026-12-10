@@ -2,6 +2,8 @@ package eoka
 
 import "encoding/json"
 
+// Expectation is an observable condition that proves an action worked. Build one
+// with the Expect* functions.
 type Expectation struct {
 	fields map[string]any
 }
@@ -14,6 +16,7 @@ func expectation(kind string, fields map[string]any) *Expectation {
 	return &Expectation{fields: fields}
 }
 
+// Kind returns the expectation's kind, such as "text", or "" for nil.
 func (e *Expectation) Kind() string {
 	if e == nil {
 		return ""
@@ -22,6 +25,7 @@ func (e *Expectation) Kind() string {
 	return kind
 }
 
+// MarshalJSON encodes the expectation in the wire form; nil encodes as null.
 func (e *Expectation) MarshalJSON() ([]byte, error) {
 	if e == nil {
 		return []byte("null"), nil
@@ -29,57 +33,70 @@ func (e *Expectation) MarshalJSON() ([]byte, error) {
 	return json.Marshal(e.fields)
 }
 
+// UnmarshalJSON reads an expectation in the wire form.
 func (e *Expectation) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &e.fields)
 }
 
-func ExpectText(target, value string) *Expectation {
+// ExpectText holds when target's text equals value.
+func ExpectText(target Locator, value string) *Expectation {
 	return expectation("text", map[string]any{"target": target, "value": value})
 }
 
-func ExpectTextContains(target, value string) *Expectation {
+// ExpectTextContains holds when target's text contains value.
+func ExpectTextContains(target Locator, value string) *Expectation {
 	return expectation("text", map[string]any{"target": target, "value": value, "contains": true})
 }
 
+// ExpectURL holds when the page URL equals url.
 func ExpectURL(url string) *Expectation {
 	return expectation("url", map[string]any{"value": url})
 }
 
+// ExpectURLContains holds when the page URL contains fragment.
 func ExpectURLContains(fragment string) *Expectation {
 	return expectation("url", map[string]any{"value": fragment, "contains": true})
 }
 
-func ExpectValue(target, value string) *Expectation {
+// ExpectValue holds when target's value equals value.
+func ExpectValue(target Locator, value string) *Expectation {
 	return expectation("value", map[string]any{"target": target, "value": value})
 }
 
-func ExpectVisible(target string) *Expectation {
+// ExpectVisible holds when target is visible.
+func ExpectVisible(target Locator) *Expectation {
 	return expectation("visible", map[string]any{"target": target})
 }
 
-func ExpectHidden(target string) *Expectation {
+// ExpectHidden holds when target is hidden or absent.
+func ExpectHidden(target Locator) *Expectation {
 	return expectation("hidden", map[string]any{"target": target})
 }
 
-func ExpectFocused(target string) *Expectation {
+// ExpectFocused holds when target has focus.
+func ExpectFocused(target Locator) *Expectation {
 	return expectation("focused", map[string]any{"target": target})
 }
 
-func ExpectEnabled(target string, enabled bool) *Expectation {
+// ExpectEnabled holds when target's enabled state equals enabled.
+func ExpectEnabled(target Locator, enabled bool) *Expectation {
 	return expectation("enabled", map[string]any{"target": target, "enabled": enabled})
 }
 
-func ExpectChecked(target string, checked bool) *Expectation {
+// ExpectChecked holds when target's checked state equals checked.
+func ExpectChecked(target Locator, checked bool) *Expectation {
 	return expectation("checked", map[string]any{"target": target, "checked": checked})
 }
 
-func ExpectSelected(target string, values ...string) *Expectation {
+// ExpectSelected holds when exactly values are selected in target.
+func ExpectSelected(target Locator, values ...string) *Expectation {
 	if values == nil {
 		values = []string{}
 	}
 	return expectation("selected", map[string]any{"target": target, "values": values})
 }
 
+// ExpectDocumentReady holds when the document is interactive or complete.
 func ExpectDocumentReady() *Expectation {
 	return expectation("document_ready", nil)
 }
@@ -90,10 +107,12 @@ func ExpectNetworkIdle(idleMs uint64) *Expectation {
 	return expectation("network_idle", map[string]any{"idle_ms": idleMs})
 }
 
+// ExpectDownloadStarted holds when the action started a download.
 func ExpectDownloadStarted() *Expectation {
 	return expectation("download_started", nil)
 }
 
+// ExpectAll holds when every condition holds in the same observation.
 func ExpectAll(conditions ...*Expectation) *Expectation {
 	if conditions == nil {
 		conditions = []*Expectation{}

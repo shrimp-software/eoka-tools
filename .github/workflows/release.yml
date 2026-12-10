@@ -1,8 +1,9 @@
 name: Release
 
 # One release per version: the tag v<version> gets the eoka and eoka-mcp
-# tarballs, the qualified eoka-server binaries and one SHA256SUMS, and npm
-# publishes the same qualified server binaries after approval.
+# tarballs (Linux, macOS and Windows), the qualified eoka-server binaries and one SHA256SUMS, and npm
+# publishes the same qualified server binaries after approval. PyPI gets the
+# Python SDK, pinned to those checksums, when PYPI_PUBLISH is enabled.
 on:
   workflow_dispatch:
     inputs:
@@ -72,6 +73,9 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             container: null
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            container: null
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     steps:
@@ -91,17 +95,19 @@ jobs:
         if: matrix.target == 'x86_64-apple-darwin'
         run: /usr/bin/pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
       - name: Build eoka and eoka-mcp from registry dependencies
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.gate.outputs.version }}
         run: |
           set -eu
           cargo build --release --locked -p eoka-cli -p eoka-mcp --target "$TARGET"
+          case "$TARGET" in *windows*) exe=.exe ;; *) exe= ;; esac
           for binary in eoka eoka-mcp; do
-            test "$("target/$TARGET/release/$binary" --version)" = "$binary $VERSION"
+            test "$("target/$TARGET/release/$binary$exe" --version | tr -d '\r')" = "$binary $VERSION"
           done
           mkdir -p dist
-          tar -czf "dist/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" eoka eoka-mcp
+          tar -czf "dist/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" "eoka$exe" "eoka-mcp$exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cli-${{ matrix.target }}
@@ -125,6 +131,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       TAG: v${{ needs.gate.outputs.version }}
       VERSION: ${{ needs.gate.outputs.version }}
@@ -145,12 +153,18 @@ jobs:
           for asset in eoka-server-linux-amd64 eoka-server-linux-arm64 eoka-server-darwin-amd64 eoka-server-darwin-arm64 eoka-server-windows-amd64.exe; do
             cp "native/${asset}" "dist/${asset}"
           done
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin; do
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc; do
             test -f "dist/eoka-${target}.tar.gz"
           done
           (cd dist && sha256sum * > SHA256SUMS)
           ls -lh dist
           cat dist/SHA256SUMS
+      # Lets users check a download came from this workflow:
+      # gh attestation verify FILE --repo shrimp-software/eoka-tools
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -177,6 +191,70 @@ jobs:
           sh crates/eoka-cli/scripts/install.sh
           test "$("$EOKA_INSTALL_DIR/eoka" --version)" = "eoka $VERSION"
           test "$("$EOKA_INSTALL_DIR/eoka-mcp" --version)" = "eoka-mcp $VERSION"
+
+  windows-installer:
+    name: Windows installer resolves this release
+    needs: [gate, github-release]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Install with install.ps1
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EOKA_INSTALL_DIR: ${{ runner.temp }}\eoka-install
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          ./crates/eoka-cli/scripts/install.ps1
+          foreach ($binary in 'eoka', 'eoka-mcp') {
+            $reported = & (Join-Path $env:EOKA_INSTALL_DIR "$binary.exe") --version
+            if ($reported -ne "$binary $env:VERSION") { throw "$binary reports '$reported'" }
+          }
+
+  # The Python SDK goes to PyPI through trusted publishing (no token): PyPI must
+  # list this repository, release.yml and the pypi environment as a trusted
+  # publisher for the project "eoka". It runs only once the repository variable
+  # PYPI_PUBLISH is "true", after the GitHub release holds the server binaries
+  # whose checksums the package embeds.
+  pypi:
+    name: Publish the Python SDK to PyPI
+    needs: [gate, github-release]
+    if: vars.PYPI_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/eoka/${{ needs.gate.outputs.version }}/
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: v${{ needs.gate.outputs.version }}
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Embed the release's eoka-server checksums and build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          python clients/python/scripts/embed_checksums.py "$RUNNER_TEMP/SHA256SUMS"
+          python -m pip install --disable-pip-version-check -q build==1.6.1 twine==7.0.0
+          python -m build -o dist clients/python
+          twine check --strict dist/*
+          test -f "dist/eoka-${VERSION}-py3-none-any.whl"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
 
   publish:
     name: Publish platform packages then SDK to latest

@@ -80,6 +80,12 @@ GitHub release `v0.19.0` with one `SHA256SUMS`, then publishes npm. A merge
 without a version bump publishes nothing. CI runs
 `node scripts/bump-release.mjs --check` to catch files that drifted.
 
+The Python SDK (`clients/python`) shares the version too. Once the repository
+variable `PYPI_PUBLISH` is `true`, `release.yml` also embeds the release's
+`eoka-server` checksums into the package and publishes it to PyPI by trusted
+publishing from the `pypi` environment; PyPI must list this repository,
+`release.yml` and that environment as the trusted publisher of `eoka`.
+
 Dependabot releases itself. It only proposes versions published at least a
 day ago. `dependabot-merge.yml` approves its minor and patch updates and adds them
 to the merge queue, which tests each on top of main and merges it once CI OK

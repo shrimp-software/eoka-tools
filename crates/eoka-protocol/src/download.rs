@@ -7,7 +7,7 @@ pub struct DownloadStartArgs {
     pub click: Option<String>,
     pub url: Option<String>,
     #[schemars(
-        description = "Absolute output filename. Must not exist; its parent directory must exist."
+        description = "Absolute output filename that must not exist (its parent must), or an existing directory: the file then takes the browser's suggested name, numbered if taken."
     )]
     pub output: String,
     pub expect_bytes: Option<u64>,
@@ -168,7 +168,11 @@ mod tests {
             operation_id: None,
             click: Some("@e1".into()),
             url: None,
-            output: "/tmp/file".into(),
+            output: if cfg!(windows) {
+                "C:\\tmp\\file".into()
+            } else {
+                "/tmp/file".into()
+            },
             expect_bytes: None,
             start_timeout_ms: 30_000,
         };

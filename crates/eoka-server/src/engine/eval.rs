@@ -300,12 +300,12 @@ async fn prepare_script(
 fn callable_script(source: &str) -> String {
     let expression = source.trim_end().trim_end_matches(';');
     format!(
-        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue === 'function') return await eokaValue(...eokaArguments); if (eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); return await eokaValue; }})"
+        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaResult = await (typeof eokaValue === 'function' ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
     )
 }
 
 fn statement_script(source: &str) -> String {
-    format!("(async () => {{\n{source}\n}})")
+    format!("(async () => {{ const eokaResult = await (async () => {{\n{source}\n}})(); return eokaResult === undefined ? null : eokaResult; }})")
 }
 
 async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>, ServerError> {
