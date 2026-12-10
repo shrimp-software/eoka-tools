@@ -168,6 +168,9 @@ CAPTCHA solving and Tack scripting are cargo features. The released binaries inc
 | `datadome` | `eoka captcha datadome`, `captcha.datadome` | eoka-cli, eoka-mcp, eoka-server |
 | `tack` | `eoka tack` | eoka-cli |
 
+The CLI and MCP server read the Anti-Captcha key from `ANTI_CAPTCHA_KEY`, so it
+never has to pass through an agent's conversation.
+
 ```sh
 cargo install eoka-cli --no-default-features
 cargo install eoka-cli --no-default-features --features datadome
