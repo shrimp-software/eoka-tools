@@ -1218,12 +1218,12 @@ export type WaitOptions = CallOptions;
 
 // Warnings were encountered during analysis:
 //
-// dist/generated/protocol.d.ts:430:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:894:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:897:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:909:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:911:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
-// dist/generated/protocol.d.ts:916:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:432:5 - (ae-forgotten-export) The symbol "Artifact__ArtifactContainer" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:898:5 - (ae-forgotten-export) The symbol "RecordingFailure__ErrorCode" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:901:5 - (ae-forgotten-export) The symbol "RecordingFailure__RecordingFailureStage" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:913:5 - (ae-forgotten-export) The symbol "RecordingRecord__Artifact" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:915:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingFailure" needs to be exported by the entry point index.d.ts
+// dist/generated/protocol.d.ts:920:5 - (ae-forgotten-export) The symbol "RecordingRecord__RecordingState" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
