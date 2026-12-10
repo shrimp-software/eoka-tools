@@ -27,7 +27,8 @@ pub mod wire;
 
 pub use agent::*;
 pub use agent_text::{
-    agent_text, changes_text, control_line, observation_text, opened_text, step_text,
+    agent_text, changes_text, control_line, kept_script_line, kept_scripts_text, observation_text,
+    opened_text, step_text,
 };
 pub use args::*;
 pub use catalog::*;

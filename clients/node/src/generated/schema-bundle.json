@@ -1455,6 +1455,13 @@
         }
       ]
     },
+    "DialogButton": {
+      "enum": [
+        "accept",
+        "dismiss"
+      ],
+      "type": "string"
+    },
     "DispatchState": {
       "description": "Transport evidence for the primary action commands.",
       "oneOf": [
@@ -2377,6 +2384,44 @@
         "id",
         "pattern",
         "status"
+      ],
+      "type": "object"
+    },
+    "KeptScript": {
+      "properties": {
+        "name": {
+          "description": "Library name; pass it to script_run as name.",
+          "type": "string"
+        },
+        "params": {
+          "description": "Params script_run needs values for.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "description": "Steps in the script, the starting navigation included.",
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "description": "The name the script was saved with.",
+          "type": "string"
+        },
+        "url": {
+          "description": "URL the script starts at.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "url",
+        "steps",
+        "params"
       ],
       "type": "object"
     },
@@ -3924,6 +3969,25 @@
       ],
       "type": "string"
     },
+    "ScriptDialog": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DialogButton"
+        },
+        {
+          "properties": {
+            "prompt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "How to answer the JavaScript dialog (alert, confirm, prompt, leave-page) the step opens: accept, dismiss, or {prompt: text} to type text into a prompt and accept it."
+    },
     "ScriptFailedStep": {
       "properties": {
         "action": {
@@ -4117,6 +4181,16 @@
         {
           "properties": {
             "action": true,
+            "dialog": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ScriptDialog"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "fallback": {
               "items": true,
               "type": "array"
@@ -4394,6 +4468,7 @@
   "catalogMethods": [
     "script.save",
     "script.run",
+    "script.list",
     "script.show",
     "script.clear",
     "open",
@@ -11379,12 +11454,58 @@
         "type": "object"
       }
     },
+    "script.list": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "url": {
+            "description": "Only scripts that start on this URL's site (same host, ignoring www. and the port).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "title": "ScriptListArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "scripts": {
+            "description": "Kept scripts, by name.",
+            "items": {
+              "$ref": "#/$defs/KeptScript"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scripts"
+        ],
+        "title": "ScriptList",
+        "type": "object"
+      }
+    },
     "script.run": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "base_dir": {
             "description": "Absolute directory that relative `include` paths in eoka-runner YAML resolve against. Defaults to the server's working directory.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Name of a script kept with script_save keep, as script_list shows it. Give yaml or name.",
             "type": [
               "string",
               "null"
@@ -11409,12 +11530,11 @@
             "type": "integer"
           },
           "yaml": {
-            "description": "Script YAML text, as script_save returned it, or any eoka-runner YAML.",
+            "description": "Script YAML text, as script_save returned it, or any eoka-runner YAML. Give yaml or name.",
             "type": "string"
           }
         },
         "required": [
-          "yaml",
           "pageId"
         ],
         "title": "ScriptRunArgs",
@@ -11460,7 +11580,7 @@
                 "type": "null"
               }
             ],
-            "description": "Fresh page observation taken after the failure, with targets to continue by hand."
+            "description": "Fresh page observation where the run ended: after a failure, with targets to continue by hand; after a complete run on agent surfaces (MCP, CLI --agent)."
           },
           "observation_error": {
             "type": [
@@ -11533,6 +11653,11 @@
             "description": "Write filled and typed text literally, passwords included. Off by default: each typed value becomes a required ${param} and never appears in the YAML.",
             "type": "boolean"
           },
+          "keep": {
+            "default": false,
+            "description": "Also keep the script in this machine's script library under name, replacing a kept script of the same name. script_run then runs it by name, and opening a page on its site lists it. Needs name.",
+            "type": "boolean"
+          },
           "name": {
             "description": "Script name written to the YAML. Defaults to \"Recorded flow\".",
             "type": [
@@ -11553,6 +11678,13 @@
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "kept": {
+            "description": "Library name the script was kept under, when keep was set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },

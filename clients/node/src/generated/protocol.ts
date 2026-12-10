@@ -1154,8 +1154,15 @@ export type MethodScriptClearParams = { "pageId": string; };
 /** The protocol type MethodScriptClearResult, generated from the eoka-protocol schema. */
 export type MethodScriptClearResult = { "cleared": number; };
 
+/** The protocol type MethodScriptListParams, generated from the eoka-protocol schema. */
+export type MethodScriptListParams = { "pageId": string; "url"?: (string | null); };
+
+/** The protocol type MethodScriptListResult, generated from the eoka-protocol schema. */
+export type MethodScriptListResult = { "scripts": Array<MethodScriptListResult__KeptScript>; };
+export type MethodScriptListResult__KeptScript = { "name": string; "params": Array<string>; "steps": number; "title": string; "url": string; };
+
 /** The protocol type MethodScriptRunParams, generated from the eoka-protocol schema. */
-export type MethodScriptRunParams = { "base_dir"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml": string; };
+export type MethodScriptRunParams = { "base_dir"?: (string | null); "name"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml"?: string; };
 
 /** The protocol type MethodScriptRunResult, generated from the eoka-protocol schema. */
 export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "retargeted"?: Array<MethodScriptRunResult__ScriptRetarget>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; };
@@ -1173,18 +1180,20 @@ export type MethodScriptRunResult__ScriptRetarget = { "recorded": string; "step"
 export type MethodScriptRunResult__ScriptStepSummary = { "action": string; "detail"?: (string | null); "frame"?: (string | null); "index": number; "locator"?: (string | null); "url"?: (string | null); };
 
 /** The protocol type MethodScriptSaveParams, generated from the eoka-protocol schema. */
-export type MethodScriptSaveParams = { "allow_unstable"?: boolean; "from_step"?: number; "inline_values"?: boolean; "name"?: (string | null); "pageId": string; };
+export type MethodScriptSaveParams = { "allow_unstable"?: boolean; "from_step"?: number; "inline_values"?: boolean; "keep"?: boolean; "name"?: (string | null); "pageId": string; };
 
 /** The protocol type MethodScriptSaveResult, generated from the eoka-protocol schema. */
-export type MethodScriptSaveResult = { "name": string; "params": Array<string>; "steps": number; "url": string; "warnings": Array<string>; "yaml": string; };
+export type MethodScriptSaveResult = { "kept"?: (string | null); "name": string; "params": Array<string>; "steps": number; "url": string; "warnings": Array<string>; "yaml": string; };
 
 /** The protocol type MethodScriptShowParams, generated from the eoka-protocol schema. */
 export type MethodScriptShowParams = { "pageId": string; };
 
 /** The protocol type MethodScriptShowResult, generated from the eoka-protocol schema. */
 export type MethodScriptShowResult = { "dropped": number; "steps": Array<MethodScriptShowResult__ScriptTraceStep>; };
+export type MethodScriptShowResult__DialogButton = ("accept" | "dismiss");
+export type MethodScriptShowResult__ScriptDialog = (MethodScriptShowResult__DialogButton | { "prompt": string; });
 export type MethodScriptShowResult__ScriptFrame = { "index"?: (number | null); "name"?: (string | null); "url"?: (string | null); };
-export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "fallback"?: Array<unknown>; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
+export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "dialog"?: (MethodScriptShowResult__ScriptDialog | null); "fallback"?: Array<unknown>; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
 
 /** The protocol type MethodScrollParams, generated from the eoka-protocol schema. */
 export type MethodScrollParams = { "expect"?: (MethodScrollParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "target": string; "timeout_ms"?: (number | null); };
@@ -1420,6 +1429,7 @@ export type MethodParams = {
   "save_state": MethodSaveStateParams;
   "screenshot": MethodScreenshotParams;
   "script.clear": MethodScriptClearParams;
+  "script.list": MethodScriptListParams;
   "script.run": MethodScriptRunParams;
   "script.save": MethodScriptSaveParams;
   "script.show": MethodScriptShowParams;
@@ -1540,6 +1550,7 @@ export type MethodResults = {
   "save_state": MethodSaveStateResult;
   "screenshot": MethodScreenshotResult;
   "script.clear": MethodScriptClearResult;
+  "script.list": MethodScriptListResult;
   "script.run": MethodScriptRunResult;
   "script.save": MethodScriptSaveResult;
   "script.show": MethodScriptShowResult;
@@ -1579,4 +1590,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.list","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

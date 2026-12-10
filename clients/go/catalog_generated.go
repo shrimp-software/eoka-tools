@@ -79,6 +79,7 @@ const (
 	opSaveState           = "save_state"
 	opScreenshot          = "screenshot"
 	opScriptClear         = "script.clear"
+	opScriptList          = "script.list"
 	opScriptRun           = "script.run"
 	opScriptSave          = "script.save"
 	opScriptShow          = "script.show"

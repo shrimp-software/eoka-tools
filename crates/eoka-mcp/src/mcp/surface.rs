@@ -466,6 +466,7 @@ async fn every_mcp_tool_answers() {
         ("fill", json!({"target": "css:#i", "text": "Ada"})),
         ("script_show", json!({})),
         ("script_save", json!({"name": "sweep"})),
+        ("script_list", json!({})),
         (
             "script_run",
             json!({"yaml": format!("name: sweep\nparams:\n  name: {{required: true}}\ntarget:\n  url: {origin}/\nactions:\n- perform:\n    action:\n      kind: fill\n      target: {{query: {{kind: css, selector: '#i'}}}}\n      value: ${{name}}\n"), "params": {"name": "Grace"}}),

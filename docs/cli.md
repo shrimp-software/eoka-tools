@@ -178,11 +178,31 @@ surface sent them (the CLI, MCP or a sidecar SDK):
 outcome is `verified_complete`, and exploratory actions (`step` with
 `mode: "explore"`, MCP clicks and keys without `expect`) that were sent and
 returned `outcome_unknown`. Raw JavaScript, coordinate and held input, and
-failed steps are never recorded. `script show` prints the
+failed steps are never recorded. A JavaScript dialog answered (`dialog
+accept`, `dialog accept --prompt-text`, `dialog dismiss`) while an action waits
+on it is recorded on that action: `script save` writes `dialog: accept`,
+`dialog: dismiss` or `dialog: {prompt: TEXT}` (the text becomes a `${prompt}`
+param unless `--inline-values`), and replay answers the dialog the step opens
+the same way, then waits for the step to verify. eoka-runner refuses such a
+step. `script show` prints the
 recording with typed text redacted; `script clear` forgets it. The CLI commands
 are clients of the catalog operations `script.save`, `script.run`,
-`script.show` and `script.clear`, which return the YAML text and the run report
-to MCP and the SDKs as well.
+`script.list`, `script.show` and `script.clear`, which return the YAML text and
+the run report to MCP and the SDKs as well.
+
+`script save --name NAME` without a file keeps the script in this machine's
+script library (`scripts/` under the state directory, `EOKA_STATE_DIR`), as
+`KEY.yaml` where the key is the name lowercased with other characters turned
+into `-` ("Log in" is `log-in`); a kept script of the same key is replaced, and
+the file is private (0600). `script run KEY` runs it; `script list` lists the
+kept scripts with their start URL and required params (`--url` keeps those of
+one site: same host, ignoring `www.` and the port). With `--agent`, `open`
+ends with the kept scripts for the page's site, so an agent repeating a task
+runs the script instead of redoing it, and a complete `script run` ends with a
+view of the page it reached. Over MCP, `script_save` with `keep: true` keeps the
+script, `navigate` lists the site's kept scripts, `script_run` takes `name`
+instead of `yaml` and returns the final observation, and `script_list` lists
+them.
 
 `script save FILE` writes the recording as eoka-runner YAML: `target.url` is the
 first URL, and every later step is a `goto` or a `perform` without an
@@ -245,7 +265,7 @@ with `exploratory: true` on its `perform`, and replay (both `script run` and
 eoka-runner) only checks that it was sent. Both kinds are listed as warnings
 when the file is saved; add an `expect` to verify them.
 
-`script run FILE --param NAME=VALUE` checks the whole file first: every required
+`script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by
 step as below; any other eoka-runner YAML runs through the runner on the
@@ -266,7 +286,8 @@ At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`
 observation; the exit code is the failed step's (1 not dispatched, 4 outcome
-unknown). Continue by hand from that step and `script save` again.
+unknown). Continue by hand from that step and `script save` again (`script save
+--name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
 ## Local safety defaults

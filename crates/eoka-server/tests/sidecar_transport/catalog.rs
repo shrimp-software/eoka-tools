@@ -395,6 +395,7 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             json!({"yaml":format!("name: sweep\ntarget: {{ url: {origin}/page }}\n")}),
             true,
         ),
+        ("script.list", json!({}), true),
         ("script.clear", json!({}), true),
         (
             "exec",

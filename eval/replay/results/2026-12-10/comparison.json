@@ -1,0 +1,485 @@
+{
+  "baseline": "/home/user/eoka-tools/eval/agent-browsing/results/2026-11-14",
+  "baseline_version": "v0.14",
+  "tasks": {
+    "pricing": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 8,
+        "tokens": 91940,
+        "cost_usd": 0.005284,
+        "seconds": 14.231,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 2,
+            "tokens": 5457,
+            "cost_usd": 0.000397,
+            "seconds": 5.37
+          },
+          "skill": {
+            "tool_calls": 13,
+            "tokens": 91940,
+            "cost_usd": 0.005404,
+            "seconds": 24.695
+          },
+          "mcp": {
+            "tool_calls": 8,
+            "tokens": 98069,
+            "cost_usd": 0.005284,
+            "seconds": 14.231
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 10,
+        "tokens": 91940,
+        "cost_usd": 0.005284,
+        "seconds": 24.695,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 2,
+        "driven_s": 0.088,
+        "total_s": 0.386
+      },
+      "speedup_with_launch": 36.9
+    },
+    "form": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 11,
+        "tokens": 98783,
+        "cost_usd": 0.00574,
+        "seconds": 32.613,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 11,
+            "tokens": 126284,
+            "cost_usd": 0.007105,
+            "seconds": 55.135
+          },
+          "skill": {
+            "tool_calls": 11,
+            "tokens": 92269,
+            "cost_usd": 0.005499,
+            "seconds": 32.613
+          },
+          "mcp": {
+            "tool_calls": 19,
+            "tokens": 98783,
+            "cost_usd": 0.00574,
+            "seconds": 31.809
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 8,
+        "tool_calls": 15.0,
+        "tokens": 138873.0,
+        "cost_usd": 0.0080635,
+        "seconds": 32.211,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 5,
+        "driven_s": 0.173,
+        "total_s": 0.489
+      },
+      "speedup_with_launch": 66.7
+    },
+    "tabs": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 11,
+        "tokens": 73433,
+        "cost_usd": 0.004256,
+        "seconds": 23.747,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 3,
+            "tokens": 9456,
+            "cost_usd": 0.000605,
+            "seconds": 6.171
+          },
+          "skill": {
+            "tool_calls": 11,
+            "tokens": 73433,
+            "cost_usd": 0.004256,
+            "seconds": 23.747
+          },
+          "mcp": {
+            "tool_calls": 18,
+            "tokens": 282124,
+            "cost_usd": 0.014961,
+            "seconds": 35.208
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 7,
+        "tokens": 32814,
+        "cost_usd": 0.002007,
+        "seconds": 23.747,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 2,
+        "driven_s": 0.126,
+        "total_s": 0.434
+      },
+      "speedup_with_launch": 54.7
+    },
+    "download": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 11,
+        "tokens": 84760,
+        "cost_usd": 0.00497,
+        "seconds": 17.937,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 4,
+            "tokens": 13184,
+            "cost_usd": 0.001016,
+            "seconds": 6.071
+          },
+          "skill": {
+            "tool_calls": 11,
+            "tokens": 84760,
+            "cost_usd": 0.00497,
+            "seconds": 17.937
+          },
+          "mcp": {
+            "tool_calls": 25,
+            "tokens": 114745,
+            "cost_usd": 0.006784,
+            "seconds": 81.069
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 11,
+        "tokens": 69774,
+        "cost_usd": 0.004341,
+        "seconds": 17.837,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 0,
+        "handed_back": 0,
+        "steps": 1,
+        "driven_s": 0.086,
+        "total_s": 0.397
+      },
+      "speedup_with_launch": 45.2
+    },
+    "dynamic": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 15,
+        "tokens": 103919,
+        "cost_usd": 0.00604,
+        "seconds": 60.592,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 6,
+            "tokens": 34072,
+            "cost_usd": 0.002096,
+            "seconds": 8.374
+          },
+          "skill": {
+            "tool_calls": 15,
+            "tokens": 124517,
+            "cost_usd": 0.007221,
+            "seconds": 77.723
+          },
+          "mcp": {
+            "tool_calls": 16,
+            "tokens": 103919,
+            "cost_usd": 0.00604,
+            "seconds": 60.592
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 15,
+        "tokens": 124517,
+        "cost_usd": 0.007221,
+        "seconds": 29.618,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 3,
+        "driven_s": 1.346,
+        "total_s": 1.651
+      },
+      "speedup_with_launch": 36.7
+    },
+    "pagination": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 18,
+        "tokens": 180228,
+        "cost_usd": 0.010125,
+        "seconds": 41.516,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 6,
+            "tokens": 30887,
+            "cost_usd": 0.001866,
+            "seconds": 6.923
+          },
+          "skill": {
+            "tool_calls": 18,
+            "tokens": 180228,
+            "cost_usd": 0.010125,
+            "seconds": 47.426
+          },
+          "mcp": {
+            "tool_calls": 18,
+            "tokens": 480389,
+            "cost_usd": 0.025897,
+            "seconds": 41.516
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 10,
+        "tokens": 78298,
+        "cost_usd": 0.004425,
+        "seconds": 35.509,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 3,
+        "driven_s": 0.144,
+        "total_s": 0.436
+      },
+      "speedup_with_launch": 95.2
+    },
+    "dialog": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 12,
+        "tokens": 133147,
+        "cost_usd": 0.007203,
+        "seconds": 14.982,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 11,
+            "tokens": 108758,
+            "cost_usd": 0.006345,
+            "seconds": 14.282
+          },
+          "skill": {
+            "tool_calls": 19,
+            "tokens": 217064,
+            "cost_usd": 0.012212,
+            "seconds": 46.826
+          },
+          "mcp": {
+            "tool_calls": 12,
+            "tokens": 133147,
+            "cost_usd": 0.007203,
+            "seconds": 14.982
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 8,
+        "tool_calls": 16.5,
+        "tokens": 154913.5,
+        "cost_usd": 0.0084645,
+        "seconds": 27.9745,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 3,
+        "driven_s": 0.147,
+        "total_s": 0.438
+      },
+      "speedup_with_launch": 34.2
+    },
+    "silent": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 10,
+        "tokens": 91477,
+        "cost_usd": 0.00525,
+        "seconds": 31.704,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 6,
+            "tokens": 24189,
+            "cost_usd": 0.001551,
+            "seconds": 35.608
+          },
+          "skill": {
+            "tool_calls": 10,
+            "tokens": 91477,
+            "cost_usd": 0.00525,
+            "seconds": 24.704
+          },
+          "mcp": {
+            "tool_calls": 23,
+            "tokens": 135026,
+            "cost_usd": 0.007699,
+            "seconds": 31.704
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 13,
+        "tokens": 91477,
+        "cost_usd": 0.00525,
+        "seconds": 42.225,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 2,
+        "driven_s": 0.102,
+        "total_s": 0.415
+      },
+      "speedup_with_launch": 76.4
+    },
+    "login": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 17,
+        "tokens": 231467,
+        "cost_usd": 0.012262,
+        "seconds": 35.71,
+        "by_surface": {
+          "skill": {
+            "tool_calls": 14,
+            "tokens": 139311,
+            "cost_usd": 0.007853,
+            "seconds": 32.205
+          },
+          "mcp": {
+            "tool_calls": 17,
+            "tokens": 231467,
+            "cost_usd": 0.012262,
+            "seconds": 35.71
+          },
+          "tool": {
+            "tool_calls": 20,
+            "tokens": 258067,
+            "cost_usd": 0.014131,
+            "seconds": 151.909
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 9,
+        "tool_calls": 14,
+        "tokens": 115417,
+        "cost_usd": 0.006678,
+        "seconds": 23.844,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 4,
+        "driven_s": 0.17,
+        "total_s": 0.488
+      },
+      "speedup_with_launch": 73.2
+    },
+    "leave": {
+      "agent": {
+        "runs": 3,
+        "tool_calls": 20,
+        "tokens": 137798,
+        "cost_usd": 0.007858,
+        "seconds": 26.457,
+        "by_surface": {
+          "tool": {
+            "tool_calls": 14,
+            "tokens": 137798,
+            "cost_usd": 0.007858,
+            "seconds": 22.291
+          },
+          "skill": {
+            "tool_calls": 21,
+            "tokens": 216598,
+            "cost_usd": 0.012263,
+            "seconds": 26.457
+          },
+          "mcp": {
+            "tool_calls": 20,
+            "tokens": 120037,
+            "cost_usd": 0.006937,
+            "seconds": 27.051
+          }
+        }
+      },
+      "agent_all_released_versions": {
+        "runs": 6,
+        "tool_calls": 19.5,
+        "tokens": 210925.5,
+        "cost_usd": 0.011869999999999999,
+        "seconds": 26.753999999999998,
+        "by_surface": null
+      },
+      "replay": {
+        "runs": 5,
+        "passed": 5,
+        "pure_replays": 5,
+        "handed_back": 0,
+        "steps": 3,
+        "driven_s": 0.151,
+        "total_s": 0.462
+      },
+      "speedup_with_launch": 57.3
+    }
+  },
+  "totals": {
+    "calls": 133,
+    "tokens": 1226952,
+    "cost": 0.069,
+    "agent_s": 299.489,
+    "replay_s": 5.596,
+    "replay_driven_s": 2.533,
+    "time_saved_fraction": 0.9813
+  }
+}

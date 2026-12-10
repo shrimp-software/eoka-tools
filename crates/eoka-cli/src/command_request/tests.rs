@@ -578,7 +578,13 @@ fn daemon_backed_cli_commands_map_to_cataloged_protocol_operations() {
         "history_go",
         "shutdown",
     ];
-    let built_by_script_command = ["script_save", "script_run", "script_show", "script_clear"];
+    let built_by_script_command = [
+        "script_save",
+        "script_run",
+        "script_list",
+        "script_show",
+        "script_clear",
+    ];
     let unreachable: Vec<&str> = eoka_protocol::all_operations()
         .iter()
         .map(|operation| operation.cmd)

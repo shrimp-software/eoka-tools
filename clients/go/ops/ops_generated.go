@@ -250,6 +250,9 @@ const (
 	// MethodScriptClear is the catalog method "script.clear", for eoka.Page.Invoke.
 	MethodScriptClear = "script.clear"
 
+	// MethodScriptList is the catalog method "script.list", for eoka.Page.Invoke.
+	MethodScriptList = "script.list"
+
 	// MethodScriptRun is the catalog method "script.run", for eoka.Page.Invoke.
 	MethodScriptRun = "script.run"
 
@@ -381,6 +384,7 @@ func Methods() []string {
 		MethodSaveState,
 		MethodScreenshot,
 		MethodScriptClear,
+		MethodScriptList,
 		MethodScriptRun,
 		MethodScriptSave,
 		MethodScriptShow,
@@ -1172,6 +1176,17 @@ func (c Client) Screenshot(ctx context.Context, input ScreenshotInput) (json.Raw
 func (c Client) ScriptClear(ctx context.Context) (ScriptClearResult, error) {
 	var result ScriptClearResult
 	err := c.page.Invoke(ctx, MethodScriptClear, nil, &result)
+	return result, err
+}
+
+// ScriptList calls the catalog operation "script.list" on the page.
+func (c Client) ScriptList(ctx context.Context, input ScriptListInput) (ScriptList, error) {
+	var result ScriptList
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodScriptList, params, &result)
 	return result, err
 }
 
@@ -2566,11 +2581,41 @@ type ScriptClearResult struct {
 	Cleared uint64 `json:"cleared"`
 }
 
+// ScriptListInput is part of the script.list operation's input.
+type ScriptListInput struct {
+	// URL is only scripts that start on this URL's site (same host, ignoring www.
+	// and the port).
+	URL *string `json:"url,omitempty"`
+}
+
+// KeptScript is part of an operation's result.
+type KeptScript struct {
+	// Name is library name; pass it to script_run as name.
+	Name string `json:"name"`
+	// Params is params script_run needs values for.
+	Params []string `json:"params"`
+	// Steps is steps in the script, the starting navigation included.
+	Steps uint64 `json:"steps"`
+	// Title is the name the script was saved with.
+	Title string `json:"title"`
+	// URL is uRL the script starts at.
+	URL string `json:"url"`
+}
+
+// ScriptList is part of an operation's result.
+type ScriptList struct {
+	// Scripts is kept scripts, by name.
+	Scripts []KeptScript `json:"scripts"`
+}
+
 // ScriptRunInput is part of the script.run operation's input.
 type ScriptRunInput struct {
 	// BaseDir is absolute directory that relative `include` paths in eoka-runner
 	// YAML resolve against. Defaults to the server's working directory.
 	BaseDir *string `json:"base_dir,omitempty"`
+	// Name is name of a script kept with script_save keep, as script_list shows
+	// it. Give yaml or name.
+	Name *string `json:"name,omitempty"`
 	// Params is values for the script's ${name} params, for example
 	// {"email":"ada@example.com","password":"..."}. Every required param needs a
 	// value.
@@ -2579,8 +2624,8 @@ type ScriptRunInput struct {
 	// 300000. Each step also keeps its own recorded timeout.
 	TimeoutMS *uint64 `json:"timeout_ms,omitempty"`
 	// Yaml is script YAML text, as script_save returned it, or any eoka-runner
-	// YAML.
-	Yaml string `json:"yaml"`
+	// YAML. Give yaml or name.
+	Yaml string `json:"yaml,omitempty"`
 }
 
 // ScriptSaveInput is part of the script.save operation's input.
@@ -2596,6 +2641,10 @@ type ScriptSaveInput struct {
 	// Off by default: each typed value becomes a required ${param} and never
 	// appears in the YAML.
 	InlineValues *bool `json:"inline_values,omitempty"`
+	// Keep is also keep the script in this machine's script library under name,
+	// replacing a kept script of the same name. script_run then runs it by name,
+	// and opening a page on its site lists it. Needs name.
+	Keep *bool `json:"keep,omitempty"`
 	// Name is script name written to the YAML. Defaults to "Recorded flow".
 	Name *string `json:"name,omitempty"`
 }

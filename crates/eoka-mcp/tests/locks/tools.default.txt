@@ -19,6 +19,7 @@ page_text
 read
 reload
 screenshot
+script_list
 script_run
 script_save
 select

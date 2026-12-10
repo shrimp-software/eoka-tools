@@ -80,6 +80,31 @@ pub fn opened_text(record: OperationRecord, observed: Result<AgentObservation, S
     })
 }
 
+pub fn kept_script_line(script: &crate::KeptScript) -> String {
+    let mut line = format!(
+        "{} \"{}\" starts at {}",
+        script.name, script.title, script.url
+    );
+    if !script.params.is_empty() {
+        let _ = write!(line, ", params: {}", script.params.join(", "));
+    }
+    line
+}
+
+pub fn kept_scripts_text(list: &crate::ScriptList, run: &str) -> String {
+    if list.scripts.is_empty() {
+        return String::new();
+    }
+    let mut text =
+        "kept scripts for this site; if one does your task, run it instead of doing it by hand:\n"
+            .to_owned();
+    for script in &list.scripts {
+        let _ = writeln!(text, "  {}", kept_script_line(script));
+    }
+    let _ = writeln!(text, "{run}");
+    text
+}
+
 pub fn changes_text(changes: &AgentChanges) -> String {
     let mut text = String::new();
     if let Some(url) = &changes.url {

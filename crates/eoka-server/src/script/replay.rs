@@ -6,8 +6,8 @@ use eoka_protocol::runner_config::{Action as ScriptAction, Config, ParamDef, Par
 use eoka_protocol::{
     bind_script_frame, retarget_script_step, ActionPerformArgs, ActionSettings, AgentObservation,
     AgentObserveArgs, ErrorDetail, FrameSummary, LocatorQuery, LocatorSpec, OpenArgs,
-    OperationStatus, Request, Response, ScriptFailedStep, ScriptFrame, ScriptRetarget,
-    ScriptRunResult, ScriptStepSummary,
+    OperationStatus, Request, Response, ScriptDialog, ScriptFailedStep, ScriptFrame,
+    ScriptRetarget, ScriptRunResult, ScriptStepSummary,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -30,7 +30,12 @@ enum Candidate<'a> {
 #[derive(Debug, Clone)]
 pub enum Planned {
     Goto(OpenArgs),
-    Perform(ActionPerformArgs, Option<ScriptFrame>, Vec<LocatorSpec>),
+    Perform(
+        ActionPerformArgs,
+        Option<ScriptFrame>,
+        Vec<LocatorSpec>,
+        Option<ScriptDialog>,
+    ),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +91,7 @@ impl Planned {
                 summary.action = "goto".into();
                 summary.url = Some(open.url.clone());
             }
-            Planned::Perform(request, frame, _) => {
+            Planned::Perform(request, frame, ..) => {
                 let action = serde_json::to_value(&request.action).unwrap_or_default();
                 let (kind, detail) = locator::summary(&action);
                 summary.action = kind;
@@ -111,9 +116,16 @@ impl Planned {
             })
     }
 
+    fn dialog(&self) -> Option<&ScriptDialog> {
+        match self {
+            Planned::Perform(.., dialog) => dialog.as_ref(),
+            Planned::Goto(_) => None,
+        }
+    }
+
     fn frame(&self) -> Option<&ScriptFrame> {
         match self {
-            Planned::Perform(_, frame, _) => frame.as_ref(),
+            Planned::Perform(_, frame, ..) => frame.as_ref(),
             Planned::Goto(_) => None,
         }
     }
@@ -129,7 +141,7 @@ impl Planned {
 
     fn fallback(&self) -> &[LocatorSpec] {
         match self {
-            Planned::Perform(_, _, fallback) => fallback,
+            Planned::Perform(_, _, fallback, _) => fallback,
             Planned::Goto(_) => &[],
         }
     }
@@ -324,9 +336,12 @@ pub fn plan(
     for (index, action) in config.actions.into_iter().enumerate() {
         steps.push(match action {
             ScriptAction::Goto(action) => goto(action.url, action.operation),
-            ScriptAction::Perform(perform) => {
-                Planned::Perform(perform.request, perform.frame, perform.fallback)
-            }
+            ScriptAction::Perform(perform) => Planned::Perform(
+                perform.request,
+                perform.frame,
+                perform.fallback,
+                perform.dialog,
+            ),
             other => return Err(unsupported(index, other.name())),
         });
     }
@@ -459,6 +474,42 @@ fn drift(planned: &Planned, observation: Option<&AgentObservation>) -> Option<St
     Some(message)
 }
 
+async fn answer<D: Driver>(
+    driver: &mut D,
+    dialog: &ScriptDialog,
+    operation_id: &str,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> Option<Response> {
+    let request = match dialog {
+        ScriptDialog::Accept => Request::DialogAccept(eoka_protocol::DialogAcceptArgs::default()),
+        ScriptDialog::Prompt(text) => Request::DialogAccept(eoka_protocol::DialogAcceptArgs {
+            prompt_text: Some(text.clone()),
+        }),
+        ScriptDialog::Dismiss => Request::DialogDismiss,
+    };
+    if !driver.send(request).await.ok {
+        return None;
+    }
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+        .max(1);
+    Some(
+        tokio::time::timeout_at(
+            deadline,
+            driver.send(Request::OperationWait(eoka_protocol::OperationWaitArgs {
+                id: operation_id.to_owned(),
+                timeout_ms: wait,
+            })),
+        )
+        .await
+        .unwrap_or_else(|_| timed_out(timeout_ms)),
+    )
+}
+
 pub async fn replay<D: Driver>(
     plan: &Plan,
     driver: &mut D,
@@ -535,6 +586,14 @@ pub async fn replay<D: Driver>(
                     }
                 }
             }
+        };
+        let response = match (planned.dialog(), operation_id.as_deref()) {
+            (Some(dialog), Some(id)) if dialog_open(&response) => {
+                answer(driver, dialog, id, planned.deadline(deadline), timeout_ms)
+                    .await
+                    .unwrap_or(response)
+            }
+            _ => response,
         };
         let step_status = status(&response);
         if (step_status == OperationStatus::VerifiedComplete && response.ok)
