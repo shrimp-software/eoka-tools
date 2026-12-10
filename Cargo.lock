@@ -652,6 +652,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "eoka-amazon"
+version = "0.53.0"
+dependencies = [
+ "anyhow",
+ "eoka",
+ "eoka-protocol",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "eoka-cli"
 version = "0.53.0"
 dependencies = [
