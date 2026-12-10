@@ -8,7 +8,7 @@
 
 Browser automation for AI agents, built on [eoka](https://github.com/shrimp-software/eoka), a low-level CDP library for real Chrome.
 
-One shared engine drives every interface: a CLI with an agent skill, an MCP server, Node, Go and Rust SDKs, and a YAML runner. Actions are verified and durable. Each one gets an operation ID, waits for its expected outcome, and survives a lost response.
+One shared engine drives every interface: a CLI with an agent skill, an MCP server, Node, Go and Rust SDKs, and a YAML runner. Actions are durable and verified against the outcome you expect: the CLI and SDKs refuse a click or key press without one, and MCP runs it but reports `outcome_unknown` instead of success. Each action gets an operation ID; send your own and a lost response can be recovered without acting twice.
 
 ![eoka filling a signup form and verifying the result](docs/assets/demo.gif)
 
