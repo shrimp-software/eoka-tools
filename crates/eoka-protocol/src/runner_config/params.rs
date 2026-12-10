@@ -177,4 +177,23 @@ mod tests {
         assert_eq!(params.get("user"), Some("alice"));
         assert_eq!(params.get("pass"), Some("secret"));
     }
+
+    #[test]
+    fn a_value_is_inserted_literally_and_never_expanded_again() {
+        let params = Params::new()
+            .set("email", "${name}")
+            .set("name", "Bob")
+            .set("brace", "}x ${");
+        let defs = HashMap::new();
+        assert_eq!(
+            substitute("${email}|${name}|${brace}|${name}", &params, &defs).unwrap(),
+            "${name}|Bob|}x ${|Bob"
+        );
+        assert_eq!(
+            Params::from_args(&["note=a=b".into(), "empty=".into()])
+                .unwrap()
+                .get("note"),
+            Some("a=b")
+        );
+    }
 }

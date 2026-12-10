@@ -20,6 +20,8 @@ struct FrameRead {
     #[serde(default)]
     found: bool,
     #[serde(default)]
+    invalid_selector: bool,
+    #[serde(default)]
     truncated: bool,
     #[serde(default)]
     hosts: usize,
@@ -33,6 +35,8 @@ struct FrameRead {
 struct FrameExtract {
     #[serde(default)]
     found: bool,
+    #[serde(default)]
+    invalid_selector: bool,
     #[serde(default)]
     groups: Vec<ExtractedGroup>,
     #[serde(default)]
@@ -257,6 +261,13 @@ fn children_of(sessions: &[FrameSession], id: &str) -> Vec<FrameSession> {
         .collect()
 }
 
+fn invalid_selector(selector: &str) -> ServerError {
+    ServerError::coded(
+        DetailCode::InvalidInput,
+        format!("{selector} is not a valid CSS selector"),
+    )
+}
+
 fn missing_selector(selector: &str) -> ServerError {
     ServerError::coded(
         DetailCode::ElementNotFound,
@@ -303,6 +314,13 @@ pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> 
         .map(|(read, _)| (read.url.clone(), read.title.clone(), read.truncated))
         .unwrap_or_default();
     let text = match &args.selector {
+        Some(selector)
+            if by_id
+                .get(&main)
+                .is_some_and(|(read, _)| read.invalid_selector) =>
+        {
+            return Err(invalid_selector(selector));
+        }
         Some(selector) => {
             let found = order
                 .iter()
@@ -434,6 +452,11 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
             Err(error) if frame.parent_id.is_none() => return Err(error),
             Err(_) => continue,
         };
+        if extracted.invalid_selector {
+            return Err(invalid_selector(
+                args.selector.as_deref().unwrap_or_default(),
+            ));
+        }
         if !extracted.found || (found && args.selector.is_some()) {
             continue;
         }
