@@ -22,7 +22,11 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 Update an installed CLI to the latest GitHub release (Linux and macOS, x86_64
 and aarch64). The download is verified against the release `SHA256SUMS` before
 `eoka-mcp` beside the running binary and then the running binary are replaced. Installed copies of the agent skill are then
-rewritten to match the installed binary:
+rewritten to match the installed binary. `SHA256SUMS` comes from the same
+release, so the script and `eoka update` prove the download is intact, not who
+built it; to check that, run
+`gh attestation verify eoka-<target>.tar.gz --repo shrimp-software/eoka-tools`
+on the archive, which proves this repository's release workflow built it:
 
 ```sh
 eoka update --check   # report installed and latest versions, and a stale skill
