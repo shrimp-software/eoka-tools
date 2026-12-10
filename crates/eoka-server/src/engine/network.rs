@@ -477,6 +477,7 @@ fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArg
         redirect: None,
         body_only: args.body_only,
         max_body: args.max_body,
+        from: None,
     })
 }
 

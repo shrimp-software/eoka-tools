@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use eoka::{Browser, Page};
+use eoka::Page;
 use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -69,7 +69,7 @@ impl Refresh {
 
     pub async fn clear(
         &mut self,
-        browser: &Browser,
+        tabs: crate::browser_fetch::Tabs<'_>,
         url: &str,
         method: &str,
         vendor: ChallengeVendor,
@@ -77,16 +77,17 @@ impl Refresh {
         let started = Instant::now();
         *self.turn += 1;
         let target = landing(url, method);
-        let page = browser
-            .new_page(&target)
-            .await
-            .map_err(|error| error.to_string())?;
+        let opened = match tabs.context {
+            Some(context) => context.new_page(&target).await,
+            None => tabs.browser.new_page(&target).await,
+        };
+        let page = opened.map_err(|error| error.to_string())?;
         let cleared = tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor)).await;
         let expires = match &cleared {
             Ok(Ok(())) => expiry(&page, vendor).await,
             _ => None,
         };
-        if let Err(error) = browser.close_tab(page.target_id()).await {
+        if let Err(error) = tabs.browser.close_tab(page.target_id()).await {
             tracing::debug!(%error, "clearance tab did not close");
         }
         match cleared {

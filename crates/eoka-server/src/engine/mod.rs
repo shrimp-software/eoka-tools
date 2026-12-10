@@ -655,7 +655,7 @@ fn no_browser() -> ServerError {
     )
 }
 
-fn no_tab() -> ServerError {
+pub(crate) fn no_tab() -> ServerError {
     ServerError::coded(
         eoka_protocol::DetailCode::NoActiveTab,
         "No tab open. Use 'open' first.",

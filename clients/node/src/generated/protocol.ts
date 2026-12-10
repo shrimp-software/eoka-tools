@@ -651,7 +651,7 @@ export type MethodFakeCameraParams = { "file": string; "loop_video"?: boolean; "
 export type MethodFakeCameraResult = string;
 
 /** The protocol type MethodFetchParams, generated from the eoka-protocol schema. */
-export type MethodFetchParams = { "body"?: (string | null); "body_only"?: boolean; "headers"?: unknown; "max_body"?: (number | null); "method"?: (string | null); "pageId": string; "redirect"?: (string | null); "url": string; };
+export type MethodFetchParams = { "body"?: (string | null); "body_only"?: boolean; "from"?: (string | null); "headers"?: unknown; "max_body"?: (number | null); "method"?: (string | null); "pageId": string; "redirect"?: (string | null); "url": string; };
 
 /** The protocol type MethodFetchResult, generated from the eoka-protocol schema. */
 export type MethodFetchResult = (string | MethodFetchResult__FetchedResponse);

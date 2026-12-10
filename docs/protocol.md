@@ -343,7 +343,8 @@ never cleanup targets.
   the CLI's text rendering; `function` conflicts with `raw`, and `json` requires
   `raw`. Script failures keep the `Cdp` code and `data.cdp`.
   These primitives produce no action receipt.
-- Fetch: `fetch` runs in the page with its credentials. It streams the body
+- Fetch: `fetch` runs in the page with its credentials, or with `from` (or
+  when the page is not a web page) in a hidden tab at that origin. It streams the body
   under a byte budget, cancels at the limit, skips binary MIME bodies and treats
   a zero budget as headers-only. `bytesRead` counts retained raw bytes, not
   encoded output; incomplete trailing UTF-8 is omitted. Reaching the limit
