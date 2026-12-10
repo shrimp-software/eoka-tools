@@ -7,6 +7,11 @@ const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(500);
 
+// Akamai serves its challenge page with status 200, and writes the URL on its
+// denial page with character references.
+const AKAMAI_CHALLENGE_PAGE: &str = r#"id="sec-if-cpt-container""#;
+const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
+
 static REFRESHING: tokio::sync::Mutex<u64> = tokio::sync::Mutex::const_new(0);
 
 pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
@@ -20,10 +25,13 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     if header("cf-mitigated").as_deref() == Some("challenge") {
         return Some(ChallengeVendor::Cloudflare);
     }
+    let body = &response.body;
+    if body.contains(AKAMAI_CHALLENGE_PAGE) {
+        return Some(ChallengeVendor::Akamai);
+    }
     if !matches!(response.status, 403 | 429 | 503) {
         return None;
     }
-    let body = &response.body;
     let server = header("server").unwrap_or_default();
     if server == "cloudflare" && body.contains("/cdn-cgi/challenge-platform/") {
         return Some(ChallengeVendor::Cloudflare);
@@ -31,7 +39,11 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     if header("x-datadome").is_some() || body.contains("captcha-delivery.com") {
         return Some(ChallengeVendor::Datadome);
     }
-    if server.contains("akamaighost") || body.contains("errors.edgesuite.net") {
+    if server.contains("akamaighost")
+        || AKAMAI_DENIAL_PAGE
+            .iter()
+            .any(|marker| body.contains(marker))
+    {
         return Some(ChallengeVendor::Akamai);
     }
     None
@@ -218,6 +230,22 @@ mod tests {
                 response(403, &[("server", "AkamaiGHost")], "Access Denied"),
                 ChallengeVendor::Akamai,
             ),
+            (
+                response(
+                    403,
+                    &[],
+                    "<H1>Access Denied</H1>\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;0a0a0a0a&#46;1700000000&#46;1a2b3c4d</P>",
+                ),
+                ChallengeVendor::Akamai,
+            ),
+            (
+                response(
+                    200,
+                    &[("content-type", "text/html")],
+                    r#"<!DOCTYPE html><html><body><script src="/a/b?v=1&amp;t=2"></script><div id="sec-if-cpt-container" role="main" style="display: none">"#,
+                ),
+                ChallengeVendor::Akamai,
+            ),
         ];
         for (response, vendor) in cases {
             assert_eq!(challenge(&response), Some(vendor), "{response:?}");
@@ -231,6 +259,8 @@ mod tests {
             response(403, &[("server", "cloudflare")], "Forbidden"),
             response(404, &[], "captcha-delivery.com"),
             response(500, &[("server", "AkamaiGHost")], "oops"),
+            response(200, &[("server", "AkamaiGHost")], "<title>shop</title>"),
+            response(200, &[], "errors&#46;edgesuite&#46;net"),
         ] {
             assert_eq!(challenge(&response), None, "{response:?}");
         }
