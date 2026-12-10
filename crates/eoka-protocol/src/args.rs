@@ -371,11 +371,11 @@ pub struct FillArgs {
             long,
             default_value = "sequential",
             value_parser = input_mode(),
-            help = "sequential presses a key per character at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second)"
+            help = "sequential enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second)"
         )
     )]
     #[schemars(
-        description = "sequential (default) presses a key per character at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
+        description = "sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
     )]
     #[serde(default)]
     pub input_mode: crate::InputMode,

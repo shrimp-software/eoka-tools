@@ -1909,7 +1909,7 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is sequential (default) presses a key per character at machine
+	// InputMode is sequential (default) enters one character at a time at machine
 	// speed; bulk inserts the value at once; human clicks the field and types at a
 	// person's pace (about 4 characters a second, slower), for sites that score
 	// typing.
