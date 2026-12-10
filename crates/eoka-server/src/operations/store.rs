@@ -321,7 +321,11 @@ fn remove_dead_runtime_locks(path: &Path, own: &str) -> Result<()> {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name == own || !name.starts_with("runtime-") || !name.ends_with(".lock") {
+        let is_runtime_lock = name
+            .strip_prefix("runtime-")
+            .and_then(|rest| rest.strip_suffix(".lock"))
+            .is_some();
+        if name == own || !is_runtime_lock {
             continue;
         }
         let file = private_file(&path.join(name))?;
