@@ -48,7 +48,7 @@ pub fn state_directory() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(suffix))
 }
 
-fn private_file(path: &Path) -> Result<File> {
+pub(crate) fn private_file(path: &Path) -> Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]

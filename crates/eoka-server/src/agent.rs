@@ -1,3 +1,5 @@
+mod refs;
+
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -32,7 +34,7 @@ impl AttachTab for Browser {
 #[derive(Default)]
 pub struct AgentSession {
     views: std::sync::Mutex<HashMap<String, View>>,
-    next_ref: std::sync::atomic::AtomicU64,
+    refs: refs::Refs,
     next_observation: std::sync::atomic::AtomicU64,
 }
 
@@ -229,6 +231,13 @@ fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
 }
 
 impl AgentSession {
+    pub fn in_directory(directory: std::path::PathBuf) -> Self {
+        Self {
+            refs: refs::Refs::in_directory(directory),
+            ..Self::default()
+        }
+    }
+
     fn views(&self) -> std::sync::MutexGuard<'_, HashMap<String, View>> {
         crate::sync::lock(&self.views)
     }
@@ -625,11 +634,9 @@ impl AgentSession {
                 continue;
             };
             let pinned = Pinned::new(&capture.nodes[position], backend);
-            let number = *ids.entry(pinned.clone()).or_insert_with(|| {
-                self.next_ref
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    + 1
-            });
+            let number = *ids
+                .entry(pinned.clone())
+                .or_insert_with(|| self.refs.issue());
             control.target = format!("@e{number}");
             targets.insert(control.target.clone(), pinned);
         }
