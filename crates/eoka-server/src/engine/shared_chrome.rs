@@ -34,6 +34,10 @@ impl Flavor {
         config.launch.patch_binary = self.patch_binary && self.stealth;
         config.launch.chrome_path.clone_from(&self.chrome_path);
         config.launch.extra_args.clone_from(&self.extra_args);
+        config
+            .launch
+            .extra_args
+            .push("--remote-debugging-port=0".to_owned());
         if !self.stealth {
             config.mode = eoka::Mode::Plain;
         }
