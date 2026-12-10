@@ -868,6 +868,58 @@ eoka.ops.class AgentTab
   selected: bool
   title: str
   url: str
+eoka.ops.class ApiCallResult
+  data: Any
+  next: dict[str, Any] | None
+  refreshed: bool
+  status: int
+eoka.ops.class ApiCompileResult
+  kept: str
+  spec: ApiSpec
+  warnings: list[str]
+eoka.ops.class ApiEndpoint
+  body: Literal['json', 'form'] | None
+  headers: dict[str, str]
+  method: str
+  pagination: ApiPagination | None
+  params: dict[str, ApiParam]
+  path: str
+  returns: Any
+  tokens: list[ApiToken]
+eoka.ops.class ApiList
+  apis: list[ApiSpec]
+eoka.ops.class ApiPagination
+  kind: Literal['page', 'offset', 'cursor']
+  next: str | None
+  param: str
+eoka.ops.class ApiParam
+  default: Any
+  example: Any
+  in: Literal['path', 'query', 'body', 'header']
+  required: bool
+  type: Literal['string', 'integer', 'number', 'boolean', 'object', 'array']
+eoka.ops.class ApiSpec
+  endpoints: dict[str, ApiEndpoint]
+  name: str
+  page: str
+  site: str
+eoka.ops.class ApiToken
+  from: ApiTokenSourceVariant1 | ApiTokenSourceVariant2 | ApiTokenSourceVariant3 | ApiTokenSourceVariant4
+  in: Literal['path', 'query', 'body', 'header']
+  name: str
+  prefix: str
+eoka.ops.class ApiTokenSourceVariant1
+  kind: Literal['cookie']
+  name: str
+eoka.ops.class ApiTokenSourceVariant2
+  kind: Literal['meta']
+  name: str
+eoka.ops.class ApiTokenSourceVariant3
+  kind: Literal['input']
+  name: str
+eoka.ops.class ApiTokenSourceVariant4
+  kind: Literal['storage']
+  name: str
 eoka.ops.class AttributeValue
   value: str | None
 eoka.ops.class CaptchaDatadomeResult
@@ -1193,6 +1245,9 @@ eoka.ops.class NetworkStatus
   target_id: str | None
 eoka.ops.class Operations
   def __init__(self, page: '_AsyncPage') -> 'None'
+  async def api_call(self, *, endpoint: 'str', name: 'str', args: 'dict[str, Any] | None' = None, call_timeout: 'float | None' = None) -> 'ApiCallResult'
+  async def api_compile(self, *, name: 'str', call_timeout: 'float | None' = None) -> 'ApiCompileResult'
+  async def api_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ApiList'
   async def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'
   async def captcha_detect(self, *, call_timeout: 'float | None' = None) -> 'CaptchaDetection'
@@ -1415,6 +1470,9 @@ eoka.ops.class StorageDump
   sessionStorage: dict[str, str]
 eoka.ops.class SyncOperations
   def __init__(self, page: '_SyncPage') -> 'None'
+  def api_call(self, *, endpoint: 'str', name: 'str', args: 'dict[str, Any] | None' = None, call_timeout: 'float | None' = None) -> 'ApiCallResult'
+  def api_compile(self, *, name: 'str', call_timeout: 'float | None' = None) -> 'ApiCompileResult'
+  def api_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ApiList'
   def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'
   def captcha_detect(self, *, call_timeout: 'float | None' = None) -> 'CaptchaDetection'

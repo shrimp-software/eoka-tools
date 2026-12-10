@@ -198,6 +198,8 @@ pub(crate) fn fixture_server() -> std::net::SocketAddr {
                 let head = String::from_utf8_lossy(&request[..read]).to_string();
                 let (kind, body) = if head.starts_with("GET /data") {
                     ("text/plain", "ok")
+                } else if head.starts_with("GET /api/items") {
+                    ("application/json", r#"{"items":[{"id":1}],"page":1}"#)
                 } else {
                     ("text/html", PAGE)
                 };

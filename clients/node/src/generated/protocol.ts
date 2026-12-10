@@ -301,6 +301,44 @@ export type MethodAgentStepResult__OperationState = ("running" | "finished" | "i
 export type MethodAgentStepResult__OperationStatus = ("running" | "verified_complete" | "not_dispatched" | "outcome_unknown");
 export type MethodAgentStepResult__PageContext = { "frames"?: Array<MethodAgentStepResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
 
+/** The protocol type MethodApiCallParams, generated from the eoka-protocol schema. */
+export type MethodApiCallParams = { "args"?: Record<string, unknown>; "endpoint": string; "name": string; "pageId": string; };
+
+/** The protocol type MethodApiCallResult, generated from the eoka-protocol schema. */
+export type MethodApiCallResult = { "data": unknown; "next"?: (Record<string, unknown> | null); "refreshed"?: boolean; "status": number; };
+
+/** The protocol type MethodApiCompileParams, generated from the eoka-protocol schema. */
+export type MethodApiCompileParams = { "name": string; "pageId": string; };
+
+/** The protocol type MethodApiCompileResult, generated from the eoka-protocol schema. */
+export type MethodApiCompileResult = { "kept": string; "spec": MethodApiCompileResult__ApiSpec; "warnings": Array<string>; };
+export type MethodApiCompileResult__ApiBody = ("json" | "form");
+export type MethodApiCompileResult__ApiEndpoint = { "body"?: (MethodApiCompileResult__ApiBody | null); "headers"?: Record<string, string>; "method": string; "pagination"?: (MethodApiCompileResult__ApiPagination | null); "params"?: Record<string, MethodApiCompileResult__ApiParam>; "path": string; "returns"?: unknown; "tokens"?: Array<MethodApiCompileResult__ApiToken>; };
+export type MethodApiCompileResult__ApiLocation = ("path" | "query" | "body" | "header");
+export type MethodApiCompileResult__ApiPageKind = ("page" | "offset" | "cursor");
+export type MethodApiCompileResult__ApiPagination = { "kind": MethodApiCompileResult__ApiPageKind; "next"?: (string | null); "param": string; };
+export type MethodApiCompileResult__ApiParam = { "default"?: unknown; "example"?: unknown; "in": MethodApiCompileResult__ApiLocation; "required"?: boolean; "type": MethodApiCompileResult__ApiType; };
+export type MethodApiCompileResult__ApiSpec = { "endpoints": Record<string, MethodApiCompileResult__ApiEndpoint>; "name": string; "page": string; "site": string; };
+export type MethodApiCompileResult__ApiToken = { "from": MethodApiCompileResult__ApiTokenSource; "in": MethodApiCompileResult__ApiLocation; "name": string; "prefix"?: string; };
+export type MethodApiCompileResult__ApiTokenSource = ({ "kind": "cookie"; "name": string; } | { "kind": "meta"; "name": string; } | { "kind": "input"; "name": string; } | { "kind": "storage"; "name": string; });
+export type MethodApiCompileResult__ApiType = ("string" | "integer" | "number" | "boolean" | "object" | "array");
+
+/** The protocol type MethodApiListParams, generated from the eoka-protocol schema. */
+export type MethodApiListParams = { "pageId": string; "url"?: (string | null); };
+
+/** The protocol type MethodApiListResult, generated from the eoka-protocol schema. */
+export type MethodApiListResult = { "apis": Array<MethodApiListResult__ApiSpec>; };
+export type MethodApiListResult__ApiBody = ("json" | "form");
+export type MethodApiListResult__ApiEndpoint = { "body"?: (MethodApiListResult__ApiBody | null); "headers"?: Record<string, string>; "method": string; "pagination"?: (MethodApiListResult__ApiPagination | null); "params"?: Record<string, MethodApiListResult__ApiParam>; "path": string; "returns"?: unknown; "tokens"?: Array<MethodApiListResult__ApiToken>; };
+export type MethodApiListResult__ApiLocation = ("path" | "query" | "body" | "header");
+export type MethodApiListResult__ApiPageKind = ("page" | "offset" | "cursor");
+export type MethodApiListResult__ApiPagination = { "kind": MethodApiListResult__ApiPageKind; "next"?: (string | null); "param": string; };
+export type MethodApiListResult__ApiParam = { "default"?: unknown; "example"?: unknown; "in": MethodApiListResult__ApiLocation; "required"?: boolean; "type": MethodApiListResult__ApiType; };
+export type MethodApiListResult__ApiSpec = { "endpoints": Record<string, MethodApiListResult__ApiEndpoint>; "name": string; "page": string; "site": string; };
+export type MethodApiListResult__ApiToken = { "from": MethodApiListResult__ApiTokenSource; "in": MethodApiListResult__ApiLocation; "name": string; "prefix"?: string; };
+export type MethodApiListResult__ApiTokenSource = ({ "kind": "cookie"; "name": string; } | { "kind": "meta"; "name": string; } | { "kind": "input"; "name": string; } | { "kind": "storage"; "name": string; });
+export type MethodApiListResult__ApiType = ("string" | "integer" | "number" | "boolean" | "object" | "array");
+
 /** The protocol type MethodBackParams, generated from the eoka-protocol schema. */
 export type MethodBackParams = { "expect"?: (MethodBackParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "timeout_ms"?: (number | null); };
 export type MethodBackParams__Expectation = ({ "kind": "document_ready"; } | { "conditions": Array<MethodBackParams__Expectation>; "kind": "all"; } | { "enabled": boolean; "kind": "enabled"; "target": MethodBackParams__LocatorSpec; } | { "kind": "download_started"; } | { "kind": "focused"; "target": MethodBackParams__LocatorSpec; } | { "contains"?: boolean; "kind": "url"; "value": string; } | { "kind": "visible"; "target": MethodBackParams__LocatorSpec; } | { "kind": "hidden"; "target": MethodBackParams__LocatorSpec; } | { "contains"?: boolean; "kind": "text"; "target": MethodBackParams__LocatorSpec; "value": string; } | { "kind": "value"; "target": MethodBackParams__LocatorSpec; "value": string; } | { "checked": boolean; "kind": "checked"; "target": MethodBackParams__LocatorSpec; } | { "kind": "selected"; "target": MethodBackParams__LocatorSpec; "values": Array<string>; });
@@ -1339,6 +1377,9 @@ export type MethodParams = {
   "actions.perform": MethodActionsPerformParams;
   "agent.observe": MethodAgentObserveParams;
   "agent.step": MethodAgentStepParams;
+  "api.call": MethodApiCallParams;
+  "api.compile": MethodApiCompileParams;
+  "api.list": MethodApiListParams;
   "back": MethodBackParams;
   "browser.close": MethodBrowserCloseParams;
   "browser.close_tab": MethodBrowserCloseTabParams;
@@ -1460,6 +1501,9 @@ export type MethodResults = {
   "actions.perform": MethodActionsPerformResult;
   "agent.observe": MethodAgentObserveResult;
   "agent.step": MethodAgentStepResult;
+  "api.call": MethodApiCallResult;
+  "api.compile": MethodApiCompileResult;
+  "api.list": MethodApiListResult;
   "back": MethodBackResult;
   "browser.close": MethodBrowserCloseResult;
   "browser.close_tab": MethodBrowserCloseTabResult;
@@ -1594,4 +1638,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.list","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","api.call","api.compile","api.list","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.list","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

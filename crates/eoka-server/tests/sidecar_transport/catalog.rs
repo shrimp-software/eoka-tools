@@ -352,6 +352,18 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             false,
         ),
         ("network.export", json!({"path":file("capture.har")}), true),
+        (
+            "fetch",
+            json!({"url":format!("{origin}/api/items?page=1")}),
+            true,
+        ),
+        ("api.compile", json!({"name":"sweep"}), true),
+        ("api.list", json!({}), true),
+        (
+            "api.call",
+            json!({"name":"sweep","endpoint":"items","args":{"page":2}}),
+            true,
+        ),
         ("network.clear", json!({}), true),
         ("network.record.stop", json!({}), true),
         (
