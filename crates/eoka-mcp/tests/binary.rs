@@ -172,3 +172,120 @@ fn the_default_folder_is_created_under_downloads() {
     );
     assert!(home.path().join("Downloads").join("eoka").is_dir());
 }
+
+/// Like [`session`], but each call starts after the previous one answered.
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helper: a broken server should fail the test"
+)]
+fn sequential_session(
+    command: &mut Command,
+    calls: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("failed to spawn eoka-mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut send = |message: serde_json::Value, id: Option<u64>| {
+        writeln!(stdin, "{message}").unwrap();
+        let id = id?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert!(
+                reader.read_line(&mut line).unwrap() > 0,
+                "eoka-mcp closed stdout"
+            );
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if reply["id"] == id {
+                return Some(reply);
+            }
+        }
+    };
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}}),
+        Some(0),
+    );
+    send(
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        None,
+    );
+    let replies = (1..)
+        .zip(calls)
+        .filter_map(|(id, call)| {
+            send(
+                serde_json::json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":call}),
+                Some(id),
+            )
+        })
+        .collect();
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    replies
+}
+
+/// Every file under `directory`.
+fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires Chrome"]
+fn a_page_cannot_save_a_download_outside_the_allowed_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("files");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = [0; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let body = r#"<a id="a" download="evil.sh" href="data:text/plain,payload">x</a><script>document.getElementById("a").click()</script>"#;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let mut command = eoka_mcp();
+    command
+        .env("HOME", home.path())
+        .env(eoka_protocol::env::MCP_FILE_ROOTS, &root)
+        .env(eoka_protocol::env::MCP_TOOLS, "all");
+    if let Some(chrome) = std::env::var_os("EOKA_TEST_CHROME_PATH") {
+        command.env(eoka_protocol::env::CHROME_PATH, chrome);
+    }
+    let replies = sequential_session(
+        &mut command,
+        &[
+            serde_json::json!({"name":"navigate","arguments":{"url": url}}),
+            serde_json::json!({"name":"wait_ms","arguments":{"ms": 3000}}),
+        ],
+    );
+    for reply in &replies {
+        assert_ne!(reply["result"]["isError"], true, "{reply}");
+    }
+    let saved: Vec<_> = files_under(home.path())
+        .into_iter()
+        .filter(|path| path.to_string_lossy().contains("evil.sh"))
+        .collect();
+    assert!(saved.is_empty(), "the page saved {saved:?}");
+}
