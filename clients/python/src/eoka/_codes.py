@@ -514,6 +514,10 @@ class Code(StrEnum):
     """Reported in class MessageTooLarge. The body exceeded its limit. Raise the limit
     or save the body to a file.
     """
+    CHALLENGE_UNRESOLVED = "challenge_unresolved"
+    """Reported in class Operation. A bot challenge still answered after a browser tab
+    tried to clear it. Open the URL, clear the challenge there, then retry.
+    """
     FILE_START = "file_start"
     """Reported in class FileOutput. The output file could not be created. Choose a
     path in a writable directory where no file exists yet.
@@ -843,6 +847,7 @@ _HINTS: dict[Code, str] = {
     Code.FETCH_FAILED: "The request failed in the page. Check the URL and the page's network access, then retry.",
     Code.FETCH_BINARY_BODY: "The response body is binary. Request it as base64 or save it to a file.",
     Code.FETCH_BODY_TRUNCATED: "The body exceeded its limit. Raise the limit or save the body to a file.",
+    Code.CHALLENGE_UNRESOLVED: "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
     Code.FILE_START: "The output file could not be created. Choose a path in a writable directory where no file exists yet.",
     Code.FILE_STOP: "Writing stopped before the file was complete. Check the partial path and free disk space.",
     Code.FILE_READ: "The source data could not be read. Retry the capture.",
@@ -1004,6 +1009,7 @@ _CLASSES: dict[Code, ErrorClass] = {
     Code.FETCH_FAILED: ErrorClass.OPERATION,
     Code.FETCH_BINARY_BODY: ErrorClass.INVALID_PARAMS,
     Code.FETCH_BODY_TRUNCATED: ErrorClass.MESSAGE_TOO_LARGE,
+    Code.CHALLENGE_UNRESOLVED: ErrorClass.OPERATION,
     Code.FILE_START: ErrorClass.FILE_OUTPUT,
     Code.FILE_STOP: ErrorClass.FILE_OUTPUT,
     Code.FILE_READ: ErrorClass.FILE_OUTPUT,
@@ -1165,6 +1171,7 @@ _RETRYABLE: dict[Code, bool | None] = {
     Code.FETCH_FAILED: True,
     Code.FETCH_BINARY_BODY: False,
     Code.FETCH_BODY_TRUNCATED: False,
+    Code.CHALLENGE_UNRESOLVED: False,
     Code.FILE_START: False,
     Code.FILE_STOP: False,
     Code.FILE_READ: False,

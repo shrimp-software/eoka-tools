@@ -40,6 +40,7 @@ __all__ = [
     "Existence",
     "ExtractedGroup",
     "PageExtract",
+    "Clearance",
     "FetchedResponse",
     "FrameSummary",
     "AttributeValue",
@@ -623,6 +624,17 @@ class PageExtract(TypedDict):
     """The "url" field."""
 
 
+class Clearance(TypedDict):
+    """Part of a catalog operation's result."""
+
+    elapsedMs: int
+    """The "elapsedMs" field."""
+    expires: NotRequired[float | None]
+    """The "expires" field; absent when the server omits it."""
+    vendor: Literal["cloudflare", "datadome", "akamai"]
+    """The "vendor" field."""
+
+
 class FetchedResponse(TypedDict):
     """Part of a catalog operation's result."""
 
@@ -632,6 +644,8 @@ class FetchedResponse(TypedDict):
     """The "bodyOmitted" field; absent when the server omits it."""
     bytesRead: int
     """The "bytesRead" field."""
+    clearance: NotRequired[Clearance | None]
+    """The "clearance" field; absent when the server omits it."""
     headers: dict[str, str]
     """The "headers" field."""
     redirected: bool
