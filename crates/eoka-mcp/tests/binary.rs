@@ -172,3 +172,122 @@ fn the_default_folder_is_created_under_downloads() {
     );
     assert!(home.path().join("Downloads").join("eoka").is_dir());
 }
+
+struct Home {
+    child: std::process::Child,
+    port: u16,
+    token: String,
+    _state: tempfile::TempDir,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helper: a broken server should fail the test"
+)]
+impl Home {
+    fn start() -> Self {
+        let state = tempfile::tempdir().unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut child = eoka_mcp()
+            .args(["home", "--no-tunnel", "--port", &port.to_string()])
+            .env(eoka_protocol::env::STATE_DIR, state.path())
+            .env(
+                eoka_protocol::env::PROFILE_DIR,
+                state.path().join("profiles"),
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("failed to spawn eoka-mcp home");
+        let mut banner = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut banner)
+            .unwrap();
+        assert!(
+            banner.contains(&format!("http://127.0.0.1:{port}/mcp")),
+            "{banner}"
+        );
+        let token = std::fs::read_to_string(state.path().join("home-token")).unwrap();
+        Self {
+            child,
+            port,
+            token,
+            _state: state,
+        }
+    }
+
+    fn post(&self, path: &str, authorization: Option<&str>, body: &serde_json::Value) -> String {
+        use std::io::Read;
+        let body = body.to_string();
+        let authorization = authorization
+            .map(|value| format!("Authorization: {value}\r\n"))
+            .unwrap_or_default();
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{authorization}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    fn call(&self, tool: &str, arguments: serde_json::Value) -> String {
+        let bearer = format!("Bearer {}", self.token);
+        self.post(
+            "/mcp",
+            Some(&bearer),
+            &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":arguments}}),
+        )
+    }
+}
+
+#[test]
+fn home_answers_mcp_only_to_its_token() {
+    let home = Home::start();
+    let initialize = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}});
+    for refused in [None, Some("Bearer wrong"), Some(home.token.as_str())] {
+        let reply = home.post("/mcp", refused, &initialize);
+        assert!(reply.starts_with("HTTP/1.1 401"), "{refused:?}: {reply}");
+        assert!(!reply.contains("serverInfo"));
+    }
+    let bearer = format!("Bearer {}", home.token);
+    assert!(home
+        .post("/elsewhere", Some(&bearer), &initialize)
+        .starts_with("HTTP/1.1 404"));
+    let reply = home.post("/mcp", Some(&bearer), &initialize);
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(reply.contains("content-type: application/json"), "{reply}");
+    assert!(reply.contains("\"serverInfo\""), "{reply}");
+}
+
+#[test]
+#[ignore = "requires Chrome; the home browser must not reach this machine"]
+fn the_home_browser_cannot_open_a_service_on_this_machine() {
+    let local = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    local.set_nonblocking(true).unwrap();
+    let port = local.local_addr().unwrap().port();
+    let home = Home::start();
+    for host in ["127.0.0.1", "localhost"] {
+        let reply = home.call(
+            "navigate",
+            serde_json::json!({"url": format!("http://{host}:{port}/")}),
+        );
+        assert!(reply.contains("navigation_failed"), "{host}: {reply}");
+    }
+    assert!(local.accept().is_err(), "Chrome reached the local service");
+}

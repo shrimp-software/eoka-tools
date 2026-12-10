@@ -38,10 +38,16 @@ pub struct EokaServer {
     downloads: eoka_server::downloads::DownloadManager,
     operations: eoka_server::operations::OperationManager,
     live: eoka_server::live::Live,
+    home: Option<String>,
+    last_call: Arc<std::sync::Mutex<std::time::Instant>>,
 }
 
 impl EokaServer {
     pub fn new() -> Self {
+        Self::with(Self::listing_from_env(), None)
+    }
+
+    fn listing_from_env() -> routes::Listing {
         let every = std::env::var(eoka_protocol::env::MCP_ALL_TOOLS)
             .is_ok_and(|v| v != "false" && v != "0");
         let spec = if every {
@@ -49,19 +55,42 @@ impl EokaServer {
         } else {
             std::env::var(eoka_protocol::env::MCP_TOOLS).unwrap_or_default()
         };
-        Self::with(routes::Listing::parse(&spec))
+        routes::Listing::parse(&spec)
+    }
+
+    pub fn home(proxy: String) -> Self {
+        Self::with(Self::listing_from_env(), Some(proxy))
+    }
+
+    pub async fn close_browser(&self) {
+        cleanup_browser(&self.engine).await;
+    }
+
+    pub async fn close_browser_if_idle(&self, limit: std::time::Duration) {
+        let Ok(_turn) = self.turn.try_lock() else {
+            return;
+        };
+        let last_call = *self
+            .last_call
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last_call.elapsed() >= limit {
+            self.close_browser().await;
+        }
     }
 
     #[cfg(test)]
     fn listing(include_opt_in: bool) -> Self {
-        Self::with(routes::Listing::every(include_opt_in))
+        Self::with(routes::Listing::every(include_opt_in), None)
     }
 
-    fn with(listing: routes::Listing) -> Self {
+    fn with(listing: routes::Listing, home: Option<String>) -> Self {
         let headless =
             std::env::var(eoka_protocol::env::HEADLESS).map_or(true, |v| v != "false" && v != "0");
         eoka_server::engine::blockers::set_surface(eoka_server::engine::blockers::Surface::Mcp);
-        let mut engine = eoka_server::engine::Engine::new("mcp", launch_spec(headless, None));
+        let session = if home.is_some() { "home" } else { "mcp" };
+        let mut engine =
+            eoka_server::engine::Engine::new(session, launch_spec(headless, None, false));
         engine.run_configs_with(eoka_runner::in_session());
         Self {
             operations: engine.operation_manager(),
@@ -74,6 +103,8 @@ impl EokaServer {
             headless,
             tool_router: routes::router(listing.opt_in),
             listing: Arc::new(listing),
+            home,
+            last_call: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
         }
     }
 
@@ -270,8 +301,12 @@ impl EokaServer {
         // slow or hung page on a live connection never costs the other tabs.
         let mut engine = self.engine.lock().await;
         if !engine.is_open() {
-            let proxy = proxy_from_env().map_err(internal)?;
-            return Ok(Box::pin(engine.launch_with(launch_spec(self.headless, proxy))).await);
+            let proxy = match &self.home {
+                Some(relay) => Some(relay.clone()),
+                None => proxy_from_env().map_err(internal)?,
+            };
+            let spec = launch_spec(self.headless, proxy, self.home.is_some());
+            return Ok(Box::pin(engine.launch_with(spec)).await);
         }
         Ok(Ok(()))
     }
@@ -432,7 +467,11 @@ fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
         .map_err(eoka_server::eoka::Error::launch)
 }
 
-fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_spec::LaunchSpec {
+fn launch_spec(
+    headless: bool,
+    proxy: Option<String>,
+    persist: bool,
+) -> eoka_protocol::launch_spec::LaunchSpec {
     eoka_protocol::launch_spec::LaunchSpec::Launch {
         headless,
         from_profile: None,
@@ -443,7 +482,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         no_js: false,
         js_allow: Vec::new(),
         js_block: Vec::new(),
-        persist: false,
+        persist,
         geo_align: false,
         auto_solve_cloudflare: std::env::var(eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE)
             .is_ok_and(|value| value == "1" || value == "true"),
@@ -453,7 +492,8 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
 }
 
 #[cfg(unix)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+pub(crate) fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>>
+{
     use tokio::signal::unix::{signal, SignalKind};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -466,7 +506,8 @@ fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'stat
 }
 
 #[cfg(windows)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
+pub(crate) fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>>
+{
     use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
     let mut interrupt = ctrl_c()?;
     let mut brk = ctrl_break()?;
@@ -482,9 +523,7 @@ fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'stat
     })
 }
 
-pub async fn run_server() -> anyhow::Result<()> {
-    use rmcp::ServiceExt;
-
+pub(crate) fn confine_files() -> anyhow::Result<()> {
     if let Some(roots) = file_roots() {
         let roots = eoka_server::file_policy::confine(&roots).map_err(|error| {
             anyhow::anyhow!(
@@ -494,6 +533,13 @@ pub async fn run_server() -> anyhow::Result<()> {
         })?;
         eprintln!("[eoka-mcp] local files limited to: {}", listed(roots));
     }
+    Ok(())
+}
+
+pub async fn run_server() -> anyhow::Result<()> {
+    use rmcp::ServiceExt;
+
+    confine_files()?;
 
     let server = EokaServer::new();
     let engine = Arc::clone(&server.engine);

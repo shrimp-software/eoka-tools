@@ -83,6 +83,40 @@ returns with `handoff.state` `returned` and their note (untrusted text). The
 opt-in `live_view` and `live_stop` tools show the browser without a handoff.
 The URL holds a secret token and works only on this machine.
 
+## Serve your home browser to remote agents
+
+`eoka-mcp home` lets an agent running somewhere else (a cloud session, a
+server) drive a browser on this machine, so sites see your home connection and
+a real computer instead of a datacenter.
+
+```bash
+eoka-mcp home
+```
+
+It starts an HTTP MCP server on `127.0.0.1:7717`, publishes it through a
+tunnel, and prints the line to paste on the agent's side:
+
+```bash
+claude mcp add --transport http eoka-home https://<address>/mcp --header "Authorization: Bearer <token>"
+```
+
+- **Tunnel.** With Tailscale running it uses Tailscale Funnel: the address
+  stays the same and only this machine can read the traffic. Otherwise it uses
+  a Cloudflare quick tunnel through `cloudflared`, which needs no account; its
+  address changes on every start and Cloudflare can read the traffic. No router
+  ports are opened either way. `--no-tunnel` serves on loopback only, for a
+  tunnel of your own.
+- **Token.** Every request must carry the token; anything else gets `401`. It
+  is kept in `home-token` under the state directory, readable by you only.
+  `eoka-mcp home --new-token` replaces it. Anyone holding it can drive the
+  browser, so treat it like a password.
+- **Browser.** It keeps its own profile (`home`), not your personal Chrome.
+  All its traffic goes through a local relay that refuses this machine and
+  private network addresses, so a page or an agent cannot reach your router or
+  local services. It closes after 15 idle minutes and reopens on the next call.
+- **Sharing.** Every connected agent drives the same browser, one call at a
+  time.
+
 ## Local files
 
 Page content can steer an agent, so the server keeps local files in one folder.

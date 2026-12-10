@@ -58,6 +58,10 @@ fn timed_out(text: &str) -> bool {
 impl EokaServer {
     pub(super) fn started(&self, tool: &str) {
         *self
+            .last_call
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        *self
             .running
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
@@ -65,6 +69,10 @@ impl EokaServer {
     }
 
     pub(super) fn finished(&self) {
+        *self
+            .last_call
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         *self
             .running
             .lock()
