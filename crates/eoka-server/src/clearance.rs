@@ -7,8 +7,6 @@ const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(500);
 
-// Akamai serves its challenge page with status 200, and writes the URL on its
-// denial page with character references.
 const AKAMAI_CHALLENGE_PAGE: &str = r#"id="sec-if-cpt-container""#;
 const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
 
