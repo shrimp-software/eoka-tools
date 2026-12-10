@@ -348,7 +348,8 @@ never cleanup targets.
   a zero budget as headers-only. `bytesRead` counts retained raw bytes, not
   encoded output; incomplete trailing UTF-8 is omitted. Reaching the limit
   before EOF sets `truncated`, even if the body ends there. `file:` URLs are
-  refused unless `EOKA_ALLOW_FILE_URLS=1`.
+  refused unless `EOKA_ALLOW_FILE_URLS=1`. A bot challenge response is cleared
+  once in a temporary tab and retried (see [downloads.md](downloads.md)).
 - State: `page.capture_state` and `page.restore_state` carry cookies, storage,
   URL and user-agent state. Treat this data as private authentication material.
 - Screenshots: viewport DPR is the only render-scale control, and full-page

@@ -1551,6 +1551,39 @@
       ],
       "type": "object"
     },
+    "ChallengeVendor": {
+      "enum": [
+        "cloudflare",
+        "datadome",
+        "akamai"
+      ],
+      "type": "string"
+    },
+    "Clearance": {
+      "properties": {
+        "elapsedMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vendor": {
+          "$ref": "#/$defs/ChallengeVendor"
+        }
+      },
+      "required": [
+        "vendor",
+        "elapsedMs"
+      ],
+      "type": "object"
+    },
     "ClickAfter": {
       "properties": {
         "clicked": {
@@ -2392,6 +2425,16 @@
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
+        },
+        "clearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "headers": {
           "additionalProperties": {
@@ -5481,6 +5524,12 @@
       "class": "MessageTooLarge",
       "code": "fetch_body_truncated",
       "hint": "The body exceeded its limit. Raise the limit or save the body to a file.",
+      "retryable": false
+    },
+    {
+      "class": "Operation",
+      "code": "challenge_unresolved",
+      "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
       "retryable": false
     },
     {
@@ -14159,6 +14208,7 @@
         "fetch_failed",
         "fetch_binary_body",
         "fetch_body_truncated",
+        "challenge_unresolved",
         "file_start",
         "file_stop",
         "file_read",

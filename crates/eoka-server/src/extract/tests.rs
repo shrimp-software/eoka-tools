@@ -142,3 +142,97 @@ fn a_schema_without_properties_is_refused() {
     let refused = fill(&json!({"type": "string"}), &page(Vec::new()), "").unwrap_err();
     assert!(refused.message.contains("schema must be"));
 }
+
+fn state(value: serde_json::Value) -> super::state::PageState {
+    serde_json::from_value(value).unwrap()
+}
+
+fn deals() -> serde_json::Value {
+    json!({
+        "name": "props.pageProps.deals",
+        "count": 4,
+        "columns": ["id", "title", "price.formatted", "inStock"],
+        "shown": [false, true, true, false],
+        "rows": [
+            ["1", "Solar lamp", "$12.50", "true"],
+            ["2", "Rain jacket", "$80.00", "false"],
+            ["3", "Trail mix", "$4.25", "true"],
+            ["4", "Camp stove", "$45.00", "true"]
+        ]
+    })
+}
+
+#[test]
+fn page_state_replaces_the_list_it_matches_and_keeps_its_links() {
+    let dom = group(
+        &["a", "a_url", "span"],
+        &[
+            &["Solar lamp", "/d/1", "$12.50"],
+            &["Rain jacket", "/d/2", "$80.00"],
+            &["Trail mix", "/d/3", "$4.25"],
+        ],
+    );
+    let other = group(&["text"], &[&["Help"], &["About"], &["Careers"]]);
+    let merged = super::state::merge(vec![dom, other], state(json!({"groups": [deals()]})), false);
+    let shown: Vec<_> = merged.groups.iter().map(|pair| &pair.shown).collect();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0].kind, "state");
+    assert_eq!(shown[0].selector, "ol");
+    assert_eq!(shown[0].columns, ["title", "price.formatted", "a_url"]);
+    assert_eq!(shown[0].rows[1], ["Rain jacket", "$80.00", "/d/2"]);
+    assert_eq!(shown[0].rows[3], ["Camp stove", "$45.00", ""]);
+    assert_eq!(shown[1].rows[0], ["Help"]);
+    assert_eq!(
+        merged.groups[0].full.columns,
+        ["id", "title", "price.formatted", "inStock", "a_url"]
+    );
+}
+
+#[test]
+fn page_state_drops_records_another_state_list_already_holds() {
+    let authors = json!({
+        "name": "User:*",
+        "count": 2,
+        "columns": ["name"],
+        "shown": [true],
+        "rows": [["Solar lamp"], ["Trail mix"]]
+    });
+    let merged = super::state::merge(
+        Vec::new(),
+        state(json!({"groups": [deals(), deals(), authors]})),
+        false,
+    );
+    assert_eq!(merged.groups.len(), 1);
+    assert_eq!(merged.groups[0].shown.name, "props.pageProps.deals");
+    assert_eq!(merged.groups[0].shown.selector, "");
+}
+
+#[test]
+fn a_selector_keeps_only_page_state_that_matches_a_list_inside_it() {
+    let merged = super::state::merge(
+        Vec::new(),
+        state(
+            json!({"groups": [deals()], "entity": {"fields": {"name": "Lamp"}, "shown": ["name"]}}),
+        ),
+        true,
+    );
+    assert!(merged.groups.is_empty());
+    assert!(merged.entity.is_none());
+}
+
+#[test]
+fn schemas_fill_from_hidden_page_state_columns() {
+    let merged = super::state::merge(Vec::new(), state(json!({"groups": [deals()]})), false);
+    let full = merged.groups.into_iter().map(|pair| pair.full).collect();
+    let schema = json!({"type": "array", "items": {"type": "object", "properties": {
+        "title": {"type": "string"},
+        "price": {"type": "number"},
+        "in_stock": {"type": "boolean"}
+    }}});
+    let (data, missing) = fill(&schema, &page(full), "").unwrap();
+    assert_eq!(
+        data[1],
+        json!({"title": "Rain jacket", "price": 80.0, "in_stock": false})
+    );
+    assert!(missing.is_empty());
+}

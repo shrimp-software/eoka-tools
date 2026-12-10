@@ -7,6 +7,7 @@
 
 mod blocked;
 mod catalog;
+mod clearance;
 mod framing;
 mod lifecycle;
 mod pages;

@@ -239,6 +239,7 @@ eoka.class Code(StrEnum)
   FETCH_FAILED = 'fetch_failed'
   FETCH_BINARY_BODY = 'fetch_binary_body'
   FETCH_BODY_TRUNCATED = 'fetch_body_truncated'
+  CHALLENGE_UNRESOLVED = 'challenge_unresolved'
   FILE_START = 'file_start'
   FILE_STOP = 'file_stop'
   FILE_READ = 'file_read'
@@ -942,6 +943,10 @@ eoka.ops.class CaptchaTurnstileResult
   clicks: int
   elapsed_ms: int
   tab_id: str
+eoka.ops.class Clearance
+  elapsedMs: int
+  expires: float | None
+  vendor: Literal['cloudflare', 'datadome', 'akamai']
 eoka.ops.class ClickAfter
   clicked: str
   target: str
@@ -1023,6 +1028,7 @@ eoka.ops.class FetchedResponse
   body: str
   bodyOmitted: str | None
   bytesRead: int
+  clearance: Clearance | None
   headers: dict[str, str]
   redirected: bool
   status: int

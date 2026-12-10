@@ -868,6 +868,9 @@ const (
 	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
 	CodeFetchBodyTruncated Code = "fetch_body_truncated"
 
+	// CodeChallengeUnresolved is the "challenge_unresolved" reason, reported in class Operation. A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.
+	CodeChallengeUnresolved Code = "challenge_unresolved"
+
 	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
 	CodeFileStart Code = "file_start"
 
@@ -1374,11 +1377,13 @@ type ExtractOptions struct {
     groups of up to 50 rows from the main content.
 
 type ExtractedGroup struct {
-	// Kind is "table" or "list".
+	// Kind is "table", "list", or "state" for records from the page's embedded
+	// data (Next.js, Nuxt, Apollo or Redux state).
 	Kind string `json:"kind"`
 	// Name is the table caption, label or nearest heading, if any.
 	Name string `json:"name,omitempty"`
-	// Selector is a CSS selector for the group, to narrow the next Extract.
+	// Selector is a CSS selector for the group, to narrow the next Extract;
+	// empty for state records that match no list on the page.
 	Selector string `json:"selector"`
 	// Frame is the iframe URL when the group is inside an iframe.
 	Frame string `json:"frame,omitempty"`
@@ -2059,7 +2064,8 @@ type PageExtract struct {
 	// Fields are labelled values from definition lists and two-column
 	// key/value tables.
 	Fields map[string]string `json:"fields,omitempty"`
-	// Structured holds the page's JSON-LD entries, navigation types left out.
+	// Structured holds the page's JSON-LD entries, navigation types left out,
+	// and the main record of its embedded data.
 	Structured []json.RawMessage `json:"structured,omitempty"`
 	// Data is the filled Schema, when one was given.
 	Data json.RawMessage `json:"data,omitempty"`

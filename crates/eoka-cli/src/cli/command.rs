@@ -74,7 +74,7 @@ pub enum Command {
     Read(eoka_protocol::ReadArgs),
     #[command(
         about = "Turn tables, lists and cards into JSON rows",
-        long_about = "Turn the page's tables, repeated lists and cards into rows (columns plus arrays of values), with labelled fields and JSON-LD, without a model. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
+        long_about = "Turn the page's data into rows (columns plus arrays of values), without a model: records the page embeds (Next.js, Nuxt, Apollo or Redux state) that it shows come first, then tables, repeated lists and cards, with labelled fields and JSON-LD. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
     )]
     Extract(eoka_protocol::ExtractArgs),
     #[command(about = "Find elements by text substring")]
