@@ -911,13 +911,8 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
         .changed
         .iter()
         .any(|c| c.target == gift && c.checked == Some(true)));
-    let (labels, _) = agent.labels(&page).await.unwrap();
-    let tree = eoka_server::snapshot::snapshot(&page, false, &labels)
-        .await
-        .unwrap();
-    assert!(tree
-        .tree_text
-        .contains(&format!("{gift} checkbox \"Gift\"")));
+    let tree = agent.snapshot(&page, false).await.unwrap();
+    assert!(tree.contains(&format!("{gift} checkbox \"Gift\"")));
     page.reload().await.unwrap();
     page.eval("document.body.innerHTML='<button>Fresh</button>'")
         .discard()

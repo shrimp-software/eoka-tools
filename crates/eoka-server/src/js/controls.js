@@ -196,15 +196,160 @@
             if (el.firstElementChild) visit(el, hidden, inert);
         }
     };
+    const closedRoots = new Map();
     const scan = root => {
+        if (root !== document && root.host) closedRoots.set(root.host, root);
         collectLabels(root);
         visit(root, false, false);
     };
     scan(document);
+    const SKIP = new Set(['script', 'style', 'template', 'noscript', 'head', 'meta', 'link', 'title', 'datalist']);
+    const STRUCTURE = {
+        article: 'article', aside: 'complementary', blockquote: 'blockquote', br: 'LineBreak', canvas: 'Canvas',
+        code: 'code', dd: 'definition', del: 'deletion', details: 'group', dialog: 'dialog', dt: 'term',
+        em: 'emphasis', fieldset: 'group', figure: 'figure', form: 'form', h1: 'heading', h2: 'heading',
+        h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', hr: 'separator', iframe: 'Iframe',
+        img: 'image', ins: 'insertion', label: 'LabelText', li: 'listitem', main: 'main', mark: 'mark',
+        menu: 'list', meter: 'meter', nav: 'navigation', ol: 'list', output: 'status', p: 'paragraph',
+        progress: 'progressbar', search: 'search', strong: 'strong', sub: 'subscript', sup: 'superscript',
+        table: 'table', td: 'cell', time: 'time', tr: 'row', ul: 'list', video: 'Video', audio: 'Audio',
+    };
+    const NAMED_BY_CONTENT = new Set(['heading', 'cell', 'columnheader', 'rowheader', 'term', 'tooltip']);
+    const structureOf = el => {
+        const explicit = (el.getAttribute('role') || '').trim().toLowerCase().split(/\s+/)[0];
+        if (explicit) return explicit === 'none' || explicit === 'presentation' ? null : explicit;
+        const tag = el.localName;
+        switch (tag) {
+            case 'header': case 'footer':
+                return el.parentElement?.closest('article,aside,main,nav,section')
+                    ? null : tag === 'header' ? 'banner' : 'contentinfo';
+            case 'section':
+                return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : null;
+            case 'th': return el.getAttribute('scope') === 'row' ? 'rowheader' : 'columnheader';
+            case 'img': return el.getAttribute('alt') === '' ? null : 'image';
+            case 'svg':
+                return el.hasAttribute('aria-label') || Array.from(el.children).some(child => child.localName === 'title')
+                    ? 'image' : null;
+            default: return STRUCTURE[tag] || null;
+        }
+    };
+    const structureName = (el, role) => {
+        const labelledby = referenced(el, 'aria-labelledby');
+        if (labelledby) return labelledby;
+        const label = squash(el.getAttribute('aria-label'));
+        if (label) return label;
+        if (role === 'image') {
+            if (el.localName === 'svg') {
+                const title = Array.from(el.children).find(child => child.localName === 'title');
+                return squash(title?.textContent);
+            }
+            return squash(el.getAttribute('alt')) || squash(el.getAttribute('title'));
+        }
+        if (NAMED_BY_CONTENT.has(role)) return el.querySelector('table') ? '' : contentOf(el);
+        if (role === 'table' || role === 'figure' || role === 'group') {
+            const caption = Array.from(el.children)
+                .find(child => child.localName === { table: 'caption', figure: 'figcaption' }[el.localName]
+                    || (el.localName === 'fieldset' && child.localName === 'legend'));
+            if (caption) return contentOf(caption);
+        }
+        return '';
+    };
+    const quote = text => JSON.stringify(text);
+    const FLAG_WORDS = [[2, 'disabled'], [16, 'required'], [1, 'focused'], [64, 'checked'],
+        [256, 'expanded'], [512, 'collapsed'], [32, 'invalid']];
+    const VALUED = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider']);
+    const valueOf = el => {
+        const tag = el.localName;
+        if (tag === 'select') return Array.from(el.selectedOptions, option => option.text).join(', ');
+        if (tag === 'textarea') return el.value;
+        if (tag !== 'input') return '';
+        return el.type === 'password' ? '\u2022'.repeat(el.value.length) : el.value;
+    };
+    const snapshot = (refs, all, base) => {
+        const position = new Map(elements.map((el, index) => [el, index]));
+        const labels = new Map(refs);
+        const lines = [];
+        const indent = depth => '  '.repeat(depth);
+        const line = (depth, label, role, name, extra) => {
+            lines.push(`${indent(depth)}${label ? `${label} ` : ''}${role}${name ? ` ${quote(name)}` : ''}${extra}`);
+        };
+        const text = (node, depth) => {
+            const raw = node.data;
+            const body = squash(raw);
+            if (!body) return;
+            const before = /^\s/.test(raw) && node.previousSibling ? ' ' : '';
+            const after = /\s$/.test(raw) && node.nextSibling ? ' ' : '';
+            line(depth, '', 'StaticText', before + body + after, '');
+        };
+        const children = node => {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+                const shadow = node.shadowRoot || closedRoots.get(node);
+                if (shadow) return shadow.childNodes;
+                if (node.localName === 'slot') {
+                    const assigned = node.assignedNodes({ flatten: true });
+                    if (assigned.length) return assigned;
+                }
+            }
+            return node.childNodes;
+        };
+        const walk = (parent, depth, visible) => {
+            for (const node of children(parent)) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    if (visible) text(node, depth);
+                    continue;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                const el = node;
+                const tag = el.localName;
+                if (SKIP.has(tag) || el.getAttribute('aria-hidden') === 'true') continue;
+                const shownHere = el.checkVisibility({ visibilityProperty: true });
+                if (!shownHere && !el.checkVisibility()) continue;
+                const index = position.get(el);
+                const control = index === undefined ? null : controls[index];
+                let role;
+                let name = '';
+                let extra = '';
+                if (control) {
+                    role = control[0];
+                    name = control[1];
+                    if (VALUED.has(role)) {
+                        const value = valueOf(el);
+                        if (value) extra += ` value=${quote(value)}`;
+                    }
+                    for (const [flag, word] of FLAG_WORDS) {
+                        if (control[2] & flag) extra += ` ${word}`;
+                    }
+                } else {
+                    role = structureOf(el);
+                    if (role) name = structureName(el, role);
+                }
+                const emitted = shownHere && (role ? role !== 'LineBreak' || all : all);
+                if (emitted) line(depth, control ? labels.get(index) : '', role || 'generic', name, extra);
+                const inner = emitted ? depth + 1 : depth;
+                if (tag === 'select') {
+                    const popup = el.multiple || el.size > 1 ? inner : inner + 1;
+                    if (popup !== inner) line(inner, '', 'MenuListPopup', '', '');
+                    for (const option of el.options) {
+                        const at = position.get(option);
+                        const flags = (option.selected ? ' selected' : '') + (option.disabled ? ' disabled' : '');
+                        line(popup, at === undefined ? '' : labels.get(at), 'option', squash(option.label || option.text), flags);
+                    }
+                    continue;
+                }
+                if (tag === 'input' || tag === 'textarea' || tag === 'iframe') continue;
+                walk(el, inner, shownHere);
+            }
+        };
+        const title = squash(document.title);
+        line(base, '', 'RootWebArea', title, document.hasFocus() ? ' focused' : '');
+        walk(document.body || document.documentElement, base + 1, true);
+        return lines.join('\n');
+    };
     return {
         elements,
         controls,
         scan,
+        snapshot,
         takeHosts() {
             const taken = hosts;
             hosts = [];

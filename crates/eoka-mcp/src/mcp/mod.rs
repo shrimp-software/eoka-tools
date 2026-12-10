@@ -120,6 +120,13 @@ impl EokaServer {
             return self.action(tool, operation.cmd, arguments).await;
         }
         let (response, page) = self.respond(tool, request, operation.needs).await?;
+        if operation.cmd == "open" {
+            if let Ok(eoka_protocol::Reply::Action(record)) = &response {
+                if record.status() == eoka_protocol::OperationStatus::VerifiedComplete {
+                    return self.opened(tool, record.clone()).await;
+                }
+            }
+        }
         match operation.reply {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
                 reply::agent(operation.cmd, response)
@@ -129,6 +136,28 @@ impl EokaServer {
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
+    }
+
+    async fn opened(
+        &self,
+        tool: &str,
+        record: eoka_protocol::OperationRecord,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (observed, _) = self
+            .respond(
+                tool,
+                Operation::AgentObserve(eoka_protocol::AgentObserveArgs::default()),
+                OperationNeeds::Page,
+            )
+            .await?;
+        let observed = match observed {
+            Ok(eoka_protocol::Reply::Data(data)) => {
+                serde_json::from_value(data).map_err(|error| error.to_string())
+            }
+            Ok(_) => Err("unreadable page state".to_owned()),
+            Err(error) => Err(error.message),
+        };
+        reply::text_ok(eoka_protocol::opened_text(record, observed))
     }
 
     async fn query(

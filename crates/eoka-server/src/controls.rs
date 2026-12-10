@@ -189,9 +189,6 @@ fn append(
     raw: Vec<Raw>,
     frame: Option<FrameRef>,
 ) {
-    if raw.is_empty() {
-        return;
-    }
     let slot = sources.len();
     sources.push(source);
     nodes.extend(
@@ -229,9 +226,13 @@ async fn collect(frame: FrameSession) -> Result<(Source, Vec<Raw>)> {
     };
     source.pierce_closed_roots().await?;
     let listed: Value = source
-        .call("function () { return this.controls; }", &[], true)
+        .call(
+            "function () { return JSON.stringify(this.controls); }",
+            &[],
+            true,
+        )
         .await?;
-    let raw = serde_json::from_value(listed["value"].clone())?;
+    let raw = serde_json::from_str(listed["value"].as_str().unwrap_or("[]"))?;
     Ok((source, raw))
 }
 
@@ -429,6 +430,51 @@ impl Source {
 }
 
 impl Controls {
+    pub async fn snapshot(&self, refs: &[(usize, String)], include_all: bool) -> Result<String> {
+        let mut by_source: Vec<Vec<(usize, &str)>> = vec![Vec::new(); self.sources.len()];
+        for (position, label) in refs {
+            if let Some(node) = self.nodes.get(*position) {
+                by_source[node.source].push((node.index, label));
+            }
+        }
+        let reads = self
+            .sources
+            .iter()
+            .zip(&by_source)
+            .map(|(source, refs)| async move {
+                let depth = usize::from(source.frame.parent_id.is_some());
+                let text = source
+                    .call(
+                        "function (refs, all, depth) { return this.snapshot(refs, all, depth); }",
+                        &[json!(refs), json!(include_all), json!(depth)],
+                        true,
+                    )
+                    .await?;
+                Ok::<_, anyhow::Error>(text["value"].as_str().unwrap_or_default().to_owned())
+            });
+        let mut tree = String::new();
+        for (source, text) in self
+            .sources
+            .iter()
+            .zip(futures_util::future::join_all(reads).await)
+        {
+            let text = match text {
+                Ok(text) => text,
+                Err(error) if source.frame.parent_id.is_none() => return Err(error),
+                Err(_) => continue,
+            };
+            if source.frame.parent_id.is_some() {
+                tree.push_str(&format!(
+                    "frame {}\n",
+                    serde_json::to_string(&source.frame.info.url)?
+                ));
+            }
+            tree.push_str(&text);
+            tree.push('\n');
+        }
+        Ok(tree)
+    }
+
     pub async fn position_of(&self, frame_id: Option<&str>, backend: i64) -> Result<Option<usize>> {
         let Some(source) = self.sources.iter().position(|source| {
             frame_id.map_or(source.frame.parent_id.is_none(), |id| {
