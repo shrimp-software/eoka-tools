@@ -13,7 +13,13 @@ fn script_action(args: &[&str]) -> ScriptAction {
 
 #[test]
 fn script_operations_are_spelled_the_way_the_cli_spells_them() {
-    for cmd in ["script_save", "script_run", "script_show", "script_clear"] {
+    for cmd in [
+        "script_save",
+        "script_run",
+        "script_list",
+        "script_show",
+        "script_clear",
+    ] {
         let named = operation_by_cmd(cmd).unwrap().cli_command();
         let mut command = Cli::command();
         for word in named.split(' ') {
@@ -57,6 +63,46 @@ fn save_names_the_script_after_its_file_unless_told() {
     assert_eq!(request.name.as_deref(), Some("Checkout"));
     assert_eq!(request.from_step, 3);
     assert!(request.inline_values && request.allow_unstable);
+    assert!(!request.keep);
+}
+
+#[test]
+fn save_without_a_file_keeps_the_script_by_name() {
+    let ScriptAction::Save(args) = script_action(&["eoka", "script", "save", "--name", "Log in"])
+    else {
+        panic!("not save");
+    };
+    let Request::ScriptSave(request) = save_request(&args) else {
+        panic!("not a save request");
+    };
+    assert_eq!(request.name.as_deref(), Some("Log in"));
+    assert!(request.keep);
+}
+
+#[test]
+fn a_script_argument_is_a_file_when_it_looks_like_one() {
+    assert!(is_file("flows/login"));
+    assert!(is_file("login.yaml"));
+    assert!(is_file("login.yml"));
+    assert!(!is_file("log-in"));
+    let directory = tempfile::tempdir().unwrap();
+    let existing = directory.path().join("checkout");
+    std::fs::write(&existing, "").unwrap();
+    assert!(is_file(existing.to_str().unwrap()));
+}
+
+#[test]
+fn a_failed_kept_run_says_to_keep_it_again_by_name() {
+    let mut response = Response::err_detail(
+        ErrorDetail::new("script_step_failed", "failed")
+            .hint("when the task is done, `eoka --session work script save FILE` records it"),
+    );
+    response.data = Some(json!({"next": "`eoka --session work script save FILE` records it"}));
+    let response = located(response, "log-in");
+    assert!(response.data.unwrap()["next"]
+        .as_str()
+        .unwrap()
+        .contains("script save --name log-in"));
 }
 
 #[test]
@@ -77,17 +123,19 @@ fn a_run_is_checked_before_it_reaches_a_daemon() {
         "name: login\nparams:\n  email: { required: true }\ntarget: { url: https://a.test }\nactions:\n  - perform: { action: { kind: fill, target: { query: { kind: label, text: Email } }, value: \"${email}\" } }\n",
     )
     .unwrap();
-    let detail = run_request("work", &path, &[]).unwrap_err();
+    let path = path.to_str().unwrap();
+    let detail = run_request("work", path, &[]).unwrap_err();
     assert_eq!(detail.code, "script_invalid");
     assert!(
         detail.message.contains("--param NAME=VALUE"),
         "{}",
         detail.message
     );
-    let request = run_request("work", &path, &["email=ada@example.com".into()]).unwrap();
+    let request = run_request("work", path, &["email=ada@example.com".into()]).unwrap();
     assert_eq!(request.params["email"], "ada@example.com");
     assert!(request.yaml.contains("${email}"));
-    let unreadable = run_request("work", &directory.path().join("none.yaml"), &[]).unwrap_err();
+    let missing = directory.path().join("none.yaml");
+    let unreadable = run_request("work", missing.to_str().unwrap(), &[]).unwrap_err();
     assert_eq!(unreadable.code, "script_invalid");
 }
 

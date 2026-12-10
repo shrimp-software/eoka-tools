@@ -1012,6 +1012,12 @@ eoka.ops.class InterceptRuleSummary
   pattern: str
   respond: str | None
   status: int
+eoka.ops.class KeptScript
+  name: str
+  params: list[str]
+  steps: int
+  title: str
+  url: str
 eoka.ops.class LiveStopped
   handoff: Handoff | None
   stopped: bool
@@ -1256,8 +1262,9 @@ eoka.ops.class Operations
   async def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
   async def screenshot(self, *, annotate: 'bool | None' = None, clip: 'ScreenshotClip | None' = None, format: "Literal['png', 'jpeg', 'webp'] | None" = None, full_page: 'bool | None' = None, inline: 'bool | None' = None, output: 'str | None' = None, quality: 'int | None' = None, call_timeout: 'float | None' = None) -> 'InlineScreenshot | ScreenshotFile'
   async def script_clear(self, *, call_timeout: 'float | None' = None) -> 'ScriptClearResult'
-  async def script_run(self, *, yaml: 'str', base_dir: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
-  async def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  async def script_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptList'
+  async def script_run(self, *, base_dir: 'str | None' = None, name: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, yaml: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
+  async def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, keep: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
   async def script_show(self, *, call_timeout: 'float | None' = None) -> 'ScriptTrace'
   async def scroll(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str | ActionResult'
   async def select(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1335,6 +1342,8 @@ eoka.ops.class ScriptFrame
   index: int | None
   name: str | None
   url: str | None
+eoka.ops.class ScriptList
+  scripts: list[KeptScript]
 eoka.ops.class ScriptPolicy
   allow: list[str]
   block: list[str]
@@ -1356,6 +1365,7 @@ eoka.ops.class ScriptRunResult
   steps: list[ScriptStepSummary]
   total: int
 eoka.ops.class ScriptSaveResult
+  kept: str | None
   name: str
   params: list[str]
   steps: int
@@ -1471,8 +1481,9 @@ eoka.ops.class SyncOperations
   def save_state(self, *, path: 'str', call_timeout: 'float | None' = None) -> 'str'
   def screenshot(self, *, annotate: 'bool | None' = None, clip: 'ScreenshotClip | None' = None, format: "Literal['png', 'jpeg', 'webp'] | None" = None, full_page: 'bool | None' = None, inline: 'bool | None' = None, output: 'str | None' = None, quality: 'int | None' = None, call_timeout: 'float | None' = None) -> 'InlineScreenshot | ScreenshotFile'
   def script_clear(self, *, call_timeout: 'float | None' = None) -> 'ScriptClearResult'
-  def script_run(self, *, yaml: 'str', base_dir: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
-  def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
+  def script_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptList'
+  def script_run(self, *, base_dir: 'str | None' = None, name: 'str | None' = None, params: 'dict[str, str] | None' = None, timeout_ms: 'int | None' = None, yaml: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptRunResult'
+  def script_save(self, *, allow_unstable: 'bool | None' = None, from_step: 'int | None' = None, inline_values: 'bool | None' = None, keep: 'bool | None' = None, name: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ScriptSaveResult'
   def script_show(self, *, call_timeout: 'float | None' = None) -> 'ScriptTrace'
   def scroll(self, *, target: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'str | ActionResult'
   def select(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'

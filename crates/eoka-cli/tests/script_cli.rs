@@ -161,3 +161,70 @@ fn a_recorded_flow_replays_and_a_broken_one_stops_with_context() {
     let partial = session.run(&["script", "show"]);
     assert_eq!(partial["steps"].as_array().unwrap().len(), 3);
 }
+
+#[test]
+#[ignore = "requires Chrome; a kept script is listed on its site and runs by name"]
+fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
+    let session = Session::agent("script-kept");
+    let site = Site::start(route);
+    let login = site.url("/login");
+
+    session.run(&["open", &login]);
+    session.run(&["fill", "label:Email", "ada@example.com"]);
+    session.run(&["fill", "label:Password", "hunter2-secret"]);
+    let expect = json!({"kind": "url", "value": "/account", "contains": true}).to_string();
+    session.run(&["--expect", &expect, "click", "role:button:Sign in"]);
+    let kept = session.run(&["script", "save", "--name", "Log in"]);
+    assert_eq!(kept["kept"], "log-in", "{kept}");
+    assert_eq!(kept["path"], Value::Null, "{kept}");
+    let library = session.state_dir().join("scripts").join("log-in.yaml");
+    assert!(!std::fs::read_to_string(&library)
+        .unwrap()
+        .contains("hunter2"));
+
+    let listed = session.run(&["script", "list", "--url", &site.url("/elsewhere")]);
+    assert_eq!(listed["scripts"][0]["name"], "log-in", "{listed}");
+    assert_eq!(listed["scripts"][0]["params"], json!(["email", "password"]));
+    assert_eq!(
+        session.run(&["script", "list", "--url", "https://other.test/"])["scripts"],
+        json!([])
+    );
+
+    let agent = Session::new("script-kept-agent")
+        .flags(&["--agent"])
+        .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
+        .env(eoka_protocol::env::STATE_DIR, session.state_dir().display());
+    let opened = agent.run_text(&["--headless", "open", &login]);
+    assert!(
+        opened.contains("kept scripts for this site")
+            && opened.contains("log-in \"Log in\" starts at")
+            && opened.contains("params: email, password"),
+        "{opened}"
+    );
+    let ran = agent.run_text(&[
+        "script",
+        "run",
+        "log-in",
+        "--param",
+        "email=grace@example.com",
+        "--param",
+        "password=pw",
+    ]);
+    assert!(
+        ran.starts_with("Ran 4 steps of log-in (Log in).\n"),
+        "{ran}"
+    );
+    assert!(ran.contains("Account | "), "{ran}");
+    assert!(ran.contains("# Welcome"), "{ran}");
+
+    let (output, missing, _) = session.output(&["script", "run", "checkout"]);
+    assert!(!output.status.success());
+    assert!(
+        missing["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("kept scripts: log-in")
+            || missing.to_string().contains("kept scripts: log-in"),
+        "{missing}"
+    );
+}

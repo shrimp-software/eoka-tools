@@ -32,11 +32,11 @@ claude mcp add eoka -e EOKA_CHROME_PATH=/opt/google/chrome/chrome -- eoka-mcp
 
 ## Tools
 
-By default the server lists a core set of about 27 tools, around 6k tokens of
+By default the server lists a core set of about 28 tools, around 6k tokens of
 schema: `navigate`, `back`, `reload`, `agent_observe`, `agent_step`,
 `page_text`, `screenshot`, `click`, `fill`, `select`, `type_key`, `hover`,
 `wait`, `read`, `extract`, `eval`, the tab and dialog tools, `cookies`, `operation_wait`,
-`script_save`, `script_run` and `close`. `EOKA_MCP_TOOLS` picks another set,
+`script_save`, `script_run`, `script_list` and `close`. `EOKA_MCP_TOOLS` picks another set,
 separated by commas: `standard` lists every tool except the opt-in ones,
 `all` (or `EOKA_MCP_ALL_TOOLS=1`) adds those, and tool names add single tools,
 as in `EOKA_MCP_TOOLS=core,fetch,download_start,download_wait`.
@@ -68,9 +68,11 @@ including clicks sent without `expect`. `script_save` returns them as
 eoka-runner YAML (typed text becomes required params unless `inline_values` is
 set); a click without `expect` is saved with the URL it led to, or as an
 `exploratory` step when the URL stayed the same, and listed in `warnings`.
-`script_run` replays that YAML with
-new `params`, stopping at the first step that fails with the steps left and a
-fresh observation. `script_run` also runs any other eoka-runner YAML on the
+With a `name` and `keep: true` it also keeps the script in a local library:
+`navigate` then lists the kept scripts for that site, and `script_list` lists
+them all. `script_run` replays YAML, or a kept script by `name`, with new
+`params`, ending with an observation of the page it reached, or stopping at the
+first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
 When the agent is stuck on something only a person can do (MFA, a login, a

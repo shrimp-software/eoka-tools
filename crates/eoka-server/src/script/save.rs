@@ -335,5 +335,6 @@ pub fn build(
             .map(|warning| format!("unstable {warning}"))
             .chain(inferred)
             .collect(),
+        kept: None,
     })
 }

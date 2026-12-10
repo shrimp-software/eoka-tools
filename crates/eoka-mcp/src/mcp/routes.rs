@@ -105,6 +105,7 @@ pub(super) const CORE: &[&str] = &[
     "operation_wait",
     "script_save",
     "script_run",
+    "script_list",
     "close",
 ];
 

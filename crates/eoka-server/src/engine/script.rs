@@ -8,7 +8,9 @@ impl Driver for Engine {
 }
 
 impl Engine {
-    pub(super) async fn script_run(&mut self, run: eoka_protocol::ScriptRunArgs) -> Answer {
+    pub(super) async fn script_run(&mut self, mut run: eoka_protocol::ScriptRunArgs) -> Answer {
+        run.yaml = crate::script::source(&run)
+            .map_err(|message| crate::script::refused("script_invalid", message))?;
         let remedies = blockers::Remedies::new(Some(&self.session_name));
         if !(1..=eoka_protocol::SCRIPT_RUN_MAX_TIMEOUT_MS).contains(&run.timeout_ms) {
             return Err(crate::script::refused(

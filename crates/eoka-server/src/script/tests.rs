@@ -1404,3 +1404,113 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
     };
     assert_eq!(fallback, &[css("#signin"), LocatorSpec::text("Sign in")]);
 }
+
+const KEPT: &str = "# Recorded by eoka script save.\nname: Log in\nparams:\n  email:\n    required: true\n  plan:\n    default: free\ntarget:\n  url: https://www.shop.test:8443/login\nactions:\n- perform: { action: { kind: fill, target: { query: { kind: label, text: Email } }, value: \"${email}\" } }\n- perform: { action: { kind: click, target: { query: { kind: role, role: button, name: Go } } } }\n";
+
+#[test]
+fn kept_scripts_are_named_by_a_key_of_their_name() {
+    assert_eq!(super::library::key(" Log in! ").unwrap(), "log-in");
+    assert_eq!(super::library::key("Café 2").unwrap(), "café-2");
+    assert!(super::library::key("--").is_err());
+    assert_eq!(
+        super::library::key(&"a".repeat(100))
+            .unwrap()
+            .chars()
+            .count(),
+        64
+    );
+}
+
+#[test]
+fn a_kept_script_is_listed_for_its_site_and_loaded_by_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = directory.path().join("scripts");
+    assert!(super::library::list_in(&library, None).scripts.is_empty());
+    let key = super::library::keep_in(&library, "Log in", KEPT).unwrap();
+    assert_eq!(key, "log-in");
+    assert_eq!(super::library::load_from(&library, "LOG IN").unwrap(), KEPT);
+    let missing = super::library::load_from(&library, "checkout").unwrap_err();
+    assert!(missing.contains("kept scripts: log-in"), "{missing}");
+    let listed = super::library::list_in(&library, Some("http://shop.test/cart?x=1"));
+    assert_eq!(
+        listed.scripts,
+        vec![eoka_protocol::KeptScript {
+            name: "log-in".into(),
+            title: "Log in".into(),
+            url: "https://www.shop.test:8443/login".into(),
+            steps: 3,
+            params: vec!["email".into()],
+        }]
+    );
+    assert!(
+        super::library::list_in(&library, Some("https://other.test/"))
+            .scripts
+            .is_empty()
+    );
+    assert!(super::library::list_in(&library, Some("about:blank"))
+        .scripts
+        .is_empty());
+    assert_eq!(super::library::list_in(&library, None).scripts.len(), 1);
+    super::library::keep_in(
+        &library,
+        "log in",
+        "name: Log in\ntarget: { url: https://shop.test/ }\nactions: []\n",
+    )
+    .unwrap();
+    let replaced = super::library::list_in(&library, None);
+    assert_eq!(replaced.scripts.len(), 1);
+    assert_eq!(replaced.scripts[0].steps, 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(library.join("log-in.yaml"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn a_run_takes_yaml_or_a_kept_name() {
+    let run = |yaml: &str, name: Option<&str>| eoka_protocol::ScriptRunArgs {
+        yaml: yaml.into(),
+        name: name.map(str::to_owned),
+        params: Default::default(),
+        timeout_ms: 1,
+        base_dir: None,
+    };
+    assert_eq!(super::source(&run("name: x", None)).unwrap(), "name: x");
+    assert!(super::source(&run("name: x", Some("x"))).is_err());
+    assert!(super::source(&run(" ", None)).is_err());
+}
+
+#[test]
+fn keep_needs_a_name() {
+    let saved = super::save(
+        &[eoka_protocol::ScriptStep {
+            command: "open".into(),
+            page_url: None,
+            kind: eoka_protocol::ScriptStepKind::Goto {
+                url: "https://a.test/".into(),
+            },
+            unstable: None,
+            unverified: false,
+        }],
+        &eoka_protocol::ScriptSaveArgs {
+            keep: true,
+            ..Default::default()
+        },
+        Remedies::new(None),
+    )
+    .unwrap();
+    let refused = super::kept(
+        saved,
+        &eoka_protocol::ScriptSaveArgs {
+            keep: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(refused.contains("needs a name"), "{refused}");
+}

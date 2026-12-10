@@ -230,6 +230,7 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         Id::SessionHello
         | Id::ScriptSave
         | Id::ScriptRun
+        | Id::ScriptList
         | Id::ScriptShow
         | Id::ScriptClear
         | Id::OperationGet

@@ -30,6 +30,11 @@ pub struct ScriptSaveArgs {
         description = "Save steps whose target has no replayable locator. Off by default: such steps are refused with the reason, so act on them again with a role:, label:, placeholder: or css: target first."
     )]
     pub allow_unstable: bool,
+    #[serde(default)]
+    #[schemars(
+        description = "Also keep the script in this machine's script library under name, replacing a kept script of the same name. script_run then runs it by name, and opening a page on its site lists it. Needs name."
+    )]
+    pub keep: bool,
 }
 
 impl Default for ScriptSaveArgs {
@@ -39,6 +44,7 @@ impl Default for ScriptSaveArgs {
             from_step: first_step(),
             inline_values: false,
             allow_unstable: false,
+            keep: false,
         }
     }
 }
@@ -49,10 +55,16 @@ fn first_step() -> usize {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptRunArgs {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(
-        description = "Script YAML text, as script_save returned it, or any eoka-runner YAML."
+        description = "Script YAML text, as script_save returned it, or any eoka-runner YAML. Give yaml or name."
     )]
     pub yaml: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Name of a script kept with script_save keep, as script_list shows it. Give yaml or name."
+    )]
+    pub name: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Values for the script's ${name} params, for example {\"email\":\"ada@example.com\",\"password\":\"...\"}. Every required param needs a value."
@@ -347,6 +359,38 @@ pub struct ScriptSaveResult {
         description = "Unstable steps saved because allow_unstable was set, and steps recorded without an expectation whose saved expectation was inferred."
     )]
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Library name the script was kept under, when keep was set.")]
+    pub kept: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ScriptListArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Only scripts that start on this URL's site (same host, ignoring www. and the port)."
+    )]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeptScript {
+    #[schemars(description = "Library name; pass it to script_run as name.")]
+    pub name: String,
+    #[schemars(description = "The name the script was saved with.")]
+    pub title: String,
+    #[schemars(description = "URL the script starts at.")]
+    pub url: String,
+    #[schemars(description = "Steps in the script, the starting navigation included.")]
+    pub steps: usize,
+    #[schemars(description = "Params script_run needs values for.")]
+    pub params: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ScriptList {
+    #[schemars(description = "Kept scripts, by name.")]
+    pub scripts: Vec<KeptScript>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -395,7 +439,7 @@ pub struct ScriptRunResult {
     pub remaining: Vec<ScriptStepSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
-        description = "Fresh page observation taken after the failure, with targets to continue by hand."
+        description = "Fresh page observation where the run ended: after a failure, with targets to continue by hand; after a complete run on agent surfaces (MCP, CLI --agent)."
     )]
     pub observation: Option<AgentObservation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

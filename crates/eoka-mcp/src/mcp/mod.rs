@@ -119,7 +119,12 @@ impl EokaServer {
         if operation.reply == OperationReply::Action {
             return self.action(tool, operation.cmd, arguments).await;
         }
-        let (response, page) = self.respond(tool, request, operation.needs).await?;
+        let (mut response, page) = self.respond(tool, request, operation.needs).await?;
+        if let Ok(eoka_protocol::Reply::Script(result, _)) = &mut response {
+            if result.status == eoka_protocol::OperationStatus::VerifiedComplete {
+                result.observation = self.observe(tool).await?.ok();
+            }
+        }
         if operation.cmd == "open" {
             if let Ok(eoka_protocol::Reply::Action(record)) = &response {
                 if record.status() == eoka_protocol::OperationStatus::VerifiedComplete {
@@ -138,11 +143,10 @@ impl EokaServer {
         }
     }
 
-    async fn opened(
+    async fn observe(
         &self,
         tool: &str,
-        record: eoka_protocol::OperationRecord,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<Result<eoka_protocol::AgentObservation, String>, ErrorData> {
         let (observed, _) = self
             .respond(
                 tool,
@@ -150,14 +154,32 @@ impl EokaServer {
                 OperationNeeds::Page,
             )
             .await?;
-        let observed = match observed {
+        Ok(match observed {
             Ok(eoka_protocol::Reply::Data(data)) => {
                 serde_json::from_value(data).map_err(|error| error.to_string())
             }
             Ok(_) => Err("unreadable page state".to_owned()),
             Err(error) => Err(error.message),
-        };
-        reply::text_ok(eoka_protocol::opened_text(record, observed))
+        })
+    }
+
+    async fn opened(
+        &self,
+        tool: &str,
+        record: eoka_protocol::OperationRecord,
+    ) -> Result<CallToolResult, ErrorData> {
+        let observed = self.observe(tool).await?;
+        let kept = observed
+            .as_ref()
+            .ok()
+            .and_then(|observation| observation.page.as_ref())
+            .map(|page| eoka_server::script::library::list(Some(&page.url)))
+            .unwrap_or_default();
+        reply::text_ok(format!(
+            "{}{}",
+            eoka_protocol::opened_text(record, observed),
+            eoka_protocol::kept_scripts_text(&kept, "run: script_run with name and params")
+        ))
     }
 
     async fn query(
@@ -338,7 +360,7 @@ impl ServerHandler for EokaServer {
                  VERIFY: actions take expect, a condition that is false now and true after the action, such as {kind:'url', value:'/done', contains:true} or {kind:'text', target:'css:#flash', value:'Welcome', contains:true}. Without it the action runs and is reported as not verified.\n\
                  RETRY: actions are never replayed. Send the same operation_id again to ask about an action instead of repeating it.\n\
                  BLOCKED: a reply with dialog_open, navigation_pending or navigation_timeout names the tool that clears it.\n\
-                 REPLAY: script_save turns the steps that succeeded into a script; script_run replays it with new params.\n\
+                 REPLAY: after a task you may repeat, script_save with a name and keep:true stores the steps that succeeded. navigate lists the kept scripts for the site; script_run with that name and new params replays one without step-by-step calls.\n\
                  MORE TOOLS: this server lists a core set. EOKA_MCP_TOOLS=standard adds downloads, fetch, storage, frames and batch; EOKA_MCP_TOOLS=all also adds network capture and interception; EOKA_MCP_TOOLS=core,fetch adds single tools.\n\
                  FILES: ",
                 &files_note(),
