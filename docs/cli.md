@@ -56,6 +56,17 @@ npx skills add https://github.com/shrimp-software/eoka-tools/tree/main/crates/eo
 
 Either way, `eoka update` keeps the installed copies current afterwards.
 
+## Sessions share one Chrome
+
+Sessions (`--session`, and `eoka-mcp` servers) launched with the same Chrome
+settings run as separate browser contexts in one shared Chrome, so ten
+sessions use about half the memory of ten browsers. Each context keeps its own
+cookies, storage, proxy and identity. A small `eoka --chrome-host` process owns
+that Chrome (state under `EOKA_STATE_DIR/chrome/`) and exits 30 s after its
+last session closes. `--persist` and `--from-profile` sessions keep a Chrome of
+their own. If Chrome dies, every session sharing it gets `browser_lost` and the
+next `open` starts a new one.
+
 ## Blocked and busy sessions
 
 No CLI command blocks indefinitely. A tab with an open JavaScript dialog, or one

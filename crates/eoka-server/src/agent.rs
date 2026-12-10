@@ -23,6 +23,18 @@ pub trait AttachTab {
     fn attach_tab(&self, id: &str) -> impl std::future::Future<Output = Result<Page>> + Send;
 }
 
+pub trait ListTabs: Sync {
+    fn list_tabs(
+        &self,
+    ) -> impl std::future::Future<Output = eoka::Result<Vec<eoka::TabInfo>>> + Send;
+}
+
+impl ListTabs for Browser {
+    async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
+        self.tabs().await
+    }
+}
+
 impl AttachTab for Browser {
     async fn attach_tab(&self, id: &str) -> Result<Page> {
         Ok(self.attach_page(&eoka::TargetId::from(id)).await?)
@@ -235,7 +247,7 @@ impl AgentSession {
 
     pub async fn observe(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         page: &Page,
         args: AgentObserveArgs,
     ) -> Result<AgentObservation> {
@@ -287,7 +299,7 @@ impl AgentSession {
 
     async fn capture(
         &self,
-        browser: Option<&Browser>,
+        browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
@@ -298,7 +310,7 @@ impl AgentSession {
             page_context::capture(page),
             async {
                 match browser {
-                    Some(browser) => browser.tabs().await.map(Some),
+                    Some(browser) => browser.list_tabs().await.map(Some),
                     None => Ok(None),
                 }
             }
@@ -448,7 +460,7 @@ impl AgentSession {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        let (observation, _) = self.capture(None, page, &args).await?;
+        let (observation, _) = self.capture(None::<&Browser>, page, &args).await?;
         let views = self.views();
         let labels = views
             .get(page.target_id().as_str())
@@ -472,7 +484,7 @@ impl AgentSession {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        self.capture(None, page, &args).await?;
+        self.capture(None::<&Browser>, page, &args).await?;
         let (capture, refs) = {
             let views = self.views();
             let view = views
@@ -884,7 +896,7 @@ impl AgentSession {
 
     pub async fn step(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
@@ -896,7 +908,7 @@ impl AgentSession {
 
     pub async fn step_selected(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
@@ -908,7 +920,7 @@ impl AgentSession {
 
     async fn step_with_origin(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
