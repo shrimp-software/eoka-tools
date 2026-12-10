@@ -17,6 +17,11 @@ impl Drop for Site {
 
 const PRICES: &str = "<table><caption>Plans</caption><tr><th>Plan</th><th>Price</th></tr><tr><td><a href=/basic>Basic</a></td><td>$5</td></tr><tr><td><a href=/pro>Pro</a></td><td>$15</td></tr><tr><td><a href=/team>Team</a></td><td>$40</td></tr></table>";
 
+const WRAPPED: &str = "<title>Wrapped</title><main><h1>Store</h1><div style=display:contents><p>A paragraph inside a display contents wrapper, as design systems write them.</p><a href=/more>More details</a></div><ul style=display:contents><li>alpha item</li><li>beta item</li><li>gamma item</li></ul><x-card><span slot=title>Slotted title</span><p>Light child paragraph.</p></x-card><table><tr><th>Name</th><th>Note</th></tr><tr><td>Alpha</td><td>first</td></tr><tr><td colspan=100>Full-width row</td></tr><tr><td>Beta</td><td>second</td></tr></table></main><script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({mode: 'open'}).innerHTML = '<h2><slot name=title></slot></h2><slot></slot><p>Shadow paragraph.</p>'; } })</script>";
+
+const FRAMES: &str =
+    "<title>Frames</title><frameset cols=50%,50%><frame src=/plans><frame src=/wrapped></frameset>";
+
 fn top(port: u16) -> String {
     let cards = (1..=4)
         .map(|n| format!("<li class=card><h3><a href=/item/{n}>Gadget {n}</a></h3><span class=price>${n}9.00</span></li>"))
@@ -38,6 +43,10 @@ async fn site() -> Site {
                 let request = String::from_utf8_lossy(&data[..read]);
                 let html = if request.starts_with("GET /plans ") {
                     PRICES.to_owned()
+                } else if request.starts_with("GET /wrapped ") {
+                    WRAPPED.to_owned()
+                } else if request.starts_with("GET /frames ") {
+                    FRAMES.to_owned()
                 } else {
                     top(port)
                 };
@@ -62,7 +71,11 @@ async fn browser() -> Browser {
 
 async fn settled(page: &eoka_server::eoka::Page) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        while page.frame_sessions().await.unwrap().len() < 3 {
+        loop {
+            let frames = page.frame_sessions().await.unwrap();
+            if frames.len() >= 3 && frames.iter().all(|frame| frame.info.url != "about:blank") {
+                break;
+            }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })
@@ -200,4 +213,120 @@ async fn extract_finds_tables_in_iframes_and_lists_in_closed_shadow_roots() {
         serde_json::json!({"name": "Gadget 1", "price": 19.0, "link": "/item/1"})
     );
     assert_eq!(filled.missing, ["[].rating"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn read_keeps_display_contents_wrappers_slotted_content_and_framesets() {
+    let site = site().await;
+    let browser = browser().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
+        .await
+        .unwrap();
+    let text = eoka_server::extract::read(
+        &page,
+        ReadArgs {
+            full: true,
+            ..ReadArgs::default()
+        },
+    )
+    .await
+    .unwrap()
+    .text;
+    let order = [
+        "# Store",
+        "A paragraph inside a display contents wrapper",
+        "[More details](/more)",
+        "- alpha item\n- beta item\n- gamma item",
+        "## Slotted title",
+        "Light child paragraph.",
+        "Shadow paragraph.",
+        "| Alpha | first |",
+    ]
+    .map(|needle| position(&text, needle));
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+    let article = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap()
+        .text;
+    position(&article, "A paragraph inside a display contents wrapper");
+
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/frames", site.port))
+        .await
+        .unwrap();
+    settled(&page).await;
+    let text = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap()
+        .text;
+    assert!(
+        position(&text, "| [Pro](/pro) | $15 |") < position(&text, "# Store"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn extract_keeps_every_column_of_a_table_with_a_full_width_row() {
+    let site = site().await;
+    let browser = browser().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
+        .await
+        .unwrap();
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    let table = extracted
+        .groups
+        .iter()
+        .find(|group| group.kind == "table")
+        .unwrap();
+    assert_eq!(table.columns, ["Name", "Note"]);
+    assert_eq!(table.rows[0], ["Alpha", "first"]);
+    assert_eq!(table.rows[2], ["Beta", "second"]);
+    let list = extracted
+        .groups
+        .iter()
+        .find(|group| group.kind == "list")
+        .unwrap();
+    assert_eq!(
+        list.rows.concat(),
+        ["alpha item", "beta item", "gamma item"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_selector_that_is_not_css_is_invalid_input() {
+    let site = site().await;
+    let browser = browser().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
+        .await
+        .unwrap();
+    let read = eoka_server::extract::read(
+        &page,
+        ReadArgs {
+            selector: Some("p[".into()),
+            ..ReadArgs::default()
+        },
+    )
+    .await
+    .err()
+    .unwrap();
+    let extract = eoka_server::extract::extract(
+        &page,
+        serde_json::from_value(serde_json::json!({"selector": "p["})).unwrap(),
+    )
+    .await
+    .err()
+    .unwrap();
+    for error in [read, extract] {
+        let detail = error.data.and_then(|data| data.detail).unwrap();
+        assert_eq!(detail.code, "invalid_input");
+        assert_eq!(detail.message, "p[ is not a valid CSS selector");
+    }
 }

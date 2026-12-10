@@ -1458,6 +1458,34 @@ fn kept_scripts_are_named_by_a_key_of_their_name() {
             .count(),
         64
     );
+    assert_eq!(super::library::key("Cafe\u{301} 2").unwrap(), "café-2");
+    for device in ["CON", "nul", "Aux", "prn", "COM1", "lpt9", "com²"] {
+        let key = super::library::key(device).unwrap();
+        assert!(key.ends_with("-script"), "{device} -> {key}");
+    }
+    for name in ["console", "com10", "lpt", "nullable"] {
+        assert!(
+            !super::library::key(name).unwrap().ends_with("-script"),
+            "{name}"
+        );
+    }
+    let wide = super::library::key(&"\u{1D400}".repeat(64)).unwrap();
+    assert!(wide.len() + ".yaml".len() <= 255, "{} bytes", wide.len());
+}
+
+#[test]
+fn a_script_named_like_a_windows_device_is_kept_and_loaded() {
+    let directory = tempfile::tempdir().unwrap();
+    let key = super::library::keep_in(directory.path(), "NUL", KEPT).unwrap();
+    assert_eq!(key, "nul-script");
+    assert_eq!(
+        super::library::load_from(directory.path(), "nul").unwrap(),
+        KEPT
+    );
+    assert_eq!(
+        super::library::list_in(directory.path(), None).scripts[0].name,
+        "nul-script"
+    );
 }
 
 #[test]
