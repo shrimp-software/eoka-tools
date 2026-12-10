@@ -868,6 +868,9 @@ const (
 	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
 	CodeFetchBodyTruncated Code = "fetch_body_truncated"
 
+	// CodeChallengeUnresolved is the "challenge_unresolved" reason, reported in class Operation. A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.
+	CodeChallengeUnresolved Code = "challenge_unresolved"
+
 	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
 	CodeFileStart Code = "file_start"
 

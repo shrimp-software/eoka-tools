@@ -4,6 +4,7 @@ pub mod artifacts;
 pub mod browser_fetch;
 pub mod captcha;
 pub mod capture;
+pub mod clearance;
 pub mod cloudflare;
 pub mod controls;
 pub mod dispatch;

@@ -539,6 +539,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "retryable": false,
     "hint": "The body exceeded its limit. Raise the limit or save the body to a file."
   },
+  "challenge_unresolved": {
+    "class": "Operation",
+    "retryable": false,
+    "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry."
+  },
   "file_start": {
     "class": "FileOutput",
     "retryable": false,
