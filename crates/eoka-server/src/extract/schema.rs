@@ -54,7 +54,7 @@ const SYNONYMS: &[&[&str]] = &[
     ],
 ];
 
-const URL_WORDS: &[&str] = &["url", "link", "href", "website", "uri"];
+const URL_WORDS: &[&str] = &["url", "link", "href", "website", "uri", "permalink"];
 
 fn tokens(text: &str) -> Vec<String> {
     let mut words = Vec::new();
@@ -141,6 +141,13 @@ fn similarity(property: &str, schema: &Value, column: &str) -> u32 {
         {
             score += 3;
         }
+    }
+    let named = candidate
+        .words
+        .iter()
+        .any(|word| canonical(word) == "title" && !wanted.words.contains(word));
+    if score > 0 && named {
+        score += 1;
     }
     if score == 0 {
         let (left, right) = (wanted.joined(), candidate.joined());
