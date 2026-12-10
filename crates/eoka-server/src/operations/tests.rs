@@ -685,3 +685,25 @@ async fn an_operation_another_runtime_owns_resolves_by_polling() {
         serde_json::to_value(&persisted).unwrap()
     );
 }
+
+#[tokio::test]
+async fn lock_files_of_finished_runtimes_do_not_pile_up() {
+    let directory = tempfile::tempdir().unwrap();
+    let locks = || {
+        std::fs::read_dir(directory.path())
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("runtime-")
+            })
+            .count()
+    };
+    for _ in 0..3 {
+        drop(Store::open(directory.path().into()).await.unwrap());
+    }
+    let live = Store::open(directory.path().into()).await.unwrap();
+    assert_eq!(locks(), 1);
+    let other = Store::open(directory.path().into()).await.unwrap();
+    assert_eq!(locks(), 2, "a live runtime's lock was removed");
+    drop((live, other));
+}

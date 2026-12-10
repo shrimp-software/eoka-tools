@@ -210,10 +210,8 @@ exits. The default, `0`, launches nothing ahead of time.
 
 ## Release dependencies
 
-This release uses published eoka `0.7.2` from crates.io. The workspace lockfile
-records registry checksum
-`bb088753bbef0585bcbaa1e868e4e59b5ee99db40844ba9cb3ec4822ca95e019`.
-Publish protocol,
+Releases build against the published eoka version pinned in the workspace
+`Cargo.toml`; `Cargo.lock` records its registry checksum. Publish protocol,
 SDK, server, runner, MCP/Tack and CLI in dependency order (and the updated
 DataDome adapter before CLI). Run `mise run drift` and
 `mise run release-check` against registry dependencies before release.

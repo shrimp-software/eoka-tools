@@ -139,6 +139,7 @@ impl Store {
         let runtime_lock = private_file(&path.join(format!("runtime-{runtime}.lock")))?;
         runtime_lock.lock_exclusive()?;
         recover_abandoned(&mut connection, path)?;
+        remove_dead_runtime_locks(path, &runtime)?;
         let cutoff = timestamp().saturating_sub(30 * 24 * 60 * 60 * 1000);
         let rows: Vec<(String, String)> = connection
             .prepare("SELECT id,record FROM operations WHERE finished < ? AND state != 'expired'")?
@@ -311,6 +312,30 @@ fn bound_operation(
         Some(_) => Err(OperationIdConflict.into()),
         None => Ok(None),
     }
+}
+
+fn remove_dead_runtime_locks(path: &Path, own: &str) -> Result<()> {
+    let own = format!("runtime-{own}.lock");
+    for entry in std::fs::read_dir(path)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name == own || !name.starts_with("runtime-") || !name.ends_with(".lock") {
+            continue;
+        }
+        let file = private_file(&path.join(name))?;
+        if file.try_lock_exclusive().is_ok() {
+            drop(file);
+            match std::fs::remove_file(path.join(name)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into())
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 fn recover_abandoned(connection: &mut Connection, path: &Path) -> Result<()> {
