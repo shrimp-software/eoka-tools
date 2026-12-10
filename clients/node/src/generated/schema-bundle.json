@@ -2636,6 +2636,18 @@
         "query": {
           "$ref": "#/$defs/LocatorQuery",
           "description": "Query used to resolve the target."
+        },
+        "within": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Search only inside the one element this locator matches (its\ndescendants, through shadow roots), in that element's frame."
         }
       },
       "required": [
