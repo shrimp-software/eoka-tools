@@ -211,7 +211,15 @@ async fn main() {
             return finish(&response, json_mode);
         }
         Command::Script { action } => {
-            let code = script::run(action, session, spec, json_mode, meta("script")).await;
+            let code = script::run(
+                action,
+                session,
+                spec,
+                json_mode,
+                agent_mode && !cli.json,
+                meta("script"),
+            )
+            .await;
             std::process::exit(code);
         }
         Command::Download(args) => {
@@ -267,7 +275,7 @@ async fn main() {
 
 async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Option<String> {
     let record = serde_json::from_value(response.data.clone()?).ok()?;
-    let observed = match eoka_sdk::send_command(
+    let observed: Result<eoka_protocol::AgentObservation, String> = match eoka_sdk::send_command(
         session,
         eoka_protocol::Request::AgentObserve(eoka_protocol::AgentObserveArgs::default()),
         spec,
@@ -281,7 +289,18 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         Ok(observed) => Err(observed.error.unwrap_or_default()),
         Err(error) => Err(error.to_string()),
     };
-    Some(eoka_protocol::opened_text(record, observed))
+    let kept = observed
+        .as_ref()
+        .ok()
+        .and_then(|observation| observation.page.as_ref())
+        .map(|page| eoka_server::script::library::list(Some(&page.url)))
+        .unwrap_or_default();
+    let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
+    Some(format!(
+        "{}{}",
+        eoka_protocol::opened_text(record, observed),
+        eoka_protocol::kept_scripts_text(&kept, &run)
+    ))
 }
 
 fn agent_text(cmd: &str, response: &Response) -> Option<String> {

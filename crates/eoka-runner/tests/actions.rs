@@ -189,6 +189,7 @@ async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
     let runner = Runner::new(&config.browser).await.unwrap();
     let run = |yaml: &str| ScriptRunArgs {
         yaml: yaml.to_owned(),
+        name: None,
         params: [("who".to_owned(), "Ada".to_owned())].into(),
         timeout_ms: 60_000,
         base_dir: None,

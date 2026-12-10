@@ -430,6 +430,7 @@ impl Engine {
             | Request::OperationWait(_)
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
+            | Request::ScriptList(_)
             | Request::ScriptShow
             | Request::ScriptClear => self
                 .operations
@@ -578,6 +579,7 @@ impl Engine {
             | Request::LiveStop
             | Request::Handoff(_)
             | Request::HandoffWait(_)
+            | Request::ScriptList(_)
             | Request::ScriptShow
             | Request::ScriptClear
             | Request::Click(_)

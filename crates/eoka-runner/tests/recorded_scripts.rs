@@ -37,6 +37,7 @@ fn recorded() -> Recorder {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
     recorder.record(
+        "op",
         Some(&Origin::new("open")),
         &Action::Navigate {
             url: "https://shop.test/login".into(),
@@ -48,6 +49,7 @@ fn recorded() -> Recorder {
     recorder.landed("https://shop.test/login".into());
     for (id, value) in [(11, "ada@example.com"), (12, "hunter2-secret")] {
         recorder.record(
+            "op",
             Some(&through_view("fill", id)),
             &Action::Fill {
                 target: backend(id),
@@ -62,6 +64,7 @@ fn recorded() -> Recorder {
         "kind": "value", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "ada@example.com"
     }));
     recorder.record(
+        "op",
         Some(&Origin::new("step")),
         &Action::Type {
             target: LocatorSpec::new(LocatorQuery::Label {
@@ -75,6 +78,7 @@ fn recorded() -> Recorder {
         &[],
     );
     recorder.record(
+        "op",
         Some(&through_view("click", 14)),
         &Action::Click {
             target: backend(14),
@@ -170,6 +174,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
     target.frame_id = Some("F".into());
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &Action::Navigate {
             url: "https://shop.test/checkout".into(),
@@ -179,6 +184,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
         &[],
     );
     recorder.record(
+        "op",
         Some(&Origin::new("fill")),
         &Action::Fill {
             target,

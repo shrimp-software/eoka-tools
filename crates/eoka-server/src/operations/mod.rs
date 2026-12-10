@@ -142,6 +142,7 @@ impl OperationManager {
 
     async fn record_succeeded(
         &self,
+        operation_id: &str,
         page: &Page,
         origin: Option<&crate::script::Origin>,
         recorded: &(Action, ActionOptions),
@@ -150,10 +151,17 @@ impl OperationManager {
     ) {
         let (action, options) = recorded;
         if verified {
-            self.script().record(origin, action, options, frames);
-        } else {
             self.script()
-                .record_unverified(page.target_id(), origin, action, options, frames);
+                .record(operation_id, origin, action, options, frames);
+        } else {
+            self.script().record_unverified(
+                operation_id,
+                page.target_id(),
+                origin,
+                action,
+                options,
+                frames,
+            );
         }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
             self.script().landed(url);
@@ -370,10 +378,18 @@ impl OperationManager {
             if let Some(Ok(receipt)) = &result {
                 if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {
                     manager
-                        .record_succeeded(&page, origin.as_ref(), &recorded, &addressed, verified)
+                        .record_succeeded(
+                            &id,
+                            &page,
+                            origin.as_ref(),
+                            &recorded,
+                            &addressed,
+                            verified,
+                        )
                         .await;
                 }
             }
+            manager.script().forget_answer(&id);
             let finish = store
                 .update(id.clone(), move |record| {
                     record.state = OperationState::Finished;

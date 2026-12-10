@@ -74,6 +74,8 @@ __all__ = [
     "InlineScreenshot",
     "ScreenshotFile",
     "ScriptClearResult",
+    "KeptScript",
+    "ScriptList",
     "ScriptFailedStep",
     "AgentControl",
     "AgentTab",
@@ -83,6 +85,7 @@ __all__ = [
     "ScriptRunResult",
     "ScriptSaveResult",
     "ScriptTraceStepVariant1",
+    "ScriptDialogVariant2",
     "ScriptFrame",
     "ScriptTraceStepVariant2",
     "ScriptTrace",
@@ -167,6 +170,7 @@ METHODS: tuple[str, ...] = (
     "save_state",
     "screenshot",
     "script.clear",
+    "script.list",
     "script.run",
     "script.save",
     "script.show",
@@ -1189,6 +1193,28 @@ class ScriptClearResult(TypedDict):
     """The "cleared" field."""
 
 
+class KeptScript(TypedDict):
+    """Part of a catalog operation's result."""
+
+    name: str
+    """Library name; pass it to script_run as name."""
+    params: list[str]
+    """Params script_run needs values for."""
+    steps: int
+    """Steps in the script, the starting navigation included."""
+    title: str
+    """The name the script was saved with."""
+    url: str
+    """URL the script starts at."""
+
+
+class ScriptList(TypedDict):
+    """Part of a catalog operation's result."""
+
+    scripts: list[KeptScript]
+    """Kept scripts, by name."""
+
+
 class ScriptFailedStep(TypedDict):
     """Part of a catalog operation's result."""
 
@@ -1323,8 +1349,8 @@ class ScriptRunResult(TypedDict):
     next: NotRequired[str | None]
     """What to do next after a failure."""
     observation: NotRequired[AgentObservation | None]
-    """Fresh page observation taken after the failure, with targets to continue by
-    hand.
+    """Fresh page observation where the run ended: after a failure, with targets to
+    continue by hand; after a complete run on agent surfaces (MCP, CLI --agent).
     """
     observation_error: NotRequired[str | None]
     """The "observation_error" field; absent when the server omits it."""
@@ -1347,6 +1373,8 @@ class ScriptRunResult(TypedDict):
 class ScriptSaveResult(TypedDict):
     """Part of a catalog operation's result."""
 
+    kept: NotRequired[str | None]
+    """Library name the script was kept under, when keep was set."""
     name: str
     """The "name" field."""
     params: list[str]
@@ -1374,6 +1402,13 @@ class ScriptTraceStepVariant1(TypedDict):
     """The "url" field."""
 
 
+class ScriptDialogVariant2(TypedDict):
+    """Part of a catalog operation's result."""
+
+    prompt: str
+    """The "prompt" field."""
+
+
 class ScriptFrame(TypedDict):
     """Stable address of the iframe a step acts in. Locators in the step that name
     frame_id "@frame" run in the first frame, in page order, whose URL without query
@@ -1393,6 +1428,8 @@ class ScriptTraceStepVariant2(TypedDict):
 
     action: Any
     """The "action" field."""
+    dialog: NotRequired[Literal["accept", "dismiss"] | ScriptDialogVariant2 | None]
+    """The "dialog" field; absent when the server omits it."""
     fallback: NotRequired[list[Any]]
     """The "fallback" field; absent when the server omits it."""
     frame: NotRequired[ScriptFrame | None]
@@ -2363,24 +2400,38 @@ class Operations:
         """
         return cast("ScriptClearResult", await self._page.invoke("script.clear", _params({}), timeout=call_timeout))
 
-    async def script_run(self, *, yaml: str, base_dir: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ScriptRunResult:
+    async def script_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ScriptList:
+        """Calls the catalog operation "script.list" on the page.
+
+        Args:
+            url: Only scripts that start on this URL's site (same host, ignoring www. and
+                the port).
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ScriptList", await self._page.invoke("script.list", _params({"url": url}), timeout=call_timeout))
+
+    async def script_run(self, *, base_dir: str | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
         """Calls the catalog operation "script.run" on the page.
 
         Args:
-            yaml: Script YAML text, as script_save returned it, or any eoka-runner YAML.
             base_dir: Absolute directory that relative `include` paths in eoka-runner YAML
                 resolve against. Defaults to the server's working directory.
+            name: Name of a script kept with script_save keep, as script_list shows it.
+                Give yaml or name.
             params: Values for the script's ${name} params, for example
                 {"email":"ada@example.com","password":"..."}. Every required param needs
                 a value.
             timeout_ms: Deadline for the whole replay in milliseconds. Defaults to 300000. Each
                 step also keeps its own recorded timeout.
+            yaml: Script YAML text, as script_save returned it, or any eoka-runner YAML.
+                Give yaml or name.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptRunResult", await self._page.invoke("script.run", _params({"yaml": yaml, "base_dir": base_dir, "params": params, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ScriptRunResult", await self._page.invoke("script.run", _params({"base_dir": base_dir, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
 
-    async def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
+    async def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, keep: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
         """Calls the catalog operation "script.save" on the page.
 
         Args:
@@ -2392,11 +2443,14 @@ class Operations:
             inline_values: Write filled and typed text literally, passwords included. Off by
                 default: each typed value becomes a required ${param} and never appears
                 in the YAML.
+            keep: Also keep the script in this machine's script library under name,
+                replacing a kept script of the same name. script_run then runs it by
+                name, and opening a page on its site lists it. Needs name.
             name: Script name written to the YAML. Defaults to "Recorded flow".
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptSaveResult", await self._page.invoke("script.save", _params({"allow_unstable": allow_unstable, "from_step": from_step, "inline_values": inline_values, "name": name}), timeout=call_timeout))
+        return cast("ScriptSaveResult", await self._page.invoke("script.save", _params({"allow_unstable": allow_unstable, "from_step": from_step, "inline_values": inline_values, "keep": keep, "name": name}), timeout=call_timeout))
 
     async def script_show(self, *, call_timeout: float | None = None) -> ScriptTrace:
         """Calls the catalog operation "script.show" on the page.
@@ -3509,24 +3563,38 @@ class SyncOperations:
         """
         return cast("ScriptClearResult", self._page.invoke("script.clear", _params({}), timeout=call_timeout))
 
-    def script_run(self, *, yaml: str, base_dir: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ScriptRunResult:
+    def script_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ScriptList:
+        """Calls the catalog operation "script.list" on the page.
+
+        Args:
+            url: Only scripts that start on this URL's site (same host, ignoring www. and
+                the port).
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ScriptList", self._page.invoke("script.list", _params({"url": url}), timeout=call_timeout))
+
+    def script_run(self, *, base_dir: str | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
         """Calls the catalog operation "script.run" on the page.
 
         Args:
-            yaml: Script YAML text, as script_save returned it, or any eoka-runner YAML.
             base_dir: Absolute directory that relative `include` paths in eoka-runner YAML
                 resolve against. Defaults to the server's working directory.
+            name: Name of a script kept with script_save keep, as script_list shows it.
+                Give yaml or name.
             params: Values for the script's ${name} params, for example
                 {"email":"ada@example.com","password":"..."}. Every required param needs
                 a value.
             timeout_ms: Deadline for the whole replay in milliseconds. Defaults to 300000. Each
                 step also keeps its own recorded timeout.
+            yaml: Script YAML text, as script_save returned it, or any eoka-runner YAML.
+                Give yaml or name.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptRunResult", self._page.invoke("script.run", _params({"yaml": yaml, "base_dir": base_dir, "params": params, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ScriptRunResult", self._page.invoke("script.run", _params({"base_dir": base_dir, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
 
-    def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
+    def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, keep: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
         """Calls the catalog operation "script.save" on the page.
 
         Args:
@@ -3538,11 +3606,14 @@ class SyncOperations:
             inline_values: Write filled and typed text literally, passwords included. Off by
                 default: each typed value becomes a required ${param} and never appears
                 in the YAML.
+            keep: Also keep the script in this machine's script library under name,
+                replacing a kept script of the same name. script_run then runs it by
+                name, and opening a page on its site lists it. Needs name.
             name: Script name written to the YAML. Defaults to "Recorded flow".
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptSaveResult", self._page.invoke("script.save", _params({"allow_unstable": allow_unstable, "from_step": from_step, "inline_values": inline_values, "name": name}), timeout=call_timeout))
+        return cast("ScriptSaveResult", self._page.invoke("script.save", _params({"allow_unstable": allow_unstable, "from_step": from_step, "inline_values": inline_values, "keep": keep, "name": name}), timeout=call_timeout))
 
     def script_show(self, *, call_timeout: float | None = None) -> ScriptTrace:
         """Calls the catalog operation "script.show" on the page.

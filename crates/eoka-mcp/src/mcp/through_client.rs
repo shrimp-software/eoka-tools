@@ -832,3 +832,70 @@ async fn mcp_clicks_without_an_expectation_are_saved_and_replayed() {
     finish(client).await;
     served.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; a kept MCP script is listed on navigate and runs by name"]
+async fn a_kept_script_is_offered_by_navigate_and_runs_by_name() {
+    let (origin, served) = login_site().await;
+    let client = connect(EokaServer::listing(false)).await;
+    let login = format!("{origin}/login.html");
+    done(&client, "navigate", json!({"url": login})).await;
+    done(
+        &client,
+        "fill",
+        json!({"target": "Email", "text": "ada@example.com"}),
+    )
+    .await;
+    let account = json!({"kind": "url", "value": "/account.html", "contains": true});
+    done(
+        &client,
+        "click",
+        json!({"target": "Log in", "expect": account, "timeout_ms": 5000}),
+    )
+    .await;
+    let name = format!("MCP log in {}", uuid::Uuid::new_v4().simple());
+    let kept = data(&done(&client, "script_save", json!({"name": name, "keep": true})).await);
+    let key = kept["kept"].as_str().unwrap().to_owned();
+    assert!(key.starts_with("mcp-log-in-"), "{kept}");
+    let listed = data(&done(&client, "script_list", json!({"url": login})).await);
+    assert!(
+        listed["scripts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|script| script["name"] == key.as_str() && script["params"] == json!(["email"])),
+        "{listed}"
+    );
+
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    let offered = done(&client, "navigate", json!({"url": format!("{origin}/")})).await;
+    assert!(offered.contains("kept scripts for this site"), "{offered}");
+    assert!(offered.contains(&key), "{offered}");
+    assert!(
+        offered.contains("run: script_run with name and params"),
+        "{offered}"
+    );
+
+    let replayed = data(
+        &done(
+            &client,
+            "script_run",
+            json!({"name": key, "params": {"email": "grace@example.com"}}),
+        )
+        .await,
+    );
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        replayed["observation"]["page"]["title"], "Account",
+        "{replayed}"
+    );
+    let both = failed(
+        &client,
+        "script_run",
+        json!({"name": key, "yaml": "name: x"}),
+    )
+    .await;
+    assert!(both.contains("not both"), "{both}");
+    finish(client).await;
+    served.abort();
+}

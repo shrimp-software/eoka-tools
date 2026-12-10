@@ -65,21 +65,28 @@ An agent can save what it just did and replay it later without a model. The
 browser session records navigations and actions that succeeded (never `eval`,
 coordinates or failed steps); `script save` writes them as eoka-runner YAML,
 with view references turned into `role:<role>:<name>` locators and typed text
-turned into required `${params}`. `script run` replays the file in the current
-session and stops at the first step that fails, reporting the step, its error,
-the steps not run and a fresh view so the agent can finish by hand and save again:
+turned into required `${params}`. `script save --name` keeps it in a local
+script library, and `open` lists the kept scripts for that site, so the next
+agent runs the task in one call instead of a dozen. `script run` replays it in
+the current session and stops at the first step that fails, reporting the
+step, its error, the steps not run and a fresh view so the agent can finish by
+hand and save again:
 
 ```sh
-eoka --session demo script save login.yaml --name "Log in"
-eoka --session demo script run login.yaml --param email=ada@example.com --param password="$PASSWORD"
-eoka --session demo script show
+eoka --session demo script save --name "Log in"
+eoka --session demo script run log-in --param email=ada@example.com --param password="$PASSWORD"
+eoka script list
 ```
+
+`script save login.yaml` writes a file instead, and `script run login.yaml`
+runs one.
 
 `--inline-values` writes typed text, passwords included, into the file instead
 of params; `--from-step N` starts the script at a later recorded step;
 `script clear` forgets the recording. MCP and the SDKs offer the same recording
-as the `script_save`, `script_run`, `script_show` and `script_clear` tools and
-the `script.*` sidecar methods; `script_save` returns the YAML text.
+as the `script_save`, `script_run`, `script_list`, `script_show` and
+`script_clear` tools and the `script.*` sidecar methods; `script_save` returns
+the YAML text, and keeps it by name with `keep`.
 
 When the agent hits something only a person can do (an MFA code, a login, a
 captcha that will not solve), it can hand the browser over. `live handoff`

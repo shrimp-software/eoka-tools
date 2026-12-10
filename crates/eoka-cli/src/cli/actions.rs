@@ -288,23 +288,34 @@ pub enum SkillAction {
 #[derive(Clone, Subcommand)]
 pub enum ScriptAction {
     #[command(
-        about = "Write the session's verified steps as an eoka-runner YAML script",
-        long_about = "Write the session's verified steps as an eoka-runner YAML script.\n\nThe session records verified `open` navigations and verified actions (step, action, click, fill, select, hover, key, back, forward, reload); never eval, coordinates, held input or failed and uncertain steps. View references become role:<role>:<name> locators from the `view` that issued them. Filled and typed text becomes a required ${param} unless --inline-values is given. Steps without a replayable locator are refused unless --allow-unstable."
+        about = "Keep the session's verified steps as a script by name, or write them to a YAML file",
+        long_about = "Keep the session's verified steps as an eoka-runner YAML script.\n\nWith --name and no FILE the script is kept in this machine's script library (EOKA_STATE_DIR/scripts), replacing a kept script of the same name: `script run NAME` runs it, and `open` lists it on any page of its site. With FILE it is written there instead. The session records verified `open` navigations and verified actions (step, action, click, fill, select, hover, key, back, forward, reload); never eval, coordinates, held input or failed and uncertain steps. View references become role:<role>:<name> locators from the `view` that issued them. Filled and typed text becomes a required ${param} unless --inline-values is given. Steps without a replayable locator are refused unless --allow-unstable."
     )]
     Save(ScriptSave),
     #[command(
-        about = "Run a saved script or any eoka-runner YAML in this session, stopping at the first failed step",
-        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nStarts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. Any other eoka-runner YAML (waits, screenshots, conditionals, success checks) runs through the runner on the session's current tab; the runner's `browser` settings do not apply there. With no session running, this starts one."
+        about = "Run a kept script by name, a script file, or any eoka-runner YAML in this session, stopping at the first failed step",
+        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nSCRIPT is the name of a kept script (`script save --name`, listed by `script list`) or a YAML file: a path with a directory or a .yaml/.yml extension, or an existing file, is a file. Starts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. With --agent it prints the page it ended on. Any other eoka-runner YAML (waits, screenshots, conditionals, success checks) runs through the runner on the session's current tab; the runner's `browser` settings do not apply there. With no session running, this starts one."
     )]
     Run {
-        #[arg(help = "Script file: one written by `script save`, or any eoka-runner YAML")]
-        path: PathBuf,
+        #[arg(
+            value_name = "SCRIPT",
+            help = "Kept script name, or a YAML file written by `script save` or any eoka-runner YAML"
+        )]
+        script: String,
         #[arg(
             long = "param",
             value_name = "NAME=VALUE",
             help = "Value for a ${NAME} param; repeat for each param"
         )]
         params: Vec<String>,
+    },
+    #[command(
+        about = "List kept scripts: name, start URL and the params each needs",
+        long_about = "List the scripts kept in this machine's script library (`script save --name NAME` without a file), under EOKA_STATE_DIR/scripts. --url keeps only those that start on that URL's site (same host, ignoring www. and the port). Needs no session."
+    )]
+    List {
+        #[arg(long, help = "Only scripts for this URL's site")]
+        url: Option<String>,
     },
     #[command(about = "Print the steps recorded in this session, with typed text redacted")]
     Show,
@@ -314,9 +325,15 @@ pub enum ScriptAction {
 
 #[derive(Clone, Args)]
 pub struct ScriptSave {
-    #[arg(help = "YAML file to write; an existing file is replaced")]
-    pub path: PathBuf,
-    #[arg(long, help = "Script name [default: the file name]")]
+    #[arg(
+        value_name = "FILE",
+        help = "YAML file to write, replacing an existing file. Without it the script is kept by --name"
+    )]
+    pub path: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Script name [default: the file name]; without FILE, the name it is kept under"
+    )]
     pub name: Option<String>,
     #[arg(
         long,

@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use serde_yaml::{Mapping, Value as Yaml};
 
-use eoka_protocol::{ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
+use eoka_protocol::{ScriptDialog, ScriptSaveArgs, ScriptSaveResult, ScriptStep, ScriptStepKind};
 
 use super::locator;
 use crate::engine::blockers::Remedies;
@@ -167,6 +167,7 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
         options,
         frame,
         fallback,
+        dialog,
     } = &step.kind
     else {
         return Value::Null;
@@ -199,6 +200,19 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
     }
     if exploratory(step) {
         perform["exploratory"] = Value::Bool(true);
+    }
+    if let Some(dialog) = dialog {
+        perform["dialog"] = match dialog {
+            ScriptDialog::Prompt(text) if !inline => {
+                let name = params.bind(
+                    Some("prompt".into()),
+                    text,
+                    "Text entered into a prompt dialog".into(),
+                );
+                json!({ "prompt": format!("${{{name}}}") })
+            }
+            answer => serde_json::to_value(answer).unwrap_or_default(),
+        };
     }
     if options
         .as_object()
@@ -335,5 +349,6 @@ pub fn build(
             .map(|warning| format!("unstable {warning}"))
             .chain(inferred)
             .collect(),
+        kept: None,
     })
 }

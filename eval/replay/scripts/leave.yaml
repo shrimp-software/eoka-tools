@@ -27,6 +27,7 @@ actions:
           kind: role
           name: Summary
           role: link
+    dialog: accept
     options:
       expect:
         kind: url
