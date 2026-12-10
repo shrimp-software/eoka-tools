@@ -1,0 +1,34 @@
+{
+  "eoka": {
+    "sha256": "f4215d41780012aab8b23918d675fddbda0d0ab2b252103a44c42c391b253a51",
+    "version": "eoka 0.52.0"
+  },
+  "chrome": "Google Chrome for Testing 158.0.8127.88",
+  "scripts": {
+    "pricing": "a99f23e761760d3a78b342c12be4b3689cf8f290524f0a24f73633c17a828277",
+    "form": "d33a363d38800814642d4fccde076935d0634050c071bab4a6411e7506b21674",
+    "tabs": "5efc22b1275194b9a2287f069a7c2c0d5619fca4dec701e37b6d9a69c99a8743",
+    "download": "590218500e7ae1b169d4859a7679143dc4a3c071e7b74eb39358768d52f3f223",
+    "dynamic": "9b6734aadeb55b53dafede4f39eab6fcd0634d3d3067571181f1a2baf4c0c996",
+    "pagination": "85abcd9ab5c01caada0b40191437f83f593c3ed05beee8d987420ff95ea409f2",
+    "dialog": "41c88d009b11098cb9223d60be9d6587b1f1abcb32267a288b1b7ce1cb56bb94",
+    "silent": "7e5ee8612c2bc8c8bf0b5936578616426b718163e91b80cd0d525aea40bf0a29",
+    "login": "d3e40494c5a91c5f1a30cc8efc6bec6454b1deb2daa46aace9645fd6444d26fa",
+    "leave": "c31758f402d8a43292bd103052601d162dfc3afbffd12930c39fb441ee67414c"
+  },
+  "runner_sha256": "b17ac5b649f55965ed13485308502acde21f616a1060d02fa3f2ba1235ee8b53",
+  "fixture_sha256": "6f1748b0aaf6370ae1636eb0e1e248ef30ccac67cc4bf80c91e65969b406935f",
+  "tasks": [
+    "pricing",
+    "form",
+    "tabs",
+    "download",
+    "dynamic",
+    "pagination",
+    "dialog",
+    "silent",
+    "login",
+    "leave"
+  ],
+  "repeats": 5
+}
