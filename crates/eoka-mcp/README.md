@@ -66,8 +66,8 @@ record.
 Navigations and actions that succeeded are recorded as the agent works,
 including clicks sent without `expect`, with the answer to any dialog
 (`accept_dialog`/`dismiss_dialog`) a step waited on. `script_save` returns them as
-eoka-runner YAML (typed text becomes required params unless `inline_values` is
-set); a click without `expect` is saved with the URL it led to, or as an
+eoka-runner YAML (typed text, URL passwords and token-like URL query values
+become required params unless `inline_values` is set); a click without `expect` is saved with the URL it led to, or as an
 `exploratory` step when the URL stayed the same, and listed in `warnings`.
 With a `name` and `keep: true` it also keeps the script in a local library:
 `navigate` then lists the kept scripts for that site, and `script_list` lists

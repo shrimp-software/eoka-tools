@@ -1670,3 +1670,69 @@ async fn replay_answers_the_dialog_its_step_recorded_and_waits_for_the_step() {
     );
     assert_eq!(sent.len(), 4);
 }
+
+#[test]
+fn secrets_in_recorded_urls_become_params() {
+    let goto = |url: &str| eoka_protocol::ScriptStep {
+        command: "open".into(),
+        page_url: None,
+        kind: ScriptStepKind::Goto { url: url.into() },
+        unstable: None,
+        unverified: false,
+    };
+    let steps = [
+        goto("http://bob:pa55word@host.test/admin"),
+        goto("https://shop.test/reset?reset_token=SECRET1&lang=en"),
+        goto("https://app.test/callback#access_token=SECRET2&state=x"),
+        goto("https://:onlypass@host.test/"),
+    ];
+    let saved = save(&steps, &options("Secrets"), remedies()).unwrap();
+    for secret in ["pa55word", "SECRET1", "SECRET2", "onlypass"] {
+        assert!(
+            !saved.yaml.contains(secret),
+            "{secret} leaked:\n{}",
+            saved.yaml
+        );
+    }
+    assert!(
+        saved
+            .yaml
+            .contains("http://bob:${url_password}@host.test/admin"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("?reset_token=${reset_token}&lang=en"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("#access_token=${access_token}&state=x"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("https://:${url_password_2}@host.test/"),
+        "{}",
+        saved.yaml
+    );
+    assert_eq!(
+        saved.params,
+        [
+            "url_password",
+            "reset_token",
+            "access_token",
+            "url_password_2"
+        ]
+    );
+    let inline = save(
+        &steps,
+        &ScriptSaveArgs {
+            inline_values: true,
+            ..options("Secrets")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert!(inline.yaml.contains("reset_token=SECRET1"));
+}

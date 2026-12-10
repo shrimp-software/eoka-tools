@@ -147,7 +147,8 @@ coordinate input and unverified steps are never saved. A dialog you answer
 answered the same way on replay. View references are saved
 as `role:<role>:<name>` locators (inside an iframe too: the step keeps the
 iframe's URL and replay finds it again), and filled or typed text as required
-`--param` values, so passwords stay out of the script unless you pass
+`--param` values, like URL passwords and token-like URL query values, so
+secrets stay out of the script unless you pass
 `--inline-values`. `save` refuses steps it cannot replay and names them; act on
 them again with a live target and save again. `--from-step N` saves from a later
 step and `script clear` forgets the recording.

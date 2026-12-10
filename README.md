@@ -81,8 +81,8 @@ eoka script list
 `script save login.yaml` writes a file instead, and `script run login.yaml`
 runs one.
 
-`--inline-values` writes typed text, passwords included, into the file instead
-of params; `--from-step N` starts the script at a later recorded step;
+`--inline-values` writes typed text and URL secrets, passwords included, into
+the file instead of params; `--from-step N` starts the script at a later recorded step;
 `script clear` forgets the recording. MCP and the SDKs offer the same recording
 as the `script_save`, `script_run`, `script_list`, `script_show` and
 `script_clear` tools and the `script.*` sidecar methods; `script_save` returns

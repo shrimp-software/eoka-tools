@@ -254,8 +254,10 @@ element and nothing else.
 A step whose target cannot be replayed (an unknown reference, an unnamed control
 among several, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
-(`${email}`), also where an expectation repeats it; `--inline-values` writes the
-text instead, and the file is then created owner-only. `--from-step N` starts at
+(`${email}`), also where an expectation repeats it. A password in a URL
+(`${url_password}`) and token-like query or fragment values such as
+`?reset_token=` or `#access_token=` become params the same way. `--inline-values`
+writes them literally instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
 
 An exploratory step has no expectation of its own. When the page URL (without
