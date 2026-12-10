@@ -816,12 +816,12 @@ impl AgentSession {
         action: &AgentAction,
     ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
-            AgentAction::Click { target }
+            AgentAction::Click { target, .. }
             | AgentAction::Fill { target, .. }
             | AgentAction::Type { target, .. }
             | AgentAction::Focus { target }
             | AgentAction::Select { target, .. }
-            | AgentAction::Hover { target }
+            | AgentAction::Hover { target, .. }
             | AgentAction::ScrollIntoView { target } => Some(target),
             _ => None,
         };
@@ -844,9 +844,9 @@ impl AgentSession {
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
         let action = match action {
-            AgentAction::Click { .. } => Action::Click {
+            AgentAction::Click { human, .. } => Action::Click {
                 target: locator()?,
-                human: false,
+                human: *human,
                 double: false,
             },
             AgentAction::Fill {
@@ -868,9 +868,9 @@ impl AgentSession {
                 target: locator()?,
                 value: value.clone(),
             },
-            AgentAction::Hover { .. } => Action::Hover {
+            AgentAction::Hover { human, .. } => Action::Hover {
                 target: locator()?,
-                human: false,
+                human: *human,
             },
             AgentAction::ScrollIntoView { .. } => Action::ScrollIntoView { target: locator()? },
             AgentAction::PressKey { key } => Action::PressKey { key: key.clone() },
@@ -1159,6 +1159,9 @@ fn command_key(
     let mut key = serde_json::json!({"command":command,"target_id":target_id,"target":arguments["target"],"text":arguments["text"],"value":arguments["value"],"key":arguments["key"],"input_mode":input_mode,"options":options});
     if !arguments["delta"].is_null() {
         key["delta"] = arguments["delta"].clone();
+    }
+    if arguments["human"] == true {
+        key["human"] = serde_json::Value::Bool(true);
     }
     Ok(serde_json::to_vec(&key)?)
 }

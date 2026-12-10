@@ -103,6 +103,9 @@ pub enum AgentMode {
 pub enum AgentAction {
     Click {
         target: String,
+        #[schemars(description = "Move and press like a person (slower).")]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        human: bool,
     },
     Fill {
         target: String,
@@ -126,6 +129,9 @@ pub enum AgentAction {
     },
     Hover {
         target: String,
+        #[schemars(description = "Move like a person (slower).")]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        human: bool,
     },
     ScrollIntoView {
         target: String,

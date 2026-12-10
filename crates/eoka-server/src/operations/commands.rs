@@ -123,7 +123,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
     Ok(match cmd {
         "click" | "dblclick" => Action::Click {
             target: required()?,
-            human: false,
+            human: args["human"].as_bool().unwrap_or(false),
             double: cmd == "dblclick",
         },
         "fill" => Action::Fill {
@@ -141,7 +141,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
         },
         "hover" => Action::Hover {
             target: required()?,
-            human: false,
+            human: args["human"].as_bool().unwrap_or(false),
         },
         "key" => Action::PressKey {
             key: string("key")?,

@@ -9,10 +9,10 @@ const FRAME_TEXT: usize = 1000;
 
 pub async fn capture(page: &Page) -> Option<PageContext> {
     let (context, frames) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(2), page.eval(SCRIPT).no_await()),
+        tokio::time::timeout(Duration::from_secs(2), top_context(page)),
         tokio::time::timeout(Duration::from_secs(2), frames(page)),
     );
-    let mut context: PageContext = context.ok()?.ok()?;
+    let mut context: PageContext = context.ok()??;
     context.tab_id = page.target_id().to_owned();
     if let Ok((frames, more)) = frames {
         context.truncated |= more;
@@ -51,7 +51,13 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
     (contexts, more)
 }
 
-async fn frame_context(frame: FrameSession) -> Option<FrameContext> {
+async fn top_context(page: &Page) -> Option<PageContext> {
+    let sessions = page.frame_sessions().await.ok()?;
+    let top = sessions.iter().find(|frame| frame.parent_id.is_none())?;
+    serde_json::from_value(isolated_eval(top).await?).ok()
+}
+
+async fn isolated_eval(frame: &FrameSession) -> Option<serde_json::Value> {
     let session = frame.session();
     let world: serde_json::Value = session
         .send(
@@ -74,8 +80,11 @@ async fn frame_context(frame: FrameSession) -> Option<FrameContext> {
     if reply.get("exceptionDetails").is_some() {
         return None;
     }
-    let mut context: FrameContext =
-        serde_json::from_value(reply["result"]["value"].clone()).ok()?;
+    Some(reply["result"]["value"].clone())
+}
+
+async fn frame_context(frame: FrameSession) -> Option<FrameContext> {
+    let mut context: FrameContext = serde_json::from_value(isolated_eval(&frame).await?).ok()?;
     if context.text_excerpt.chars().count() > FRAME_TEXT {
         context.text_excerpt = context.text_excerpt.chars().take(FRAME_TEXT).collect();
         context.truncated = true;
