@@ -534,7 +534,9 @@ class Page:
         max_rows: int | None = None,
         timeout: float | None = None,
     ) -> PageExtract:
-        """The page's tables and repeated lists as rows, without a model.
+        """The page's embedded data, tables and repeated lists as rows, without a model.
+
+        Records the page embeds (Next.js, Nuxt, Apollo or Redux state) and shows come first.
 
         With ``schema`` (a JSON Schema), columns and labelled fields are mapped to its
         properties by name into ``data``; properties it cannot map are listed in ``missing``.
