@@ -1,6 +1,6 @@
 mod executor;
 mod operations;
-mod policy;
+pub(crate) mod policy;
 
 use crate::config::{BrowserConfig, Config};
 use crate::Result;
