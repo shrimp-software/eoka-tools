@@ -1,4 +1,5 @@
 mod agent;
+mod api;
 pub mod blockers;
 mod captcha;
 mod commands;
@@ -108,6 +109,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    api_tokens: HashMap<String, String>,
 }
 
 impl Engine {
@@ -148,6 +150,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            api_tokens: HashMap::new(),
         }
     }
 
@@ -446,6 +449,9 @@ impl Engine {
                 .await
                 .unwrap_or_else(|| Err(unknown_command(cmd))),
             Request::ScriptRun(run) => self.script_run(run).await,
+            Request::ApiList(args) => Reply::json(crate::api::library::list(args.url.as_deref())),
+            Request::ApiCompile(args) => self.api_compile(args).await,
+            Request::ApiCall(args) => self.api_call(args).await,
             Request::LiveStart(args) => {
                 let page = self.require_tab()?.page.clone();
                 Reply::json(self.live.start(&page, Some(args.control)).await?)
@@ -575,6 +581,9 @@ impl Engine {
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
             | Request::ScriptRun(_)
+            | Request::ApiList(_)
+            | Request::ApiCompile(_)
+            | Request::ApiCall(_)
             | Request::LiveStart(_)
             | Request::LiveStop
             | Request::Handoff(_)

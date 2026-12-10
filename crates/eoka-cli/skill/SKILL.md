@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.53 / protocol 4**. Check the binary first:
+**0.54 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -153,6 +153,32 @@ secrets stay out of the script unless you pass
 them again with a live target and save again. `--from-step N` saves from a later
 step and `script clear` forgets the recording.
 
+## Call a site's API instead of its pages
+
+`open` also lists the site's kept APIs, if any:
+
+```text
+kept APIs for this site; an endpoint that does your task returns its JSON without rendering:
+  shop search(q, limit?, page?): GET /api/search
+```
+
+When one answers your task, call it rather than clicking through the pages:
+
+```bash
+eoka --agent --session work api call shop search q=lamp page=2
+```
+
+The result has the response `data` and, for paged endpoints, `next`: the args
+for the next page. To keep an API for a site whose pages load data with
+XHR or fetch, start recording first, do the task once, then compile:
+
+```bash
+eoka --agent --session work network record start
+eoka --agent --session work api compile --name shop
+```
+
+`api list` shows every kept API with its endpoints and params.
+
 ## When only a person can continue
 
 For an MFA or SMS code, a login you have no credentials for, or a captcha that
@@ -251,6 +277,7 @@ commands without their own timeout).
 | Call an API the page called | `network replay ID` (page cookies and headers; `--url`, `--method`, `--headers`, `--body` override) |
 | Reuse a login | `save-state` / `load-state`, `--clone-state-from`, `--from-profile`, `--persist` |
 | Repeat a finished task without a model | `script save --name`, then `script run NAME` (`open` lists kept ones) |
+| Get a site's data without its pages | `network record start`, the task once, `api compile --name NAME`, then `api call NAME ENDPOINT` |
 | Attach to a running Chrome | `--cdp PORT tab attach TARGET_ID` (ID from Chrome's `/json/list`) |
 | CAPTCHA | `captcha datadome` and `captcha turnstile` are local; `captcha solve` needs `ANTI_CAPTCHA_KEY` |
 | Tools from TypeScript | `tack`; widen exposure with `--capability <name>` or `--all-tools` |

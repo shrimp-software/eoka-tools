@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod annotate;
+pub mod api;
 pub mod artifacts;
 pub mod browser_fetch;
 pub mod captcha;

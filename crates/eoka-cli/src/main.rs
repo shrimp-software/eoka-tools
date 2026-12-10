@@ -289,17 +289,26 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         Ok(observed) => Err(observed.error.unwrap_or_default()),
         Err(error) => Err(error.to_string()),
     };
-    let kept = observed
+    let url = observed
         .as_ref()
         .ok()
         .and_then(|observation| observation.page.as_ref())
-        .map(|page| eoka_server::script::library::list(Some(&page.url)))
+        .map(|page| page.url.clone());
+    let kept = url
+        .as_deref()
+        .map(|url| eoka_server::script::library::list(Some(url)))
+        .unwrap_or_default();
+    let apis = url
+        .as_deref()
+        .map(|url| eoka_server::api::library::list(Some(url)))
         .unwrap_or_default();
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
+    let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
     Some(format!(
-        "{}{}",
+        "{}{}{}",
         eoka_protocol::opened_text(record, observed),
-        eoka_protocol::kept_scripts_text(&kept, &run)
+        eoka_protocol::kept_scripts_text(&kept, &run),
+        eoka_protocol::kept_apis_text(&apis, &call)
     ))
 }
 

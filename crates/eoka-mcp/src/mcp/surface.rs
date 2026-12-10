@@ -467,6 +467,8 @@ async fn every_mcp_tool_answers() {
         ("script_show", json!({})),
         ("script_save", json!({"name": "sweep"})),
         ("script_list", json!({})),
+        ("api_list", json!({})),
+        ("api_call", json!({"name": "sweep", "endpoint": "items"})),
         (
             "script_run",
             json!({"yaml": format!("name: sweep\nparams:\n  name: {{required: true}}\ntarget:\n  url: {origin}/\nactions:\n- perform:\n    action:\n      kind: fill\n      target: {{query: {{kind: css, selector: '#i'}}}}\n      value: ${{name}}\n"), "params": {"name": "Grace"}}),
@@ -635,6 +637,8 @@ async fn every_mcp_tool_answers() {
 
 const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "session_hello",
+    "api_compile",
+    "api_call",
     "back",
     "forward",
     "history_go",

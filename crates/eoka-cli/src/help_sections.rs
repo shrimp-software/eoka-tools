@@ -69,6 +69,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         "Network, files and media",
         &[
             "network",
+            "api",
             "fetch",
             "download",
             "headers",

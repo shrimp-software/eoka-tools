@@ -224,6 +224,13 @@ pub enum Command {
         #[command(subcommand)]
         action: NetworkAction,
     },
+    #[command(
+        about = "Turn a site's captured JSON calls into kept endpoints and call them without rendering"
+    )]
+    Api {
+        #[command(subcommand)]
+        action: ApiAction,
+    },
     #[command(about = "Get all cookies")]
     Cookies,
     #[command(about = "Set a cookie")]
