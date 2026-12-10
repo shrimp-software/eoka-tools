@@ -33,6 +33,11 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     let defaults = ActionSettings::default();
     let (action, settings, optional) = match action {
         Action::Perform(perform) => {
+            if perform.dialog.is_some() {
+                return Err(Error::Config(
+                    "This perform step answers a JavaScript dialog (`dialog`), which only `eoka script run` replays; eoka-runner cannot answer dialogs".into(),
+                ));
+            }
             let mut request = perform.request.clone();
             if request.operation_id.is_empty() {
                 request.operation_id = uuid::Uuid::new_v4().to_string();

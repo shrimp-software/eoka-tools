@@ -192,6 +192,9 @@ fn the_trace_prints_one_line_per_step() {
     let trace: ScriptTrace = serde_json::from_value(json!({
         "steps": [
             {"index": 1, "command": "open", "step": "goto", "url": "https://a.test/"},
+            {"index": 3, "command": "step", "step": "perform",
+             "action": {"kind": "click", "target": {"query": {"kind": "role", "role": "button", "name": "Delete"}}},
+             "options": {}, "dialog": "accept"},
             {"index": 2, "command": "fill", "step": "perform",
              "action": {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "<3 characters>"},
              "options": {}, "unstable": "frame id"}
@@ -202,6 +205,10 @@ fn the_trace_prints_one_line_per_step() {
     let text = trace_text(&trace);
     assert!(text.contains("2 older steps were dropped"), "{text}");
     assert!(text.contains("  1. goto https://a.test/  [open]"), "{text}");
+    assert!(
+        text.contains("  3. click role:button:Delete, accept its dialog  [step]"),
+        "{text}"
+    );
     assert!(
         text.contains("  2. fill label:Email  [fill]\n     unstable: frame id"),
         "{text}"

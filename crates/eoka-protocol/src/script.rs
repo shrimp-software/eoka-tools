@@ -124,7 +124,55 @@ pub enum ScriptStepKind {
         frame: Option<ScriptFrame>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fallback: Vec<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dialog: Option<ScriptDialog>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(from = "DialogAnswer", into = "DialogAnswer")]
+#[schemars(
+    with = "DialogAnswer",
+    description = "How to answer the JavaScript dialog (alert, confirm, prompt, leave-page) the step opens: accept, dismiss, or {prompt: text} to type text into a prompt and accept it."
+)]
+pub enum ScriptDialog {
+    Accept,
+    Dismiss,
+    Prompt(String),
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum DialogButton {
+    Accept,
+    Dismiss,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum DialogAnswer {
+    Button(DialogButton),
+    Prompt { prompt: String },
+}
+
+impl From<DialogAnswer> for ScriptDialog {
+    fn from(answer: DialogAnswer) -> Self {
+        match answer {
+            DialogAnswer::Button(DialogButton::Accept) => Self::Accept,
+            DialogAnswer::Button(DialogButton::Dismiss) => Self::Dismiss,
+            DialogAnswer::Prompt { prompt } => Self::Prompt(prompt),
+        }
+    }
+}
+
+impl From<ScriptDialog> for DialogAnswer {
+    fn from(dialog: ScriptDialog) -> Self {
+        match dialog {
+            ScriptDialog::Accept => Self::Button(DialogButton::Accept),
+            ScriptDialog::Dismiss => Self::Button(DialogButton::Dismiss),
+            ScriptDialog::Prompt(prompt) => Self::Prompt { prompt },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

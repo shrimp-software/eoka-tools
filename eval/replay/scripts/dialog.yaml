@@ -27,6 +27,7 @@ actions:
           kind: role
           name: Subscribe
           role: button
+    dialog: accept
     options:
       expect:
         kind: text

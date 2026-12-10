@@ -67,12 +67,29 @@ fn trace_text(trace: &ScriptTrace) -> String {
     for entry in &trace.steps {
         let line = match &entry.step.kind {
             ScriptStepKind::Goto { url } => format!("goto {url}"),
-            ScriptStepKind::Perform { action, frame, .. } => {
+            ScriptStepKind::Perform {
+                action,
+                frame,
+                dialog,
+                ..
+            } => {
                 let (kind, detail) = eoka_server::script::summary(action);
-                let line = match detail {
+                let mut line = match detail {
                     Some(detail) => format!("{kind} {detail}"),
                     None => kind,
                 };
+                match dialog {
+                    Some(eoka_protocol::ScriptDialog::Accept) => {
+                        line.push_str(", accept its dialog");
+                    }
+                    Some(eoka_protocol::ScriptDialog::Dismiss) => {
+                        line.push_str(", dismiss its dialog");
+                    }
+                    Some(eoka_protocol::ScriptDialog::Prompt(text)) => {
+                        line.push_str(&format!(", answer its prompt with {text}"));
+                    }
+                    None => {}
+                }
                 match frame {
                     Some(frame) => format!("{line} in {}", frame.describe()),
                     None => line,

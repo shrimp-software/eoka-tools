@@ -135,7 +135,9 @@ eoka --agent --session work script show
 `--name` without a file keeps the script in this machine's library, replacing
 one of the same name; `script save FILE` writes a YAML file instead. The
 session records only verified navigations and verified actions; `eval`,
-coordinate input and unverified steps are never saved. View references are saved
+coordinate input and unverified steps are never saved. A dialog you answer
+(`dialog accept`/`dismiss`) while a step waits on it is saved with that step and
+answered the same way on replay. View references are saved
 as `role:<role>:<name>` locators (inside an iframe too: the step keeps the
 iframe's URL and replay finds it again), and filled or typed text as required
 `--param` values, so passwords stay out of the script unless you pass

@@ -1190,8 +1190,10 @@ export type MethodScriptShowParams = { "pageId": string; };
 
 /** The protocol type MethodScriptShowResult, generated from the eoka-protocol schema. */
 export type MethodScriptShowResult = { "dropped": number; "steps": Array<MethodScriptShowResult__ScriptTraceStep>; };
+export type MethodScriptShowResult__DialogButton = ("accept" | "dismiss");
+export type MethodScriptShowResult__ScriptDialog = (MethodScriptShowResult__DialogButton | { "prompt": string; });
 export type MethodScriptShowResult__ScriptFrame = { "index"?: (number | null); "name"?: (string | null); "url"?: (string | null); };
-export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "fallback"?: Array<unknown>; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
+export type MethodScriptShowResult__ScriptTraceStep = (({ "step": "goto"; "url": string; } | { "action": unknown; "dialog"?: (MethodScriptShowResult__ScriptDialog | null); "fallback"?: Array<unknown>; "frame"?: (MethodScriptShowResult__ScriptFrame | null); "options"?: unknown; "step": "perform"; }) & { "command": string; "index": number; "page_url"?: (string | null); "unstable"?: (string | null); "unverified"?: boolean; });
 
 /** The protocol type MethodScrollParams, generated from the eoka-protocol schema. */
 export type MethodScrollParams = { "expect"?: (MethodScrollParams__Expectation | null); "operation_id"?: (string | null); "pageId": string; "target": string; "timeout_ms"?: (number | null); };

@@ -85,6 +85,7 @@ __all__ = [
     "ScriptRunResult",
     "ScriptSaveResult",
     "ScriptTraceStepVariant1",
+    "ScriptDialogVariant2",
     "ScriptFrame",
     "ScriptTraceStepVariant2",
     "ScriptTrace",
@@ -1401,6 +1402,13 @@ class ScriptTraceStepVariant1(TypedDict):
     """The "url" field."""
 
 
+class ScriptDialogVariant2(TypedDict):
+    """Part of a catalog operation's result."""
+
+    prompt: str
+    """The "prompt" field."""
+
+
 class ScriptFrame(TypedDict):
     """Stable address of the iframe a step acts in. Locators in the step that name
     frame_id "@frame" run in the first frame, in page order, whose URL without query
@@ -1420,6 +1428,8 @@ class ScriptTraceStepVariant2(TypedDict):
 
     action: Any
     """The "action" field."""
+    dialog: NotRequired[Literal["accept", "dismiss"] | ScriptDialogVariant2 | None]
+    """The "dialog" field; absent when the server omits it."""
     fallback: NotRequired[list[Any]]
     """The "fallback" field; absent when the server omits it."""
     frame: NotRequired[ScriptFrame | None]

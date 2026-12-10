@@ -109,6 +109,7 @@ fn login_trace() -> Vec<ScriptStep> {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
     recorder.record(
+        "op",
         Some(&Origin::new("open")),
         &navigate("https://shop.test/login"),
         &defaults,
@@ -116,18 +117,20 @@ fn login_trace() -> Vec<ScriptStep> {
     );
     recorder.landed("https://shop.test/login".into());
     recorder.record(
+        "op",
         Some(&through_view("fill", 11)),
         &fill(backend(11), "ada@example.com"),
         &defaults,
         &[],
     );
     recorder.record(
+        "op",
         Some(&through_view("fill", 12)),
         &fill(backend(12), "hunter2-secret"),
         &defaults,
         &[],
     );
-    recorder.record(
+    recorder.record("op", 
         Some(&Origin::new("step")),
         &Action::Type {
             target: label("Email"),
@@ -137,12 +140,14 @@ fn login_trace() -> Vec<ScriptStep> {
         &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
     );
     recorder.record(
+        "op",
         Some(&through_view("click", 13)),
         &click(backend(13)),
         &expect(json!({"kind":"url","value":"/account","contains":true})),
         &[],
     );
     recorder.record(
+        "op",
         Some(&Origin::new("select")),
         &Action::SelectOption {
             target: label("Plan"),
@@ -165,19 +170,22 @@ fn options(name: &str) -> ScriptSaveArgs {
 fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         Some(&Origin::new("open")),
         &navigate("https://shop.test/login"),
         &ActionOptions::default(),
         &[],
     );
-    recorder.record(None, &click(css("#save")), &saved_status(), &[]);
+    recorder.record("op", None, &click(css("#save")), &saved_status(), &[]);
     recorder.record(
+        "op",
         Some(&Origin::new("back")),
         &Action::Back,
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
+        "op",
         None,
         &Action::NavigateWithHeaders {
             url: "https://shop.test/".into(),
@@ -229,6 +237,7 @@ fn view_targets_become_role_and_name_locators() {
 
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         Some(&through_view("step", 12)),
         &click(backend(12)),
         &saved_status(),
@@ -254,18 +263,21 @@ fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
 
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &navigate("https://shop.test/login"),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
+        "op",
         Some(&Origin::new("click").with_target(Some(nameless))),
         &click(backend(15)),
         &saved_status(),
         &[],
     );
     recorder.record(
+        "op",
         Some(&Origin::new("perform")),
         &click(backend(40)),
         &saved_status(),
@@ -273,7 +285,7 @@ fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
     );
     let mut framed = css("#pay");
     framed.frame_id = Some("F1".into());
-    recorder.record(None, &click(framed), &saved_status(), &[]);
+    recorder.record("op", None, &click(framed), &saved_status(), &[]);
     let steps = recorder.steps();
     assert!(steps[2]
         .unstable
@@ -321,18 +333,20 @@ fn typed_values_become_params_and_passwords_are_never_written() {
 
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &navigate("https://shop.test/"),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
+        "op",
         None,
         &fill(css("#q"), "secret words"),
         &ActionOptions::default(),
         &[],
     );
-    recorder.record(
+    recorder.record("op", 
         None,
         &click(css("#go")),
         &expect(json!({"kind":"text","target":{"query":{"kind":"css","selector":"#echo"}},"value":"secret words"})), &[],
@@ -360,18 +374,20 @@ fn typed_values_become_params_and_passwords_are_never_written() {
 fn a_typed_value_inside_an_expectation_becomes_its_param() {
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &navigate("https://shop.test/"),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
+        "op",
         None,
         &fill(css("#name"), "Ada"),
         &ActionOptions::default(),
         &[],
     );
-    recorder.record(
+    recorder.record("op", 
         None,
         &click(css("#go")),
         &expect(json!({"kind":"visible","target":{"query":{"kind":"text","text":"Order placed for Ada, Adam's friend (Ada)"}}})), &[],
@@ -399,7 +415,7 @@ fn the_trace_redacts_typed_text() {
         if action["kind"] == "fill" {
             let action: Action = serde_json::from_value(action).unwrap();
             let options: ActionOptions = serde_json::from_value(options).unwrap();
-            recorder.record(Some(&Origin::new("fill")), &action, &options, &[]);
+            recorder.record("op", Some(&Origin::new("fill")), &action, &options, &[]);
         }
     }
     let trace = serde_json::to_value(recorder.trace()).unwrap();
@@ -462,7 +478,7 @@ fn every_saved_script_plans_for_replay() {
     assert!(
         matches!(&planned.steps[0], Planned::Goto(open) if open.url == "https://shop.test/login")
     );
-    let Planned::Perform(fill, None, _) = &planned.steps[2] else {
+    let Planned::Perform(fill, None, ..) = &planned.steps[2] else {
         panic!("not a perform step");
     };
     assert_eq!(serde_json::to_value(&fill.action).unwrap()["value"], "pw");
@@ -653,10 +669,10 @@ fn sent_unverified() -> Response {
 async fn replay_accepts_an_exploratory_step_once_it_was_sent() {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
-    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.record("op", None, &navigate("http://shop.test/"), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
-    recorder.record_unverified("tab", None, &click(text("More")), &defaults, &[]);
-    recorder.record(None, &click(text("Buy")), &saved_status(), &[]);
+    recorder.record_unverified("op", "tab", None, &click(text("More")), &defaults, &[]);
+    recorder.record("op", None, &click(text("Buy")), &saved_status(), &[]);
     let saved = save(&recorder.steps(), &options("more"), remedies()).unwrap();
     let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
     let explored = |request: &Request| matches!(request, Request::ActionPerform(perform) if perform.exploratory);
@@ -730,9 +746,21 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
 #[test]
 fn a_relative_navigation_is_saved_as_the_url_it_reached() {
     let mut recorder = Recorder::default();
-    recorder.record(None, &navigate("/login"), &ActionOptions::default(), &[]);
+    recorder.record(
+        "op",
+        None,
+        &navigate("/login"),
+        &ActionOptions::default(),
+        &[],
+    );
     recorder.landed("https://shop.test/login".into());
-    recorder.record(None, &fill(css("#q"), "x"), &ActionOptions::default(), &[]);
+    recorder.record(
+        "op",
+        None,
+        &fill(css("#q"), "x"),
+        &ActionOptions::default(),
+        &[],
+    );
     recorder.landed("https://shop.test/login".into());
     let steps = recorder.steps();
     assert_eq!(
@@ -755,15 +783,16 @@ fn text(value: &str) -> LocatorSpec {
 fn an_unverified_click_is_saved_with_the_url_it_led_to() {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
-    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.record("op", None, &navigate("http://shop.test/"), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
-    recorder.record_unverified("tab", None, &click(text("Sign in")), &defaults, &[]);
+    recorder.record_unverified("op", "tab", None, &click(text("Sign in")), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
     assert!(recorder.awaits_url("tab"));
     assert!(!recorder.awaits_url("other"));
     recorder.arrived("http://shop.test/login.html?next=%2F#form".into());
     assert!(!recorder.awaits_url("tab"));
     recorder.record(
+        "op",
         None,
         &fill(label("Email"), "ada@example.com"),
         &defaults,
@@ -810,12 +839,12 @@ fn an_unverified_click_is_saved_with_the_url_it_led_to() {
 fn an_unverified_click_that_stays_on_the_page_is_saved_as_exploratory() {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
-    recorder.record(None, &navigate("http://shop.test/"), &defaults, &[]);
+    recorder.record("op", None, &navigate("http://shop.test/"), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
-    recorder.record_unverified("tab", None, &click(text("More")), &defaults, &[]);
+    recorder.record_unverified("op", "tab", None, &click(text("More")), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
     recorder.arrived("http://shop.test/?page=2".into());
-    recorder.record_unverified("tab", None, &click(text("Close")), &defaults, &[]);
+    recorder.record_unverified("op", "tab", None, &click(text("Close")), &defaults, &[]);
     recorder.landed("http://shop.test/".into());
     let steps = recorder.steps();
     for step in &steps[1..] {
@@ -847,6 +876,7 @@ fn the_trace_is_bounded() {
     let mut recorder = Recorder::default();
     for _ in 0..SCRIPT_MAX_STEPS + 3 {
         recorder.record(
+            "op",
             None,
             &navigate("https://a.test/"),
             &ActionOptions::default(),
@@ -862,6 +892,7 @@ fn the_trace_is_bounded() {
 fn the_operation_manager_answers_script_queries_without_a_browser() {
     let recorder = Mutex::new(Recorder::default());
     recorder.lock().unwrap().record(
+        "op",
         None,
         &navigate("https://a.test/"),
         &ActionOptions::default(),
@@ -910,6 +941,7 @@ fn framed_trace() -> Vec<ScriptStep> {
     let frames = checkout_frames(["T", "F1", "F2", "F3"]);
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &navigate("https://shop.test/checkout"),
         &ActionOptions::default(),
@@ -921,6 +953,7 @@ fn framed_trace() -> Vec<ScriptStep> {
     ]}));
     options.timeout_ms = 150;
     recorder.record(
+        "op",
         Some(
             &Origin::new("step").with_target(Some(Replayable::live(in_frame(label("Card"), "F2")))),
         ),
@@ -929,6 +962,7 @@ fn framed_trace() -> Vec<ScriptStep> {
         &frames,
     );
     recorder.record(
+        "op",
         None,
         &click(in_frame(css("#pay"), "T")),
         &ActionOptions::default(),
@@ -976,18 +1010,20 @@ fn frames_without_an_address_stay_unstable() {
     blank[3] = frame("F3", "about:blank", None);
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &click(in_frame(css("#a"), "F3")),
         &ActionOptions::default(),
         &blank,
     );
-    recorder.record(
+    recorder.record("op", 
         None,
         &click(in_frame(css("#a"), "F1")),
         &expect(json!({"kind": "visible", "target": {"query": {"kind": "css", "selector": "#b"}, "frame_id": "F3"}})),
         &frames,
     );
     recorder.record(
+        "op",
         None,
         &click(in_frame(css("#a"), "GONE")),
         &ActionOptions::default(),
@@ -1009,6 +1045,7 @@ fn frames_without_an_address_stay_unstable() {
     named[3].name = Some("widget".into());
     let mut recorder = Recorder::default();
     recorder.record(
+        "op",
         None,
         &click(in_frame(css("#a"), "F3")),
         &ActionOptions::default(),
@@ -1040,7 +1077,7 @@ fn a_framed_step_saves_its_address_and_plans_with_it() {
     assert!(saved.yaml.contains("frame_id: '@frame'"), "{}", saved.yaml);
     assert!(!saved.yaml.contains("F2"), "{}", saved.yaml);
     let planned = plan(&saved.yaml, &values(&[("card", "5555")]), remedies()).unwrap();
-    let Planned::Perform(_, Some(frame), _) = &planned.steps[1] else {
+    let Planned::Perform(_, Some(frame), ..) = &planned.steps[1] else {
         panic!("the frame address was not planned");
     };
     assert_eq!(frame.index, Some(1));
@@ -1373,6 +1410,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
     let mut recorder = Recorder::default();
     let defaults = ActionOptions::default();
     recorder.record(
+        "op",
         Some(&Origin::new("open")),
         &navigate("https://shop.test/login"),
         &defaults,
@@ -1385,6 +1423,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
     }));
     target.fallback = vec![css("#signin"), LocatorSpec::text("Sign in")];
     recorder.record(
+        "op",
         Some(&Origin::new("click").with_target(Some(target))),
         &click(css("#signin")),
         &defaults,
@@ -1399,7 +1438,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
         saved.yaml
     );
     let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
-    let Planned::Perform(_, None, fallback) = &planned.steps[1] else {
+    let Planned::Perform(_, None, fallback, _) = &planned.steps[1] else {
         panic!("not a perform step");
     };
     assert_eq!(fallback, &[css("#signin"), LocatorSpec::text("Sign in")]);
@@ -1513,4 +1552,121 @@ fn keep_needs_a_name() {
     )
     .unwrap_err();
     assert!(refused.contains("needs a name"), "{refused}");
+}
+
+#[test]
+fn a_dialog_answered_while_its_step_ran_is_saved_with_the_step() {
+    let mut recorder = Recorder::default();
+    recorder.record(
+        "open",
+        None,
+        &navigate("https://shop.test/"),
+        &ActionOptions::default(),
+        &[],
+    );
+    recorder.answered(
+        ["subscribe".to_owned()],
+        &eoka_protocol::ScriptDialog::Accept,
+    );
+    recorder.answered(
+        ["rename".to_owned()],
+        &eoka_protocol::ScriptDialog::Prompt("Ada's list".into()),
+    );
+    recorder.record(
+        "subscribe",
+        None,
+        &click(text("Subscribe")),
+        &saved_status(),
+        &[],
+    );
+    recorder.record("other", None, &click(text("Again")), &saved_status(), &[]);
+    recorder.record("rename", None, &click(text("Rename")), &saved_status(), &[]);
+    let dialogs: Vec<_> = recorder
+        .steps()
+        .iter()
+        .map(|step| match &step.kind {
+            ScriptStepKind::Perform { dialog, .. } => dialog.clone(),
+            ScriptStepKind::Goto { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        dialogs,
+        vec![
+            None,
+            Some(eoka_protocol::ScriptDialog::Accept),
+            None,
+            Some(eoka_protocol::ScriptDialog::Prompt("Ada's list".into()))
+        ]
+    );
+    let shown = serde_json::to_string(&recorder.trace()).unwrap();
+    assert!(!shown.contains("Ada's list"), "{shown}");
+    assert!(shown.contains("<10 characters>"), "{shown}");
+
+    let saved = save(&recorder.steps(), &options("subscribe"), remedies()).unwrap();
+    assert!(saved.yaml.contains("dialog: accept"), "{}", saved.yaml);
+    assert!(saved.yaml.contains("prompt: ${prompt}"), "{}", saved.yaml);
+    assert!(!saved.yaml.contains("Ada's list"), "{}", saved.yaml);
+    assert_eq!(saved.params, vec!["prompt".to_owned()]);
+    let inline = save(
+        &recorder.steps(),
+        &ScriptSaveArgs {
+            inline_values: true,
+            ..options("subscribe")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert!(
+        inline.yaml.contains("prompt: Ada's list"),
+        "{}",
+        inline.yaml
+    );
+    let planned = plan(&saved.yaml, &values(&[("prompt", "Lists")]), remedies()).unwrap();
+    assert!(matches!(
+        &planned.steps[3],
+        Planned::Perform(.., Some(eoka_protocol::ScriptDialog::Prompt(text))) if text == "Lists"
+    ));
+    recorder.answered(["late".to_owned()], &eoka_protocol::ScriptDialog::Dismiss);
+    recorder.clear();
+    recorder.record("late", None, &click(text("Late")), &saved_status(), &[]);
+    assert!(matches!(
+        &recorder.steps()[0].kind,
+        ScriptStepKind::Perform { dialog: None, .. }
+    ));
+}
+
+#[tokio::test]
+async fn replay_answers_the_dialog_its_step_recorded_and_waits_for_the_step() {
+    let yaml = "name: subscribe\ntarget: { url: https://shop.test/ }\nactions:\n- perform:\n    action: { kind: click, target: { query: { kind: role, role: button, name: Subscribe } } }\n    dialog: dismiss\n    options: { expect: { kind: text, target: { query: { kind: role, role: status } }, value: Kept, contains: true } }\n";
+    let planned = plan(yaml, &BTreeMap::new(), remedies()).unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = Fake {
+        sent: sent.clone(),
+        answer: |request: &Request, _| match request {
+            Request::ActionPerform(perform) => {
+                let mut response = Response::err_detail(ErrorDetail::new(
+                    "dialog_open",
+                    "a confirm dialog is open",
+                ));
+                response.data = Some(json!({"id": perform.operation_id, "status": "running"}));
+                response
+            }
+            Request::DialogDismiss => Response::ok(json!("Dialog dismissed")),
+            _ => verified(),
+        },
+    };
+    let (result, detail) = replay(&planned, &mut driver, 60_000, remedies()).await;
+    assert!(detail.is_none(), "{detail:?}");
+    assert_eq!(result.completed, 2);
+    let sent = sent.lock().unwrap().clone();
+    let Request::ActionPerform(click) = &sent[1] else {
+        panic!("{:?}", sent[1]);
+    };
+    assert!(matches!(sent[2], Request::DialogDismiss), "{:?}", sent[2]);
+    assert!(
+        matches!(&sent[3], Request::OperationWait(wait) if wait.id == click.operation_id),
+        "{:?}",
+        sent[3]
+    );
+    assert_eq!(sent.len(), 4);
 }

@@ -64,7 +64,8 @@ tools generate an operation ID when none is given and return the operation
 record.
 
 Navigations and actions that succeeded are recorded as the agent works,
-including clicks sent without `expect`. `script_save` returns them as
+including clicks sent without `expect`, with the answer to any dialog
+(`accept_dialog`/`dismiss_dialog`) a step waited on. `script_save` returns them as
 eoka-runner YAML (typed text becomes required params unless `inline_values` is
 set); a click without `expect` is saved with the URL it led to, or as an
 `exploratory` step when the URL stayed the same, and listed in `warnings`.

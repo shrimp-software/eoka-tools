@@ -1327,6 +1327,8 @@ eoka.ops.class ScreenshotFile
   size: int
 eoka.ops.class ScriptClearResult
   cleared: int
+eoka.ops.class ScriptDialogVariant2
+  prompt: str
 eoka.ops.class ScriptFailedStep
   action: str
   detail: str | None
@@ -1387,6 +1389,7 @@ eoka.ops.class ScriptTraceStepVariant1
   url: str
 eoka.ops.class ScriptTraceStepVariant2
   action: Any
+  dialog: Literal['accept', 'dismiss'] | ScriptDialogVariant2 | None
   fallback: list[Any]
   frame: ScriptFrame | None
   options: Any

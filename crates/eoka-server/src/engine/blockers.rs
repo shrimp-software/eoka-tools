@@ -539,7 +539,8 @@ pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
     let session = page.session().session_id();
     let watcher = watcher(page);
     let fresh = watcher.sessions().probed_recently(session).is_some();
-    if fresh {
+    let heard = matches!(blocker, Blocker::Dialog(_)) && !watcher.sessions().unverified(session);
+    if fresh || heard {
         return Some(blocker);
     }
     if responsive(page).await {

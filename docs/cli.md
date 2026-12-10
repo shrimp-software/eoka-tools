@@ -178,7 +178,13 @@ surface sent them (the CLI, MCP or a sidecar SDK):
 outcome is `verified_complete`, and exploratory actions (`step` with
 `mode: "explore"`, MCP clicks and keys without `expect`) that were sent and
 returned `outcome_unknown`. Raw JavaScript, coordinate and held input, and
-failed steps are never recorded. `script show` prints the
+failed steps are never recorded. A JavaScript dialog answered (`dialog
+accept`, `dialog accept --prompt-text`, `dialog dismiss`) while an action waits
+on it is recorded on that action: `script save` writes `dialog: accept`,
+`dialog: dismiss` or `dialog: {prompt: TEXT}` (the text becomes a `${prompt}`
+param unless `--inline-values`), and replay answers the dialog the step opens
+the same way, then waits for the step to verify. eoka-runner refuses such a
+step. `script show` prints the
 recording with typed text redacted; `script clear` forgets it. The CLI commands
 are clients of the catalog operations `script.save`, `script.run`,
 `script.list`, `script.show` and `script.clear`, which return the YAML text and

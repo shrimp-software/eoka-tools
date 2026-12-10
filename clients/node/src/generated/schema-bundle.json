@@ -23129,6 +23129,32 @@
       },
       "result": {
         "$defs": {
+          "DialogButton": {
+            "enum": [
+              "accept",
+              "dismiss"
+            ],
+            "type": "string"
+          },
+          "ScriptDialog": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DialogButton"
+              },
+              {
+                "properties": {
+                  "prompt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "prompt"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "How to answer the JavaScript dialog (alert, confirm, prompt, leave-page) the step opens: accept, dismiss, or {prompt: text} to type text into a prompt and accept it."
+          },
           "ScriptFrame": {
             "additionalProperties": false,
             "description": "Stable address of the iframe a step acts in. Locators in the step that name frame_id \"@frame\" run in the first frame, in page order, whose URL without query or fragment equals url and whose name equals name; index picks a later match.",
@@ -23181,6 +23207,16 @@
               {
                 "properties": {
                   "action": true,
+                  "dialog": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ScriptDialog"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "fallback": {
                     "items": true,
                     "type": "array"

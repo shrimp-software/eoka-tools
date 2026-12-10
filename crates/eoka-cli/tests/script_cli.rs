@@ -228,3 +228,59 @@ fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
         "{missing}"
     );
 }
+
+const NEWSLETTER: &str = r#"<html><head><title>News</title></head><body>
+<form id=f><label>Email<input name=email></label><button>Subscribe</button></form>
+<p id=status role=status>Not subscribed</p>
+<script>f.onsubmit=e=>{e.preventDefault();if(confirm("Subscribe "+f.email.value+"?"))document.querySelector('[role=status]').textContent="Subscribed "+f.email.value}</script>
+</body></html>"#;
+
+fn newsletter(path: &str) -> Option<Reply> {
+    if path == "/news" {
+        Reply::html(NEWSLETTER)
+    } else {
+        Reply::not_found()
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome; a dialog answered by hand replays without a hand-back"]
+fn a_dialog_answered_during_a_step_is_answered_again_on_replay() {
+    let session = Session::agent("script-dialog");
+    let site = Site::start(newsletter);
+    session.run(&["open", &site.url("/news")]);
+    session.run(&["fill", "label:Email", "ada@example.com"]);
+    let step = json!({
+        "action": {"kind": "click", "target": "role:button:Subscribe"},
+        "expect": {"kind": "text", "target": {"query": {"kind": "role", "role": "status"}}, "value": "Subscribed", "contains": true}
+    })
+    .to_string();
+    let (output, opened, _) = session.output(&["step", &step]);
+    assert_eq!(output.status.code(), Some(3), "{opened}");
+    let operation = opened["data"]["operation_id"].as_str().unwrap().to_owned();
+    session.run(&["dialog", "accept"]);
+    let finished = session.run(&["operations", "wait", &operation]);
+    assert_eq!(finished["status"], "verified_complete", "{finished}");
+    let kept = session.run(&["script", "save", "--name", "Subscribe"]);
+    assert_eq!(kept["kept"], "subscribe");
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts").join("subscribe.yaml"))
+        .unwrap();
+    assert!(yaml.contains("dialog: accept"), "{yaml}");
+
+    session.run(&["open", "about:blank"]);
+    let replayed = session.run(&[
+        "script",
+        "run",
+        "subscribe",
+        "--param",
+        "email=grace@example.com",
+    ]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    let text = session.run(&["text"]);
+    assert!(
+        text.as_str()
+            .unwrap()
+            .contains("Subscribed grace@example.com"),
+        "{text}"
+    );
+}

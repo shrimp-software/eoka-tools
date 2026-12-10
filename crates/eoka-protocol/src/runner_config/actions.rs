@@ -196,6 +196,11 @@ pub struct PerformAction {
         description = "Other targets for the same element, tried in order when the action's target matches nothing. script save records them from the element's test id, id, name, placeholder, label and text."
     )]
     pub fallback: Vec<crate::LocatorSpec>,
+    #[serde(default)]
+    #[schemars(
+        description = "Answer for the JavaScript dialog the action opens, as script save recorded it when the dialog was answered. Only `eoka script run` answers it; eoka-runner refuses such a step."
+    )]
+    pub dialog: Option<crate::ScriptDialog>,
     #[serde(flatten)]
     pub request: crate::ActionPerformArgs,
 }
