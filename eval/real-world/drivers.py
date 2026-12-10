@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -77,7 +78,7 @@ class PatchrightDriver:
         else:
             options["channel"] = "chrome"
         if proxy:
-            options["proxy"] = {"server": proxy}
+            options["proxy"] = playwright_proxy(proxy)
         self.context = self.manager.chromium.launch_persistent_context(self.profile, **options)
         self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
 
@@ -164,6 +165,16 @@ class NodriverDriver:
         finally:
             self.loop.close()
             shutil.rmtree(self.profile, ignore_errors=True)
+
+
+def playwright_proxy(url):
+    parts = urllib.parse.urlsplit(url if "://" in url else f"http://{url}")
+    server = f"{parts.scheme}://{parts.hostname}:{parts.port}"
+    proxy = {"server": server}
+    if parts.username:
+        proxy["username"] = urllib.parse.unquote(parts.username)
+        proxy["password"] = urllib.parse.unquote(parts.password or "")
+    return proxy
 
 
 def make(name, headless, args):
