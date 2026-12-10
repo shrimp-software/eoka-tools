@@ -192,7 +192,8 @@ the same:
 The registry has two parts: the methods registered in the
 `define_sidecar_methods!` table in `eoka-protocol::sidecar`, and the catalog
 operations. The schema bundle has every method's exact fields, bounds, defaults
-and result:
+and result. Its schemas share one top-level `$defs`, so validate a method's
+`params` or `result` as `{ ...schema, $defs: bundle.$defs }`:
 
 ```sh
 cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema

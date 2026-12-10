@@ -10,7 +10,7 @@ export function decodeMethodResult(bundle, method, serializedResponse) {
     throw new Error("Expected a successful sidecar response with a safe positive request ID");
   }
   const ajv = new Ajv2020({ strict: false, validateFormats: false });
-  const validate = ajv.compile(contract.result);
+  const validate = ajv.compile({ ...contract.result, $defs: bundle.$defs });
   if (!validate(response.result)) {
     throw new Error(`Invalid ${method} result: ${ajv.errorsText(validate.errors)}`);
   }
