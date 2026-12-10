@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 import classify
+import drivers
 import summary
 
 
@@ -168,6 +169,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class Proxies(unittest.TestCase):
+    def test_playwright_gets_credentials_apart_from_the_server(self):
+        self.assertEqual(
+            drivers.playwright_proxy("http://us%40er:p%3Ass@203.0.113.7:8080"),
+            {"server": "http://203.0.113.7:8080", "username": "us@er", "password": "p:ss"},
+        )
+        self.assertEqual(drivers.playwright_proxy("203.0.113.7:8080"), {"server": "http://203.0.113.7:8080"})
 
 
 @unittest.skipUnless(os.environ.get("EOKA_BIN"), "set EOKA_BIN to run the browser end-to-end check")

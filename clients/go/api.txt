@@ -3190,6 +3190,11 @@ type ClickInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Human is move and press like a person: a curved pointer path, an aim point
+	// inside the target and human press timing, with wheel scrolling to an
+	// off-screen target. Slower (about half a second more); use on sites that
+	// score mouse behaviour.
+	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
 	InterceptNav *string `json:"intercept_nav,omitempty"`
@@ -3876,7 +3881,10 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is text event delivery, independent of pointer pacing.
+	// InputMode is how text is entered: sequential (default) enters one character
+	// at a time at machine speed; bulk inserts the value at once; human clicks the
+	// field and types at a person's pace (about 4 characters a second, slower),
+	// for sites that score typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.

@@ -12,6 +12,7 @@ async fn a_request_and_its_reply_round_trip_as_sidecar_frames() {
             operation: Default::default(),
             target: "@e1".into(),
         },
+        human: false,
         intercept_nav: None,
     });
     wire::write_frame(&mut client_write, &wire::request(&click))
