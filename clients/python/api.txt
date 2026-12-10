@@ -225,6 +225,7 @@ eoka.class Code(StrEnum)
   OUTCOME_UNKNOWN = 'outcome_unknown'
   OPERATION_TRANSPORT_ERROR = 'operation_transport_error'
   OPERATION_ERROR = 'operation_error'
+  OPERATION_ID_CONFLICT = 'operation_id_conflict'
   INVALID_ACTION = 'invalid_action'
   RUNTIME_INTERRUPTED = 'runtime_interrupted'
   CLEANUP_FAILED = 'cleanup_failed'
@@ -239,6 +240,7 @@ eoka.class Code(StrEnum)
   FETCH_FAILED = 'fetch_failed'
   FETCH_BINARY_BODY = 'fetch_binary_body'
   FETCH_BODY_TRUNCATED = 'fetch_body_truncated'
+  CHALLENGE_UNRESOLVED = 'challenge_unresolved'
   FILE_START = 'file_start'
   FILE_STOP = 'file_stop'
   FILE_READ = 'file_read'
@@ -891,6 +893,10 @@ eoka.ops.class CaptchaTurnstileResult
   clicks: int
   elapsed_ms: int
   tab_id: str
+eoka.ops.class Clearance
+  elapsedMs: int
+  expires: float | None
+  vendor: Literal['cloudflare', 'datadome', 'akamai']
 eoka.ops.class ClickAfter
   clicked: str
   target: str
@@ -972,6 +978,7 @@ eoka.ops.class FetchedResponse
   body: str
   bodyOmitted: str | None
   bytesRead: int
+  clearance: Clearance | None
   headers: dict[str, str]
   redirected: bool
   status: int
@@ -1194,7 +1201,7 @@ eoka.ops.class Operations
   async def captcha_inject(self, *, token: 'str', callback: 'str | None' = None, captcha_type: 'str | None' = None, click_after: 'str | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaInjectResult'
   async def captcha_turnstile(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaTurnstileResult'
   async def clear_cookies(self, *, call_timeout: 'float | None' = None) -> 'str'
-  async def click(self, *, target: 'str', expect: 'Expectation | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  async def click(self, *, target: 'str', expect: 'Expectation | None' = None, human: 'bool | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def click_shadow(self, *, selector: 'str', frame_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ShadowClick'
   async def clone_from(self, *, source: 'str', to: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
   async def console(self, *, clear: 'bool | None' = None, level: 'str | None' = None, call_timeout: 'float | None' = None) -> 'list[ConsoleEntry]'
@@ -1416,7 +1423,7 @@ eoka.ops.class SyncOperations
   def captcha_inject(self, *, token: 'str', callback: 'str | None' = None, captcha_type: 'str | None' = None, click_after: 'str | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaInjectResult'
   def captcha_turnstile(self, *, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaTurnstileResult'
   def clear_cookies(self, *, call_timeout: 'float | None' = None) -> 'str'
-  def click(self, *, target: 'str', expect: 'Expectation | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
+  def click(self, *, target: 'str', expect: 'Expectation | None' = None, human: 'bool | None' = None, intercept_nav: "Literal['block', 'allow'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def click_shadow(self, *, selector: 'str', frame_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ShadowClick'
   def clone_from(self, *, source: 'str', to: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str'
   def console(self, *, clear: 'bool | None' = None, level: 'str | None' = None, call_timeout: 'float | None' = None) -> 'list[ConsoleEntry]'

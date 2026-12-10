@@ -33,9 +33,31 @@ pub fn confine(roots: &[PathBuf]) -> std::io::Result<&'static [PathBuf]> {
     let mut canonical = Vec::with_capacity(roots.len());
     for root in roots {
         create_private_dir(root)?;
-        canonical.push(dunce::canonicalize(root)?);
+        let root = dunce::canonicalize(root)?;
+        ensure_private(&root)?;
+        canonical.push(root);
     }
     Ok(ROOTS.get_or_init(|| canonical))
+}
+
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "geteuid has no preconditions")]
+fn ensure_private(root: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(root)?;
+    let owner = unsafe { libc::geteuid() };
+    if metadata.uid() != owner || metadata.mode() & 0o002 != 0 {
+        return Err(std::io::Error::other(format!(
+            "{} must belong to this user and not be writable by everyone: another user could swap a symlink in after a path is checked",
+            root.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn ensure_private(_root: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 pub fn roots() -> Option<&'static [PathBuf]> {
@@ -172,6 +194,20 @@ mod tests {
         let root = dunce::canonicalize(root).unwrap();
         let outside = dunce::canonicalize(outside).unwrap();
         (base, root, outside)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_anyone_can_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = tempfile::tempdir().unwrap();
+        let shared = base.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let refused = ensure_private(&shared).unwrap_err().to_string();
+        assert!(refused.contains("writable by everyone"), "{refused}");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(ensure_private(&shared).is_ok());
     }
 
     fn text(path: &Path) -> &str {

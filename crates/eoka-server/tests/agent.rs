@@ -39,7 +39,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
     page.eval("document.body.innerHTML='<h1>Reports</h1><button id=go>Generate report</button><label>Name<input id=name></label><p role=status id=status>Ready</p>';window.hits=0;document.querySelector('#go').onclick=()=>{window.hits++;document.querySelector('#status').textContent='Generated'}").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -62,7 +62,10 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .unwrap()
         .target
         .clone();
-    let mut request = step(AgentAction::Click { target });
+    let mut request = step(AgentAction::Click {
+        target,
+        human: false,
+    });
     request.mode = AgentMode::Explore;
     request.operation_id = Some(uuid::Uuid::new_v4().to_string());
     let result = agent
@@ -179,7 +182,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -206,7 +209,10 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
             &browser,
             &page,
             &operations,
-            step(AgentAction::Click { target: old }),
+            step(AgentAction::Click {
+                target: old,
+                human: false,
+            }),
         )
         .await
         .unwrap();
@@ -225,6 +231,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
             &operations,
             step(AgentAction::Click {
                 target: current.clone(),
+                human: false,
             }),
         )
         .await
@@ -246,7 +253,10 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
             &browser,
             &page,
             &operations,
-            step(AgentAction::Click { target: current }),
+            step(AgentAction::Click {
+                target: current,
+                human: false,
+            }),
         )
         .await
         .unwrap();
@@ -256,7 +266,10 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     );
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let target = result.observation.unwrap().controls[0].target.clone();
-    let mut request = step(AgentAction::Click { target });
+    let mut request = step(AgentAction::Click {
+        target,
+        human: false,
+    });
     request.mode = AgentMode::Verify;
     let result = agent
         .step(&browser, &browser, &page, &operations, request)
@@ -281,6 +294,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
             &operations,
             step(AgentAction::Click {
                 target: old_document_target,
+                human: false,
             }),
         )
         .await
@@ -302,7 +316,7 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     page.eval("document.body.innerHTML='<button id=go disabled>Go</button>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -310,6 +324,7 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     assert!(view.controls[0].disabled);
     let mut request = step(AgentAction::Click {
         target: view.controls[0].target.clone(),
+        human: false,
     });
     request.mode = AgentMode::Explore;
     request.timeout_ms = 500;
@@ -343,7 +358,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let missing: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"text:Nowhere"},
         "timeout_ms": 1500
@@ -436,7 +451,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let wanted = [
         "Top action",
         "Accept cookies",
@@ -535,6 +550,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     ] {
         let mut request = step(AgentAction::Click {
             target: control(name).target,
+            human: false,
         });
         request.mode = AgentMode::Explore;
         let result = agent
@@ -570,6 +586,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     for name in ["Closed shadow", "Accept cookies", "Pay now", "Badge help"] {
         let mut request = step(AgentAction::Click {
             target: format!("text:{name}"),
+            human: false,
         });
         request.mode = AgentMode::Explore;
         let result = agent
@@ -622,7 +639,7 @@ async fn shadow_controls_are_observed_and_clicked_by_reference() {
     page.eval("window.hits=0;const host=document.createElement('div');document.body.append(host);host.attachShadow({mode:'open'}).innerHTML='<button>Shadow go</button>';host.addEventListener('click',()=>window.hits++);const closed=document.createElement('div');document.body.append(closed);closed.attachShadow({mode:'closed'}).innerHTML='<button>Closed go</button>'").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -638,7 +655,10 @@ async fn shadow_controls_are_observed_and_clicked_by_reference() {
         .controls
         .iter()
         .any(|control| control.name == "Closed go"));
-    let mut request = step(AgentAction::Click { target });
+    let mut request = step(AgentAction::Click {
+        target,
+        human: false,
+    });
     request.mode = AgentMode::Explore;
     let result = agent
         .step(&browser, &browser, &page, &operations, request)
@@ -705,7 +725,7 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
     let page = browser.new_page(&format!("{origin}/")).await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -717,7 +737,10 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
         .unwrap()
         .target
         .clone();
-    let mut request = step(AgentAction::Click { target });
+    let mut request = step(AgentAction::Click {
+        target,
+        human: false,
+    });
     request.expect = Some(
         serde_json::from_value(serde_json::json!({"kind":"url","value":"/opened","contains":true}))
             .unwrap(),
@@ -875,7 +898,7 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
     page.eval("document.body.innerHTML='<label>Gift<input type=checkbox id=gift></label><button id=apply>Apply</button><p id=out></p><a href=#x>Old</a>';document.querySelector('#apply').onclick=()=>{document.querySelector('#out').textContent='Coupon applied';document.querySelector('a').remove();const b=document.createElement('button');b.textContent='Remove coupon';document.body.append(b)}").discard().await.unwrap();
     let directory = tempfile::tempdir().unwrap();
     let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::default();
+    let agent = AgentSession::in_directory(directory.path().into());
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -893,6 +916,7 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
             &operations,
             explore(AgentAction::Click {
                 target: apply.to_owned(),
+                human: false,
             }),
         )
         .await
@@ -914,6 +938,7 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
             &operations,
             explore(AgentAction::Click {
                 target: gift.to_owned(),
+                human: false,
             }),
         )
         .await

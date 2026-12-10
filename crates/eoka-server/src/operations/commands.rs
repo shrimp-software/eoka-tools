@@ -1,8 +1,9 @@
+use crate::operations::store::OperationIdConflict;
 use crate::target::{LivePattern, Target};
 use anyhow::{anyhow, Result};
 use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::sidecar::ServerError;
-use eoka_protocol::{Answer, ErrorDetail, Reply};
+use eoka_protocol::{Answer, DetailCode, ErrorDetail, Reply};
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -17,10 +18,28 @@ impl std::fmt::Display for OutcomeUnknown {
 impl std::error::Error for OutcomeUnknown {}
 
 pub fn uncertain(error: anyhow::Error) -> anyhow::Error {
+    if error.is::<OperationIdConflict>() {
+        return error;
+    }
     OutcomeUnknown(error).into()
 }
 
 pub fn failure(error: anyhow::Error, id: Option<String>) -> ServerError {
+    if error.is::<OperationIdConflict>() {
+        return ServerError::from(
+            ErrorDetail::new(DetailCode::OperationIdConflict.as_str(), error.to_string())
+                .retryable(false)
+                .context(eoka_protocol::ErrorContext {
+                    operation_id: id.clone(),
+                    phase: Some("admission".into()),
+                    ..Default::default()
+                }),
+        )
+        .with_result(serde_json::json!({
+            "operation_id": id,
+            "status": eoka_protocol::OperationStatus::NotDispatched,
+        }));
+    }
     let unknown = error.downcast_ref::<OutcomeUnknown>().is_some();
     let status = if unknown {
         eoka_protocol::OperationStatus::OutcomeUnknown
@@ -108,8 +127,15 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
             .ok_or_else(|| anyhow!("Missing {key}"))
     };
     Ok(match cmd {
-        "click" => Action::click(required()?),
-        "dblclick" => Action::double_click(required()?),
+        "click" | "dblclick" => Action::Click {
+            target: required()?,
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
+            count: if cmd == "dblclick" {
+                eoka::ClickCount::Double
+            } else {
+                eoka::ClickCount::Single
+            },
+        },
         "fill" => Action::Fill {
             target: required()?,
             value: string("value").or_else(|_| string("text"))?,
@@ -124,7 +150,10 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
             values: vec![string("value")?],
             by: eoka::OptionMatch::ValueOrLabel,
         },
-        "hover" => Action::hover(required()?),
+        "hover" => Action::Hover {
+            target: required()?,
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
+        },
         "key" => Action::PressKey {
             key: string("key")?,
         },

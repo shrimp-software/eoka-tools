@@ -1,3 +1,5 @@
+mod refs;
+
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -44,7 +46,7 @@ impl AttachTab for Browser {
 #[derive(Default)]
 pub struct AgentSession {
     views: std::sync::Mutex<HashMap<String, View>>,
-    next_ref: std::sync::atomic::AtomicU64,
+    refs: refs::Refs,
     next_observation: std::sync::atomic::AtomicU64,
 }
 
@@ -114,6 +116,14 @@ async fn document_identity(page: &Page) -> Result<String> {
         .as_str()
         .ok_or_else(|| anyhow!("Document identity unavailable"))?;
     Ok(format!("{id}:{loader}"))
+}
+
+pub(crate) fn pace(human: bool) -> eoka::Pace {
+    if human {
+        eoka::Pace::Human
+    } else {
+        eoka::Pace::Native
+    }
 }
 
 fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::Control> {
@@ -241,6 +251,13 @@ fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
 }
 
 impl AgentSession {
+    pub fn in_directory(directory: std::path::PathBuf) -> Self {
+        Self {
+            refs: refs::Refs::in_directory(directory),
+            ..Self::default()
+        }
+    }
+
     fn views(&self) -> std::sync::MutexGuard<'_, HashMap<String, View>> {
         crate::sync::lock(&self.views)
     }
@@ -645,11 +662,9 @@ impl AgentSession {
                 continue;
             };
             let pinned = Pinned::new(&capture.nodes[position], backend);
-            let number = *ids.entry(pinned.clone()).or_insert_with(|| {
-                self.next_ref
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    + 1
-            });
+            let number = *ids
+                .entry(pinned.clone())
+                .or_insert_with(|| self.refs.issue());
             control.target = format!("@e{number}");
             targets.insert(control.target.clone(), pinned);
         }
@@ -835,12 +850,12 @@ impl AgentSession {
         action: &AgentAction,
     ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
-            AgentAction::Click { target }
+            AgentAction::Click { target, .. }
             | AgentAction::Fill { target, .. }
             | AgentAction::Type { target, .. }
             | AgentAction::Focus { target }
             | AgentAction::Select { target, .. }
-            | AgentAction::Hover { target }
+            | AgentAction::Hover { target, .. }
             | AgentAction::ScrollIntoView { target } => Some(target),
             _ => None,
         };
@@ -863,7 +878,11 @@ impl AgentSession {
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
         let action = match action {
-            AgentAction::Click { .. } => Action::click(locator()?),
+            AgentAction::Click { human, .. } => Action::Click {
+                target: locator()?,
+                pace: pace(*human),
+                count: eoka::ClickCount::Single,
+            },
             AgentAction::Fill {
                 value, input_mode, ..
             } => Action::Fill {
@@ -884,7 +903,10 @@ impl AgentSession {
                 values: vec![value.clone()],
                 by: eoka::OptionMatch::ValueOrLabel,
             },
-            AgentAction::Hover { .. } => Action::hover(locator()?),
+            AgentAction::Hover { human, .. } => Action::Hover {
+                target: locator()?,
+                pace: pace(*human),
+            },
             AgentAction::ScrollIntoView { .. } => Action::ScrollIntoView { target: locator()? },
             AgentAction::PressKey { key } => Action::PressKey { key: key.clone() },
             AgentAction::Navigate { url } => Action::navigate(url.clone()),
@@ -1170,6 +1192,9 @@ fn command_key(
     let mut key = serde_json::json!({"command":command,"target_id":target_id,"target":arguments["target"],"text":arguments["text"],"value":arguments["value"],"key":arguments["key"],"input_mode":input_mode,"options":options});
     if !arguments["delta"].is_null() {
         key["delta"] = arguments["delta"].clone();
+    }
+    if arguments["human"] == true {
+        key["human"] = serde_json::Value::Bool(true);
     }
     Ok(serde_json::to_vec(&key)?)
 }

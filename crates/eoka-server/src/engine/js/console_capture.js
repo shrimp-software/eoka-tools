@@ -1,58 +1,87 @@
-(function() {
-    if (window.__eoka_console) return;
-
-    var MAX_CONSOLE = 200;
-    var MAX_ERRORS = 100;
-
-    window.__eoka_console = [];
-    window.__eoka_errors = [];
-
-    function serialize(arg) {
-        if (arg === undefined) return 'undefined';
-        if (arg === null) return 'null';
-        if (arg instanceof Error) return arg.stack || arg.message || String(arg);
-        try { return JSON.stringify(arg); } catch(_) { return String(arg); }
+(() => {
+    const CHANNEL = '__EOKA_CHANNEL__';
+    const MAX_CONSOLE = 200;
+    const MAX_ERRORS = 100;
+    const apply = Reflect.apply;
+    const now = Date.now;
+    const push = Array.prototype.push;
+    const splice = Array.prototype.splice;
+    const map = Array.prototype.map;
+    const join = Array.prototype.join;
+    const stringify = JSON.stringify;
+    const addListener = EventTarget.prototype.addEventListener;
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    const CustomEventCtor = CustomEvent;
+    const ErrorCtor = Error;
+    const console_ = console;
+    const consoleEntries = [];
+    const errorEntries = [];
+    const bounded = (list, entry, max) => {
+        apply(push, list, [entry]);
+        if (list.length > max) apply(splice, list, [0, list.length - max]);
+    };
+    const format = (value) => {
+        if (value === undefined) return 'undefined';
+        if (value === null) return 'null';
+        try {
+            if (value instanceof ErrorCtor) return String(value.stack || value.message || value);
+            if (typeof value === 'object') return stringify(value);
+            return String(value);
+        } catch (_) {
+            try { return String(value); } catch (_) { return '[unserializable]'; }
+        }
+    };
+    for (const level of ['log', 'warn', 'error', 'info', 'debug']) {
+        const original = console_[level];
+        if (typeof original !== 'function') continue;
+        console_[level] = new Proxy(original, {
+            apply(target, receiver, args) {
+                bounded(consoleEntries, { level, args, ts: apply(now, Date, []) }, MAX_CONSOLE);
+                return apply(target, receiver, args);
+            },
+        });
     }
-
-    function pushCircular(arr, entry, max) {
-        arr.push(entry);
-        if (arr.length > max) arr.splice(0, arr.length - max);
-    }
-
-    var orig = {};
-    ['log','warn','error','info','debug'].forEach(function(level) {
-        orig[level] = console[level];
-        console[level] = function() {
-            var args = Array.prototype.slice.call(arguments);
-            pushCircular(window.__eoka_console, {
-                level: level,
-                text: args.map(serialize).join(' '),
-                ts: Date.now()
-            }, MAX_CONSOLE);
-            orig[level].apply(console, arguments);
-        };
-    });
-
-    window.addEventListener('error', function(e) {
-        pushCircular(window.__eoka_errors, {
-            message: e.message || String(e),
-            source: e.filename || '',
-            line: e.lineno || 0,
-            col: e.colno || 0,
-            stack: e.error && e.error.stack ? e.error.stack : '',
-            ts: Date.now()
+    apply(addListener, window, ['error', (event) => {
+        bounded(errorEntries, {
+            message: event.message || '',
+            source: event.filename || '',
+            line: event.lineno || 0,
+            col: event.colno || 0,
+            error: event.error,
+            ts: apply(now, Date, []),
         }, MAX_ERRORS);
-    });
-
-    window.addEventListener('unhandledrejection', function(e) {
-        var reason = e.reason;
-        pushCircular(window.__eoka_errors, {
-            message: reason instanceof Error ? reason.message : String(reason),
-            source: '',
-            line: 0,
-            col: 0,
-            stack: reason instanceof Error && reason.stack ? reason.stack : '',
-            ts: Date.now()
-        }, MAX_ERRORS);
-    });
+    }, true]);
+    apply(addListener, window, ['unhandledrejection', (event) => {
+        bounded(errorEntries, { message: null, error: event.reason, source: '', line: 0, col: 0, ts: apply(now, Date, []) }, MAX_ERRORS);
+    }]);
+    apply(addListener, document, [CHANNEL, (event) => {
+        const request = event.detail;
+        let answer;
+        if (request === 'console' || request === 'console-clear') {
+            answer = apply(map, consoleEntries, [(entry) => ({
+                level: entry.level,
+                text: apply(join, apply(map, entry.args, [format]), [' ']),
+                ts: entry.ts,
+            })]);
+            if (request === 'console-clear') apply(splice, consoleEntries, [0, consoleEntries.length]);
+        } else if (request === 'errors' || request === 'errors-clear') {
+            answer = apply(map, errorEntries, [(entry) => {
+                const error = entry.error;
+                const isError = error instanceof ErrorCtor;
+                return {
+                    message: entry.message !== null ? entry.message
+                        : isError ? String(error.message) : format(error),
+                    source: entry.source,
+                    line: entry.line,
+                    col: entry.col,
+                    stack: isError && error.stack ? String(error.stack) : '',
+                    ts: entry.ts,
+                };
+            }]);
+            if (request === 'errors-clear') apply(splice, errorEntries, [0, errorEntries.length]);
+        } else {
+            return;
+        }
+        apply(dispatch, document, [new CustomEventCtor(CHANNEL + '-answer', { detail: stringify(answer) })]);
+    }]);
 })();

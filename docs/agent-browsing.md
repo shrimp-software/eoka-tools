@@ -12,7 +12,8 @@ eoka --agent --session research step '{"action":{"kind":"hover","target":"REFERE
 ```
 
 Copy a control's `target` (`@e12`) from the observation. A reference names one
-element for the life of its document and is never issued again, so a reference
+element for the life of its document and is never issued again, not even after
+the browser or daemon restarts, so a reference
 from an earlier page or another tab fails with `stale_reference` instead of
 reaching a different element. References stay stable for unchanged controls in
 the same document and are never rebound to replacement elements. `max_controls`
@@ -73,7 +74,12 @@ semantic step.
   at `--max-chars` (40000) and name the `--offset` to continue from.
 - `extract` returns tables, repeated lists and cards as `columns` plus `rows`
   (arrays, so keys are not repeated per row), labelled fields from definition
-  lists and key/value tables, and the page's JSON-LD. Each group carries a
+  lists and key/value tables, and the page's JSON-LD. It reads the data a page
+  embeds first (Next.js `__NEXT_DATA__` and app-router payloads, Nuxt
+  `__NUXT_DATA__`, Apollo and Redux state, other inline JSON): records the page
+  shows become `state` groups with clean column names and every row, rendered
+  or not, in place of the list they match. Fields the page does not show stay
+  out of the output but still fill `--schema`. Each group carries a
   `selector` to narrow the next call. `--schema` fills a JSON Schema by matching
   property names to columns (and synonyms such as price/cost, author/user) and
   to fields and JSON-LD, converting numbers and booleans; properties it cannot
@@ -84,7 +90,9 @@ On 39 saved news, blog and docs pages (Mozilla Readability's test corpus),
 376k for Firecrawl-style markdown (Firecrawl's main-content filter plus
 Turndown), with the highest precision of the three. On a 30-story
 Hacker News-style list `extract` used 1.8k tokens against 12.1k for
-Firecrawl-style markdown.
+Firecrawl-style markdown. On six Next.js, Nuxt, Apollo and Redux pages,
+reading their embedded data raised `--schema` accuracy from 21% to 100% of
+cells at about the same output size.
 
 ## One step
 

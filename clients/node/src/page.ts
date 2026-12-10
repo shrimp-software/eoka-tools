@@ -130,11 +130,11 @@ export interface ExtractOptions extends CallOptions {
 
 /** One table or repeated list, from {@link Page.extract}. */
 export interface ExtractedGroup {
-  /** `table` or `list`. */
+  /** `table`, `list`, or `state` for records from the page's embedded data (Next.js, Nuxt, Apollo or Redux state). */
   kind: string;
   /** The table caption, label or nearest heading, when there is one. */
   name?: string;
-  /** A CSS selector for the group, to narrow the next extract. */
+  /** A CSS selector for the group, to narrow the next extract; empty for `state` records that match no list on the page. */
   selector: string;
   /** The iframe URL, when the group is inside an iframe. */
   frame?: string;
@@ -154,7 +154,7 @@ export interface PageExtract {
   groups: ExtractedGroup[];
   /** Labelled fields from definition lists and two-column key/value tables. */
   fields: Record<string, string>;
-  /** The page's JSON-LD entries, navigation types left out. */
+  /** The page's JSON-LD entries, navigation types left out, and the main record of its embedded data. */
   structured: JsonValue[];
   /** The filled `schema`, when one was given. */
   data?: JsonValue;

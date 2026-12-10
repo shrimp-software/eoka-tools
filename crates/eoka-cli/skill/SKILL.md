@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.52 / protocol 4**. Check the binary first:
+**0.56 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -147,7 +147,8 @@ coordinate input and unverified steps are never saved. A dialog you answer
 answered the same way on replay. View references are saved
 as `role:<role>:<name>` locators (inside an iframe too: the step keeps the
 iframe's URL and replay finds it again), and filled or typed text as required
-`--param` values, so passwords stay out of the script unless you pass
+`--param` values, like URL passwords and token-like URL query values, so
+secrets stay out of the script unless you pass
 `--inline-values`. `save` refuses steps it cannot replay and names them; act on
 them again with a live target and save again. `--from-step N` saves from a later
 step and `script clear` forgets the recording.
@@ -244,7 +245,7 @@ commands without their own timeout).
 | Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs |
 | One verified action plus fresh state | `step` |
 | Run JavaScript | `eval` (returns JSON), `exec` (side effects), `frame-eval` (inside a frame; IDs from `frames`) |
-| Text from an API with the page's cookies | `fetch` |
+| Text from an API with the page's cookies (clears bot challenges once, then reuses the cookie) | `fetch` |
 | A file | `download` (`--out DIR` keeps the site's file name), never `fetch` |
 | Watch or mock traffic | `network record`, `network wait`, `network intercept` |
 | Call an API the page called | `network replay ID` (page cookies and headers; `--url`, `--method`, `--headers`, `--body` override) |

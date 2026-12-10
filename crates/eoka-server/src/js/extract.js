@@ -10,7 +10,7 @@ function (options, ...nodes) {
         if (element.hidden) return false;
         if (ignoreVisibility) return true;
         if (element.getAttribute('aria-hidden') === 'true') return false;
-        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true });
+        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true }) || getComputedStyle(element).display === 'contents';
         const style = getComputedStyle(element);
         return style.display !== 'none' && style.visibility !== 'hidden';
     }
@@ -152,6 +152,7 @@ function (options, ...nodes) {
         if (rows.length < 2) return;
         const grid = [];
         const anchors = [];
+        const widest = Math.max(...rows.map((row) => cellsOf(row).length));
         rows.forEach((row, y) => {
             grid[y] = grid[y] || [];
             anchors[y] = anchors[y] || [];
@@ -161,7 +162,7 @@ function (options, ...nodes) {
                 const value = shown(cell) ? clean(text(cell)) : '';
                 const links = [...cell.querySelectorAll('a[href]')].filter(shown);
                 const link = links.length === 1 ? href(links[0]) : '';
-                const span = Math.min(cell.colSpan || 1, 50);
+                const span = Math.max(1, Math.min(cell.colSpan || 1, widest - x));
                 const down = Math.min(cell.rowSpan || 1, 50);
                 for (let dy = 0; dy < down; dy++) {
                     grid[y + dy] = grid[y + dy] || [];
@@ -315,7 +316,8 @@ function (options, ...nodes) {
         listGroup(container, members);
     }
     ignoreVisibility = !shown(document.body || document.documentElement);
-    const scope = options.selector ? document.querySelector(options.selector) : document.body || document.documentElement;
+    let scope;
+    try { scope = options.selector ? document.querySelector(options.selector) : document.body || document.documentElement; } catch { return { found: false, invalid_selector: true, groups: [], fields: {}, structured: [], truncated: false }; }
     if (!scope) return { found: false, groups: [], fields: {}, structured: [], truncated: false };
     const all = [scope, ...walk(scope)];
     for (const element of all) {
