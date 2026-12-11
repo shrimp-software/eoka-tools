@@ -455,6 +455,10 @@ impl Engine {
             Request::ApiList(args) => Reply::json(crate::api::library::list(args.url.as_deref())),
             Request::ApiCompile(args) => self.api_compile(args).await,
             Request::ApiCall(args) => self.api_call(args).await,
+            Request::ApiExport(args) => Reply::json(eoka_protocol::ApiExport {
+                text: crate::api::export(&args.name, args.format)
+                    .map_err(|message| crate::script::refused("api_invalid", message))?,
+            }),
             Request::LiveStart(args) => {
                 let page = self.require_tab()?.page.clone();
                 Reply::json(self.live.start(&page, Some(args.control)).await?)
@@ -587,6 +591,7 @@ impl Engine {
             | Request::ApiList(_)
             | Request::ApiCompile(_)
             | Request::ApiCall(_)
+            | Request::ApiExport(_)
             | Request::LiveStart(_)
             | Request::LiveStop
             | Request::Handoff(_)

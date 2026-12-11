@@ -234,6 +234,7 @@ pub fn policy(command: &str, arguments: &Value) -> Policy {
         | Id::ApiCompile
         | Id::ApiCall
         | Id::ApiList
+        | Id::ApiExport
         | Id::ScriptShow
         | Id::ScriptClear
         | Id::OperationGet

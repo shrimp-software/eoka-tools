@@ -639,6 +639,7 @@ const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "session_hello",
     "api_compile",
     "api_call",
+    "api_export",
     "back",
     "forward",
     "history_go",

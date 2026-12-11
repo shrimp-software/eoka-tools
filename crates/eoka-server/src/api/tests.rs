@@ -369,3 +369,115 @@ fn kept_apis_round_trip_and_merge() {
         Vec::<ApiLocation>::new()
     );
 }
+
+fn exported() -> eoka_protocol::ApiSpec {
+    let mut exchanges = shop();
+    for (operation, body) in [("SearchProducts", r#"{"q":"lamp"}"#), ("Cart", "{}")] {
+        exchanges.push(post(
+            "/graphql",
+            &[("content-type", "application/json")],
+            &format!(r#"{{"operationName":"{operation}","query":"query {operation} {{ a }}","variables":{body}}}"#),
+            json!({"data": {"products": [{"id": 1, "note": null}]}}),
+        ));
+    }
+    exchanges.push(Exchange {
+        url: "https://api.shop.test/v2/items?offset=0".into(),
+        ..get("/", json!({"data": [1, 2, 3]}))
+    });
+    compile("shop", &exchanges, &clues()).0
+}
+
+#[test]
+fn openapi_export_keeps_params_tokens_bodies_and_other_origins() {
+    let document: Value = serde_json::from_str(&render(
+        &exported(),
+        eoka_protocol::ApiExportFormat::Openapi,
+    ))
+    .unwrap_or_default();
+    assert_eq!(document["openapi"], "3.1.0");
+    assert_eq!(document["servers"][0]["url"], SITE);
+    let paths = &document["paths"];
+    assert_eq!(paths["/graphql"]["post"]["operationId"], "cart");
+    assert_eq!(
+        paths["/graphql#search_products"]["post"]["operationId"],
+        "search_products"
+    );
+    assert_eq!(
+        paths["/v2/items"]["servers"][0]["url"],
+        "https://api.shop.test"
+    );
+    let search = &paths["/api/v1/search"]["get"];
+    let params: Vec<(&str, bool)> = search["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|param| {
+            (
+                param["name"].as_str().unwrap_or_default(),
+                param["required"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(params, [("limit", false), ("page", false), ("q", true)]);
+    assert_eq!(search["parameters"][0]["schema"]["default"], 5);
+    assert_eq!(search["security"], json!([]));
+    assert_eq!(
+        search["responses"]["200"]["content"]["application/json"]["schema"]["required"],
+        json!(["items", "total"])
+    );
+    let cart = &paths["/api/v1/cart"]["post"];
+    assert_eq!(
+        cart["requestBody"]["content"]["application/json"]["schema"]["required"],
+        json!(["product_id"])
+    );
+    assert_eq!(
+        cart["security"],
+        json!([{"header_authorization": [], "header_x-csrf-token": [], "header_x-xsrf-token": []}])
+    );
+    let schemes = &document["components"]["securitySchemes"];
+    assert_eq!(schemes["header_authorization"]["scheme"], "bearer");
+    assert_eq!(
+        schemes["header_x-xsrf-token"],
+        json!({"type": "apiKey", "in": "header", "name": "x-xsrf-token", "description": "Read from the site's `XSRF-TOKEN` cookie."})
+    );
+}
+
+#[test]
+fn typescript_export_types_each_endpoint_and_calls_it_through_eoka() {
+    let module = render(&exported(), eoka_protocol::ApiExportFormat::Typescript);
+    for line in [
+        "import type { CallOptions, CatalogOperations } from \"@cbxss/eoka\";",
+        "export type SearchArgs = { limit?: number; page?: number; q: string };",
+        "export type PostCartArgs = { product_id: number; quantity?: number };",
+        "export type ProductReviewsData = {\n  next_cursor: string | null;\n  reviews: Array<{\n    stars: number;\n  }>;\n};",
+        "export function shopApi(ops: Pick<CatalogOperations, \"apiCall\">) {",
+        "    const result = await ops.apiCall({ name: \"shop\", endpoint, args }, options);",
+        "    search: (args: SearchArgs, options?: CallOptions) => call<SearchData, SearchArgs>(\"search\", args, options),",
+        "    cart: (args: CartArgs = {}, options?: CallOptions) => call<CartData, CartArgs>(\"cart\", args, options),",
+    ] {
+        assert!(module.contains(line), "missing {line:?} in\n{module}");
+    }
+}
+
+#[test]
+fn typescript_names_survive_odd_endpoint_and_param_names() {
+    let mut spec = exported();
+    let mut endpoint = spec.endpoints["search"].clone();
+    endpoint.params = [(
+        "filter[size]".to_owned(),
+        eoka_protocol::ApiParam {
+            location: ApiLocation::Query,
+            kind: ApiType::String,
+            required: true,
+            default: None,
+            example: None,
+        },
+    )]
+    .into();
+    spec.endpoints = [("2fa_check".to_owned(), endpoint)].into();
+    spec.name = "my-shop".into();
+    let module = render(&spec, eoka_protocol::ApiExportFormat::Typescript);
+    assert!(module.contains("export type Endpoint2faCheckArgs = { \"filter[size]\": string };"));
+    assert!(module.contains("export function myShopApi("));
+    assert!(module.contains("    endpoint2faCheck: (args: Endpoint2faCheckArgs, "));
+}

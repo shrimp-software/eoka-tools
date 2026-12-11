@@ -2660,6 +2660,9 @@ const (
 	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
 	MethodAPICompile = "api.compile"
 
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
 	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
 	MethodAPIList = "api.list"
 
@@ -3019,6 +3022,20 @@ type APIEndpoint struct {
 }
     APIEndpoint is part of an operation's result.
 
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
+}
+    APIExport is part of an operation's result.
+
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+    APIExportInput is part of the api.export operation's input.
+
 type APIList struct {
 	// Apis is the "apis" field.
 	Apis []APISpec `json:"apis"`
@@ -3239,6 +3256,9 @@ func (c Client) APICall(ctx context.Context, input APICallInput) (APICallResult,
 
 func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompileResult, error)
     APICompile calls the catalog operation "api.compile" on the page.
+
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error)
+    APIExport calls the catalog operation "api.export" on the page.
 
 func (c Client) APIList(ctx context.Context, input APIListInput) (APIList, error)
     APIList calls the catalog operation "api.list" on the page.

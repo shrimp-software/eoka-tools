@@ -279,7 +279,7 @@ impl OperationSpec {
                 serde_json::json!({"yaml":"name: t\ntarget: { url: about:blank }\n"})
             }
             "find" => serde_json::json!({"text":"needle"}),
-            "api_compile" => serde_json::json!({"name":"shop"}),
+            "api_compile" | "api_export" => serde_json::json!({"name":"shop"}),
             "api_call" => serde_json::json!({"name":"shop","endpoint":"search"}),
             "recording_start" => serde_json::json!({"path":"/tmp/recording.mp4"}),
             "recording_get" | "recording_stop" | "recording_cancel" => {

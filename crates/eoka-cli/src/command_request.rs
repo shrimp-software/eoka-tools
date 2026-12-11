@@ -258,6 +258,7 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
                 args: api_args(&args),
             }),
             ApiAction::List(args) => Request::ApiList(args),
+            ApiAction::Export(args) => Request::ApiExport(args),
         },
         Command::Js { action } => match action {
             JsAction::Mode(args) => Request::JsMode(args),

@@ -327,6 +327,21 @@ refresh cookies and tokens and sends the call again (`refreshed: true`); if
 that is refused too it fails with `api_refused`. `api list [--url URL]` needs
 no session.
 
+`api export NAME` prints the API as an OpenAPI 3.1 document, with tokens as
+security schemes that say where each value is read from. Endpoints that share a
+method and path (GraphQL operations) are keyed `/path#endpoint`.
+`--format typescript` prints a module with typed args and responses and one
+function per endpoint, sent through the Node SDK's `api.call` so cookies,
+tokens and refreshes still apply; it throws `ApiError` on a non-2xx answer:
+
+```ts
+import { shopApi } from "./shop.js";
+const shop = shopApi(page.ops);
+const { data, next } = await shop.search({ q: "lamp" });
+```
+
+Neither needs a session; export again after compiling more endpoints.
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:

@@ -108,6 +108,8 @@ call also returns the args for the next page. Calls go out from a tab on the
 site, with Chrome's cookies and TLS, and nothing renders. A 401, 403 or 419 loads
 the page once to refresh the session, then the call is sent again. `eoka-mcp`
 lists every kept endpoint as its own tool, such as `shop_search(q, page)`.
+`eoka api export shop` prints the API as an OpenAPI document, and
+`--format typescript` as typed functions that call it through the Node SDK.
 
 When the agent hits something only a person can do (an MFA code, a login, a
 captcha that will not solve), it can hand the browser over. `live handoff`

@@ -886,6 +886,8 @@ eoka.ops.class ApiEndpoint
   path: str
   returns: Any
   tokens: list[ApiToken]
+eoka.ops.class ApiExport
+  text: str
 eoka.ops.class ApiList
   apis: list[ApiSpec]
 eoka.ops.class ApiPagination
@@ -1247,6 +1249,7 @@ eoka.ops.class Operations
   def __init__(self, page: '_AsyncPage') -> 'None'
   async def api_call(self, *, endpoint: 'str', name: 'str', args: 'dict[str, Any] | None' = None, call_timeout: 'float | None' = None) -> 'ApiCallResult'
   async def api_compile(self, *, name: 'str', call_timeout: 'float | None' = None) -> 'ApiCompileResult'
+  async def api_export(self, *, name: 'str', format: "Literal['openapi', 'typescript'] | None" = None, call_timeout: 'float | None' = None) -> 'ApiExport'
   async def api_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ApiList'
   async def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'
@@ -1472,6 +1475,7 @@ eoka.ops.class SyncOperations
   def __init__(self, page: '_SyncPage') -> 'None'
   def api_call(self, *, endpoint: 'str', name: 'str', args: 'dict[str, Any] | None' = None, call_timeout: 'float | None' = None) -> 'ApiCallResult'
   def api_compile(self, *, name: 'str', call_timeout: 'float | None' = None) -> 'ApiCompileResult'
+  def api_export(self, *, name: 'str', format: "Literal['openapi', 'typescript'] | None" = None, call_timeout: 'float | None' = None) -> 'ApiExport'
   def api_list(self, *, url: 'str | None' = None, call_timeout: 'float | None' = None) -> 'ApiList'
   def back(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def captcha_datadome(self, *, max_attempts: 'int | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'CaptchaDatadomeResult'

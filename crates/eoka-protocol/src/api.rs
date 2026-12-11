@@ -193,3 +193,38 @@ pub struct ApiListArgs {
 pub struct ApiList {
     pub apis: Vec<ApiSpec>,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[serde(rename_all = "snake_case")]
+pub enum ApiExportFormat {
+    #[default]
+    #[schemars(
+        description = "An OpenAPI 3.1 document in JSON, for HTTP clients, docs and code generators."
+    )]
+    Openapi,
+    #[schemars(
+        description = "A TypeScript module with one typed function per endpoint, sent through the eoka Node SDK's api.call so cookies, tokens and refreshes still apply."
+    )]
+    Typescript,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+pub struct ApiExportArgs {
+    #[cfg_attr(feature = "clap", arg(help = "Kept API name, as `api list` shows it"))]
+    #[schemars(description = "Name of a kept API, as api_list shows it.")]
+    pub name: String,
+    #[cfg_attr(
+        feature = "clap",
+        arg(long, value_enum, default_value_t, help = "openapi or typescript")
+    )]
+    #[serde(default)]
+    pub format: ApiExportFormat,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ApiExport {
+    #[schemars(description = "The exported file's text.")]
+    pub text: String,
+}
