@@ -78,6 +78,20 @@ through it and the runner label ends in `-proxy`, so its rows trend apart
 from direct runs. nodriver passes only `--proxy-server`, so it needs a proxy
 without credentials.
 
+## Challenge clearance
+
+`clearance.py` checks that `eoka fetch` clears a Cloudflare, DataDome or
+Akamai challenge once and reuses the cookie. For each of those protected
+sites it opens a fresh session on the site's `robots.txt` (same origin, no
+vendor script), fetches the protected URL four times, and writes one JSON
+line per site with each fetch's status, wall time and `clearance` field.
+
+```bash
+python3 eval/real-world/clearance.py [--headed] [--only g2,etsy] --out clearance.jsonl
+```
+
+It uses the `eoka` on `PATH`; put `target/debug` first to test a change.
+
 ## Limits
 
 One fetch per site per night from one IP is a small sample: a single flip can

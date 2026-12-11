@@ -65,7 +65,6 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
     }
 }
 
-/// Clicks the Turnstile checkbox when its frame is on the page; `None` when it is not.
 pub async fn click_checkbox(
     page: &Page,
     deadline: Instant,

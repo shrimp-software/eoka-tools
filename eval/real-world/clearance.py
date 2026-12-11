@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Real-site check of eoka fetch challenge clearance (eoka-tools PR 271).
-
-Per site, in a fresh session: open the site's robots.txt (same origin, runs no
-vendor JS, so no clearance cookie is set), then fetch the protected URL N times
-from that tab. The first fetch should hit the challenge, clear it in a temp tab
-and retry; later fetches should reuse the cookie. Writes one JSON line per site.
-Usage: run.py [--headed] [--only id,id] [--repeat 4] [--out results.jsonl]
-"""
 import argparse, json, os, subprocess, sys, time
 from urllib.parse import urlsplit
 
@@ -99,7 +91,7 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--repeat", type=int, default=4)
     ap.add_argument("--out", default="clearance-results.jsonl")
-    ap.add_argument("--sites", default=os.path.join(HERE, "..", "real-world", "sites.json"))
+    ap.add_argument("--sites", default=os.path.join(HERE, "sites.json"))
     a = ap.parse_args()
     sites = [s for s in json.load(open(a.sites))["protected"] if s["vendor"] in VENDORS]
     if a.only:

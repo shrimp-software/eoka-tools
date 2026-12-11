@@ -91,9 +91,6 @@ impl Refresh {
         *self.turn += 1;
         let target = landing(url, method);
         let page = browser.new_page(&target).await?;
-        if let Err(error) = browser.activate_tab(page.target_id()).await {
-            tracing::debug!(%error, "clearance tab did not come to the front");
-        }
         let cleared =
             tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor, before.as_deref())).await;
         let expires = match &cleared {
@@ -146,9 +143,6 @@ async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> eok
     Ok(())
 }
 
-/// The challenge page may carry any title, and its widget may load late or never
-/// (a non-interactive challenge), so it has passed only once Chrome holds a new
-/// `cf_clearance`.
 async fn cloudflare(page: &Page, before: Option<&str>) -> eoka::Result<()> {
     let deadline = Instant::now() + REFRESH_TIMEOUT;
     while !fresh(page, ChallengeVendor::Cloudflare, before).await {
@@ -160,8 +154,6 @@ async fn cloudflare(page: &Page, before: Option<&str>) -> eoka::Result<()> {
     Ok(())
 }
 
-/// An interstitial runs its checks, then reloads the page it stands in for; the
-/// vendor's cookie is only good once that page is gone.
 async fn left(page: &Page, challenge: &str) {
     let deadline = Instant::now() + PAGE_PASS;
     while Instant::now() < deadline
