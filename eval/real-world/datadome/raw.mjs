@@ -42,7 +42,8 @@ const expr = `(async () => ({
   hev: await navigator.userAgentData?.getHighEntropyValues(['fullVersionList','platformVersion','model']).then(v => JSON.stringify(v.fullVersionList?.map(b=>b.brand+'/'+b.version))),
   win: [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height].join(','),
 }))()`;
-const r = await call("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+const fpExpr = process.env.FP_FILE && `(async () => {${readFileSync(process.env.FP_FILE, "utf8")}})()`;
+const r = await call("Runtime.evaluate", { expression: fpExpr || expr, awaitPromise: true, returnByValue: true });
 console.log(JSON.stringify({ label, url, ...r?.result?.value }));
 ws.close();
 proc.kill();

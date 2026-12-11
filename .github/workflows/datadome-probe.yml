@@ -27,10 +27,10 @@ jobs:
           git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
           (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "main" }\n' >> Cargo.toml && cargo build -p eoka-cli)
           echo /tmp/next/target/debug >> "$GITHUB_PATH"
-      - name: Rounds
+      - name: Fingerprints
+        run: CHROME="$(command -v google-chrome)" xvfb-run -a bash eval/real-world/datadome/fp.sh
+      - name: Tripadvisor nav type
+        env: { SITES: "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html" }
         run: |
-          for i in 1 2 3; do
-            bash eval/real-world/datadome/eoka.sh headless next-headless
-            xvfb-run -a bash eval/real-world/datadome/eoka.sh headed next-headed
-            SETTLE_MS=45000 xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headed-clean
-          done
+          bash eval/real-world/datadome/eoka.sh headless next-headless
+          xvfb-run -a bash eval/real-world/datadome/eoka.sh headed next-headed

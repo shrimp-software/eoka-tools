@@ -7,5 +7,6 @@ return {
   text: (document.body?.innerText || '').slice(0, 160).replace(/\s+/g, ' '),
   ua: navigator.userAgent, webdriver: navigator.webdriver,
   brands: navigator.userAgentData?.brands?.map(b => b.brand + '/' + b.version).join(', '),
+  nav: performance.getEntriesByType('navigation')[0]?.type, hist: history.length,
   win: [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height].join(','),
 };
