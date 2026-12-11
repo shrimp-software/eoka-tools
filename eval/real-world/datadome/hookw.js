@@ -1,16 +1,16 @@
 // Diagnosis hook (window and worker): logs every API DataDome's check reads.
-(() => {
+;(function ddhook() {
   const G = globalThis;
   if (!/captcha-delivery/.test(String(G.location && G.location.href))) return;
   const isWorker = typeof G.document === 'undefined';
   const logs = [], seen = new Set();
   const bc = new BroadcastChannel('ddlog');
-  const show = (v) => { try { if (v === null || v === undefined || typeof v !== 'object' && typeof v !== 'function') return String(v);
-    if (typeof v === 'function') return 'fn'; if (Array.isArray(v) || v.length !== undefined) return 'len' + v.length + ':' + Array.from(v).slice(0, 8).map(x => typeof x === 'object' ? (x && (x.name || x.kind || x.type)) : String(x)).join('|');
-    return Object.prototype.toString.call(v); } catch (e) { return 'ERR'; } };
+  const show = (v) => { const t = typeof v; if (v === null || t !== 'object' && t !== 'function') return String(v);
+    if (t === 'function') return 'fn'; if (Array.isArray(v)) return 'arr' + v.length + ':' + v.slice(0, 8).map(x => typeof x === 'object' && x ? (x.brand ? x.brand + '/' + x.version : 'o') : String(x)).join('|');
+    return Object.prototype.toString.call(v); };
   const rec = (k, v) => { k = (isWorker ? 'W.' : '') + k; if (seen.has(k)) return; seen.add(k); const line = k + ' = ' + show(v).slice(0, 300);
-    if (isWorker) bc.postMessage(line); else logs.push(line); };
-  if (!isWorker) { bc.onmessage = (e) => { if (!seen.has(e.data)) { seen.add(e.data); logs.push(e.data); } };
+    if (isWorker) bc.postMessage(line); else { logs.push(line); console.debug('DDLOG', 'R', line); } };
+  if (!isWorker) { bc.onmessage = (e) => { if (!seen.has(e.data)) { seen.add(e.data); logs.push(e.data); console.debug('DDLOG', 'R', e.data); } };
     const flush = () => { if (document.documentElement) document.documentElement.setAttribute('data-ddlog', JSON.stringify(logs)); setTimeout(flush, 300); }; flush(); }
   const getters = (proto, name) => { if (!proto) return; for (const p of Object.getOwnPropertyNames(proto)) {
     const d = Object.getOwnPropertyDescriptor(proto, p); if (!d || !d.get || !d.configurable) continue;
@@ -38,5 +38,8 @@
   methods(G.Navigator?.prototype, 'nav', ['getBattery','getGamepads','javaEnabled','requestMediaKeySystemAccess','sendBeacon']);
   methods(G.Element?.prototype, 'el', ['getBoundingClientRect','getClientRects']);
   methods(G.OfflineAudioContext?.prototype, 'oac', ['startRendering']);
-  if (G.Worker) { const W = G.Worker; G.Worker = function (u, o) { rec('Worker(' + String(u).slice(0, 40) + ')', 'new'); return new W(u, o); }; G.Worker.prototype = W.prototype; }
+  if (G.Worker) { const W = G.Worker; G.Worker = function (u, o) { rec('Worker(' + String(u).slice(0, 40) + ')', 'new');
+    try { if (String(u).startsWith('blob:')) { const x = new XMLHttpRequest(); x.open('GET', u, false); x.send();
+      u = URL.createObjectURL(new Blob(['(' + ddhook.toString() + ')();\n' + x.responseText], { type: 'text/javascript' })); } } catch (e) { rec('workerwrap', 'ERR ' + e); }
+    return new W(u, o); }; G.Worker.prototype = W.prototype; }
 })();

@@ -36,7 +36,7 @@ const call = (method, params = {}) => new Promise((res) => {
   ws.addEventListener("message", on);
   ws.send(JSON.stringify({ id: my, method, params }));
 });
-const hook = readFileSync(new URL("./hook.js", import.meta.url), "utf8");
+const hook = readFileSync(new URL("./hookw.js", import.meta.url), "utf8");
 await call("Runtime.enable");
 await call("Page.enable");
 await call("Page.addScriptToEvaluateOnNewDocument", { source: hook });
