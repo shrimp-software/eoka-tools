@@ -15,7 +15,7 @@ jobs:
     env:
       EOKA_NO_SANDBOX: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eoka-cli/scripts/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: eoka --version && curl -s https://ipinfo.io/json || true
       - name: probe
