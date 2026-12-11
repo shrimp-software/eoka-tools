@@ -534,6 +534,7 @@ const DAEMON_COMMANDS: &[&[&str]] = &[
     &["eoka", "api", "compile", "--name", "shop"],
     &["eoka", "api", "call", "shop", "search", "q=lamp", "page=2"],
     &["eoka", "api", "list"],
+    &["eoka", "api", "export", "shop", "--format", "typescript"],
     &["eoka", "clone-from", "9222"],
     &["eoka", "close"],
     &["eoka", "view"],

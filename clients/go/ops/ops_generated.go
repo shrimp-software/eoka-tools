@@ -28,6 +28,9 @@ const (
 	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
 	MethodAPICompile = "api.compile"
 
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
 	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
 	MethodAPIList = "api.list"
 
@@ -319,6 +322,7 @@ func Methods() []string {
 	return []string{
 		MethodAPICall,
 		MethodAPICompile,
+		MethodAPIExport,
 		MethodAPIList,
 		MethodBack,
 		MethodCaptchaDatadome,
@@ -446,6 +450,17 @@ func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompi
 		return result, err
 	}
 	err = c.page.Invoke(ctx, MethodAPICompile, params, &result)
+	return result, err
+}
+
+// APIExport calls the catalog operation "api.export" on the page.
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error) {
+	var result APIExport
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPIExport, params, &result)
 	return result, err
 }
 
@@ -1520,6 +1535,20 @@ type APICompileResult struct {
 	Spec APISpec `json:"spec"`
 	// Warnings is requests left out, and values compile could not trace.
 	Warnings []string `json:"warnings"`
+}
+
+// APIExportInput is part of the api.export operation's input.
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+
+// APIExport is part of an operation's result.
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
 }
 
 // APIListInput is part of the api.list operation's input.

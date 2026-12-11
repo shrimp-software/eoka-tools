@@ -1198,6 +1198,20 @@
       ],
       "type": "object"
     },
+    "ApiExportFormat": {
+      "oneOf": [
+        {
+          "const": "openapi",
+          "description": "An OpenAPI 3.1 document in JSON, for HTTP clients, docs and code generators.",
+          "type": "string"
+        },
+        {
+          "const": "typescript",
+          "description": "A TypeScript module with one typed function per endpoint, sent through the eoka Node SDK's api.call so cookies, tokens and refreshes still apply.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiLocation": {
       "enum": [
         "path",
@@ -4791,6 +4805,7 @@
     "api.compile",
     "api.call",
     "api.list",
+    "api.export",
     "script.show",
     "script.clear",
     "open",
@@ -6281,6 +6296,44 @@
           "warnings"
         ],
         "title": "ApiCompileResult",
+        "type": "object"
+      }
+    },
+    "api.export": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "format": {
+            "$ref": "#/$defs/ApiExportFormat",
+            "default": "openapi"
+          },
+          "name": {
+            "description": "Name of a kept API, as api_list shows it.",
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pageId"
+        ],
+        "title": "ApiExportArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "text": {
+            "description": "The exported file's text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ApiExport",
         "type": "object"
       }
     },

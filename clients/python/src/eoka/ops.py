@@ -28,6 +28,7 @@ __all__ = [
     "ApiEndpoint",
     "ApiSpec",
     "ApiCompileResult",
+    "ApiExport",
     "ApiList",
     "FrameContext",
     "PageContext",
@@ -109,6 +110,7 @@ __all__ = [
 METHODS: tuple[str, ...] = (
     "api.call",
     "api.compile",
+    "api.export",
     "api.list",
     "back",
     "captcha.datadome",
@@ -341,6 +343,13 @@ class ApiCompileResult(TypedDict):
     """
     warnings: list[str]
     """Requests left out, and values compile could not trace."""
+
+
+class ApiExport(TypedDict):
+    """Part of a catalog operation's result."""
+
+    text: str
+    """The exported file's text."""
 
 
 class ApiList(TypedDict):
@@ -1665,6 +1674,17 @@ class Operations:
         """
         return cast("ApiCompileResult", await self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
 
+    async def api_export(self, *, name: str, format: Literal["openapi", "typescript"] | None = None, call_timeout: float | None = None) -> ApiExport:
+        """Calls the catalog operation "api.export" on the page.
+
+        Args:
+            name: Name of a kept API, as api_list shows it.
+            format: The "format" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiExport", await self._page.invoke("api.export", _params({"name": name, "format": format}), timeout=call_timeout))
+
     async def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
         """Calls the catalog operation "api.list" on the page.
 
@@ -2868,6 +2888,17 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("ApiCompileResult", self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
+
+    def api_export(self, *, name: str, format: Literal["openapi", "typescript"] | None = None, call_timeout: float | None = None) -> ApiExport:
+        """Calls the catalog operation "api.export" on the page.
+
+        Args:
+            name: Name of a kept API, as api_list shows it.
+            format: The "format" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiExport", self._page.invoke("api.export", _params({"name": name, "format": format}), timeout=call_timeout))
 
     def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
         """Calls the catalog operation "api.list" on the page.
