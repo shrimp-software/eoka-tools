@@ -42,7 +42,12 @@ await safe('chrome', () => window.chrome ? Object.keys(window.chrome).join(',') 
 await safe('chrome.runtime', () => typeof window.chrome?.runtime);
 await safe('apis', () => ['share','contacts','bluetooth','usb','hid','serial','xr','keyboard','wakeLock','virtualKeyboard','windowControlsOverlay','ink','scheduling','login','credentials','managed','presentation','userActivation','clipboard','locks','gpu','ml','storageBuckets','devicePosture','protectedAudience'].filter(k => k in n).join(','));
 await safe('wapis', () => ['showOpenFilePicker','documentPictureInPicture','queryLocalFonts','getScreenDetails','SharedWorker','PaymentRequest','BarcodeDetector','FaceDetector','TextDetector','EyeDropper','IdleDetector','launchQueue','Sanitizer','webkitSpeechRecognition','SpeechRecognition','Translator','LanguageModel','Summarizer'].filter(k => k in window).join(','));
-await safe('kbd', async () => (await n.keyboard.getLayoutMap()).size);
+await safe('kbd', async () => { const m = await n.keyboard.getLayoutMap(); return m.size + ' ' + [...m.keys()].sort().join(','); });
+for (const q of ['(any-hover: hover)','(any-hover: none)','(any-pointer: fine)','(any-pointer: none)','(pointer: none)','(hover: none)'])
+  await safe('mq.' + q, () => matchMedia(q).matches);
+await safe('worker', () => new Promise((res) => { const src = `const c = new OffscreenCanvas(8, 8).getContext('webgl'); const d = c && c.getExtension('WEBGL_debug_renderer_info');
+  postMessage([navigator.userAgent, navigator.platform, navigator.hardwareConcurrency, navigator.deviceMemory, navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone, d ? c.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'nogl', JSON.stringify(navigator.userAgentData && navigator.userAgentData.brands)].join(' ~ '));`;
+  const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); w.onmessage = (e) => res(e.data); w.onerror = (e) => res('ERR ' + e.message); setTimeout(() => res('timeout'), 4000); }));
 await safe('stack', () => { try { null.x } catch (e) { return e.stack.split('\n').length + ' ' + e.message; } });
 await safe('perfnav', () => performance.getEntriesByType('navigation')[0]?.type);
 await safe('histlen', () => history.length);
