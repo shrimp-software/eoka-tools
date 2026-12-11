@@ -33,6 +33,8 @@ const call = (method, params) => new Promise((res) => {
 const expr = `(async () => ({
   href: location.href, title: document.title,
   captcha: !!document.querySelector('iframe[src*="captcha-delivery"]'),
+  dd: window.dd ? JSON.stringify({rt: window.dd.rt, t: window.dd.t, cid: !!window.dd.cid}) : null,
+  frame: (document.querySelector('iframe[src*="captcha-delivery"]')?.src || '').replace(/^https:\\/\\/[^/]+/, '').replace(/(cid|hash|s|e|referer|initialCid)=[^&]*/g, '$1=').slice(0, 200),
   ddCookie: document.cookie.includes('datadome'),
   text: (document.body?.innerText || '').slice(0, ${Number(process.env.TEXT_LEN || 160)}).replace(/\\s+/g, ' '),
   ua: navigator.userAgent, webdriver: navigator.webdriver,

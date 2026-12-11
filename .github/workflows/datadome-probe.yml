@@ -22,8 +22,17 @@ jobs:
           curl -s https://ipinfo.io/json | grep -E '"(ip|org|city)"'
       - name: Build eoka CLI
         run: cargo build --locked -p eoka-cli && echo "$PWD/target/debug" >> "$GITHUB_PATH"
-      - name: Raw Chrome matrix
-        run: xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headless headless-ua headed
+      - name: Build eoka-next CLI
+        run: |
+          git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
+          (cd /tmp/next && cargo build --locked -p eoka-cli)
+      - name: Raw Chrome matrix (30s settle)
+        env: { SETTLE_MS: "30000" }
+        run: xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headless headed
+      - name: eoka-next headless
+        run: PATH=/tmp/next/target/debug:$PATH bash eval/real-world/datadome/eoka.sh headless | sed 's/eoka-headless/eoka-next-headless/'
+      - name: eoka-next headed
+        run: PATH=/tmp/next/target/debug:$PATH xvfb-run -a bash eval/real-world/datadome/eoka.sh headed | sed 's/eoka-headed/eoka-next-headed/'
       - name: eoka headless
         run: bash eval/real-world/datadome/eoka.sh headless
       - name: eoka headed
