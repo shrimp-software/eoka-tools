@@ -91,6 +91,9 @@ impl Refresh {
         *self.turn += 1;
         let target = landing(url, method);
         let page = browser.new_page(&target).await?;
+        if let Err(error) = browser.activate_tab(page.target_id()).await {
+            tracing::debug!(%error, "clearance tab did not come to the front");
+        }
         let cleared =
             tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor, before.as_deref())).await;
         let expires = match &cleared {

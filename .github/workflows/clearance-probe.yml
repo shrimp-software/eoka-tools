@@ -21,9 +21,16 @@ jobs:
       - name: probe
         run: |
           if [ "${{ matrix.mode }}" = headed ]; then
-            PROBE_DUMP=1 xvfb-run -a python3 eval/clearance/run.py --headed --out results.jsonl
+            PROBE_DUMP=1 xvfb-run -a python3 eval/clearance/run.py --headed --only g2,indeed,etsy,tripadvisor,glassdoor --out results.jsonl
           else
-            PROBE_DUMP=1 python3 eval/clearance/run.py --out results.jsonl
+            PROBE_DUMP=1 python3 eval/clearance/run.py --only g2,indeed,etsy,tripadvisor,glassdoor --out results.jsonl
           fi
+      - name: indeed redirect check
+        if: always() && matrix.mode == 'headless'
+        run: |
+          s=dbg; eoka open https://www.indeed.com/robots.txt --session $s --${{ matrix.mode }} --json >/dev/null
+          for r in follow manual; do eoka fetch "https://www.indeed.com/jobs?q=rust+developer" --redirect $r --session $s --${{ matrix.mode }} --json --max-body 600 | head -c 1500; echo; done
+          eoka fetch "https://www.indeed.com/jobs?q=rust+developer" --redirect manual --session $s --${{ matrix.mode }} --json --max-body 600 | head -c 1500; echo
+          eoka info --session $s --json; eoka close --session $s || true
       - if: always()
         run: echo "RESULTS-BEGIN"; cat results.jsonl; echo "RESULTS-END"
