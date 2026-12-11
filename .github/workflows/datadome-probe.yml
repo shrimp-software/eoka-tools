@@ -20,4 +20,4 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Dump interstitial reads (raw Chrome)
         run: |
-          xvfb-run -a bash eval/real-world/datadome/dump.sh "$(command -v google-chrome)"
+          for i in 1 2; do xvfb-run -a bash eval/real-world/datadome/dump.sh "$(command -v google-chrome)"; done

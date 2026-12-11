@@ -3,6 +3,7 @@
   const G = globalThis;
   if (!/captcha-delivery/.test(String(G.location && G.location.href))) return;
   const isWorker = typeof G.document === 'undefined';
+  if (!isWorker) console.debug('DDLOG', 'HREF', location.href);
   const logs = [], seen = new Set();
   const bc = new BroadcastChannel('ddlog');
   const show = (v) => { const t = typeof v; if (v === null || t !== 'object' && t !== 'function') return String(v);
