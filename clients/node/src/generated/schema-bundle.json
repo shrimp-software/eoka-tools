@@ -700,6 +700,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move and press like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "click",
               "type": "string"
@@ -805,6 +809,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "hover",
               "type": "string"
@@ -1123,6 +1131,274 @@
       ],
       "type": "object"
     },
+    "ApiBody": {
+      "enum": [
+        "json",
+        "form"
+      ],
+      "type": "string"
+    },
+    "ApiEndpoint": {
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How body params are encoded."
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers the page sent with the same value every time.",
+          "type": "object"
+        },
+        "method": {
+          "type": "string"
+        },
+        "pagination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiPagination"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ApiParam"
+          },
+          "type": "object"
+        },
+        "path": {
+          "description": "Path on the site; {name} marks a path param.",
+          "type": "string"
+        },
+        "returns": {
+          "description": "JSON Schema of the response, inferred from the captured responses."
+        },
+        "tokens": {
+          "description": "Values read fresh on every call, such as CSRF tokens.",
+          "items": {
+            "$ref": "#/$defs/ApiToken"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "path"
+      ],
+      "type": "object"
+    },
+    "ApiLocation": {
+      "enum": [
+        "path",
+        "query",
+        "body",
+        "header"
+      ],
+      "type": "string"
+    },
+    "ApiPageKind": {
+      "enum": [
+        "page",
+        "offset",
+        "cursor"
+      ],
+      "type": "string"
+    },
+    "ApiPagination": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ApiPageKind"
+        },
+        "next": {
+          "description": "JSON pointer to the next cursor in a response, or to the list an offset counts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "param": {
+          "description": "The param that selects the page.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "param"
+      ],
+      "type": "object"
+    },
+    "ApiParam": {
+      "properties": {
+        "default": {
+          "description": "Value sent when the call leaves the param out."
+        },
+        "example": {
+          "description": "Value the page sent, for a param without a default."
+        },
+        "in": {
+          "$ref": "#/$defs/ApiLocation"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/ApiType"
+        }
+      },
+      "required": [
+        "in",
+        "type"
+      ],
+      "type": "object"
+    },
+    "ApiSpec": {
+      "description": "A site's JSON API as api_compile wrote it from captured traffic: the endpoints the page called, their params, where their tokens come from and how they page.",
+      "properties": {
+        "endpoints": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ApiEndpoint"
+          },
+          "description": "Endpoints by tool name.",
+          "type": "object"
+        },
+        "name": {
+          "description": "The name the API was kept under.",
+          "type": "string"
+        },
+        "page": {
+          "description": "Page the traffic was captured on. Calls are sent from a tab on the site; when tokens or cookies go stale this page is loaded once to refresh them.",
+          "type": "string"
+        },
+        "site": {
+          "description": "Origin every endpoint path is relative to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "site",
+        "page",
+        "endpoints"
+      ],
+      "type": "object"
+    },
+    "ApiToken": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/ApiTokenSource"
+        },
+        "in": {
+          "$ref": "#/$defs/ApiLocation"
+        },
+        "name": {
+          "type": "string"
+        },
+        "prefix": {
+          "description": "Text sent before the value, such as `Bearer `.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name",
+        "from"
+      ],
+      "type": "object"
+    },
+    "ApiTokenSource": {
+      "oneOf": [
+        {
+          "description": "A cookie of the site, by name.",
+          "properties": {
+            "kind": {
+              "const": "cookie",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The content of a <meta name> tag on the page.",
+          "properties": {
+            "kind": {
+              "const": "meta",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The value of a named <input> on the page.",
+          "properties": {
+            "kind": {
+              "const": "input",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A localStorage or sessionStorage key of the site.",
+          "properties": {
+            "kind": {
+              "const": "storage",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApiType": {
+      "enum": [
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "object",
+        "array"
+      ],
+      "type": "string"
+    },
     "Artifact": {
       "properties": {
         "bytes": {
@@ -1272,6 +1548,39 @@
       },
       "required": [
         "message"
+      ],
+      "type": "object"
+    },
+    "ChallengeVendor": {
+      "enum": [
+        "cloudflare",
+        "datadome",
+        "akamai"
+      ],
+      "type": "string"
+    },
+    "Clearance": {
+      "properties": {
+        "elapsedMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vendor": {
+          "$ref": "#/$defs/ChallengeVendor"
+        }
+      },
+      "required": [
+        "vendor",
+        "elapsedMs"
       ],
       "type": "object"
     },
@@ -2116,6 +2425,16 @@
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
+        },
+        "clearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "headers": {
           "additionalProperties": {
@@ -4469,6 +4788,9 @@
     "script.save",
     "script.run",
     "script.list",
+    "api.compile",
+    "api.call",
+    "api.list",
     "script.show",
     "script.clear",
     "open",
@@ -5205,6 +5527,12 @@
       "retryable": false
     },
     {
+      "class": "Operation",
+      "code": "challenge_unresolved",
+      "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
+      "retryable": false
+    },
+    {
       "class": "FileOutput",
       "code": "file_start",
       "hint": "The output file could not be created. Choose a path in a writable directory where no file exists yet.",
@@ -5844,6 +6172,153 @@
           "operation_id"
         ],
         "title": "AgentStepResult",
+        "type": "object"
+      }
+    },
+    "api.call": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "default": {},
+            "description": "Param values, for example {\"q\":\"lamp\",\"page\":2}. Params left out use their default.",
+            "type": "object"
+          },
+          "endpoint": {
+            "description": "Endpoint name, as api_list shows it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of a kept API, as api_list shows it.",
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "endpoint",
+          "pageId"
+        ],
+        "title": "ApiCallArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "data": {
+            "description": "The response body: JSON when it parses, text otherwise."
+          },
+          "next": {
+            "additionalProperties": true,
+            "description": "Args for the next page, when the endpoint pages and there is one. Pass them to api_call as args.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "refreshed": {
+            "description": "The first attempt was refused, so the page was loaded to refresh cookies and tokens before this one.",
+            "type": "boolean"
+          },
+          "status": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "data"
+        ],
+        "title": "ApiCallResult",
+        "type": "object"
+      }
+    },
+    "api.compile": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "description": "Name to keep the API under, such as the site's name. Endpoints of a later compile with the same name are added to it.",
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pageId"
+        ],
+        "title": "ApiCompileArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "kept": {
+            "description": "Library name; pass it to api_call as name.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/$defs/ApiSpec"
+          },
+          "warnings": {
+            "description": "Requests left out, and values compile could not trace.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kept",
+          "spec",
+          "warnings"
+        ],
+        "title": "ApiCompileResult",
+        "type": "object"
+      }
+    },
+    "api.list": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "url": {
+            "description": "Only APIs of this URL's site.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "title": "ApiListArgs",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "apis": {
+            "items": {
+              "$ref": "#/$defs/ApiSpec"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "apis"
+        ],
+        "title": "ApiList",
         "type": "object"
       }
     },
@@ -6513,6 +6988,10 @@
               }
             ],
             "description": "A condition that is false now and true after the action, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. A wrong guess fails after the action has already run."
+          },
+          "human": {
+            "description": "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour.",
+            "type": "boolean"
           },
           "intercept_nav": {
             "anyOf": [
@@ -8095,7 +8574,8 @@
           },
           "input_mode": {
             "$ref": "#/$defs/InputMode",
-            "default": "sequential"
+            "default": "sequential",
+            "description": "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
           },
           "operation_id": {
             "description": "Optional UUID. Generated when omitted and returned as id. Send your own to retry safely after a lost response.",
@@ -13126,6 +13606,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move and press like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "click",
               "type": "string"
@@ -13231,6 +13715,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "human": {
+              "description": "Move like a person (slower).",
+              "type": "boolean"
+            },
             "kind": {
               "const": "hover",
               "type": "string"
@@ -13720,6 +14208,7 @@
         "fetch_failed",
         "fetch_binary_body",
         "fetch_body_truncated",
+        "challenge_unresolved",
         "file_start",
         "file_stop",
         "file_read",

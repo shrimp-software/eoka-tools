@@ -12,6 +12,7 @@ async fn a_request_and_its_reply_round_trip_as_sidecar_frames() {
             operation: Default::default(),
             target: "@e1".into(),
         },
+        human: false,
         intercept_nav: None,
     });
     wire::write_frame(&mut client_write, &wire::request(&click))
@@ -278,6 +279,8 @@ impl OperationSpec {
                 serde_json::json!({"yaml":"name: t\ntarget: { url: about:blank }\n"})
             }
             "find" => serde_json::json!({"text":"needle"}),
+            "api_compile" => serde_json::json!({"name":"shop"}),
+            "api_call" => serde_json::json!({"name":"shop","endpoint":"search"}),
             "recording_start" => serde_json::json!({"path":"/tmp/recording.mp4"}),
             "recording_get" | "recording_stop" | "recording_cancel" => {
                 serde_json::json!({"recording_id":"b9b87b7a-cc6d-4a25-b098-73271cc9c4cb"})

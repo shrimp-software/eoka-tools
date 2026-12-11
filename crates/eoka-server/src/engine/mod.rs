@@ -1,4 +1,5 @@
 mod agent;
+mod api;
 pub mod blockers;
 mod captcha;
 mod commands;
@@ -55,7 +56,10 @@ use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply, Request, Response, SessionHello, SessionMode};
 use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
-use persist::{capture_state, ensure_console_capture, restore_cookies, restore_state, SavedState};
+use persist::{
+    capture_state, ensure_console_capture, read_console_capture, restore_cookies, restore_state,
+    SavedState,
+};
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
 use state::BrowserState;
 use std::sync::Arc;
@@ -108,6 +112,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    api_tokens: HashMap<String, String>,
 }
 
 impl Engine {
@@ -148,6 +153,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            api_tokens: HashMap::new(),
         }
     }
 
@@ -446,6 +452,9 @@ impl Engine {
                 .await
                 .unwrap_or_else(|| Err(unknown_command(cmd))),
             Request::ScriptRun(run) => self.script_run(run).await,
+            Request::ApiList(args) => Reply::json(crate::api::library::list(args.url.as_deref())),
+            Request::ApiCompile(args) => self.api_compile(args).await,
+            Request::ApiCall(args) => self.api_call(args).await,
             Request::LiveStart(args) => {
                 let page = self.require_tab()?.page.clone();
                 Reply::json(self.live.start(&page, Some(args.control)).await?)
@@ -575,6 +584,9 @@ impl Engine {
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
             | Request::ScriptRun(_)
+            | Request::ApiList(_)
+            | Request::ApiCompile(_)
+            | Request::ApiCall(_)
             | Request::LiveStart(_)
             | Request::LiveStop
             | Request::Handoff(_)

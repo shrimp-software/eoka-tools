@@ -17,6 +17,18 @@ __all__ = [
     "METHODS",
     "Operations",
     "SyncOperations",
+    "ApiCallResult",
+    "ApiPagination",
+    "ApiParam",
+    "ApiTokenSourceVariant1",
+    "ApiTokenSourceVariant2",
+    "ApiTokenSourceVariant3",
+    "ApiTokenSourceVariant4",
+    "ApiToken",
+    "ApiEndpoint",
+    "ApiSpec",
+    "ApiCompileResult",
+    "ApiList",
     "FrameContext",
     "PageContext",
     "ErrorContext",
@@ -40,6 +52,7 @@ __all__ = [
     "Existence",
     "ExtractedGroup",
     "PageExtract",
+    "Clearance",
     "FetchedResponse",
     "FrameSummary",
     "AttributeValue",
@@ -94,6 +107,9 @@ __all__ = [
 ]
 
 METHODS: tuple[str, ...] = (
+    "api.call",
+    "api.compile",
+    "api.list",
     "back",
     "captcha.datadome",
     "captcha.detect",
@@ -202,6 +218,136 @@ class _SyncPage(Protocol):
 
 def _params(fields: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in fields.items() if value is not None}
+
+
+class ApiCallResult(TypedDict):
+    """Part of a catalog operation's result."""
+
+    data: Any
+    """The response body: JSON when it parses, text otherwise."""
+    next: NotRequired[dict[str, Any] | None]
+    """Args for the next page, when the endpoint pages and there is one. Pass them to
+    api_call as args.
+    """
+    refreshed: NotRequired[bool]
+    """The first attempt was refused, so the page was loaded to refresh cookies and
+    tokens before this one.
+    """
+    status: int
+    """The "status" field."""
+
+
+class ApiPagination(TypedDict):
+    """Part of a catalog operation's result."""
+
+    kind: Literal["page", "offset", "cursor"]
+    """The "kind" field."""
+    next: NotRequired[str | None]
+    """JSON pointer to the next cursor in a response, or to the list an offset counts."""
+    param: str
+    """The param that selects the page."""
+
+
+ApiParam = TypedDict("ApiParam", {"default": NotRequired[Any], "example": NotRequired[Any], "in": Literal["path", "query", "body", "header"], "required": NotRequired[bool], "type": Literal["string", "integer", "number", "boolean", "object", "array"]})
+"""Part of a catalog operation's result."""
+
+
+class ApiTokenSourceVariant1(TypedDict):
+    """A cookie of the site, by name."""
+
+    kind: Literal["cookie"]
+    """The "kind" field."""
+    name: str
+    """The "name" field."""
+
+
+class ApiTokenSourceVariant2(TypedDict):
+    """The content of a <meta name> tag on the page."""
+
+    kind: Literal["meta"]
+    """The "kind" field."""
+    name: str
+    """The "name" field."""
+
+
+class ApiTokenSourceVariant3(TypedDict):
+    """The value of a named <input> on the page."""
+
+    kind: Literal["input"]
+    """The "kind" field."""
+    name: str
+    """The "name" field."""
+
+
+class ApiTokenSourceVariant4(TypedDict):
+    """A localStorage or sessionStorage key of the site."""
+
+    kind: Literal["storage"]
+    """The "kind" field."""
+    name: str
+    """The "name" field."""
+
+
+ApiToken = TypedDict("ApiToken", {"from": ApiTokenSourceVariant1 | ApiTokenSourceVariant2 | ApiTokenSourceVariant3 | ApiTokenSourceVariant4, "in": Literal["path", "query", "body", "header"], "name": str, "prefix": NotRequired[str]})
+"""Part of a catalog operation's result."""
+
+
+class ApiEndpoint(TypedDict):
+    """Part of a catalog operation's result."""
+
+    body: NotRequired[Literal["json", "form"] | None]
+    """How body params are encoded."""
+    headers: NotRequired[dict[str, str]]
+    """Headers the page sent with the same value every time."""
+    method: str
+    """The "method" field."""
+    pagination: NotRequired[ApiPagination | None]
+    """The "pagination" field; absent when the server omits it."""
+    params: NotRequired[dict[str, ApiParam]]
+    """The "params" field; absent when the server omits it."""
+    path: str
+    """Path on the site; {name} marks a path param."""
+    returns: NotRequired[Any]
+    """JSON Schema of the response, inferred from the captured responses."""
+    tokens: NotRequired[list[ApiToken]]
+    """Values read fresh on every call, such as CSRF tokens."""
+
+
+class ApiSpec(TypedDict):
+    """A site's JSON API as api_compile wrote it from captured traffic: the endpoints
+    the page called, their params, where their tokens come from and how they page.
+    """
+
+    endpoints: dict[str, ApiEndpoint]
+    """Endpoints by tool name."""
+    name: str
+    """The name the API was kept under."""
+    page: str
+    """Page the traffic was captured on. Calls are sent from a tab on the site; when
+    tokens or cookies go stale this page is loaded once to refresh them.
+    """
+    site: str
+    """Origin every endpoint path is relative to."""
+
+
+class ApiCompileResult(TypedDict):
+    """Part of a catalog operation's result."""
+
+    kept: str
+    """Library name; pass it to api_call as name."""
+    spec: ApiSpec
+    """A site's JSON API as api_compile wrote it from captured traffic: the endpoints
+    the page called, their params, where their tokens come from and how they page.
+    """
+    warnings: list[str]
+    """Requests left out, and values compile could not trace."""
+
+
+class ApiList(TypedDict):
+    """Part of a catalog operation's result."""
+
+    apis: list[ApiSpec]
+    """The "apis" field."""
 
 
 class FrameContext(TypedDict):
@@ -623,6 +769,17 @@ class PageExtract(TypedDict):
     """The "url" field."""
 
 
+class Clearance(TypedDict):
+    """Part of a catalog operation's result."""
+
+    elapsedMs: int
+    """The "elapsedMs" field."""
+    expires: NotRequired[float | None]
+    """The "expires" field; absent when the server omits it."""
+    vendor: Literal["cloudflare", "datadome", "akamai"]
+    """The "vendor" field."""
+
+
 class FetchedResponse(TypedDict):
     """Part of a catalog operation's result."""
 
@@ -632,6 +789,8 @@ class FetchedResponse(TypedDict):
     """The "bodyOmitted" field; absent when the server omits it."""
     bytesRead: int
     """The "bytesRead" field."""
+    clearance: NotRequired[Clearance | None]
+    """The "clearance" field; absent when the server omits it."""
     headers: dict[str, str]
     """The "headers" field."""
     redirected: bool
@@ -1482,6 +1641,40 @@ class Operations:
         """Binds the operations to a page; use `page.ops` instead."""
         self._page = page
 
+    async def api_call(self, *, endpoint: str, name: str, args: dict[str, Any] | None = None, call_timeout: float | None = None) -> ApiCallResult:
+        """Calls the catalog operation "api.call" on the page.
+
+        Args:
+            endpoint: Endpoint name, as api_list shows it.
+            name: Name of a kept API, as api_list shows it.
+            args: Param values, for example {"q":"lamp","page":2}. Params left out use
+                their default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiCallResult", await self._page.invoke("api.call", _params({"endpoint": endpoint, "name": name, "args": args}), timeout=call_timeout))
+
+    async def api_compile(self, *, name: str, call_timeout: float | None = None) -> ApiCompileResult:
+        """Calls the catalog operation "api.compile" on the page.
+
+        Args:
+            name: Name to keep the API under, such as the site's name. Endpoints of a
+                later compile with the same name are added to it.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiCompileResult", await self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
+
+    async def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
+        """Calls the catalog operation "api.list" on the page.
+
+        Args:
+            url: Only APIs of this URL's site.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiList", await self._page.invoke("api.list", _params({"url": url}), timeout=call_timeout))
+
     async def back(self, *, expect: Expectation | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "back" on the page.
 
@@ -1549,7 +1742,7 @@ class Operations:
         """
         return cast("str", await self._page.invoke("clear_cookies", _params({}), timeout=call_timeout))
 
-    async def click(self, *, target: str, expect: Expectation | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
+    async def click(self, *, target: str, expect: Expectation | None = None, human: bool | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "click" on the page.
 
         Args:
@@ -1559,6 +1752,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            human: Move and press like a person: a curved pointer path, an aim point inside
+                the target and human press timing, with wheel scrolling to an off-screen
+                target. Slower (about half a second more); use on sites that score mouse
+                behaviour.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -1566,7 +1763,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ActionResult", await self._page.invoke("click", _params({"target": target, "expect": expect, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ActionResult", await self._page.invoke("click", _params({"target": target, "expect": expect, "human": human, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
 
     async def click_shadow(self, *, selector: str, frame_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ShadowClick:
         """Calls the catalog operation "click_shadow" on the page.
@@ -1865,7 +2062,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: Text event delivery, independent of pointer pacing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
@@ -2645,6 +2845,40 @@ class SyncOperations:
         """Binds the operations to a page; use `page.ops` instead."""
         self._page = page
 
+    def api_call(self, *, endpoint: str, name: str, args: dict[str, Any] | None = None, call_timeout: float | None = None) -> ApiCallResult:
+        """Calls the catalog operation "api.call" on the page.
+
+        Args:
+            endpoint: Endpoint name, as api_list shows it.
+            name: Name of a kept API, as api_list shows it.
+            args: Param values, for example {"q":"lamp","page":2}. Params left out use
+                their default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiCallResult", self._page.invoke("api.call", _params({"endpoint": endpoint, "name": name, "args": args}), timeout=call_timeout))
+
+    def api_compile(self, *, name: str, call_timeout: float | None = None) -> ApiCompileResult:
+        """Calls the catalog operation "api.compile" on the page.
+
+        Args:
+            name: Name to keep the API under, such as the site's name. Endpoints of a
+                later compile with the same name are added to it.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiCompileResult", self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
+
+    def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
+        """Calls the catalog operation "api.list" on the page.
+
+        Args:
+            url: Only APIs of this URL's site.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiList", self._page.invoke("api.list", _params({"url": url}), timeout=call_timeout))
+
     def back(self, *, expect: Expectation | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "back" on the page.
 
@@ -2712,7 +2946,7 @@ class SyncOperations:
         """
         return cast("str", self._page.invoke("clear_cookies", _params({}), timeout=call_timeout))
 
-    def click(self, *, target: str, expect: Expectation | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
+    def click(self, *, target: str, expect: Expectation | None = None, human: bool | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "click" on the page.
 
         Args:
@@ -2722,6 +2956,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            human: Move and press like a person: a curved pointer path, an aim point inside
+                the target and human press timing, with wheel scrolling to an off-screen
+                target. Slower (about half a second more); use on sites that score mouse
+                behaviour.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -2729,7 +2967,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ActionResult", self._page.invoke("click", _params({"target": target, "expect": expect, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ActionResult", self._page.invoke("click", _params({"target": target, "expect": expect, "human": human, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
 
     def click_shadow(self, *, selector: str, frame_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ShadowClick:
         """Calls the catalog operation "click_shadow" on the page.
@@ -3028,7 +3266,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: Text event delivery, independent of pointer pacing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.

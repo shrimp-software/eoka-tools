@@ -276,6 +276,8 @@ detail_codes! {
         "The response body is binary. Request it as base64 or save it to a file.";
     FetchBodyTruncated = "fetch_body_truncated", MessageTooLarge, NO, 1,
         "The body exceeded its limit. Raise the limit or save the body to a file.";
+    ChallengeUnresolved = "challenge_unresolved", Operation, NO, 1,
+        "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.";
 
     FileStart = "file_start", FileOutput, NO, 1,
         "The output file could not be created. Choose a path in a writable directory where no file exists yet.";

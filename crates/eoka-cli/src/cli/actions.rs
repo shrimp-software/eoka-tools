@@ -350,3 +350,32 @@ pub struct ScriptSave {
     #[arg(long, help = "Save steps that have no replayable locator")]
     pub allow_unstable: bool,
 }
+
+#[derive(Clone, Subcommand)]
+pub enum ApiAction {
+    #[command(
+        about = "Compile the JSON calls recorded on the current page's site into a kept API",
+        long_about = "Compile the JSON calls (XHR and fetch) this session's network recording captured on the current page's site into a kept API under EOKA_STATE_DIR/apis.\n\nStart recording with `network record start`, do the task once, then compile. Each method and path becomes an endpoint (ids in paths become params). Text the session typed and path ids become required params; other query and body values become optional params that default to what the page sent. CSRF and bearer tokens are traced to the cookie, meta tag, input or storage key they came from and read fresh on each call. Page, offset and cursor pagination are detected, so `api call` returns the args for the next page. Compiling again under the same name adds endpoints."
+    )]
+    Compile(eoka_protocol::ApiCompileArgs),
+    #[command(
+        about = "Call an endpoint of a kept API and print its JSON",
+        long_about = "Call an endpoint of a kept API from the browser, with the site's cookies and fresh tokens, and print the response and the args for the next page. Nothing renders: the request goes out from a tab on the site, opening the API's page in a new tab if none is. On a 401, 403 or 419 the page is loaded once to refresh cookies and tokens and the call is sent again."
+    )]
+    Call {
+        #[arg(help = "Kept API name, as `api list` shows it")]
+        name: String,
+        #[arg(help = "Endpoint name, as `api list` shows it")]
+        endpoint: String,
+        #[arg(
+            value_name = "NAME=VALUE",
+            help = "Param values; numbers, true/false and JSON are typed by the endpoint's params"
+        )]
+        args: Vec<String>,
+    },
+    #[command(
+        about = "List kept APIs with their endpoints and params",
+        long_about = "List the APIs kept under EOKA_STATE_DIR/apis with each endpoint's method, path and params. --url keeps only those for that URL's site. Needs no session."
+    )]
+    List(eoka_protocol::ApiListArgs),
+}

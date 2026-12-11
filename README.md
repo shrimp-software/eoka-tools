@@ -90,6 +90,25 @@ as the `script_save`, `script_run`, `script_list`, `script_show` and
 `script_clear` tools and the `script.*` sidecar methods; `script_save` returns
 the YAML text, and keeps it by name with `keep`.
 
+A level below scripts, eoka can turn the site's own JSON calls into typed
+endpoints. Record the network while doing the task once, then compile:
+
+```sh
+eoka network record start
+# ... do the task once ...
+eoka api compile --name shop
+eoka api call shop search q=lamp page=2
+```
+
+Each XHR or fetch call becomes an endpoint with typed params (typed text and
+ids required, other values defaulting to what the page sent). CSRF and bearer
+tokens are traced to their cookie, meta tag, input or storage key and read
+fresh on every call, and page, offset or cursor pagination is detected, so a
+call also returns the args for the next page. Calls go out from a tab on the
+site, with Chrome's cookies and TLS, and nothing renders. A 401, 403 or 419 loads
+the page once to refresh the session, then the call is sent again. `eoka-mcp`
+lists every kept endpoint as its own tool, such as `shop_search(q, page)`.
+
 When the agent hits something only a person can do (an MFA code, a login, a
 captcha that will not solve), it can hand the browser over. `live handoff`
 starts a live view on `127.0.0.1` and prints its URL; the person opens it,
