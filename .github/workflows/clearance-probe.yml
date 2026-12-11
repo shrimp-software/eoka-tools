@@ -1,0 +1,29 @@
+name: Clearance probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-szo4l0]
+    paths: [eval/clearance/**, .github/workflows/clearance-probe.yml]
+permissions: {contents: read}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [headless, headed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EOKA_NO_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eoka-cli/scripts/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: eoka --version && curl -s https://ipinfo.io/json || true
+      - name: probe
+        run: |
+          if [ "${{ matrix.mode }}" = headed ]; then
+            xvfb-run -a python3 eval/clearance/run.py --headed --out results.jsonl
+          else
+            python3 eval/clearance/run.py --out results.jsonl
+          fi
+      - if: always()
+        run: echo "RESULTS-BEGIN"; cat results.jsonl; echo "RESULTS-END"
