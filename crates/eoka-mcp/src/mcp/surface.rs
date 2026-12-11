@@ -104,7 +104,7 @@ async fn listed(include_opt_in: bool) -> Vec<Tool> {
     } else {
         super::routes::Listing::parse("")
     };
-    let client = connect(EokaServer::with(listing)).await;
+    let client = connect(EokaServer::with(listing, None)).await;
     let tools = client.list_all_tools().await.unwrap();
     let _ = client.cancel().await;
     tools
