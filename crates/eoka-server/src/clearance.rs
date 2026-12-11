@@ -5,12 +5,18 @@ use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
-const DATADOME_COOKIE: Duration = Duration::from_secs(5);
+const PAGE_PASS: Duration = Duration::from_secs(15);
 const SETTLE: Duration = Duration::from_millis(500);
 
 const CLOUDFLARE_CHALLENGE_PAGE: &str = "_cf_chl_opt";
 
 const AKAMAI_CHALLENGE_PAGE: &str = r#"id="sec-if-cpt-container""#;
+const AKAMAI_INTERSTITIAL: &str = "triggerInterstitialChallenge";
+const AKAMAI_CONTENT_PROTECTOR: &str = r#""cpr_chlge":"true""#;
+const AKAMAI_PAGE: &str =
+    r#"#sec-if-cpt-container, meta[http-equiv="refresh"][content*="bm-verify"]"#;
+const DATADOME_PAGE: &str =
+    r#"script[src*="captcha-delivery.com"], iframe[src*="captcha-delivery.com"]"#;
 const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
 
 static REFRESHING: tokio::sync::Mutex<u64> = tokio::sync::Mutex::const_new(0);
@@ -27,11 +33,14 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
         return Some(ChallengeVendor::Cloudflare);
     }
     let body = &response.body;
-    if body.contains(AKAMAI_CHALLENGE_PAGE) {
+    if body.contains(AKAMAI_CHALLENGE_PAGE) || body.contains(AKAMAI_INTERSTITIAL) {
         return Some(ChallengeVendor::Akamai);
     }
     if !matches!(response.status, 403 | 429 | 503) {
         return None;
+    }
+    if body.contains(AKAMAI_CONTENT_PROTECTOR) {
+        return Some(ChallengeVendor::Akamai);
     }
     if header("x-datadome").is_some() || body.contains("captcha-delivery.com") {
         return Some(ChallengeVendor::Datadome);
@@ -123,9 +132,12 @@ async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> eok
         ChallengeVendor::Cloudflare => cloudflare(page, before).await?,
         ChallengeVendor::Datadome => {
             datadome(page).await?;
-            renewed(page, vendor, before, DATADOME_COOKIE).await;
+            left(page, DATADOME_PAGE).await;
         }
-        ChallengeVendor::Akamai => akamai(page).await,
+        ChallengeVendor::Akamai => {
+            left(page, AKAMAI_PAGE).await;
+            akamai(page).await;
+        }
     }
     tokio::time::sleep(SETTLE).await;
     Ok(())
@@ -145,11 +157,17 @@ async fn cloudflare(page: &Page, before: Option<&str>) -> eoka::Result<()> {
     Ok(())
 }
 
-/// The vendor's script sets its cookie after the page loads; the retry must not
-/// carry the one the challenge flagged.
-async fn renewed(page: &Page, vendor: ChallengeVendor, before: Option<&str>, wait: Duration) {
-    let deadline = Instant::now() + wait;
-    while Instant::now() < deadline && !fresh(page, vendor, before).await {
+/// An interstitial runs its checks, then reloads the page it stands in for; the
+/// vendor's cookie is only good once that page is gone.
+async fn left(page: &Page, challenge: &str) {
+    let deadline = Instant::now() + PAGE_PASS;
+    while Instant::now() < deadline
+        && page
+            .locator(challenge)
+            .count()
+            .await
+            .map_or(true, |found| found > 0)
+    {
         tokio::time::sleep(SETTLE).await;
     }
 }
@@ -281,6 +299,18 @@ mod tests {
                     r#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=x"}"#,
                 ),
                 ChallengeVendor::Datadome,
+            ),
+            (
+                response(
+                    200,
+                    &[("content-type", "text/html")],
+                    r#"<meta http-equiv="refresh" content="5; URL='/us/?bm-verify=AAQ'" /><script> function triggerInterstitialChallenge() {}</script>"#,
+                ),
+                ChallengeVendor::Akamai,
+            ),
+            (
+                response(429, &[("content-type", "application/json")], r#"{"cpr_chlge":"true","t":"960755504"}"#),
+                ChallengeVendor::Akamai,
             ),
             (
                 response(403, &[("server", "AkamaiGHost")], "Access Denied"),

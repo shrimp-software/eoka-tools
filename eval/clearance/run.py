@@ -80,6 +80,8 @@ def run_site(site, mode, repeat):
     for _ in range(repeat):
         code, data, ms, err = eoka(["fetch", site["url"], "--max-body", "400000"], session, mode)
         rec["fetches"].append(fetch_summary(code, data, ms, err))
+    code, data, ms, err = eoka(["info"], session, mode)
+    rec["after"] = {"url": find(data, "url"), "title": find(data, "title")}
     code, data, ms, err = eoka(["cookies"], session, mode)
     names = set()
     found = data if isinstance(data, list) else find(data, "cookies") or find(data, "result") or []
