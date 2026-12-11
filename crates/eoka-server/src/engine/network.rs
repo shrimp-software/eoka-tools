@@ -229,6 +229,35 @@ impl NetworkRecorder {
             .map(|entry| replay_args(entry, args))
     }
 
+    pub async fn exchanges(&self) -> Vec<crate::api::Exchange> {
+        self.settle(5000).await;
+        let store = self.store.lock().await;
+        let text = |body: &Option<model::BodyCapture>| {
+            body.as_ref()
+                .filter(|body| body.omitted.is_none())
+                .and_then(|body| String::from_utf8(body.bytes.clone()).ok())
+        };
+        store
+            .entries
+            .values()
+            .filter(|entry| entry.complete)
+            .map(|entry| crate::api::Exchange {
+                method: entry.method.clone(),
+                url: entry.url.clone(),
+                resource_type: entry.resource_type.clone(),
+                request_headers: entry
+                    .request_headers
+                    .iter()
+                    .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                    .collect(),
+                request_body: text(&entry.request_post_data),
+                status: entry.status,
+                response_mime: entry.mime_type.clone(),
+                response_body: text(&entry.response_body),
+            })
+            .collect()
+    }
+
     pub async fn entry_id_for_network(
         &self,
         session_id: Option<&str>,

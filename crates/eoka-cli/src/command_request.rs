@@ -1,8 +1,8 @@
 mod network;
 
 use crate::cli::{
-    CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction, TabAction,
-    WasmAction,
+    ApiAction, CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction,
+    TabAction, WasmAction,
 };
 use eoka_protocol::{
     ActionCommandArgs, ActionSettings, MouseButton, MouseButtonArgs, Request, ScriptArgs,
@@ -246,6 +246,19 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
         },
 
         Command::Network { action } => network_action_to_request(action),
+        Command::Api { action } => match action {
+            ApiAction::Compile(args) => Request::ApiCompile(args),
+            ApiAction::Call {
+                name,
+                endpoint,
+                args,
+            } => Request::ApiCall(eoka_protocol::ApiCallArgs {
+                name,
+                endpoint,
+                args: api_args(&args),
+            }),
+            ApiAction::List(args) => Request::ApiList(args),
+        },
         Command::Js { action } => match action {
             JsAction::Mode(args) => Request::JsMode(args),
             JsAction::Allow(args) => Request::JsAllow(args),
@@ -285,3 +298,16 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
 
 #[cfg(test)]
 mod tests;
+
+fn api_args(pairs: &[String]) -> serde_json::Map<String, serde_json::Value> {
+    pairs
+        .iter()
+        .map(|pair| match pair.split_once('=') {
+            Some((name, value)) if !name.trim().is_empty() => (
+                name.trim().to_owned(),
+                serde_json::Value::String(value.to_owned()),
+            ),
+            _ => usage_error(format!("`{pair}` is not NAME=VALUE")),
+        })
+        .collect()
+}

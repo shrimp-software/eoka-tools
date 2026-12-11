@@ -76,6 +76,15 @@ them all. `script_run` replays YAML, or a kept script by `name`, with new
 first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
+Every endpoint of an API kept with `api_compile` is listed as a tool of its
+own, named `<api>_<endpoint>` (such as `shop_search`), with the endpoint's
+params as its typed input. It calls the site's JSON API from the browser with
+its cookies and fresh tokens, without rendering, and returns the response and
+`next`, the args for the next page. `navigate` lists the kept APIs for the site.
+`api_call` and `api_list` are in the standard set; `api_compile` is opt-in with
+`network_record_start`, which must run before the task it compiles. The tool
+list changes when an API is compiled.
+
 When the agent is stuck on something only a person can do (MFA, a login, a
 captcha), `handoff` returns a local live-view URL for the agent to give the
 person; they control the current tab and press Hand back, and `handoff_wait`

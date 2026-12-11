@@ -105,6 +105,40 @@ pub fn kept_scripts_text(list: &crate::ScriptList, run: &str) -> String {
     text
 }
 
+pub fn kept_apis_text(list: &crate::ApiList, call: &str) -> String {
+    if list.apis.is_empty() {
+        return String::new();
+    }
+    let mut text =
+        "kept APIs for this site; an endpoint that does your task returns its JSON without rendering:\n"
+            .to_owned();
+    for api in &list.apis {
+        for (name, endpoint) in &api.endpoints {
+            let params: Vec<String> = endpoint
+                .params
+                .iter()
+                .map(|(param, details)| {
+                    if details.required {
+                        param.clone()
+                    } else {
+                        format!("{param}?")
+                    }
+                })
+                .collect();
+            let _ = writeln!(
+                text,
+                "  {} {name}({}): {} {}",
+                api.name,
+                params.join(", "),
+                endpoint.method,
+                endpoint.path
+            );
+        }
+    }
+    let _ = writeln!(text, "{call}");
+    text
+}
+
 pub fn changes_text(changes: &AgentChanges) -> String {
     let mut text = String::new();
     if let Some(url) = &changes.url {

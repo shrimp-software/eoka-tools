@@ -307,6 +307,37 @@ unknown). Continue by hand from that step and `script save` again (`script save
 --name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
+## Site APIs
+
+`api compile --name NAME` turns the JSON calls (XHR and fetch, 2xx) that
+`network record` captured on the current page's site into a kept API under
+`EOKA_STATE_DIR/apis/NAME.yaml`. Calls to other sites, failed calls and
+non-JSON answers are left out and counted in `warnings`.
+
+- Each method and path template is one endpoint. Path segments that look like
+  ids become path params named after the segment before them
+  (`/products/{product_id}`); GraphQL calls split by `operationName`.
+- Query, JSON and form body fields become params. A value the session typed,
+  a path id or a field named like an id is required. The rest default to what
+  the page sent. A field missing from some calls is optional with no default.
+- A header, query or body value found in a cookie, a `<meta>` tag, a named
+  `<input>` or a storage key (also after `Bearer `) is a token. Tokens are read
+  fresh on each call: cookies and storage from the browser, meta and input
+  values from the API's page, fetched without rendering and cached until a
+  call is refused.
+- Pagination: a param whose value appeared in an earlier response is a cursor
+  (the response's JSON pointer is saved); `page`/`p` and `offset`/`start`/`skip`
+  integers are page numbers and offsets.
+- `returns` is a JSON Schema inferred from the responses.
+
+Compiling again under the same name adds or replaces endpoints. `api call NAME
+ENDPOINT KEY=VALUE...` types each value by its param, sends the request as the
+API's page would (like `fetch --from`, without loading that page), and prints
+`status`, `data` and `next`. On a 401, 403 or 419 it loads the page once to
+refresh cookies and tokens and sends the call again (`refreshed: true`); if
+that is refused too it fails with `api_refused`. `api list [--url URL]` needs
+no session.
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:
