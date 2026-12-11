@@ -178,6 +178,7 @@ actions:
 | [**eoka-runner**](crates/eoka-runner) | Declarative YAML automation runner |
 | [**eoka-solvers**](crates/eoka-solvers) | Optional CAPTCHA plugins: Anti-Captcha provider and local DataDome slider |
 | [**eoka-email**](crates/eoka-email) | IMAP helpers for OTP and verification-link flows |
+| [**eoka-amazon**](crates/eoka-amazon) | Example MCP server: search and order on Amazon in a persistent profile (not published) |
 
 ## Plugins
 
