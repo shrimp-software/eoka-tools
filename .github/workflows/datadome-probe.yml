@@ -8,7 +8,10 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      SITES: "https://www.etsy.com/search?q=mug https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html https://www.g2.com/products/slack/reviews"
+      LATE: "35"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
@@ -18,27 +21,16 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get install -y xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          node --version; google-chrome --version
           curl -s https://ipinfo.io/json | grep -E '"(ip|org|city)"'
-      - name: Build eoka CLI
-        run: cargo build --locked -p eoka-cli && echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: Build eoka-next CLI
         run: |
           git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
           (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "main" }\n' >> Cargo.toml && cargo build -p eoka-cli)
-      - name: eoka-next headless
-        run: PATH=/tmp/next/target/debug:$PATH bash eval/real-world/datadome/eoka.sh headless | sed 's/eoka-headless/eoka-next-headless/'
-      - name: Raw Chrome matrix (30s settle)
-        env: { SETTLE_MS: "30000" }
-        run: xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headless headed
-      - name: eoka-next headed
-        run: PATH=/tmp/next/target/debug:$PATH xvfb-run -a bash eval/real-world/datadome/eoka.sh headed | sed 's/eoka-headed/eoka-next-headed/'
-      - name: eoka headless
-        run: bash eval/real-world/datadome/eoka.sh headless
-      - name: eoka headed
-        run: xvfb-run -a bash eval/real-world/datadome/eoka.sh headed
-      - name: eoka chrome args
+          echo /tmp/next/target/debug >> "$GITHUB_PATH"
+      - name: Rounds
         run: |
-          eoka open about:blank --session ps --headless >/dev/null
-          ps -eww -o args | grep -i '[c]hrome.*remote-debugging' | head -2
-          eoka close --session ps --headless
+          for i in 1 2 3; do
+            bash eval/real-world/datadome/eoka.sh headless next-headless
+            xvfb-run -a bash eval/real-world/datadome/eoka.sh headed next-headed
+            SETTLE_MS=45000 xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headed-clean
+          done
