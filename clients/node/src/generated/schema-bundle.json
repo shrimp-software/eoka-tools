@@ -8329,6 +8329,13 @@
             "default": false,
             "type": "boolean"
           },
+          "from": {
+            "description": "Page URL to send from: the request goes out from a hidden document at that origin with it as Referer, using the session's cookies. Without it the current page sends it, or the URL's own origin when no web page is open.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "headers": true,
           "max_body": {
             "description": "Raw text byte limit: default 8192, maximum 16777216; zero inspects headers only.",

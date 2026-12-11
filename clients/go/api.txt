@@ -3727,6 +3727,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero

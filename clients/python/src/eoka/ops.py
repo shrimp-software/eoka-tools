@@ -1858,13 +1858,17 @@ class Operations:
         """
         return cast("str", await self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -1873,7 +1877,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     async def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.
@@ -3028,13 +3032,17 @@ class SyncOperations:
         """
         return cast("str", self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -3043,7 +3051,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.

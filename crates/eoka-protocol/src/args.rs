@@ -516,7 +516,10 @@ pub struct FrameEvalArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct FetchArgs {
-    #[cfg_attr(feature = "clap", arg(help = "URL to fetch from the page's context"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(help = "URL to fetch through the browser, from the current page unless --from is set")
+    )]
     pub url: String,
     #[cfg_attr(
         feature = "clap",
@@ -553,6 +556,18 @@ pub struct FetchArgs {
         range(max = 16777216)
     )]
     pub max_body: Option<usize>,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            value_name = "PAGE_URL",
+            help = "Send as if from this page, in a hidden tab at its origin that loads nothing"
+        )
+    )]
+    #[schemars(
+        description = "Page URL to send from: the request goes out from a hidden document at that origin with it as Referer, using the session's cookies. Without it the current page sends it, or the URL's own origin when no web page is open."
+    )]
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]

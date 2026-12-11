@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use eoka::{Browser, Page};
+use eoka::Page;
 use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -69,30 +69,34 @@ impl Refresh {
 
     pub async fn clear(
         &mut self,
-        browser: &Browser,
+        tabs: crate::browser_fetch::Tabs<'_>,
         url: &str,
         method: &str,
         vendor: ChallengeVendor,
-    ) -> anyhow::Result<Clearance> {
+    ) -> Result<Clearance, String> {
         let started = Instant::now();
         *self.turn += 1;
         let target = landing(url, method);
-        let page = browser.new_page(&target).await?;
+        let opened = match tabs.context {
+            Some(context) => context.new_page(&target).await,
+            None => tabs.browser.new_page(&target).await,
+        };
+        let page = opened.map_err(|error| error.to_string())?;
         let cleared = tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor)).await;
         let expires = match &cleared {
             Ok(Ok(())) => expiry(&page, vendor).await,
             _ => None,
         };
-        if let Err(error) = browser.close_tab(page.target_id()).await {
+        if let Err(error) = tabs.browser.close_tab(page.target_id()).await {
             tracing::debug!(%error, "clearance tab did not close");
         }
         match cleared {
             Ok(result) => result?,
             Err(_) => {
-                anyhow::bail!(
+                return Err(format!(
                     "the challenge did not clear within {}s",
                     REFRESH_TIMEOUT.as_secs()
-                )
+                ))
             }
         }
         Ok(Clearance {
@@ -113,12 +117,12 @@ fn landing(url: &str, method: &str) -> String {
     )
 }
 
-async fn pass(page: &Page, vendor: ChallengeVendor) -> anyhow::Result<()> {
+async fn pass(page: &Page, vendor: ChallengeVendor) -> Result<(), String> {
     match vendor {
         ChallengeVendor::Cloudflare => {
             crate::cloudflare::solve_turnstile(page, REFRESH_TIMEOUT)
                 .await
-                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+                .map_err(|error| error.to_string())?;
         }
         ChallengeVendor::Datadome => datadome(page).await?,
         ChallengeVendor::Akamai => akamai(page).await,
@@ -143,18 +147,17 @@ async fn akamai(page: &Page) {
 }
 
 #[cfg(feature = "datadome")]
-async fn datadome(page: &Page) -> anyhow::Result<()> {
-    use eoka_solvers::datadome::{DataDomeSolver, SolveError, SolveOutcome};
+async fn datadome(page: &Page) -> Result<(), String> {
+    use eoka_solvers::datadome::{DataDomeSolver, SolveOutcome};
     match DataDomeSolver::new().solve(page).await {
         Ok(SolveOutcome::ChallengeCleared | SolveOutcome::NotPresent) => Ok(()),
-        Ok(outcome) => Err(anyhow::anyhow!("DataDome answered {outcome:?}")),
-        Err(SolveError::Browser(error)) => Err(error.into()),
-        Err(error) => Err(anyhow::anyhow!(error.to_string())),
+        Ok(outcome) => Err(format!("DataDome answered {outcome:?}")),
+        Err(error) => Err(error.to_string()),
     }
 }
 
 #[cfg(not(feature = "datadome"))]
-async fn datadome(_page: &Page) -> anyhow::Result<()> {
+async fn datadome(_page: &Page) -> Result<(), String> {
     Ok(())
 }
 

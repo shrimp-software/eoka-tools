@@ -129,11 +129,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
     Ok(match cmd {
         "click" | "dblclick" => Action::Click {
             target: required()?,
-            pace: if args["human"].as_bool().unwrap_or(false) {
-                eoka::Pace::Human
-            } else {
-                eoka::Pace::Native
-            },
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
             count: if cmd == "dblclick" {
                 eoka::ClickCount::Double
             } else {
@@ -156,11 +152,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
         },
         "hover" => Action::Hover {
             target: required()?,
-            pace: if args["human"].as_bool().unwrap_or(false) {
-                eoka::Pace::Human
-            } else {
-                eoka::Pace::Native
-            },
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
         },
         "key" => Action::PressKey {
             key: string("key")?,

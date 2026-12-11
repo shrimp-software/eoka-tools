@@ -35,7 +35,7 @@ fn reconcile_closed_tab(
 
 pub struct BrowserState {
     pub browser: Arc<Browser>,
-    context: Option<eoka::BrowserContext>,
+    context: Option<Arc<eoka::BrowserContext>>,
     pub tabs: Tabs,
     pub current_tab_id: Option<String>,
     pub is_live: bool,
@@ -249,9 +249,13 @@ impl BrowserState {
             context.id()
         );
         Ok(Self {
-            context: Some(context),
+            context: Some(Arc::new(context)),
             ..Self::new(Arc::new(shared.browser), Tabs::default())
         })
+    }
+
+    pub fn context(&self) -> Option<Arc<eoka::BrowserContext>> {
+        self.context.clone()
     }
 
     pub async fn new_blank_page(&self) -> eoka::Result<Page> {
@@ -444,7 +448,12 @@ impl BrowserState {
             }
         }
         if let Some(context) = context {
-            context.close().await?;
+            Arc::try_unwrap(context)
+                .map_err(|_| {
+                    ServerError::coded(DetailCode::Internal, "Browser context is still in use")
+                })?
+                .close()
+                .await?;
         }
         if !adopted {
             Arc::try_unwrap(browser)

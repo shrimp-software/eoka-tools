@@ -118,6 +118,14 @@ async fn document_identity(page: &Page) -> Result<String> {
     Ok(format!("{id}:{loader}"))
 }
 
+pub(crate) fn pace(human: bool) -> eoka::Pace {
+    if human {
+        eoka::Pace::Human
+    } else {
+        eoka::Pace::Native
+    }
+}
+
 fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::Control> {
     nodes
         .iter()
@@ -872,11 +880,7 @@ impl AgentSession {
         let action = match action {
             AgentAction::Click { human, .. } => Action::Click {
                 target: locator()?,
-                pace: if *human {
-                    eoka::Pace::Human
-                } else {
-                    eoka::Pace::Native
-                },
+                pace: pace(*human),
                 count: eoka::ClickCount::Single,
             },
             AgentAction::Fill {
@@ -901,11 +905,7 @@ impl AgentSession {
             },
             AgentAction::Hover { human, .. } => Action::Hover {
                 target: locator()?,
-                pace: if *human {
-                    eoka::Pace::Human
-                } else {
-                    eoka::Pace::Native
-                },
+                pace: pace(*human),
             },
             AgentAction::ScrollIntoView { .. } => Action::ScrollIntoView { target: locator()? },
             AgentAction::PressKey { key } => Action::PressKey { key: key.clone() },
