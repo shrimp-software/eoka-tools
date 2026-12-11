@@ -22,18 +22,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get install -y xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           curl -s https://ipinfo.io/json | grep -E '"(ip|org|city)"'
-      - name: Build eoka-next CLI
+      - name: Dump interstitial signals
         run: |
-          git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
-          (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "main" }\n' >> Cargo.toml && cargo build -p eoka-cli)
-          echo /tmp/next/target/debug >> "$GITHUB_PATH"
-      - name: Bisect headless (Tripadvisor)
-        env: { SITES: "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html https://www.etsy.com/search?q=mug", LATE: "" }
-        run: |
-          C="$(command -v google-chrome)"
-          for i in 1 2; do
-            bash eval/real-world/datadome/eoka.sh headless next-headless
-            EXTRA=--no-stealth bash eval/real-world/datadome/eoka.sh headless next-headless-plain
-            SETTLE_MS=25000 bash eval/real-world/datadome/run.sh "$C" raw headless-clean headless-clean-big
-            xvfb-run -a bash eval/real-world/datadome/eoka.sh headed next-headed
-          done
+          xvfb-run -a bash eval/real-world/datadome/dump.sh "$(command -v google-chrome)"
+          SITE="https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html" xvfb-run -a bash eval/real-world/datadome/dump.sh "$(command -v google-chrome)"
