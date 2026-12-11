@@ -70,6 +70,7 @@ async fn cleared(
     generation: Option<u64>,
 ) -> Result<FetchedResponse, ServerError> {
     let url = &challenged.url;
+    let before = clearance::cookie(page, vendor).await;
     let mut refresh = Refresh::begin(generation).await;
     if refresh.raced() {
         let waited = send(page, request).await?;
@@ -78,7 +79,7 @@ async fn cleared(
         }
     }
     let clearance = refresh
-        .clear(browser, url, &request.method, vendor)
+        .clear(browser, url, &request.method, vendor, before)
         .await
         .map_err(|error| unresolved(vendor, &error.to_string(), challenged))?;
     drop(refresh);

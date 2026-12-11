@@ -2,7 +2,6 @@ name: Clearance probe (temporary)
 on:
   push:
     branches: [claude/project-thread-szo4l0]
-    paths: [eval/clearance/**, .github/workflows/clearance-probe.yml]
 permissions: {contents: read}
 jobs:
   probe:
@@ -11,19 +10,20 @@ jobs:
       matrix:
         mode: [headless, headed]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       EOKA_NO_SANDBOX: "1"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eoka-cli/scripts/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: eoka --version && curl -s https://ipinfo.io/json || true
+      - run: cargo build -p eoka-cli --locked && echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - run: eoka --version && curl -s https://ipinfo.io/json | grep -E '"(org|city)"' || true
       - name: probe
         run: |
           if [ "${{ matrix.mode }}" = headed ]; then
-            echo skip
+            PROBE_DUMP=1 xvfb-run -a python3 eval/clearance/run.py --headed --out results.jsonl
           else
-            PROBE_DUMP=1 python3 eval/clearance/run.py --repeat 1 --only zara,lowes,crunchbase,indeed,glassdoor,g2 --out results.jsonl
+            PROBE_DUMP=1 python3 eval/clearance/run.py --out results.jsonl
           fi
       - if: always()
         run: echo "RESULTS-BEGIN"; cat results.jsonl; echo "RESULTS-END"

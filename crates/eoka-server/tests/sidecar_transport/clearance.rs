@@ -7,7 +7,11 @@ const CHALLENGE: &str = "<!doctype html><title>Just a moment...</title>\
     <script>setTimeout(() => { document.cookie = 'cf_clearance=passed; max-age=3600; path=/'; \
     location.reload(); }, 300)</script>";
 
-fn challenge_fixture(challenges: Arc<AtomicUsize>) -> std::net::SocketAddr {
+const SLOW_BRANDED_CHALLENGE: &str = "<!doctype html><title>Security Check</title>\
+    <script>setTimeout(() => { document.cookie = 'cf_clearance=passed; max-age=3600; path=/'; \
+    location.reload(); }, 1500)</script>";
+
+fn challenge_fixture(challenges: Arc<AtomicUsize>, page: &'static str) -> std::net::SocketAddr {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || {
@@ -34,7 +38,7 @@ fn challenge_fixture(challenges: Arc<AtomicUsize>) -> std::net::SocketAddr {
                         "403 Forbidden",
                         "cf-mitigated: challenge\r\n",
                         "text/html",
-                        CHALLENGE,
+                        page,
                     )
                 };
                 let _ = stream.write_all(
@@ -54,7 +58,7 @@ fn challenge_fixture(challenges: Arc<AtomicUsize>) -> std::net::SocketAddr {
 #[ignore = "requires Chrome; a fetch clears a challenge once in a tab and reuses the cookie"]
 fn fetch_clears_a_challenge_once_and_reuses_the_clearance() {
     let challenges = Arc::new(AtomicUsize::new(0));
-    let mut tabs = Blocked::serving(challenge_fixture(challenges.clone()));
+    let mut tabs = Blocked::serving(challenge_fixture(challenges.clone(), CHALLENGE));
     let page = tabs.page();
     let api = format!("{}/api/items", tabs.origin);
 
@@ -82,5 +86,22 @@ fn fetch_clears_a_challenge_once_and_reuses_the_clearance() {
     assert_eq!(
         refreshed["clearance"]["vendor"], "cloudflare",
         "{refreshed}"
+    );
+}
+
+#[test]
+#[ignore = "requires Chrome; a challenge page with its own title clears only once its cookie lands"]
+fn fetch_waits_for_the_clearance_cookie_of_a_branded_challenge() {
+    let challenges = Arc::new(AtomicUsize::new(0));
+    let mut tabs = Blocked::serving(challenge_fixture(challenges, SLOW_BRANDED_CHALLENGE));
+    let page = tabs.page();
+    let api = format!("{}/api/items", tabs.origin);
+
+    let first = tabs.ok("fetch", json!({"pageId":page,"url":api}));
+    assert_eq!(first["status"], 200, "{first}");
+    assert_eq!(first["clearance"]["vendor"], "cloudflare", "{first}");
+    assert!(
+        first["clearance"]["elapsedMs"].as_u64().unwrap() >= 1500,
+        "{first}"
     );
 }

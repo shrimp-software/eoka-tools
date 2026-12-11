@@ -5,7 +5,10 @@ use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
+const DATADOME_COOKIE: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(500);
+
+const CLOUDFLARE_CHALLENGE_PAGE: &str = "_cf_chl_opt";
 
 const AKAMAI_CHALLENGE_PAGE: &str = r#"id="sec-if-cpt-container""#;
 const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
@@ -30,12 +33,12 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     if !matches!(response.status, 403 | 429 | 503) {
         return None;
     }
-    let server = header("server").unwrap_or_default();
-    if server == "cloudflare" && body.contains("/cdn-cgi/challenge-platform/") {
-        return Some(ChallengeVendor::Cloudflare);
-    }
     if header("x-datadome").is_some() || body.contains("captcha-delivery.com") {
         return Some(ChallengeVendor::Datadome);
+    }
+    let server = header("server").unwrap_or_default();
+    if server == "cloudflare" && body.contains(CLOUDFLARE_CHALLENGE_PAGE) {
+        return Some(ChallengeVendor::Cloudflare);
     }
     if server.contains("akamaighost")
         || AKAMAI_DENIAL_PAGE
@@ -73,12 +76,14 @@ impl Refresh {
         url: &str,
         method: &str,
         vendor: ChallengeVendor,
+        before: Option<String>,
     ) -> eoka::Result<Clearance> {
         let started = Instant::now();
         *self.turn += 1;
         let target = landing(url, method);
         let page = browser.new_page(&target).await?;
-        let cleared = tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor)).await;
+        let cleared =
+            tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor, before.as_deref())).await;
         let expires = match &cleared {
             Ok(Ok(())) => expiry(&page, vendor).await,
             _ => None,
@@ -113,16 +118,64 @@ fn landing(url: &str, method: &str) -> String {
     )
 }
 
-async fn pass(page: &Page, vendor: ChallengeVendor) -> eoka::Result<()> {
+async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> eoka::Result<()> {
     match vendor {
-        ChallengeVendor::Cloudflare => {
-            crate::cloudflare::solve_turnstile(page, REFRESH_TIMEOUT).await?;
+        ChallengeVendor::Cloudflare => cloudflare(page, before).await?,
+        ChallengeVendor::Datadome => {
+            datadome(page).await?;
+            renewed(page, vendor, before, DATADOME_COOKIE).await;
         }
-        ChallengeVendor::Datadome => datadome(page).await?,
         ChallengeVendor::Akamai => akamai(page).await,
     }
     tokio::time::sleep(SETTLE).await;
     Ok(())
+}
+
+/// The challenge page may carry any title, and its widget may load late or never
+/// (a non-interactive challenge), so it has passed only once Chrome holds a new
+/// `cf_clearance`.
+async fn cloudflare(page: &Page, before: Option<&str>) -> eoka::Result<()> {
+    let deadline = Instant::now() + REFRESH_TIMEOUT;
+    while !fresh(page, ChallengeVendor::Cloudflare, before).await {
+        if let Some(Err(error)) = crate::cloudflare::click_checkbox(page, deadline).await? {
+            tracing::debug!(%error, "Turnstile click failed");
+        }
+        tokio::time::sleep(SETTLE).await;
+    }
+    Ok(())
+}
+
+/// The vendor's script sets its cookie after the page loads; the retry must not
+/// carry the one the challenge flagged.
+async fn renewed(page: &Page, vendor: ChallengeVendor, before: Option<&str>, wait: Duration) {
+    let deadline = Instant::now() + wait;
+    while Instant::now() < deadline && !fresh(page, vendor, before).await {
+        tokio::time::sleep(SETTLE).await;
+    }
+}
+
+async fn fresh(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> bool {
+    cookie(page, vendor)
+        .await
+        .is_some_and(|value| Some(value.as_str()) != before)
+}
+
+pub async fn cookie(page: &Page, vendor: ChallengeVendor) -> Option<String> {
+    let name = cookie_name(vendor);
+    page.cookies()
+        .await
+        .ok()?
+        .into_iter()
+        .find(|cookie| cookie.name == name)
+        .map(|cookie| cookie.value)
+}
+
+fn cookie_name(vendor: ChallengeVendor) -> &'static str {
+    match vendor {
+        ChallengeVendor::Cloudflare => "cf_clearance",
+        ChallengeVendor::Datadome => "datadome",
+        ChallengeVendor::Akamai => "_abck",
+    }
 }
 
 async fn akamai(page: &Page) {
@@ -159,11 +212,7 @@ async fn datadome(_page: &Page) -> eoka::Result<()> {
 }
 
 async fn expiry(page: &Page, vendor: ChallengeVendor) -> Option<f64> {
-    let name = match vendor {
-        ChallengeVendor::Cloudflare => "cf_clearance",
-        ChallengeVendor::Datadome => "datadome",
-        ChallengeVendor::Akamai => "_abck",
-    };
+    let name = cookie_name(vendor);
     page.cookies()
         .await
         .ok()?
@@ -208,9 +257,18 @@ mod tests {
                 response(
                     503,
                     &[("server", "cloudflare")],
-                    "<script src=/cdn-cgi/challenge-platform/h/b/orchestrate/jsch/v1>",
+                    "<title>Security Check</title><script>window._cf_chl_opt={cvId:'3'}</script>",
                 ),
                 ChallengeVendor::Cloudflare,
+            ),
+            (
+                response(
+                    403,
+                    &[("server", "cloudflare")],
+                    "<script src=/cdn-cgi/challenge-platform/scripts/jsd/main.js></script>\
+                     <script>var dd={'host':'geo.captcha-delivery.com'}</script>",
+                ),
+                ChallengeVendor::Datadome,
             ),
             (
                 response(403, &[("x-datadome", "protected")], "{}"),
@@ -255,6 +313,12 @@ mod tests {
         for response in [
             response(200, &[("x-datadome", "protected")], "{}"),
             response(403, &[("server", "cloudflare")], "Forbidden"),
+            response(
+                403,
+                &[("server", "cloudflare")],
+                "<title>Attention Required! | Cloudflare</title><div id=cf-error-details>\
+                 <script src=/cdn-cgi/challenge-platform/scripts/jsd/main.js></script>",
+            ),
             response(404, &[], "captcha-delivery.com"),
             response(500, &[("server", "AkamaiGHost")], "oops"),
             response(200, &[("server", "AkamaiGHost")], "<title>shop</title>"),
