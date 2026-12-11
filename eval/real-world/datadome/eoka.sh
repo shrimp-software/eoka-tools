@@ -5,7 +5,7 @@ M="${1:-headless}"; L="${2:-eoka-$M}"; HERE="$(cd "$(dirname "$0")" && pwd)"
 SITES="${SITES:-https://tls.peet.ws/api/all https://www.etsy.com/search?q=mug https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html https://www.g2.com/products/slack/reviews https://www.footlocker.com/category/mens/shoes.html https://soundcloud.com/discover}"
 for u in $SITES; do
   s="dd-$RANDOM"
-  eoka open "$u" --session "$s" --"$M" --json >/dev/null 2>&1
+  eoka open "$u" --session "$s" --"$M" $EXTRA --json >/dev/null 2>&1
   sleep 12
   if [[ $u == *peet* ]]; then
     echo "{\"label\":\"$L\",\"url\":\"$u\",\"peet\":$(eoka eval 'document.body.innerText' --session "$s" --"$M" --json)}"

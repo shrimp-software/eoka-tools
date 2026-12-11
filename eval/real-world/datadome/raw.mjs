@@ -40,6 +40,7 @@ const expr = `(async () => ({
   ua: navigator.userAgent, webdriver: navigator.webdriver,
   brands: navigator.userAgentData?.brands?.map(b => b.brand + '/' + b.version).join(', '),
   hev: await navigator.userAgentData?.getHighEntropyValues(['fullVersionList','platformVersion','model']).then(v => JSON.stringify(v.fullVersionList?.map(b=>b.brand+'/'+b.version))),
+  nav: performance.getEntriesByType('navigation')[0]?.type, hist: history.length,
   win: [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height].join(','),
 }))()`;
 const fpExpr = process.env.FP_FILE && `(async () => {${readFileSync(process.env.FP_FILE, "utf8")}})()`;

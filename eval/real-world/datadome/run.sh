@@ -10,6 +10,8 @@ one() { local v="$1" u="$2"; local L=160; [[ $u == *peet* ]] && L=4000
     headed) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" ;;
     headless) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" --headless=new ;;
     headed-clean) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" --disable-blink-features=AutomationControlled ;;
+    headless-clean) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" --headless=new "--user-agent=$UA" --disable-blink-features=AutomationControlled ;;
+    headless-clean-big) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" --headless=new "--user-agent=$UA" --disable-blink-features=AutomationControlled --window-size=1920,1080 ;;
     headless-ua) TEXT_LEN=$L node "$HERE/raw.mjs" "$CHROME" "$P-$v" "$u" --headless=new "--user-agent=$UA" ;;
   esac; }
 for v in "${@:-headed headless headless-ua}"; do for v2 in $v; do for u in $SITES; do one "$v2" "$u"; done; done; done
