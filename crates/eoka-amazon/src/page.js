@@ -45,21 +45,25 @@
   }
   if (document.querySelector('#turbo-checkout-iframe')) return { ...page, kind: 'turbo' };
 
-  const results = [...document.querySelectorAll('[data-component-type="s-search-result"][data-asin]')]
-    .filter((card) => /^[A-Z0-9]{10}$/.test(card.dataset.asin));
-  if (results.length > 0) {
-    return {
-      ...page,
-      kind: 'results',
-      items: results.slice(0, 20).map((card) => ({
-        asin: card.dataset.asin,
-        title: card.querySelector('h2')?.getAttribute('aria-label') || first(card, ['h2']),
-        price: first(card, ['.a-price:not([data-a-strike]) .a-offscreen']),
-        rating: first(card, ['.a-icon-alt']),
-        prime: card.querySelector('.a-icon-prime, [aria-label="Amazon Prime"]') !== null,
-        sponsored: card.querySelector('.puis-sponsored-label-text, .s-sponsored-label-text') !== null,
-      })),
-    };
+  const listed = [...document.querySelectorAll('[data-component-type="s-search-result"][data-asin]')]
+    .filter((card) => /^[A-Z0-9]{10}$/.test(card.dataset.asin))
+    .map((card) => ({
+      asin: card.dataset.asin,
+      title: (first(card, ['h2']) ?? card.querySelector('h2')?.getAttribute('aria-label') ?? '').replace(/^Sponsored Ad - /, '') || null,
+      price: first(card, ['.a-price:not([data-a-strike]) .a-offscreen']),
+      rating: first(card, ['.a-icon-alt']),
+      prime: card.querySelector('.a-icon-prime, [aria-label="Amazon Prime"]') !== null,
+      sponsored: card.querySelector('.puis-sponsored-label-text, .s-sponsored-label-text') !== null,
+    }));
+  if (listed.length > 0) {
+    const organic = new Set(listed.filter((card) => !card.sponsored).map((card) => card.asin));
+    const seen = new Set();
+    const items = listed.filter((card) => {
+      if (seen.has(card.asin) || (card.sponsored && organic.has(card.asin))) return false;
+      seen.add(card.asin);
+      return true;
+    });
+    return { ...page, kind: 'results', items: items.slice(0, 20) };
   }
 
   if (document.querySelector('#productTitle')) {

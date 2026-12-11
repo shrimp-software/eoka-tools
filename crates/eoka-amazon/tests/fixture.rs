@@ -31,6 +31,7 @@ fn layout(signed_in: bool, title: &str, body: &str) -> String {
 }
 
 fn result(asin: &str, title: &str, price: &str, sponsored: bool) -> String {
+    let prefix = if sponsored { "Sponsored Ad - " } else { "" };
     let label = if sponsored {
         "<span class=\"puis-sponsored-label-text\">Sponsored</span>"
     } else {
@@ -38,7 +39,7 @@ fn result(asin: &str, title: &str, price: &str, sponsored: bool) -> String {
     };
     format!(
         "<div data-component-type=\"s-search-result\" data-asin=\"{asin}\">{label}\
-         <h2 aria-label=\"{title}\"><span>{title}</span></h2>\
+         <h2 aria-label=\"{prefix}{title}\"><span>{title}</span></h2>\
          <span class=\"a-price\"><span class=\"a-offscreen\">{price}</span></span>\
          <i class=\"a-icon-star\"><span class=\"a-icon-alt\">4.6 out of 5 stars</span></i>\
          <i class=\"a-icon-prime\"></i></div>"
@@ -114,6 +115,7 @@ fn respond(
             "Amazon.com : usb c cable",
             [
                 result("B0SPONSOR1", "Sponsored Cable", "$19.99", true),
+                result(CABLE, "USB-C Cable 6ft", "$12.99", true),
                 result(CABLE, "USB-C Cable 6ft", "$12.99", false),
                 result(TURBO, "USB-C Cable 3ft", "$5.00", false),
             ]
@@ -258,6 +260,7 @@ async fn search_and_order_on_a_fixture_shop() {
     let results = signed_out.search("usb c cable").await.unwrap();
     assert_eq!(results.len(), 3);
     assert!(results[0].sponsored && !results[1].sponsored && results[1].prime);
+    assert_eq!(results[0].title.as_deref(), Some("Sponsored Cable"));
     assert_eq!(results[1].asin, CABLE);
     assert_eq!(results[1].price.as_deref(), Some("$12.99"));
     let loads = shop.lock().unwrap().page_loads;
