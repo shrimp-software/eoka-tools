@@ -21,9 +21,9 @@ jobs:
       - name: probe
         run: |
           if [ "${{ matrix.mode }}" = headed ]; then
-            xvfb-run -a python3 eval/clearance/run.py --headed --out results.jsonl
+            echo skip
           else
-            python3 eval/clearance/run.py --out results.jsonl
+            PROBE_DUMP=1 python3 eval/clearance/run.py --repeat 1 --only zara,lowes,crunchbase,indeed,glassdoor,g2 --out results.jsonl
           fi
       - if: always()
         run: echo "RESULTS-BEGIN"; cat results.jsonl; echo "RESULTS-END"

@@ -65,6 +65,7 @@ def fetch_summary(code, data, ms, err):
         "looksChallenged": guess(status or 0, headers, body),
         "server": next((v for k, v in headers.items() if k.lower() == "server"), None),
         "title": body[body.find("<title"):][:120] if "<title" in body else None,
+        **({"headers": headers, "body": body[:2500]} if os.environ.get("PROBE_DUMP") else {}),
     }
 
 
@@ -81,7 +82,8 @@ def run_site(site, mode, repeat):
         rec["fetches"].append(fetch_summary(code, data, ms, err))
     code, data, ms, err = eoka(["cookies"], session, mode)
     names = set()
-    for c in find(data, "cookies") or (data if isinstance(data, list) else []):
+    found = data if isinstance(data, list) else find(data, "cookies") or find(data, "result") or []
+    for c in found if isinstance(found, list) else []:
         if isinstance(c, dict) and c.get("name") in COOKIES:
             names.add(c["name"])
     rec["cookies"] = sorted(names)
