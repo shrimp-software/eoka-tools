@@ -8,7 +8,7 @@
 
 Browser automation for AI agents, built on [eoka](https://github.com/shrimp-software/eoka), a low-level CDP library for real Chrome.
 
-One shared engine drives every interface: a CLI with an agent skill, an MCP server, Node, Go and Rust SDKs, and a YAML runner. Actions are verified and durable. Each one gets an operation ID, waits for its expected outcome, and survives a lost response.
+One shared engine drives every interface: a CLI with an agent skill, an MCP server, Node, Go, Python and Rust SDKs, and a YAML runner. Actions are durable and verified against the outcome you expect: the CLI and SDKs refuse a click or key press without one, and MCP runs it but reports `outcome_unknown` instead of success. Each action gets an operation ID; send your own and a lost response can be recovered without acting twice.
 
 ![eoka filling a signup form and verifying the result](docs/assets/demo.gif)
 
@@ -18,10 +18,12 @@ flowchart LR
     agent --> mcp["eoka-mcp"]
     code["Your code"] --> node["Node SDK"]
     code --> go["Go client"]
+    code --> python["Python SDK"]
     code --> rust["Rust SDK"]
     code --> runner["YAML runner"]
     node -- "sidecar protocol" --> server["eoka-server engine"]
     go -- "sidecar protocol" --> server
+    python -- "sidecar protocol" --> server
     cli --> server
     mcp --> server
     rust -- "session daemon" --> cli
@@ -44,7 +46,7 @@ irm https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/crates/eok
 eoka skill install
 ```
 
-The scripts install the latest `eoka` and `eoka-mcp` release binaries for Linux, macOS or Windows and verify them against the release `SHA256SUMS`. Release assets from 0.29.1 on also carry GitHub build provenance: `gh attestation verify eoka-x86_64-unknown-linux-gnu.tar.gz --repo shrimp-software/eoka-tools` proves a file was built by this repository's release workflow. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
+The scripts install the latest `eoka` and `eoka-mcp` release binaries for Linux, macOS or Windows and verify them against the release `SHA256SUMS`, which proves a download is intact but not who built it. Release assets from 0.29.1 on also carry GitHub build provenance: `gh attestation verify eoka-x86_64-unknown-linux-gnu.tar.gz --repo shrimp-software/eoka-tools` proves a file was built by this repository's release workflow. `eoka skill install` writes the agent skill for Claude Code, Codex and other agents. `eoka update` keeps both current. From source (Rust 1.94 or newer): `cargo install --locked eoka-cli eoka-mcp`; `--locked` builds the dependency versions CI tested.
 
 ## Quick start
 
@@ -81,8 +83,8 @@ eoka script list
 `script save login.yaml` writes a file instead, and `script run login.yaml`
 runs one.
 
-`--inline-values` writes typed text, passwords included, into the file instead
-of params; `--from-step N` starts the script at a later recorded step;
+`--inline-values` writes typed text and URL secrets, passwords included, into
+the file instead of params; `--from-step N` starts the script at a later recorded step;
 `script clear` forgets the recording. MCP and the SDKs offer the same recording
 as the `script_save`, `script_run`, `script_list`, `script_show` and
 `script_clear` tools and the `script.*` sidecar methods; `script_save` returns
@@ -167,6 +169,9 @@ CAPTCHA solving and Tack scripting are cargo features. The released binaries inc
 | `anti-captcha` | `eoka captcha solve`, MCP `solve_captcha`, sidecar `page.solve_captcha` | eoka-cli, eoka-mcp, eoka-server |
 | `datadome` | `eoka captcha datadome`, `captcha.datadome` | eoka-cli, eoka-mcp, eoka-server |
 | `tack` | `eoka tack` | eoka-cli |
+
+The CLI and MCP server read the Anti-Captcha key from `ANTI_CAPTCHA_KEY`, so it
+never has to pass through an agent's conversation.
 
 ```sh
 cargo install eoka-cli --no-default-features

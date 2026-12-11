@@ -826,6 +826,9 @@ const (
 	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
 	CodeOperationError Code = "operation_error"
 
+	// CodeOperationIDConflict is the "operation_id_conflict" reason, reported in class InvalidParams. This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.
+	CodeOperationIDConflict Code = "operation_id_conflict"
+
 	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
 	CodeInvalidAction Code = "invalid_action"
 
@@ -867,6 +870,9 @@ const (
 
 	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
 	CodeFetchBodyTruncated Code = "fetch_body_truncated"
+
+	// CodeChallengeUnresolved is the "challenge_unresolved" reason, reported in class Operation. A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.
+	CodeChallengeUnresolved Code = "challenge_unresolved"
 
 	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
 	CodeFileStart Code = "file_start"
@@ -1378,11 +1384,13 @@ type ExtractOptions struct {
     groups of up to 50 rows from the main content.
 
 type ExtractedGroup struct {
-	// Kind is "table" or "list".
+	// Kind is "table", "list", or "state" for records from the page's embedded
+	// data (Next.js, Nuxt, Apollo or Redux state).
 	Kind string `json:"kind"`
 	// Name is the table caption, label or nearest heading, if any.
 	Name string `json:"name,omitempty"`
-	// Selector is a CSS selector for the group, to narrow the next Extract.
+	// Selector is a CSS selector for the group, to narrow the next Extract;
+	// empty for state records that match no list on the page.
 	Selector string `json:"selector"`
 	// Frame is the iframe URL when the group is inside an iframe.
 	Frame string `json:"frame,omitempty"`
@@ -2063,7 +2071,8 @@ type PageExtract struct {
 	// Fields are labelled values from definition lists and two-column
 	// key/value tables.
 	Fields map[string]string `json:"fields,omitempty"`
-	// Structured holds the page's JSON-LD entries, navigation types left out.
+	// Structured holds the page's JSON-LD entries, navigation types left out,
+	// and the main record of its embedded data.
 	Structured []json.RawMessage `json:"structured,omitempty"`
 	// Data is the filled Schema, when one was given.
 	Data json.RawMessage `json:"data,omitempty"`
@@ -3055,6 +3064,11 @@ type ClickInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Human is move and press like a person: a curved pointer path, an aim point
+	// inside the target and human press timing, with wheel scrolling to an
+	// off-screen target. Slower (about half a second more); use on sites that
+	// score mouse behaviour.
+	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
 	InterceptNav *string `json:"intercept_nav,omitempty"`
@@ -3713,6 +3727,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
@@ -3732,7 +3750,10 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is text event delivery, independent of pointer pacing.
+	// InputMode is how text is entered: sequential (default) enters one character
+	// at a time at machine speed; bulk inserts the value at once; human clicks the
+	// field and types at a person's pace (about 4 characters a second, slower),
+	// for sites that score typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.

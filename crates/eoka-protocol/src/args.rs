@@ -22,11 +22,12 @@ fn path_string() -> impl clap::builder::TypedValueParser<Value = String> {
 #[cfg(feature = "clap")]
 fn input_mode() -> impl clap::builder::TypedValueParser<Value = crate::InputMode> {
     use clap::builder::TypedValueParser;
-    clap::builder::PossibleValuesParser::new(["sequential", "bulk"]).map(|mode| {
-        match mode.as_str() {
-            "bulk" => crate::InputMode::Bulk,
-            _ => crate::InputMode::Sequential,
-        }
+    clap::builder::PossibleValuesParser::new(["sequential", "bulk", "human"]).map(|mode| match mode
+        .as_str()
+    {
+        "bulk" => crate::InputMode::Bulk,
+        "human" => crate::InputMode::Human,
+        _ => crate::InputMode::Sequential,
     })
 }
 
@@ -316,6 +317,18 @@ pub struct ClickArgs {
     #[cfg_attr(feature = "clap", command(flatten))]
     #[serde(flatten)]
     pub element: TargetArgs,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            help = "Move along a curved path, aim inside the target and press with a person's timing (slower); scrolls an off-screen target with the mouse wheel"
+        )
+    )]
+    #[schemars(
+        description = "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour."
+    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human: bool,
     #[cfg_attr(feature = "clap", arg(skip))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intercept_nav: Option<NavIntercept>,
@@ -358,8 +371,11 @@ pub struct FillArgs {
             long,
             default_value = "sequential",
             value_parser = input_mode(),
-            help = "sequential types native keystrokes; bulk sets the value at once"
+            help = "sequential enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second)"
         )
+    )]
+    #[schemars(
+        description = "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
     )]
     #[serde(default)]
     pub input_mode: crate::InputMode,
@@ -500,7 +516,10 @@ pub struct FrameEvalArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct FetchArgs {
-    #[cfg_attr(feature = "clap", arg(help = "URL to fetch from the page's context"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(help = "URL to fetch through the browser, from the current page unless --from is set")
+    )]
     pub url: String,
     #[cfg_attr(
         feature = "clap",
@@ -537,6 +556,18 @@ pub struct FetchArgs {
         range(max = 16777216)
     )]
     pub max_body: Option<usize>,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            value_name = "PAGE_URL",
+            help = "Send as if from this page, in a hidden tab at its origin that loads nothing"
+        )
+    )]
+    #[schemars(
+        description = "Page URL to send from: the request goes out from a hidden document at that origin with it as Referer, using the session's cookies. Without it the current page sends it, or the URL's own origin when no web page is open."
+    )]
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]

@@ -1468,6 +1468,11 @@ type ClickInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Human is move and press like a person: a curved pointer path, an aim point
+	// inside the target and human press timing, with wheel scrolling to an
+	// off-screen target. Slower (about half a second more); use on sites that
+	// score mouse behaviour.
+	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
 	InterceptNav *string `json:"intercept_nav,omitempty"`
@@ -1885,6 +1890,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
@@ -1904,7 +1913,10 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is text event delivery, independent of pointer pacing.
+	// InputMode is how text is entered: sequential (default) enters one character
+	// at a time at machine speed; bulk inserts the value at once; human clicks the
+	// field and types at a person's pace (about 4 characters a second, slower),
+	// for sites that score typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.

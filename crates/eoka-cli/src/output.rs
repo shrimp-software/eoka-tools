@@ -142,10 +142,13 @@ fn format_error(response: &Response) -> String {
     use std::fmt::Write;
     let detail = response.error_detail.as_ref();
     let context = detail.and_then(|detail| detail.context.as_deref());
+    let code = detail.map_or("eoka_error", |d| &d.code);
     let mut text = format!(
-        "Error [{}]: {}\n",
-        detail.map_or("eoka_error", |d| &d.code),
-        response.error.as_deref().unwrap_or("Command failed")
+        "Error [{code}]: {}\n",
+        eoka_protocol::ErrorDetail::without_code(
+            code,
+            response.error.as_deref().unwrap_or("Command failed")
+        )
     );
     if let Some(context) = context {
         if let Some(action) = context.action_status {

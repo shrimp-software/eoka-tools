@@ -56,7 +56,10 @@ use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply, Request, Response, SessionHello, SessionMode};
 use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
-use persist::{capture_state, ensure_console_capture, restore_cookies, restore_state, SavedState};
+use persist::{
+    capture_state, ensure_console_capture, read_console_capture, restore_cookies, restore_state,
+    SavedState,
+};
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
 use state::BrowserState;
 use std::sync::Arc;
@@ -652,7 +655,7 @@ fn no_browser() -> ServerError {
     )
 }
 
-fn no_tab() -> ServerError {
+pub(crate) fn no_tab() -> ServerError {
     ServerError::coded(
         eoka_protocol::DetailCode::NoActiveTab,
         "No tab open. Use 'open' first.",

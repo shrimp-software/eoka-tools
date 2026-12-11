@@ -63,6 +63,8 @@ pub enum Caller {
 
 pub struct PageScope {
     tab: Option<Arc<Tab>>,
+    browser: Option<Arc<eoka::Browser>>,
+    context: Option<Arc<eoka::BrowserContext>>,
     caller: Caller,
     pub(super) agent: crate::agent::SharedAgentSession,
     pub(super) operations: crate::operations::OperationManager,
@@ -139,6 +141,11 @@ impl Engine {
     pub(super) fn scope_of(&self, tab: Option<Arc<Tab>>) -> PageScope {
         PageScope {
             tab,
+            browser: self.state.as_ref().map(|state| state.browser.clone()),
+            context: self
+                .state
+                .as_ref()
+                .and_then(super::state::BrowserState::context),
             caller: Caller::Session,
             agent: self.agent.clone(),
             operations: self.operations.clone(),
@@ -287,6 +294,7 @@ impl Engine {
 impl PageScope {
     pub fn on_tab(
         tab: Arc<Tab>,
+        browser: Arc<eoka::Browser>,
         agent: crate::agent::SharedAgentSession,
         operations: crate::operations::OperationManager,
         session: &str,
@@ -294,6 +302,8 @@ impl PageScope {
     ) -> Self {
         Self {
             tab: Some(tab),
+            browser: Some(browser),
+            context: None,
             caller: Caller::Sidecar,
             agent,
             operations,
@@ -359,7 +369,12 @@ impl PageScope {
                 crate::url_policy::ensure_url_allowed(&args.url).map_err(|error| {
                     ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
                 })?;
-                crate::browser_fetch::fetch(&self.require_tab()?.page, args).await
+                let network = crate::browser_fetch::Network {
+                    page: self.tab.as_ref().map(|tab| &tab.page),
+                    browser: self.browser.as_deref(),
+                    context: self.context.as_deref(),
+                };
+                crate::browser_fetch::fetch(network, args).await
             }
             page_request @ (Request::Text
             | Request::Content

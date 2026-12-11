@@ -247,6 +247,8 @@ detail_codes! {
         "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.";
     OperationError = "operation_error", Operation, NO, 1,
         "Inspect the operation record before repeating the action.";
+    OperationIdConflict = "operation_id_conflict", InvalidParams, NO, 1,
+        "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.";
     InvalidAction = "invalid_action", InvalidParams, NO, 1,
         "Fix the action description; nothing was dispatched.";
     RuntimeInterrupted = "runtime_interrupted", Operation, NO, 1,
@@ -276,6 +278,8 @@ detail_codes! {
         "The response body is binary. Request it as base64 or save it to a file.";
     FetchBodyTruncated = "fetch_body_truncated", MessageTooLarge, NO, 1,
         "The body exceeded its limit. Raise the limit or save the body to a file.";
+    ChallengeUnresolved = "challenge_unresolved", Operation, NO, 1,
+        "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.";
 
     FileStart = "file_start", FileOutput, NO, 1,
         "The output file could not be created. Choose a path in a writable directory where no file exists yet.";

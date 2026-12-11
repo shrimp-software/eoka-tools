@@ -219,3 +219,66 @@ fn agent_view_and_step_print_compact_text_unless_json_is_asked() {
         json!({"target":"@e1","role":"checkbox","name":"Gift","checked":false})
     );
 }
+
+#[test]
+#[ignore = "requires Chrome; references stay unique across browser restarts"]
+fn a_reference_from_before_a_restart_never_reaches_a_new_element() {
+    let session = Session::agent("restart-refs");
+    session.run(&["open", "data:text/html,<button>Alpha</button>"]);
+    let before = session.run(&["view"])["controls"][0]["target"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    session.run(&["close"]);
+    session.run(&[
+        "open",
+        "data:text/html,<button onclick=\"document.title='deleted'\">Delete account</button>",
+    ]);
+    let after = session.run(&["view"])["controls"][0]["target"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(before, after, "the restarted browser reissued {before}");
+    let request = json!({"mode":"explore","action":{"kind":"click","target":before}}).to_string();
+    let (_, response, _) = session.output(&["step", &request]);
+    assert!(
+        response.to_string().contains("stale_reference"),
+        "{response}"
+    );
+    assert_ne!(session.run(&["eval", "()=>document.title"]), "deleted");
+}
+
+#[test]
+#[ignore = "requires Chrome; a reused operation ID reports operation_id_conflict"]
+fn reusing_an_operation_id_with_other_arguments_is_a_conflict() {
+    let session = Session::agent("id-conflict");
+    session.run(&[
+        "open",
+        "data:text/html,<button onclick=\"document.title='a'\">A</button><button onclick=\"document.title='b'\">B</button>",
+    ]);
+    let id = uuid::Uuid::new_v4().to_string();
+    let expect =
+        |title: &str| json!({"kind":"text","target":"css:title","value":title}).to_string();
+    session.run(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("a"),
+        "click",
+        "text:A",
+    ]);
+    let (_, response, _) = session.output(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("b"),
+        "click",
+        "text:B",
+    ]);
+    assert_eq!(
+        response["error_detail"]["code"], "operation_id_conflict",
+        "{response}"
+    );
+    assert_eq!(response["data"]["status"], "not_dispatched", "{response}");
+    assert_eq!(session.run(&["eval", "()=>document.title"]), "a");
+}

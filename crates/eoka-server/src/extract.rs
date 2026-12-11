@@ -7,9 +7,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 mod schema;
+mod state;
 
 const READ_JS: &str = include_str!("js/read.js");
 const EXTRACT_JS: &str = include_str!("js/extract.js");
+const STATE_JS: &str = include_str!("js/state.js");
 const BUDGET_MS: u64 = 4000;
 const FRAME_MARK: char = '\u{0}';
 
@@ -19,6 +21,8 @@ struct FrameRead {
     markdown: String,
     #[serde(default)]
     found: bool,
+    #[serde(default)]
+    invalid_selector: bool,
     #[serde(default)]
     truncated: bool,
     #[serde(default)]
@@ -34,6 +38,8 @@ struct FrameExtract {
     #[serde(default)]
     found: bool,
     #[serde(default)]
+    invalid_selector: bool,
+    #[serde(default)]
     groups: Vec<ExtractedGroup>,
     #[serde(default)]
     fields: BTreeMap<String, String>,
@@ -43,6 +49,8 @@ struct FrameExtract {
     truncated: bool,
     #[serde(default)]
     hosts: usize,
+    #[serde(skip)]
+    state: state::PageState,
 }
 
 struct World {
@@ -257,6 +265,13 @@ fn children_of(sessions: &[FrameSession], id: &str) -> Vec<FrameSession> {
         .collect()
 }
 
+fn invalid_selector(selector: &str) -> ServerError {
+    ServerError::coded(
+        DetailCode::InvalidInput,
+        format!("{selector} is not a valid CSS selector"),
+    )
+}
+
 fn missing_selector(selector: &str) -> ServerError {
     ServerError::coded(
         DetailCode::ElementNotFound,
@@ -303,6 +318,13 @@ pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> 
         .map(|(read, _)| (read.url.clone(), read.title.clone(), read.truncated))
         .unwrap_or_default();
     let text = match &args.selector {
+        Some(selector)
+            if by_id
+                .get(&main)
+                .is_some_and(|(read, _)| read.invalid_selector) =>
+        {
+            return Err(invalid_selector(selector));
+        }
         Some(selector) => {
             let found = order
                 .iter()
@@ -406,6 +428,15 @@ async fn extract_frame(
             extracted = world.call(EXTRACT_JS, options, &closed).await?;
         }
     }
+    if extracted.found {
+        let options = json!({
+            "budget_ms": BUDGET_MS,
+            "full": args.full,
+            "images": args.images,
+            "max_rows": args.max_rows,
+        });
+        extracted.state = world.call(STATE_JS, options, &[]).await.unwrap_or_default();
+    }
     Ok(extracted)
 }
 
@@ -427,6 +458,8 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
         missing: Vec::new(),
         truncated: false,
     };
+    let mut full = Vec::new();
+    let mut full_structured = Vec::new();
     let mut found = false;
     for (frame, extracted) in sessions.iter().zip(results) {
         let extracted = match extracted {
@@ -434,32 +467,51 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
             Err(error) if frame.info.parent_id.is_none() => return Err(error),
             Err(_) => continue,
         };
+        if extracted.invalid_selector {
+            return Err(invalid_selector(
+                args.selector.as_deref().unwrap_or_default(),
+            ));
+        }
         if !extracted.found || (found && args.selector.is_some()) {
             continue;
         }
         found = true;
-        result.truncated |= extracted.truncated;
-        for mut group in extracted.groups {
+        result.truncated |= extracted.truncated || extracted.state.truncated;
+        let merged = state::merge(extracted.groups, extracted.state, args.selector.is_some());
+        for mut pair in merged.groups {
             if frame.info.parent_id.is_some() {
-                group.frame = Some(frame.info.url.clone());
+                pair.shown.frame = Some(frame.info.url.clone());
+                pair.full.frame = Some(frame.info.url.clone());
             }
-            result.groups.push(group);
+            result.groups.push(pair.shown);
+            full.push(pair.full);
         }
         for (key, value) in extracted.fields {
             result.fields.entry(key).or_insert(value);
         }
+        full_structured.extend(extracted.structured.iter().cloned());
         result.structured.extend(extracted.structured);
+        if let Some(entity) = merged.entity {
+            result.structured.push(entity.shown);
+            full_structured.push(entity.full);
+        }
     }
     if !found {
         return Err(missing_selector(args.selector.as_deref().unwrap_or("body")));
     }
     if result.groups.len() > args.max_groups {
         result.groups.truncate(args.max_groups);
+        full.truncate(args.max_groups);
         result.truncated = true;
     }
     if let Some(wanted) = &args.schema {
         let title = page.title().await.unwrap_or_default();
-        let (data, missing) = schema::fill(wanted, &result, &title)?;
+        let source = PageExtract {
+            groups: full,
+            structured: full_structured,
+            ..result.clone()
+        };
+        let (data, missing) = schema::fill(wanted, &source, &title)?;
         result.data = Some(data);
         result.missing = missing;
     }

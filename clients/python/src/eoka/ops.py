@@ -40,6 +40,7 @@ __all__ = [
     "Existence",
     "ExtractedGroup",
     "PageExtract",
+    "Clearance",
     "FetchedResponse",
     "FrameSummary",
     "AttributeValue",
@@ -626,6 +627,17 @@ class PageExtract(TypedDict):
     """The "url" field."""
 
 
+class Clearance(TypedDict):
+    """Part of a catalog operation's result."""
+
+    elapsedMs: int
+    """The "elapsedMs" field."""
+    expires: NotRequired[float | None]
+    """The "expires" field; absent when the server omits it."""
+    vendor: Literal["cloudflare", "datadome", "akamai"]
+    """The "vendor" field."""
+
+
 class FetchedResponse(TypedDict):
     """Part of a catalog operation's result."""
 
@@ -635,6 +647,8 @@ class FetchedResponse(TypedDict):
     """The "bodyOmitted" field; absent when the server omits it."""
     bytesRead: int
     """The "bytesRead" field."""
+    clearance: NotRequired[Clearance | None]
+    """The "clearance" field; absent when the server omits it."""
     headers: dict[str, str]
     """The "headers" field."""
     redirected: bool
@@ -1552,7 +1566,7 @@ class Operations:
         """
         return cast("str", await self._page.invoke("clear_cookies", _params({}), timeout=call_timeout))
 
-    async def click(self, *, target: str, expect: Expectation | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
+    async def click(self, *, target: str, expect: Expectation | None = None, human: bool | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "click" on the page.
 
         Args:
@@ -1562,6 +1576,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            human: Move and press like a person: a curved pointer path, an aim point inside
+                the target and human press timing, with wheel scrolling to an off-screen
+                target. Slower (about half a second more); use on sites that score mouse
+                behaviour.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -1569,7 +1587,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ActionResult", await self._page.invoke("click", _params({"target": target, "expect": expect, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ActionResult", await self._page.invoke("click", _params({"target": target, "expect": expect, "human": human, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
 
     async def click_shadow(self, *, selector: str, frame_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ShadowClick:
         """Calls the catalog operation "click_shadow" on the page.
@@ -1840,13 +1858,17 @@ class Operations:
         """
         return cast("str", await self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -1855,7 +1877,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     async def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.
@@ -1868,7 +1890,10 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: Text event delivery, independent of pointer pacing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
@@ -2715,7 +2740,7 @@ class SyncOperations:
         """
         return cast("str", self._page.invoke("clear_cookies", _params({}), timeout=call_timeout))
 
-    def click(self, *, target: str, expect: Expectation | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
+    def click(self, *, target: str, expect: Expectation | None = None, human: bool | None = None, intercept_nav: Literal["block", "allow"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "click" on the page.
 
         Args:
@@ -2725,6 +2750,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
+            human: Move and press like a person: a curved pointer path, an aim point inside
+                the target and human press timing, with wheel scrolling to an off-screen
+                target. Slower (about half a second more); use on sites that score mouse
+                behaviour.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -2732,7 +2761,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ActionResult", self._page.invoke("click", _params({"target": target, "expect": expect, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
+        return cast("ActionResult", self._page.invoke("click", _params({"target": target, "expect": expect, "human": human, "intercept_nav": intercept_nav, "operation_id": operation_id, "timeout_ms": timeout_ms}), timeout=call_timeout))
 
     def click_shadow(self, *, selector: str, frame_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ShadowClick:
         """Calls the catalog operation "click_shadow" on the page.
@@ -3003,13 +3032,17 @@ class SyncOperations:
         """
         return cast("str", self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -3018,7 +3051,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.
@@ -3031,7 +3064,10 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: Text event delivery, independent of pointer pacing.
+            input_mode: How text is entered: sequential (default) enters one character at a time
+                at machine speed; bulk inserts the value at once; human clicks the field
+                and types at a person's pace (about 4 characters a second, slower), for
+                sites that score typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.

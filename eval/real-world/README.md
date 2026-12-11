@@ -72,6 +72,12 @@ suspicious before looking at the browser, so its numbers are a floor. The
 self-hosted Mac is closer to a real user; headed Chrome there needs the runner
 to run in a logged-in GUI session, not as a background daemon.
 
+With the repository secret `SCOREBOARD_PROXY` (a proxy URL such as
+`http://user:pass@host:port`, ideally residential), every driver browses
+through it and the runner label ends in `-proxy`, so its rows trend apart
+from direct runs. nodriver passes only `--proxy-server`, so it needs a proxy
+without credentials.
+
 ## Limits
 
 One fetch per site per night from one IP is a small sample: a single flip can

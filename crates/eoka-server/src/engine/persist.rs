@@ -164,19 +164,58 @@ pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::
 
 const CONSOLE_CAPTURE_JS: &str = include_str!("js/console_capture.js");
 
+fn console_channel() -> &'static str {
+    static CHANNEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CHANNEL.get_or_init(|| format!("x{}", uuid::Uuid::new_v4().simple()))
+}
+
+fn console_capture_script() -> String {
+    CONSOLE_CAPTURE_JS.replace("__EOKA_CHANNEL__", console_channel())
+}
+
 pub async fn ensure_console_capture(tab: &Tab) -> eoka::Result<()> {
     if tab.console_injected() {
         return Ok(());
     }
-    super::target::add_init_script(&tab.page, CONSOLE_CAPTURE_JS).await?;
-    let _: String = tab
-        .page
-        .eval(CONSOLE_CAPTURE_JS)
-        .no_await()
-        .await
-        .unwrap_or_default();
+    let script = console_capture_script();
+    super::target::add_init_script(&tab.page, &script).await?;
+    let _: Option<serde_json::Value> = tab.page.eval(&script).no_await().await.ok();
     tab.mark_console_injected();
     Ok(())
+}
+
+pub async fn read_console_capture(page: &Page, request: &str) -> eoka::Result<serde_json::Value> {
+    let channel = serde_json::to_string(console_channel())?;
+    let answer = serde_json::to_string(&format!("{}-answer", console_channel()))?;
+    let request = serde_json::to_string(request)?;
+    let expression = format!(
+        "(()=>{{let out=null;const take=e=>{{out=e.detail}};document.addEventListener({answer},take);document.dispatchEvent(new CustomEvent({channel},{{detail:{request}}}));document.removeEventListener({answer},take);return out}})()"
+    );
+    let sessions = page.frames().await?;
+    let Some(top) = sessions.iter().find(|frame| frame.info.parent_id.is_none()) else {
+        return Ok(serde_json::json!([]));
+    };
+    let session = top.session();
+    let world: serde_json::Value = session
+        .send(
+            "Page.createIsolatedWorld",
+            &serde_json::json!({"frameId": top.info.id, "worldName": "eoka-console"}),
+        )
+        .await?;
+    let reply: serde_json::Value = session
+        .send(
+            "Runtime.evaluate",
+            &serde_json::json!({
+                "expression": expression,
+                "contextId": world["executionContextId"],
+                "returnByValue": true,
+            }),
+        )
+        .await?;
+    Ok(reply["result"]["value"]
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_else(|| serde_json::json!([])))
 }
 
 #[cfg(test)]

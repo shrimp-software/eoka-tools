@@ -22,7 +22,11 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 Update an installed CLI to the latest GitHub release (Linux and macOS, x86_64
 and aarch64). The download is verified against the release `SHA256SUMS` before
 `eoka-mcp` beside the running binary and then the running binary are replaced. Installed copies of the agent skill are then
-rewritten to match the installed binary:
+rewritten to match the installed binary. `SHA256SUMS` comes from the same
+release, so the script and `eoka update` prove the download is intact, not who
+built it; to check that, run
+`gh attestation verify eoka-<target>.tar.gz --repo shrimp-software/eoka-tools`
+on the archive, which proves this repository's release workflow built it:
 
 ```sh
 eoka update --check   # report installed and latest versions, and a stale skill
@@ -265,8 +269,10 @@ element and nothing else.
 A step whose target cannot be replayed (an unknown reference, an unnamed control
 among several, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
-(`${email}`), also where an expectation repeats it; `--inline-values` writes the
-text instead, and the file is then created owner-only. `--from-step N` starts at
+(`${email}`), also where an expectation repeats it. A password in a URL
+(`${url_password}`) and token-like query or fragment values such as
+`?reset_token=` or `#access_token=` become params the same way. `--inline-values`
+writes them literally instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
 
 An exploratory step has no expectation of its own. When the page URL (without

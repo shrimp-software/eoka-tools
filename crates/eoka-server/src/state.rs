@@ -141,6 +141,7 @@ impl AppState {
                 .ok_or_else(|| ServerError::invalid_page(page_id))?;
             let scope = crate::engine::PageScope::on_tab(
                 tab,
+                self.browser()?,
                 self.agent.clone(),
                 self.operations.clone(),
                 ENGINE_SESSION,
