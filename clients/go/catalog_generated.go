@@ -3,6 +3,9 @@
 package eoka
 
 const (
+	opAPICall             = "api.call"
+	opAPICompile          = "api.compile"
+	opAPIList             = "api.list"
 	opBack                = "back"
 	opCaptchaDatadome     = "captcha.datadome"
 	opCaptchaDetect       = "captcha.detect"

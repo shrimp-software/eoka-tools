@@ -1,0 +1,390 @@
+use eoka_protocol::{ApiBody, ApiLocation, ApiPageKind, ApiTokenSource, ApiType};
+use serde_json::{json, Map, Value};
+
+use super::*;
+
+const SITE: &str = "https://shop.test";
+
+fn get(url: &str, response: Value) -> Exchange {
+    Exchange {
+        method: "GET".into(),
+        url: format!("{SITE}{url}"),
+        resource_type: Some("Fetch".into()),
+        request_headers: vec![
+            ("Accept".into(), "application/json".into()),
+            ("User-Agent".into(), "Chrome".into()),
+            ("Cookie".into(), "sid=abc".into()),
+        ],
+        request_body: None,
+        status: Some(200),
+        response_mime: Some("application/json".into()),
+        response_body: Some(response.to_string()),
+    }
+}
+
+fn post(url: &str, headers: &[(&str, &str)], body: &str, response: Value) -> Exchange {
+    Exchange {
+        method: "POST".into(),
+        request_headers: headers
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        request_body: Some(body.into()),
+        ..get(url, response)
+    }
+}
+
+fn clues() -> Clues {
+    Clues {
+        page: format!("{SITE}/shop"),
+        typed: vec!["lamp".into()],
+        cookies: vec![("XSRF-TOKEN".into(), "cookie-token-123".into())],
+        metas: vec![("csrf-token".into(), "meta-token-456".into())],
+        inputs: vec![],
+        storage: vec![("auth".into(), "storage-token-789".into())],
+    }
+}
+
+fn shop() -> Vec<Exchange> {
+    vec![
+        get(
+            "/api/v1/search?q=lamp&page=1&limit=5",
+            json!({"items": [{"id": 101, "name": "red lamp"}], "total": 9}),
+        ),
+        get(
+            "/api/v1/products/101",
+            json!({"id": 101, "name": "red lamp"}),
+        ),
+        get(
+            "/api/v1/products/101/reviews",
+            json!({"reviews": [{"stars": 4}], "next_cursor": "c3"}),
+        ),
+        get(
+            "/api/v1/products/101/reviews?cursor=c3",
+            json!({"reviews": [{"stars": 2}], "next_cursor": null}),
+        ),
+        post(
+            "/api/v1/cart",
+            &[
+                ("Content-Type", "application/json"),
+                ("X-CSRF-Token", "meta-token-456"),
+                ("X-XSRF-TOKEN", "cookie-token-123"),
+                ("Authorization", "Bearer storage-token-789"),
+            ],
+            r#"{"product_id":101,"quantity":1}"#,
+            json!({"count": 1}),
+        ),
+    ]
+}
+
+#[test]
+fn endpoints_are_named_and_templated_from_their_paths() {
+    let (spec, warnings) = compile("Shop", &shop(), &clues());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(spec.site, SITE);
+    let names: Vec<&String> = spec.endpoints.keys().collect();
+    assert_eq!(
+        names,
+        ["get_product", "post_cart", "product_reviews", "search"]
+    );
+    assert_eq!(
+        spec.endpoints["get_product"].path,
+        "/api/v1/products/{product_id}"
+    );
+    assert_eq!(
+        spec.endpoints["product_reviews"].path,
+        "/api/v1/products/{product_id}/reviews"
+    );
+}
+
+#[test]
+fn typed_text_and_ids_are_required_and_the_rest_default_to_what_was_sent() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let search = &spec.endpoints["search"];
+    assert!(search.params["q"].required);
+    assert_eq!(search.params["q"].example, None);
+    assert_eq!(search.params["limit"].default, Some(json!(5)));
+    assert_eq!(search.params["limit"].kind, ApiType::Integer);
+    assert_eq!(
+        search.headers.get("accept").map(String::as_str),
+        Some("application/json")
+    );
+    assert!(!search.headers.contains_key("cookie"));
+    assert!(!search.headers.contains_key("user-agent"));
+    let cart = &spec.endpoints["post_cart"];
+    assert!(cart.params["product_id"].required);
+    assert_eq!(cart.params["quantity"].default, Some(json!(1)));
+    assert_eq!(cart.body, Some(ApiBody::Json));
+}
+
+#[test]
+fn tokens_are_traced_to_their_source() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let cart = &spec.endpoints["post_cart"];
+    let sources: Vec<(&str, &ApiTokenSource, &str)> = cart
+        .tokens
+        .iter()
+        .map(|token| (token.name.as_str(), &token.from, token.prefix.as_str()))
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            (
+                "authorization",
+                &ApiTokenSource::Storage("auth".into()),
+                "Bearer "
+            ),
+            (
+                "x-csrf-token",
+                &ApiTokenSource::Meta("csrf-token".into()),
+                ""
+            ),
+            (
+                "x-xsrf-token",
+                &ApiTokenSource::Cookie("XSRF-TOKEN".into()),
+                ""
+            ),
+        ]
+    );
+    assert!(cart.headers.keys().all(|name| name == "content-type"));
+}
+
+#[test]
+fn page_and_cursor_pagination_are_detected() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let page = spec.endpoints["search"].pagination.clone();
+    assert_eq!(page.as_ref().map(|p| p.kind), Some(ApiPageKind::Page));
+    assert_eq!(page.as_ref().map(|p| p.param.as_str()), Some("page"));
+    let reviews = &spec.endpoints["product_reviews"];
+    let cursor = reviews.pagination.clone();
+    assert_eq!(cursor.as_ref().map(|p| p.kind), Some(ApiPageKind::Cursor));
+    assert_eq!(cursor.and_then(|p| p.next).as_deref(), Some("/next_cursor"));
+    assert!(!reviews.params["cursor"].required);
+    assert_eq!(reviews.params["cursor"].default, None);
+    assert_eq!(reviews.params["cursor"].kind, ApiType::String);
+}
+
+#[test]
+fn other_sites_failures_and_documents_are_left_out() {
+    let mut exchanges = shop();
+    exchanges.push(Exchange {
+        url: "https://tracker.example/collect".into(),
+        ..get("/x", json!({}))
+    });
+    exchanges.push(Exchange {
+        status: Some(500),
+        ..get("/api/broken", json!({}))
+    });
+    exchanges.push(Exchange {
+        resource_type: Some("Document".into()),
+        ..get("/shop", json!({}))
+    });
+    exchanges.push(Exchange {
+        response_mime: Some("text/html".into()),
+        response_body: Some("<p>hi</p>".into()),
+        ..get("/fragment", json!({}))
+    });
+    let (spec, warnings) = compile("shop", &exchanges, &clues());
+    assert_eq!(spec.endpoints.len(), 4);
+    assert_eq!(
+        warnings,
+        [
+            "Left out 1 request with another site",
+            "Left out 1 request with not JSON",
+            "Left out 1 request with not a 2xx answer",
+        ]
+    );
+}
+
+#[test]
+fn a_subdomain_api_keeps_its_origin_in_the_path() {
+    let exchange = Exchange {
+        url: "https://api.shop.test/v2/items?offset=0".into(),
+        ..get("/", json!({"data": [1, 2, 3]}))
+    };
+    let (spec, _) = compile("shop", &[exchange], &clues());
+    let items = &spec.endpoints["items"];
+    assert_eq!(items.path, "https://api.shop.test/v2/items");
+    assert_eq!(
+        items.pagination.as_ref().map(|p| p.kind),
+        Some(ApiPageKind::Offset)
+    );
+    assert_eq!(
+        items.pagination.as_ref().and_then(|p| p.next.as_deref()),
+        Some("/data")
+    );
+}
+
+#[test]
+fn graphql_calls_are_split_by_operation_and_forms_by_field() {
+    let graphql = post(
+        "/graphql",
+        &[("content-type", "application/json")],
+        r#"{"operationName":"SearchProducts","query":"query SearchProducts($q: String) { a }","variables":{"q":"lamp"}}"#,
+        json!({"data": {}}),
+    );
+    let form = post(
+        "/login",
+        &[("content-type", "application/x-www-form-urlencoded")],
+        "user=ada&remember=true",
+        json!({"ok": true}),
+    );
+    let (spec, _) = compile("shop", &[graphql, form], &clues());
+    let search = &spec.endpoints["search_products"];
+    assert_eq!(search.params["variables"].kind, ApiType::Object);
+    let login = &spec.endpoints["post_login"];
+    assert_eq!(login.body, Some(ApiBody::Form));
+    assert_eq!(login.params["remember"].default, Some(json!(true)));
+}
+
+fn args(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+#[test]
+fn a_call_fills_path_query_body_and_tokens() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let search = &spec.endpoints["search"];
+    let filled = values(search, &args(json!({"q": "blue lamp", "page": "2"}))).unwrap_or_default();
+    let prepared = prepare(&spec, search, &filled, &[]);
+    assert_eq!(
+        prepared.map(|p| p.url),
+        Ok(format!("{SITE}/api/v1/search?limit=5&page=2&q=blue+lamp"))
+    );
+    let product = &spec.endpoints["get_product"];
+    let filled = values(product, &args(json!({"product_id": "a/b"}))).map_err(|e| e.clone());
+    assert_eq!(
+        filled.as_ref().err().map(String::as_str),
+        Some("product_id must be an integer")
+    );
+    let cart = &spec.endpoints["post_cart"];
+    let filled = values(cart, &args(json!({"product_id": 7}))).unwrap_or_default();
+    let tokens: Vec<_> = cart
+        .tokens
+        .iter()
+        .map(|token| (token, format!("v-{}", token.name)))
+        .collect();
+    let prepared = prepare(&spec, cart, &filled, &tokens).unwrap_or_else(|_| Prepared {
+        url: String::new(),
+        method: String::new(),
+        headers: Default::default(),
+        body: None,
+    });
+    assert_eq!(prepared.method, "POST");
+    assert_eq!(
+        prepared.body.as_deref(),
+        Some(r#"{"product_id":7,"quantity":1}"#)
+    );
+    assert_eq!(
+        prepared.headers.get("authorization").map(String::as_str),
+        Some("Bearer v-authorization")
+    );
+    assert_eq!(
+        prepared.headers.get("x-csrf-token").map(String::as_str),
+        Some("v-x-csrf-token")
+    );
+}
+
+#[test]
+fn args_are_checked_against_the_params() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let search = &spec.endpoints["search"];
+    assert_eq!(values(search, &Map::new()), Err("q is required".into()));
+    assert_eq!(
+        values(search, &args(json!({"q": "x", "sort": "price"}))),
+        Err("Unknown param `sort`; this endpoint takes limit, page, q".into())
+    );
+    assert_eq!(
+        values(search, &args(json!({"q": "x", "page": "two"}))),
+        Err("page must be an integer".into())
+    );
+}
+
+#[test]
+fn next_follows_each_kind_of_pagination() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let search = &spec.endpoints["search"];
+    let filled = values(search, &args(json!({"q": "lamp", "page": 2}))).unwrap_or_default();
+    assert_eq!(
+        next(search, &filled, &json!({"items": [1]})),
+        Some(args(json!({"q": "lamp", "page": 3})))
+    );
+    assert_eq!(next(search, &filled, &json!({"items": []})), None);
+    let reviews = &spec.endpoints["product_reviews"];
+    let filled = values(reviews, &args(json!({"product_id": 101}))).unwrap_or_default();
+    assert_eq!(
+        next(
+            reviews,
+            &filled,
+            &json!({"reviews": [], "next_cursor": "c6"})
+        ),
+        Some(args(json!({"product_id": 101, "cursor": "c6"})))
+    );
+    assert_eq!(next(reviews, &filled, &json!({"next_cursor": null})), None);
+    let exchange = Exchange {
+        url: "https://shop.test/items?offset=10&size=2".into(),
+        ..get("/", json!({"data": [1, 2]}))
+    };
+    let (spec, _) = compile("shop", &[exchange], &clues());
+    let items = &spec.endpoints["items"];
+    let filled = values(items, &Map::new()).unwrap_or_default();
+    assert_eq!(
+        next(items, &filled, &json!({"data": [1, 2]})),
+        Some(args(json!({"offset": 12})))
+    );
+}
+
+#[test]
+fn kept_apis_round_trip_and_merge() {
+    let Ok(directory) = tempfile::tempdir() else {
+        return;
+    };
+    let (spec, _) = compile("My Shop", &shop(), &clues());
+    assert_eq!(
+        library::keep_spec_in(directory.path(), &spec),
+        Ok("my-shop".into())
+    );
+    let loaded = library::load_from(directory.path(), "my shop");
+    assert_eq!(loaded.as_ref().ok().and_then(Option::as_ref), Some(&spec));
+    let listed = library::list_in(directory.path(), Some("https://www.shop.test/x"));
+    assert_eq!(listed.apis.len(), 1);
+    assert!(
+        library::list_in(directory.path(), Some("https://other.test"))
+            .apis
+            .is_empty()
+    );
+    let (extra, _) = compile(
+        "My Shop",
+        &[get("/api/v1/categories", json!([{"name": "lamps"}]))],
+        &clues(),
+    );
+    let merged = merged(spec, extra);
+    assert_eq!(merged.endpoints.len(), 5);
+    assert_eq!(
+        merged.endpoints["categories"]
+            .params
+            .values()
+            .map(|p| p.location)
+            .collect::<Vec<_>>(),
+        Vec::<ApiLocation>::new()
+    );
+}
+
+#[test]
+fn page_tokens_come_from_meta_and_input_tags() {
+    let html = r#"<html><head><META property="og:x" content='a'><meta name="csrf-token" content="t&amp;k&#x21;"/></head>
+<body><form><input type=hidden name=_token value=abc123><input name="q"></form></body></html>"#;
+    let meta = |name: &str| ApiTokenSource::Meta(name.to_owned());
+    let input = |name: &str| ApiTokenSource::Input(name.to_owned());
+    assert_eq!(
+        super::page_token(html, &meta("csrf-token")).as_deref(),
+        Some("t&k!")
+    );
+    assert_eq!(super::page_token(html, &meta("og:x")).as_deref(), Some("a"));
+    assert_eq!(
+        super::page_token(html, &input("_token")).as_deref(),
+        Some("abc123")
+    );
+    assert_eq!(super::page_token(html, &input("q")).as_deref(), Some(""));
+    assert_eq!(super::page_token(html, &meta("missing")), None);
+}

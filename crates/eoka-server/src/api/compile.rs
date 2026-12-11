@@ -1,0 +1,696 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use eoka_protocol::{
+    ApiBody, ApiEndpoint, ApiLocation, ApiPageKind, ApiPagination, ApiParam, ApiSpec, ApiToken,
+    ApiTokenSource, ApiType,
+};
+use serde_json::{Map, Value};
+
+use super::schema;
+
+#[derive(Debug, Clone, Default)]
+pub struct Exchange {
+    pub method: String,
+    pub url: String,
+    pub resource_type: Option<String>,
+    pub request_headers: Vec<(String, String)>,
+    pub request_body: Option<String>,
+    pub status: Option<u16>,
+    pub response_mime: Option<String>,
+    pub response_body: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Clues {
+    pub page: String,
+    pub typed: Vec<String>,
+    pub cookies: Vec<(String, String)>,
+    pub metas: Vec<(String, String)>,
+    pub inputs: Vec<(String, String)>,
+    pub storage: Vec<(String, String)>,
+}
+
+const SKIPPED_HEADERS: [&str; 10] = [
+    "accept-encoding",
+    "accept-language",
+    "connection",
+    "content-length",
+    "cookie",
+    "host",
+    "origin",
+    "priority",
+    "referer",
+    "user-agent",
+];
+const PAGE_KEYS: [&str; 5] = ["page", "p", "page_number", "pageNumber", "pageNum"];
+const OFFSET_KEYS: [&str; 4] = ["offset", "start", "skip", "from"];
+const SHORTEST_TOKEN: usize = 8;
+
+struct Sample {
+    query: Vec<(String, String)>,
+    path: Vec<String>,
+    body: Option<(ApiBody, Map<String, Value>)>,
+    headers: Vec<(String, String)>,
+    response: Option<Value>,
+}
+
+struct Group {
+    method: String,
+    base: String,
+    segments: Vec<Segment>,
+    operation: Option<String>,
+    samples: Vec<Sample>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Segment {
+    Fixed(String),
+    Variable(String),
+}
+
+pub fn compile(name: &str, exchanges: &[Exchange], clues: &Clues) -> (ApiSpec, Vec<String>) {
+    let mut warnings = Vec::new();
+    let page = url::Url::parse(&clues.page).ok();
+    let site = page
+        .as_ref()
+        .map(|page| page.origin().ascii_serialization())
+        .unwrap_or_default();
+    let mut groups: Vec<Group> = Vec::new();
+    let mut skipped = BTreeMap::<&str, usize>::new();
+    for exchange in exchanges {
+        let Some(url) = url::Url::parse(&exchange.url).ok() else {
+            continue;
+        };
+        if !matches!(exchange.resource_type.as_deref(), Some("XHR" | "Fetch")) {
+            continue;
+        }
+        if !page.as_ref().is_some_and(|page| same_site(page, &url)) {
+            *skipped.entry("another site").or_default() += 1;
+            continue;
+        }
+        if !exchange
+            .status
+            .is_some_and(|status| (200..300).contains(&status))
+        {
+            *skipped.entry("not a 2xx answer").or_default() += 1;
+            continue;
+        }
+        let response = exchange
+            .response_body
+            .as_deref()
+            .and_then(|body| serde_json::from_str::<Value>(body).ok());
+        if response.is_none()
+            && !exchange
+                .response_mime
+                .as_deref()
+                .is_some_and(|mime| mime.contains("json"))
+        {
+            *skipped.entry("not JSON").or_default() += 1;
+            continue;
+        }
+        let body = match request_body(exchange) {
+            RequestBody::Empty => None,
+            RequestBody::Fields(kind, fields) => Some((kind, fields)),
+            RequestBody::Unreadable => {
+                *skipped
+                    .entry("a body that is neither JSON nor a form")
+                    .or_default() += 1;
+                continue;
+            }
+        };
+        let base = if url.origin().ascii_serialization() == site {
+            String::new()
+        } else {
+            url.origin().ascii_serialization()
+        };
+        let path: Vec<String> = url
+            .path_segments()
+            .map(|segments| {
+                segments
+                    .filter(|segment| !segment.is_empty())
+                    .map(decoded)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let segments = template(&path);
+        let operation = body
+            .as_ref()
+            .and_then(|(_, fields)| fields.get("operationName"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let sample = Sample {
+            query: url
+                .query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect(),
+            path,
+            body,
+            headers: exchange
+                .request_headers
+                .iter()
+                .filter(|(name, _)| kept_header(name))
+                .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+                .collect(),
+            response,
+        };
+        let method = exchange.method.to_ascii_uppercase();
+        match groups.iter_mut().find(|group| {
+            group.method == method
+                && group.base == base
+                && group.segments == segments
+                && group.operation == operation
+        }) {
+            Some(group) => group.samples.push(sample),
+            None => groups.push(Group {
+                method,
+                base,
+                segments,
+                operation,
+                samples: vec![sample],
+            }),
+        }
+    }
+    for (reason, count) in skipped {
+        warnings.push(format!(
+            "Left out {count} request{} with {reason}",
+            if count == 1 { "" } else { "s" }
+        ));
+    }
+    let mut endpoints = BTreeMap::new();
+    for group in &groups {
+        let endpoint = endpoint(group, clues, &mut warnings);
+        let mut name = tool_name(group);
+        let stem = name.clone();
+        let mut n = 2;
+        while endpoints.contains_key(&name) {
+            name = format!("{stem}_{n}");
+            n += 1;
+        }
+        endpoints.insert(name, endpoint);
+    }
+    if endpoints.is_empty() {
+        warnings.push(
+            "No JSON calls to this site were captured; start network recording before doing the task"
+                .into(),
+        );
+    }
+    (
+        ApiSpec {
+            name: name.to_owned(),
+            site,
+            page: clues.page.clone(),
+            endpoints,
+        },
+        warnings,
+    )
+}
+
+fn decoded(segment: &str) -> String {
+    percent_encoding::percent_decode_str(segment)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+fn same_site(page: &url::Url, url: &url::Url) -> bool {
+    let (Some(page), Some(host)) = (page.host_str(), url.host_str()) else {
+        return false;
+    };
+    if page == host {
+        return true;
+    }
+    let parent = |host: &str| -> String {
+        let labels: Vec<&str> = host.rsplit('.').take(2).collect();
+        labels.into_iter().rev().collect::<Vec<_>>().join(".")
+    };
+    page.parse::<std::net::IpAddr>().is_err() && parent(page) == parent(host)
+}
+
+fn kept_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !(SKIPPED_HEADERS.contains(&name.as_str())
+        || name.starts_with("sec-")
+        || name.starts_with("proxy-")
+        || name.starts_with(':'))
+}
+
+enum RequestBody {
+    Empty,
+    Fields(ApiBody, Map<String, Value>),
+    Unreadable,
+}
+
+fn request_body(exchange: &Exchange) -> RequestBody {
+    let Some(text) = exchange
+        .request_body
+        .as_deref()
+        .filter(|text| !text.is_empty())
+    else {
+        return RequestBody::Empty;
+    };
+    let content_type = exchange
+        .request_headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.to_ascii_lowercase())
+        .unwrap_or_default();
+    if let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(text) {
+        return RequestBody::Fields(ApiBody::Json, fields);
+    }
+    if content_type.contains("x-www-form-urlencoded") {
+        let fields = url::form_urlencoded::parse(text.as_bytes())
+            .map(|(k, v)| (k.into_owned(), Value::String(v.into_owned())))
+            .collect();
+        return RequestBody::Fields(ApiBody::Form, fields);
+    }
+    RequestBody::Unreadable
+}
+
+fn id_like(segment: &str) -> bool {
+    let digits = segment.chars().filter(char::is_ascii_digit).count();
+    let letters = segment.chars().filter(char::is_ascii_alphabetic).count();
+    let hexish = segment.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    (digits > 0 && digits + segment.matches('-').count() == segment.len())
+        || (hexish && digits > 0 && segment.len() >= 8)
+        || (segment.len() >= 16 && digits > 0 && letters > 0 && !segment.contains('.'))
+}
+
+fn singular(word: &str) -> String {
+    let word = word.to_ascii_lowercase().replace('-', "_");
+    if let Some(stem) = word.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
+    if word.ends_with("ss") {
+        return word;
+    }
+    word.strip_suffix('s').map_or(word.clone(), str::to_owned)
+}
+
+fn template(path: &[String]) -> Vec<Segment> {
+    let mut names = BTreeSet::new();
+    path.iter()
+        .enumerate()
+        .map(|(i, segment)| {
+            if !id_like(segment) {
+                return Segment::Fixed(segment.clone());
+            }
+            let stem = i
+                .checked_sub(1)
+                .and_then(|before| path.get(before))
+                .filter(|before| !id_like(before))
+                .map_or_else(
+                    || "id".to_owned(),
+                    |before| format!("{}_id", singular(before)),
+                );
+            let mut name = stem.clone();
+            let mut n = 2;
+            while !names.insert(name.clone()) {
+                name = format!("{stem}_{n}");
+                n += 1;
+            }
+            Segment::Variable(name)
+        })
+        .collect()
+}
+
+fn ignored_segment(segment: &str) -> bool {
+    let lower = segment.to_ascii_lowercase();
+    matches!(lower.as_str(), "api" | "rest" | "graphql" | "json" | "ajax")
+        || (lower.len() >= 2
+            && lower.starts_with('v')
+            && lower.chars().skip(1).all(|c| c.is_ascii_digit()))
+}
+
+fn snake(text: &str) -> String {
+    let mut out = String::new();
+    let mut previous_lower = false;
+    for c in text.chars() {
+        if c.is_ascii_uppercase() && previous_lower {
+            out.push('_');
+        }
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+            previous_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        } else {
+            if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+            previous_lower = false;
+        }
+    }
+    out.trim_matches('_').to_owned()
+}
+
+fn tool_name(group: &Group) -> String {
+    if let Some(operation) = &group.operation {
+        return snake(operation);
+    }
+    let mut words: Vec<String> = Vec::new();
+    for (i, segment) in group.segments.iter().enumerate() {
+        match segment {
+            Segment::Fixed(text) if !ignored_segment(text) => {
+                let before_variable =
+                    matches!(group.segments.get(i + 1), Some(Segment::Variable(_)));
+                let word = if before_variable {
+                    singular(text)
+                } else {
+                    text.clone()
+                };
+                words.push(snake(&word));
+            }
+            _ => {}
+        }
+    }
+    let ends_with_variable = matches!(group.segments.last(), Some(Segment::Variable(_)));
+    let verb = match group.method.as_str() {
+        "GET" if ends_with_variable => "get",
+        "GET" => "",
+        other => &other.to_ascii_lowercase(),
+    };
+    let mut name: Vec<String> = Vec::new();
+    if !verb.is_empty() {
+        name.push(verb.to_owned());
+    }
+    name.extend(words.into_iter().filter(|word| !word.is_empty()));
+    if name.is_empty() {
+        name.push(group.method.to_ascii_lowercase());
+        name.push("root".into());
+    }
+    name.join("_")
+}
+
+fn path_text(group: &Group) -> String {
+    let path: String = group
+        .segments
+        .iter()
+        .map(|segment| match segment {
+            Segment::Fixed(text) => format!("/{text}"),
+            Segment::Variable(name) => format!("/{{{name}}}"),
+        })
+        .collect();
+    let path = if path.is_empty() {
+        "/".to_owned()
+    } else {
+        path
+    };
+    format!("{}{path}", group.base)
+}
+
+fn scalar(text: &str) -> Value {
+    if let Ok(integer) = text.parse::<i64>() {
+        if integer.to_string() == text {
+            return Value::from(integer);
+        }
+    }
+    match text {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => Value::String(text.to_owned()),
+    }
+}
+
+fn kind_of(values: &[Value]) -> ApiType {
+    let mut kinds = values.iter().map(|value| match value {
+        Value::Bool(_) => ApiType::Boolean,
+        Value::Number(number) if number.is_i64() || number.is_u64() => ApiType::Integer,
+        Value::Number(_) => ApiType::Number,
+        Value::Array(_) => ApiType::Array,
+        Value::Object(_) => ApiType::Object,
+        Value::String(_) | Value::Null => ApiType::String,
+    });
+    let Some(first) = kinds.next() else {
+        return ApiType::String;
+    };
+    kinds.fold(first, |kind, next| match (kind, next) {
+        (a, b) if a == b => a,
+        (ApiType::Integer, ApiType::Number) | (ApiType::Number, ApiType::Integer) => {
+            ApiType::Number
+        }
+        _ => ApiType::String,
+    })
+}
+
+fn token_source(value: &str, clues: &Clues) -> Option<(ApiTokenSource, String)> {
+    let (prefix, token) = match value.split_once(' ') {
+        Some((scheme, token)) if scheme.eq_ignore_ascii_case("bearer") => {
+            (format!("{scheme} "), token)
+        }
+        _ => (String::new(), value),
+    };
+    if token.len() < SHORTEST_TOKEN {
+        return None;
+    }
+    let find = |pairs: &[(String, String)]| {
+        pairs
+            .iter()
+            .find(|(_, candidate)| candidate == token)
+            .map(|(name, _)| name.clone())
+    };
+    find(&clues.cookies)
+        .map(ApiTokenSource::Cookie)
+        .or_else(|| find(&clues.metas).map(ApiTokenSource::Meta))
+        .or_else(|| find(&clues.inputs).map(ApiTokenSource::Input))
+        .or_else(|| find(&clues.storage).map(ApiTokenSource::Storage))
+        .map(|source| (source, prefix))
+}
+
+fn names_an_id(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "id" || lower.ends_with("_id") || (name.ends_with("Id") && name.len() > 2)
+}
+
+fn typed(value: &Value, clues: &Clues) -> bool {
+    value
+        .as_str()
+        .is_some_and(|text| clues.typed.iter().any(|typed| typed == text))
+}
+
+struct Field {
+    location: ApiLocation,
+    values: Vec<Option<Value>>,
+}
+
+fn fields(group: &Group) -> BTreeMap<String, Field> {
+    let mut fields: BTreeMap<String, Field> = BTreeMap::new();
+    let count = group.samples.len();
+    let mut put = |name: &str, location: ApiLocation, index: usize, value: Value| {
+        let field = fields.entry(name.to_owned()).or_insert_with(|| Field {
+            location,
+            values: vec![None; count],
+        });
+        if let Some(slot) = field.values.get_mut(index) {
+            *slot = Some(value);
+        }
+    };
+    for (index, sample) in group.samples.iter().enumerate() {
+        for (position, segment) in group.segments.iter().enumerate() {
+            if let (Segment::Variable(name), Some(text)) = (segment, sample.path.get(position)) {
+                put(name, ApiLocation::Path, index, scalar(text));
+            }
+        }
+        for (name, value) in &sample.query {
+            put(name, ApiLocation::Query, index, scalar(value));
+        }
+        if let Some((kind, body)) = &sample.body {
+            for (name, value) in body {
+                let value = match (kind, value) {
+                    (ApiBody::Form, Value::String(text)) => scalar(text),
+                    _ => value.clone(),
+                };
+                put(name, ApiLocation::Body, index, value);
+            }
+        }
+    }
+    fields
+}
+
+fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndpoint {
+    let path = path_text(group);
+    let mut endpoint = ApiEndpoint {
+        method: group.method.clone(),
+        path: path.clone(),
+        body: group
+            .samples
+            .iter()
+            .find_map(|sample| sample.body.as_ref().map(|(kind, _)| *kind)),
+        ..ApiEndpoint::default()
+    };
+    for (name, value) in headers(group, clues, &path, warnings, &mut endpoint.tokens) {
+        endpoint.headers.insert(name, value);
+    }
+    let responses: Vec<Option<&Value>> =
+        group.samples.iter().map(|s| s.response.as_ref()).collect();
+    let mut cursor: Option<(String, String)> = None;
+    for (name, field) in fields(group) {
+        let present: Vec<Value> = field.values.iter().flatten().cloned().collect();
+        let constant = present.windows(2).all(|pair| pair[0] == pair[1]);
+        let first = present.first().cloned();
+        if let Some(text) = first.as_ref().and_then(Value::as_str).filter(|_| constant) {
+            if field.location != ApiLocation::Path {
+                if let Some((from, prefix)) = token_source(text, clues) {
+                    endpoint.tokens.push(ApiToken {
+                        location: field.location,
+                        name,
+                        from,
+                        prefix,
+                    });
+                    continue;
+                }
+            }
+        }
+        if cursor.is_none() && field.location != ApiLocation::Path {
+            if let Some(pointer) = cursor_pointer(&field.values, &responses) {
+                cursor = Some((name.clone(), pointer));
+            }
+        }
+        let paging = cursor.as_ref().is_some_and(|(param, _)| *param == name);
+        let required = field.location == ApiLocation::Path
+            || present.iter().any(|value| typed(value, clues))
+            || (!paging && names_an_id(&name));
+        let always = present.len() == field.values.len();
+        let first = if paging {
+            first.as_ref().map(stringly)
+        } else {
+            first
+        };
+        let mut param = ApiParam {
+            location: field.location,
+            kind: if paging {
+                ApiType::String
+            } else {
+                kind_of(&present)
+            },
+            required,
+            default: None,
+            example: None,
+        };
+        if !present.iter().any(|value| typed(value, clues)) {
+            if !required && always && !paging {
+                param.default = first;
+            } else {
+                param.example = first;
+            }
+        }
+        endpoint.params.insert(name, param);
+    }
+    endpoint.pagination = cursor
+        .map(|(param, next)| ApiPagination {
+            kind: ApiPageKind::Cursor,
+            param,
+            next: Some(next),
+        })
+        .or_else(|| numbered(&endpoint.params, &responses));
+    let bodies: Vec<&Value> = responses.iter().flatten().copied().collect();
+    if !bodies.is_empty() {
+        endpoint.returns = Some(schema::infer(&bodies));
+    }
+    endpoint
+}
+
+fn headers(
+    group: &Group,
+    clues: &Clues,
+    path: &str,
+    warnings: &mut Vec<String>,
+    tokens: &mut Vec<ApiToken>,
+) -> BTreeMap<String, String> {
+    let mut seen: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for sample in &group.samples {
+        for (name, value) in &sample.headers {
+            seen.entry(name.clone()).or_default().push(value.clone());
+        }
+    }
+    let mut constant = BTreeMap::new();
+    for (name, values) in seen {
+        let Some(last) = values.last().cloned() else {
+            continue;
+        };
+        if let Some((from, prefix)) = token_source(&last, clues) {
+            tokens.push(ApiToken {
+                location: ApiLocation::Header,
+                name,
+                from,
+                prefix,
+            });
+            continue;
+        }
+        if values.iter().any(|value| *value != last) {
+            warnings.push(format!(
+                "{} {path}: header {name} changed between calls and was not traced; its last value is sent",
+                group.method
+            ));
+        } else if last.len() >= 24 && name != "content-type" && name != "accept" {
+            warnings.push(format!(
+                "{} {path}: header {name} looks like a token but was not found in a cookie, meta tag, input or storage; its captured value is sent",
+                group.method
+            ));
+        }
+        constant.insert(name, last);
+    }
+    constant
+}
+
+fn cursor_pointer(values: &[Option<Value>], responses: &[Option<&Value>]) -> Option<String> {
+    for (index, value) in values.iter().enumerate() {
+        let Some(Value::String(wanted)) = value.as_ref().map(stringly) else {
+            continue;
+        };
+        for response in responses.iter().take(index).flatten() {
+            if let Some(pointer) = find_pointer(response, &wanted, String::new()) {
+                return Some(pointer);
+            }
+        }
+    }
+    None
+}
+
+fn stringly(value: &Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(number.to_string()),
+        other => other.clone(),
+    }
+}
+
+fn find_pointer(value: &Value, wanted: &str, at: String) -> Option<String> {
+    match value {
+        Value::String(text) if text == wanted => Some(at),
+        Value::Number(number) if number.to_string() == wanted => Some(at),
+        Value::Object(map) => map
+            .iter()
+            .find_map(|(key, child)| find_pointer(child, wanted, format!("{at}/{}", escape(key)))),
+        _ => None,
+    }
+}
+
+fn escape(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+fn numbered(
+    params: &BTreeMap<String, ApiParam>,
+    responses: &[Option<&Value>],
+) -> Option<ApiPagination> {
+    let integer = |key: &&str| {
+        params.get(*key).is_some_and(|param| {
+            param.kind == ApiType::Integer && param.location != ApiLocation::Path
+        })
+    };
+    if let Some(param) = PAGE_KEYS.iter().copied().find(integer) {
+        return Some(ApiPagination {
+            kind: ApiPageKind::Page,
+            param: param.to_owned(),
+            next: responses
+                .iter()
+                .flatten()
+                .find_map(|r| schema::longest_list(r)),
+        });
+    }
+    let param = OFFSET_KEYS.iter().copied().find(integer)?;
+    Some(ApiPagination {
+        kind: ApiPageKind::Offset,
+        param: param.to_owned(),
+        next: responses
+            .iter()
+            .flatten()
+            .find_map(|r| schema::longest_list(r)),
+    })
+}
