@@ -36,16 +36,7 @@ const call = (method, params = {}) => new Promise((res) => {
   ws.addEventListener("message", on);
   ws.send(JSON.stringify({ id: my, method, params }));
 });
-const hook = `(() => {
-  if (!/captcha-delivery|datadome/.test(location.host)) return;
-  const log = console.debug.bind(console), str = JSON.stringify;
-  log('DDLOG', 'HREF', location.href);
-  JSON.stringify = function (...a) { const r = str.apply(this, a); try { if (typeof r === 'string' && r.length > 150) log('DDLOG', 'JSON', r.slice(0, 40000)); } catch (e) {} return r; };
-  const send = XMLHttpRequest.prototype.send, open = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (m, u, ...r) { this.__u = u; return open.call(this, m, u, ...r); };
-  XMLHttpRequest.prototype.send = function (b) { log('DDLOG', 'XHR', this.__u, String(b).slice(0, 3000)); return send.call(this, b); };
-  const f = fetch; window.fetch = function (u, o) { log('DDLOG', 'FETCH', String(u), String(o && o.body).slice(0, 3000)); return f.apply(this, arguments); };
-})()`;
+const hook = readFileSync(new URL("./hook.js", import.meta.url), "utf8");
 await call("Runtime.enable");
 await call("Page.enable");
 await call("Page.addScriptToEvaluateOnNewDocument", { source: hook });
