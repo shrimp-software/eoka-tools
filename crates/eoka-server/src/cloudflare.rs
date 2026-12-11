@@ -41,24 +41,9 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
     let mut clicks = 0;
     let mut last_error = None;
     loop {
-        let frame = page
-            .frames()
-            .await?
-            .into_iter()
-            .find(|frame| frame.url.contains(CHALLENGE_FRAME));
-        match frame {
-            Some(frame) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                let click = page.click_shadow_with_timeout(
-                    Some(&frame.id),
-                    CHECKBOX,
-                    remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)),
-                );
-                match crate::capture::painting(page, click).await {
-                    Ok(_) => clicks += 1,
-                    Err(error) => last_error = Some(error),
-                }
-            }
+        match click_checkbox(page, deadline).await? {
+            Some(Ok(())) => clicks += 1,
+            Some(Err(error)) => last_error = Some(error),
             None if !is_challenge_title(&page.title().await?) => {
                 return Ok(TurnstileReceipt {
                     clicks,
@@ -78,6 +63,27 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
         }
         tokio::time::sleep(RETRY_INTERVAL).await;
     }
+}
+
+pub async fn click_checkbox(
+    page: &Page,
+    deadline: Instant,
+) -> eoka::Result<Option<eoka::Result<()>>> {
+    let frame = page
+        .frames()
+        .await?
+        .into_iter()
+        .find(|frame| frame.url.contains(CHALLENGE_FRAME));
+    let Some(frame) = frame else {
+        return Ok(None);
+    };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let click = page.click_shadow_with_timeout(
+        Some(&frame.id),
+        CHECKBOX,
+        remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)),
+    );
+    Ok(Some(crate::capture::painting(page, click).await.map(drop)))
 }
 
 pub struct CloudflareWatcher {
