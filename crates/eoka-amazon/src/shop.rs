@@ -1,6 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use eoka::{Browser, Frame, Page};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -127,6 +128,9 @@ impl Amazon {
     pub async fn search(&self, query: &str) -> Result<Vec<SearchResult>> {
         let mut state = self.state.lock().await;
         let url = url::Url::parse_with_params(&format!("{}/s", self.base), [("k", query)])?;
+        if let Some(View::Results { items }) = self.fetched(&state, url.as_str()).await {
+            return Ok(items);
+        }
         let page = self.open(&mut state, url.as_str()).await?;
         match read(&page).await?.view {
             View::Results { items } => Ok(items),
@@ -216,9 +220,11 @@ impl Amazon {
 
     pub async fn orders(&self) -> Result<Vec<OrderSummary>> {
         let mut state = self.state.lock().await;
-        let page = self
-            .open(&mut state, &format!("{}/gp/css/order-history", self.base))
-            .await?;
+        let url = format!("{}/gp/css/order-history", self.base);
+        if let Some(View::Orders { orders }) = self.fetched(&state, &url).await {
+            return Ok(orders);
+        }
+        let page = self.open(&mut state, &url).await?;
         match read(&page).await?.view {
             View::Orders { orders } => Ok(orders),
             View::Signin => bail!(NOT_SIGNED_IN),
@@ -284,6 +290,22 @@ impl Amazon {
         .await?)
     }
 
+    async fn fetched(&self, state: &State, url: &str) -> Option<View> {
+        let page = state.page.as_ref()?;
+        if !page.url().await.ok()?.starts_with(&self.base) {
+            return None;
+        }
+        let script = format!(
+            "async (url) => {{ const response = await fetch(url, {{ credentials: 'include' }}); \
+             return response.status === 200 ? ({PAGE_JS})(await response.text(), response.url) : null; }}"
+        );
+        let read: Option<Read> = page
+            .eval_fn(&script, &[Value::String(url.to_owned())])
+            .await
+            .ok()?;
+        Some(read?.view)
+    }
+
     async fn open(&self, state: &mut State, url: &str) -> Result<Page> {
         if let Some(page) = &state.page {
             if page.goto(url).await.is_ok() {
@@ -300,12 +322,12 @@ impl Amazon {
 }
 
 async fn read(page: &Page) -> Result<Read> {
-    let top: Read = page.eval_fn(PAGE_JS, &[]).await?;
+    let top: Read = page.eval_fn(PAGE_JS, &[Value::Null, Value::Null]).await?;
     if !matches!(top.view, View::Turbo) {
         return Ok(top);
     }
     let inner: Read = page
-        .eval_fn(PAGE_JS, &[])
+        .eval_fn(PAGE_JS, &[Value::Null, Value::Null])
         .frame(Frame::Selector(TURBO_FRAME.into()))
         .await?;
     Ok(Read {

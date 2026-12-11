@@ -17,6 +17,12 @@ minutes and the checkout page still shows that total, and it never clicks
 twice for one preparation. It is marked destructive, so MCP clients ask you
 before each call unless you allow it.
 
+Search and order history are fetched through Chrome's network from the open
+Amazon tab and read without loading a page (about 3 ms instead of 18 ms on the
+fixture shop, 14 ms instead of 45 ms for a 1 MB results page). They fall back
+to loading the page when the fetch fails or Amazon answers with a sign-in or
+captcha page. Ordering always uses the real checkout page.
+
 The login lives in a persistent Chrome profile (eoka's `amazon` profile,
 `~/.local/state/eoka/profiles/amazon`), so you sign in once.
 

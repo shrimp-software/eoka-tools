@@ -10,6 +10,7 @@ use std::time::Duration;
 struct Shop {
     orders: Vec<(String, String, String)>,
     price_rise: bool,
+    page_loads: usize,
 }
 
 const CABLE: &str = "B0TESTCAB1";
@@ -179,6 +180,7 @@ fn handle(shop: &Mutex<Shop>, stream: TcpStream) {
     let mut request_line = String::new();
     reader.read_line(&mut request_line).unwrap();
     let mut signed_in = false;
+    let mut navigation = false;
     let mut length = 0;
     loop {
         let mut line = String::new();
@@ -187,6 +189,7 @@ fn handle(shop: &Mutex<Shop>, stream: TcpStream) {
         }
         let lower = line.to_ascii_lowercase();
         signed_in |= lower.starts_with("cookie:") && lower.contains("session-token=fixture");
+        navigation |= lower.starts_with("sec-fetch-mode: navigate");
         if let Some(value) = lower.strip_prefix("content-length:") {
             length = value.trim().parse().unwrap_or(0);
         }
@@ -195,6 +198,9 @@ fn handle(shop: &Mutex<Shop>, stream: TcpStream) {
     reader.read_exact(&mut body).unwrap();
     let mut parts = request_line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or("GET"), parts.next().unwrap_or("/"));
+    if navigation {
+        shop.lock().unwrap().page_loads += 1;
+    }
     let (status, headers, body) = respond(shop, method, target, signed_in);
     let mut response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
@@ -254,6 +260,13 @@ async fn search_and_order_on_a_fixture_shop() {
     assert!(results[0].sponsored && !results[1].sponsored && results[1].prime);
     assert_eq!(results[1].asin, CABLE);
     assert_eq!(results[1].price.as_deref(), Some("$12.99"));
+    let loads = shop.lock().unwrap().page_loads;
+    assert_eq!(signed_out.search("usb c cable").await.unwrap().len(), 3);
+    assert_eq!(
+        shop.lock().unwrap().page_loads,
+        loads,
+        "a second search fetches without loading a page"
+    );
     let refused = signed_out
         .prepare_order(CABLE)
         .await
@@ -313,7 +326,13 @@ async fn search_and_order_on_a_fixture_shop() {
     assert_eq!(prepared.total, "$5.43");
     amazon.place_order(TURBO, "$5.43").await.unwrap();
 
+    let loads = shop.lock().unwrap().page_loads;
     let orders = amazon.orders().await.unwrap();
+    assert_eq!(
+        shop.lock().unwrap().page_loads,
+        loads,
+        "order history is fetched without loading a page"
+    );
     assert_eq!(orders.len(), 2);
     assert_eq!(orders[1].id.as_deref(), Some("111-0000001-0004242"));
     assert_eq!(orders[1].total.as_deref(), Some("$13.85"));

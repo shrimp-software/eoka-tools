@@ -1,4 +1,6 @@
-() => {
+(html, address) => {
+  const document = html === null ? window.document : new DOMParser().parseFromString(html, 'text/html');
+  const location = new URL(address ?? window.location.href);
   const text = (node) => (node ? (node.innerText ?? node.textContent ?? '') : '').replace(/\s+/g, ' ').trim();
   const first = (root, selectors) => {
     for (const selector of selectors) {
