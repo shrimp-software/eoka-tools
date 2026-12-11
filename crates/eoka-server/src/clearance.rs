@@ -5,7 +5,7 @@ use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
-const PAGE_PASS: Duration = Duration::from_secs(15);
+const PAGE_PASS: Duration = Duration::from_secs(8);
 const SETTLE: Duration = Duration::from_millis(500);
 
 const CLOUDFLARE_CHALLENGE_PAGE: &str = "_cf_chl_opt";

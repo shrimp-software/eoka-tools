@@ -76,7 +76,7 @@ def run_site(site, mode, repeat):
     rec["after"] = {"url": find(data, "url"), "title": find(data, "title")}
     code, data, ms, err = eoka(["cookies"], session, mode)
     names = set()
-    found = data if isinstance(data, list) else find(data, "cookies") or find(data, "result") or []
+    found = data if isinstance(data, list) else find(data, "cookies") or find(data, "data") or []
     for c in found if isinstance(found, list) else []:
         if isinstance(c, dict) and c.get("name") in COOKIES:
             names.add(c["name"])
