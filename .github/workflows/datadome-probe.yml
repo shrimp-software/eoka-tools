@@ -18,19 +18,14 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get install -y xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Build eoka-next CLIs (main, form factor, form factor + keyboard)
+      - name: Build eoka-next CLI (experimental eoka)
         run: |
-          git fetch --depth 1 origin eoka-next
-          for v in main:main ff:claude/project-thread-tf7vzq kbd:dd-exp-kbd; do
-            n=${v%%:*}; b=${v#*:}
-            git worktree add /tmp/$n FETCH_HEAD
-            (cd /tmp/$n && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "%s" }\n' "$b" >> Cargo.toml && CARGO_TARGET_DIR=/tmp/target-$n cargo build -p eoka-cli)
-          done
-      - name: Rounds
-        env:
-          SITES: "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html https://www.etsy.com/search?q=mug"
+          git fetch --depth 1 origin eoka-next && git worktree add /tmp/kbd FETCH_HEAD
+          (cd /tmp/kbd && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "dd-exp-kbd" }\n' >> Cargo.toml && cargo build -p eoka-cli)
+          echo /tmp/kbd/target/debug >> "$GITHUB_PATH"
+      - name: Dump check reads through eoka
         run: |
-          for i in 1 2 3; do
-            for n in main ff kbd; do PATH=/tmp/target-$n/debug:$PATH bash eval/real-world/datadome/eoka.sh headless $n-headless; done
+          for i in 1 2; do
+            bash eval/real-world/datadome/dumpe.sh headless headless
+            xvfb-run -a bash eval/real-world/datadome/dumpe.sh headed headed
           done
-          for n in ff kbd; do PATH=/tmp/target-$n/debug:$PATH CHROME="$(command -v google-chrome)" xvfb-run -a bash eval/real-world/datadome/fp.sh | grep 'FP eoka-headless' | sed "s/FP eoka/FP $n/"; done
