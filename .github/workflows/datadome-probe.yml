@@ -25,12 +25,12 @@ jobs:
       - name: Build eoka-next CLI
         run: |
           git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
-          (cd /tmp/next && cargo build --locked -p eoka-cli)
+          (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "main" }\n' >> Cargo.toml && cargo build -p eoka-cli)
+      - name: eoka-next headless
+        run: PATH=/tmp/next/target/debug:$PATH bash eval/real-world/datadome/eoka.sh headless | sed 's/eoka-headless/eoka-next-headless/'
       - name: Raw Chrome matrix (30s settle)
         env: { SETTLE_MS: "30000" }
         run: xvfb-run -a bash eval/real-world/datadome/run.sh "$(command -v google-chrome)" stock headless headed
-      - name: eoka-next headless
-        run: PATH=/tmp/next/target/debug:$PATH bash eval/real-world/datadome/eoka.sh headless | sed 's/eoka-headless/eoka-next-headless/'
       - name: eoka-next headed
         run: PATH=/tmp/next/target/debug:$PATH xvfb-run -a bash eval/real-world/datadome/eoka.sh headed | sed 's/eoka-headed/eoka-next-headed/'
       - name: eoka headless
