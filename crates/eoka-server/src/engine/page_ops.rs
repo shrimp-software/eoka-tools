@@ -240,7 +240,7 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
     ];
     if conditions.into_iter().filter(|given| *given).count() > 1 {
         return Err(ServerError::invalid_params(
-            "wait takes one condition: ms, expect, --text, --url, --selector or --load; run one wait per condition",
+            "wait takes one condition: ms, expect, text, url, selector or load; run one wait per condition",
         ));
     }
     if let Some(load) = args.load.as_deref() {
@@ -249,7 +249,7 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
             "networkidle" | "network_idle" | "idle"
         ) {
             return Err(ServerError::invalid_params(format!(
-                "--load waits for network idle and takes networkidle, not {load:?}"
+                "load waits for network idle and takes networkidle, not {load:?}"
             )));
         }
     }
@@ -327,7 +327,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         return Ok(Reply::text("Network idle"));
     }
     Err(ServerError::invalid_params(
-        "Provide ms, --text, --url, --selector, or --load",
+        "wait needs a condition: ms, expect, text, url, selector or load",
     ))
 }
 
