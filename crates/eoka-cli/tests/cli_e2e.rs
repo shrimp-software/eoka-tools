@@ -426,10 +426,11 @@ fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
     assert!(!output.status.success());
     assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
     for args in [
-        ["network", "intercept", "add", " ", "--status", "404"],
-        ["network", "intercept", "add", "*/api/*", "--status", "999"],
+        &["network", "intercept", "add", " ", "--status", "404"][..],
+        &["network", "intercept", "add", "*/api/*", "--status", "999"][..],
+        &["network", "export", "--format", "xml", "/tmp/eoka-e2e.xml"][..],
     ] {
-        let (output, reply, _) = session.output(&[&["--json"][..], &args[..]].concat());
+        let (output, reply, _) = session.output(&[&["--json"][..], args].concat());
         assert!(!output.status.success(), "{args:?}");
         assert_eq!(
             reply["error_detail"]["code"],
