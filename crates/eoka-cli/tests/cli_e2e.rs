@@ -374,6 +374,15 @@ fn open_resolves_a_path_against_the_current_page() {
     succeeds(&session, &["open", "/top"]);
     let url = session.run(&["--json", "eval", "location.href"]);
     assert_eq!(url, json!(site.url("/top")));
+    for path in [" ", "https://elsewhere.example/x"] {
+        let (output, reply, _) = session.output(&["--json", "spa-navigate", path]);
+        assert!(!output.status.success(), "{path}");
+        assert_eq!(
+            reply["error_detail"]["code"],
+            json!("invalid_params"),
+            "{reply}"
+        );
+    }
 }
 
 #[test]

@@ -404,9 +404,26 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_spa_navigate(&self, args: &PathStringArgs) -> Answer {
-        let path = args.path.as_str();
+        let path = args.path.trim();
+        if path.is_empty() {
+            return Err(ServerError::invalid_params(
+                "spa-navigate needs a path, such as /settings",
+            ));
+        }
         let result = async {
             let tab = self.require_tab()?;
+            let current = tab.page.url().await?;
+            if let Ok(base) = url::Url::parse(&current) {
+                if let Ok(target) = base.join(path) {
+                    if target.origin() != base.origin() {
+                        return Err(ServerError::invalid_params(format!(
+                            "spa-navigate stays on the page's origin {}; use open for {}",
+                            base.origin().ascii_serialization(),
+                            target.origin().ascii_serialization()
+                        )));
+                    }
+                }
+            }
             let info = crate::spa::detect_router(&tab.page).await?;
             crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
             let _ = wait_for_stable(&tab.page).await;
