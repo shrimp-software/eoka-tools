@@ -23,5 +23,5 @@ jobs:
           git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
           (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "claude/project-thread-tf7vzq" }\n' >> Cargo.toml && cargo build -p eoka-cli)
           echo /tmp/next/target/debug >> "$GITHUB_PATH"
-      - name: Bisect evasion scripts on Tripadvisor headless
-        run: xvfb-run -a bash eval/real-world/datadome/bisect.sh
+      - name: Top frame vs interstitial iframe
+        run: xvfb-run -a bash eval/real-world/datadome/iframe.sh
