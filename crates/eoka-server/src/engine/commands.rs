@@ -224,6 +224,7 @@ impl super::scope::PageScope {
             let page = tab.page.clone();
             return super::page_ops::viewport(&page, args).await;
         }
+        eoka_protocol::sidecar::validate_viewport(args.width, args.height, args.dpr)?;
         let session = tab.page.session();
         session
             .send::<_, Value>(
