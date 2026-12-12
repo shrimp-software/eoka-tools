@@ -489,7 +489,14 @@ impl PageScope {
             .headers
             .as_ref()
             .filter(|v| !v.is_null())
-            .and_then(|v| serde_json::from_value(v.clone()).ok());
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|error| {
+                ServerError::coded(
+                    eoka_protocol::DetailCode::InvalidInput,
+                    format!("Invalid headers: {error}; pass an object of string values"),
+                )
+            })?;
         let operation_id = args
             .operation
             .operation_id
@@ -509,8 +516,10 @@ impl PageScope {
         if args.bypass_csp {
             tab.page.set_bypass_csp(true).await?;
         }
-        if let Some(ref h) = headers {
-            tab.page.set_extra_headers(h.clone()).await?;
+        if let Some(ref once) = headers {
+            let mut merged = tab.extra_headers();
+            merged.extend(once.clone());
+            tab.apply_headers(merged).await?;
         }
         if let Some(js) = args.inject_js.as_deref() {
             let source = if std::path::Path::new(js)
@@ -572,7 +581,7 @@ impl PageScope {
                 .await;
         }
         if headers.is_some() {
-            let _ = tab.page.clear_extra_headers().await;
+            let _ = tab.apply_headers(tab.extra_headers()).await;
         }
         Ok(nav_result?)
     }

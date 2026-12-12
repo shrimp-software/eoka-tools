@@ -304,15 +304,15 @@ impl super::scope::PageScope {
 
     pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Answer {
         let headers: HashMap<String, String> =
-            serde_json::from_str(&args.headers_json).map_err(|_| {
+            serde_json::from_str(&args.headers_json).map_err(|error| {
                 ServerError::coded(
                     eoka_protocol::DetailCode::InvalidInput,
-                    "Invalid headers JSON",
+                    format!("Invalid headers JSON: {error}; pass an object of string values"),
                 )
             })?;
 
         let tab = self.require_tab()?;
-        tab.page.set_extra_headers(headers.clone()).await?;
+        tab.set_extra_headers(headers.clone()).await?;
         Ok(Reply::text(format!("Set {} extra headers", headers.len())))
     }
 

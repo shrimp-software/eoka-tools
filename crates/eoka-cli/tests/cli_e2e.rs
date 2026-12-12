@@ -357,3 +357,51 @@ fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
         assert!(!output.status.success(), "{flags:?}: {reply}");
     }
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn open_headers_add_to_the_persistent_headers_for_one_navigation() {
+    let session = Session::new("eoka-headers-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>headers</title>"));
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["headers", r#"{"X-Keep":"1"}"#]);
+    session.run(&[
+        "--json",
+        "network",
+        "record",
+        "start",
+        "--pattern",
+        "*/visit*",
+    ]);
+    succeeds(
+        &session,
+        &[
+            "open",
+            &site.url("/visit-once"),
+            "--headers",
+            r#"{"X-Once":"2"}"#,
+        ],
+    );
+    succeeds(&session, &["open", &site.url("/visit-after")]);
+    let sent = |id: &str| {
+        let shown = session.run(&["--json", "network", "show", id]);
+        let headers = shown["entry"]["request"]["headers"]
+            .as_object()
+            .unwrap()
+            .clone();
+        (
+            headers.get("X-Keep").cloned(),
+            headers.get("X-Once").cloned(),
+        )
+    };
+    assert_eq!(sent("1"), (Some(json!("1")), Some(json!("2"))));
+    assert_eq!(sent("2"), (Some(json!("1")), None));
+    let (output, reply, _) = session.output(&[
+        "--json",
+        "open",
+        &site.url("/visit-bad"),
+        "--headers",
+        r#"{"X-Bad":5}"#,
+    ]);
+    assert!(!output.status.success(), "{reply}");
+}
