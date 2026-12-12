@@ -162,6 +162,19 @@ pub(super) fn resolve_open_url_for_state(
     Ok(url.to_string())
 }
 
+fn no_web_storage(error: ServerError) -> ServerError {
+    if !error
+        .message
+        .contains("SecurityError: Failed to read the '")
+    {
+        return error;
+    }
+    ServerError::coded(
+        eoka_protocol::DetailCode::PreconditionFailed,
+        "this page has no web storage (about:blank, data: URLs and sandboxed pages have none); open an http(s) page first",
+    )
+}
+
 pub(super) fn checked_navigation_url(url: &str) -> Result<(), ServerError> {
     let refused = |why: String| {
         Err(ServerError::coded(
@@ -333,11 +346,19 @@ impl super::scope::PageScope {
 
         if let Some(k) = key {
             let js = format!("{}.getItem({})", s, json_str(k));
-            let val: Value = tab.page.eval(&js).await?;
+            let val: Value = tab
+                .page
+                .eval(&js)
+                .await
+                .map_err(|error| no_web_storage(error.into()))?;
             Ok(Reply::Data(val))
         } else {
             let js = format!("JSON.stringify(Object.fromEntries(Object.entries({s})))");
-            Ok(Reply::Data(eval_json_or_string(&tab.page, &js).await?))
+            Ok(Reply::Data(
+                eval_json_or_string(&tab.page, &js)
+                    .await
+                    .map_err(no_web_storage)?,
+            ))
         }
     }
 
@@ -352,7 +373,12 @@ impl super::scope::PageScope {
         };
         let tab = self.require_tab()?;
         let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
-        tab.page.eval(&js).no_await().discard().await?;
+        tab.page
+            .eval(&js)
+            .no_await()
+            .discard()
+            .await
+            .map_err(|error| no_web_storage(error.into()))?;
         Ok(Reply::text(format!("Set {s}.{key} = \"{value}\"")))
     }
 
@@ -362,7 +388,11 @@ impl super::scope::PageScope {
                     localStorage: Object.fromEntries(Object.entries(localStorage)),\
                     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
                 })";
-        Ok(Reply::Data(eval_json_or_string(&tab.page, js).await?))
+        Ok(Reply::Data(
+            eval_json_or_string(&tab.page, js)
+                .await
+                .map_err(no_web_storage)?,
+        ))
     }
 
     pub(super) async fn cmd_save_state(&self, args: &PathArgs) -> Answer {

@@ -106,3 +106,20 @@ fn a_cookie_that_would_break_its_header_is_refused_before_chrome() {
         assert!(check_cookie(name, value).is_err(), "{name:?}={value:?}");
     }
 }
+
+#[test]
+fn storage_on_a_page_without_web_storage_says_so() {
+    let denied = ServerError::new(
+        eoka_protocol::sidecar::ErrorCode::Internal,
+        "CDP error: JavaScript error: SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+    );
+    let error = no_web_storage(denied);
+    let code = error
+        .data
+        .and_then(|data| data.detail)
+        .map(|detail| detail.code);
+    assert_eq!(code.as_deref(), Some("precondition_failed"));
+    assert!(error.message.contains("open an http(s) page"));
+    let other = ServerError::new(eoka_protocol::sidecar::ErrorCode::Internal, "boom");
+    assert_eq!(no_web_storage(other).message, "boom");
+}
