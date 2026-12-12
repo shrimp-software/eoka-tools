@@ -156,7 +156,7 @@ fn fuses_with_a_word(message: &str) -> bool {
 
 #[test]
 fn redaction_never_rewrites_the_inside_of_a_word() {
-    let prose = "timeout: Action deadline exceeded during preparation: target not found";
+    let prose = "Action deadline exceeded during preparation: target not found";
     for value in ["x", "e", "ex", "ded", "prep", "o", " ", ": ", "t n"] {
         let message = redact(prose, &sensitive(value));
         assert!(message.contains("exceeded"), "{value:?}: {message}");
@@ -223,7 +223,7 @@ fn deadline(context: &str) -> Error {
 #[test]
 fn a_stored_diagnostic_keeps_its_wording_for_every_single_character_value() {
     let id = "6e8b0670-a457-4ce1-8d21-f1e4cf8c8e9b";
-    let expected = "timeout: Action deadline exceeded during preparation: target not found";
+    let expected = "Action deadline exceeded during preparation: target not found";
     let error = deadline("preparation: target not found");
     for value in ('a'..='z')
         .chain('A'..='Z')
@@ -252,10 +252,7 @@ fn the_failure_phase_is_read_before_the_value_is_removed() {
         ("verification", "verification"),
     ] {
         let stored = diagnostic(&deadline(context), &sensitive(context), id);
-        assert_eq!(
-            stored.message,
-            "timeout: Action deadline exceeded during [redacted]"
-        );
+        assert_eq!(stored.message, "Action deadline exceeded during [redacted]");
         assert_eq!(stored.context.unwrap().phase.as_deref(), Some(phase));
     }
     let echoed = Error::cdp_msg("JavaScript error: rejected hunter2 during verification");
@@ -531,7 +528,7 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     let hidden = without_frames(stored.clone(), "double_click", Some(Unpainted::Hidden));
     assert_eq!(
         hidden.message,
-        "timeout: Action deadline exceeded during preparation: the tab is hidden \
+        "Action deadline exceeded during preparation: the tab is hidden \
          (document.visibilityState is hidden) and ran no animation frame, and a double click \
          waits one animation frame to confirm its target has stopped moving"
     );

@@ -486,25 +486,25 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         (
             eoka::Error::timeout("late"),
             ErrorCode::Timeout,
-            "timeout: late",
+            "late",
             None,
         ),
         (
             eoka::Error::coded(eoka::ErrorCode::InvalidArgument, "bad"),
             ErrorCode::InvalidParams,
-            "invalid_argument: bad",
+            "bad",
             None,
         ),
         (
             eoka::Error::launch("no chrome"),
             ErrorCode::Internal,
-            "launch_failed: no chrome",
+            "no chrome",
             None,
         ),
         (
             eoka::Error::coded(eoka::ErrorCode::TargetStale, "gone"),
             ErrorCode::Operation,
-            "target_stale: gone",
+            "gone",
             None,
         ),
         (
@@ -528,7 +528,7 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         (
             eoka::Error::coded(eoka::ErrorCode::ResultTooLarge, "big"),
             ErrorCode::MessageTooLarge,
-            "result_too_large: big",
+            "big",
             None,
         ),
         (

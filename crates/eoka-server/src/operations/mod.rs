@@ -619,7 +619,10 @@ fn diagnostic(
     };
     let description = source.to_string();
     let phase = failure_phase(&description);
-    let message = redact(&description, sensitive);
+    let plain = description
+        .strip_prefix(&format!("{}: ", source.code()))
+        .unwrap_or(&description);
+    let message = redact(plain, sensitive);
     eoka_protocol::ErrorDetail::new(code, message.chars().take(8192).collect::<String>())
         .retryable(false)
         .context(eoka_protocol::ErrorContext {

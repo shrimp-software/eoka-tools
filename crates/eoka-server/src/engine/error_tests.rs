@@ -22,10 +22,7 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
         Some(DetailCode::PreconditionFailed.hint())
     );
     assert_eq!(error.code, ErrorCode::Operation);
-    assert_eq!(
-        error.message,
-        "precondition_failed: Frame not in this page: f"
-    );
+    assert_eq!(error.message, "Frame not in this page: f");
     assert_eq!(
         error.data.unwrap().detail.unwrap().code,
         "precondition_failed"
