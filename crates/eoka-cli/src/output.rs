@@ -239,6 +239,12 @@ fn format_error(response: &Response) -> String {
             quote(session),
             quote(id)
         );
+    } else if code == "download_busy" {
+        let _ = writeln!(
+            text,
+            "Next: eoka --session {} download list",
+            quote(session)
+        );
     } else if context.is_some_and(|context| context.page.is_some()) {
         let _ = writeln!(text, "Next: eoka --session {} --agent view", quote(session));
     }
@@ -250,7 +256,7 @@ fn format_error(response: &Response) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{human, page_value};
+    use super::{format_error, human, page_value};
     use eoka_protocol::{Response, ResponseMeta};
     use serde_json::json;
 
@@ -277,5 +283,19 @@ mod tests {
     #[test]
     fn other_data_drops_null_fields() {
         assert_eq!(human(&json!({"a":1,"b":null})), "{\n  \"a\": 1\n}\n");
+    }
+
+    #[test]
+    fn a_refused_download_points_at_the_list_not_at_a_job_that_never_started() {
+        let refused = Response::err_detail(
+            eoka_protocol::ErrorDetail::new("download_busy", "A download is already active")
+                .context(eoka_protocol::ErrorContext {
+                    action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
+                    ..Default::default()
+                }),
+        );
+        let text = format_error(&refused);
+        assert!(text.contains("download list"), "{text}");
+        assert!(!text.contains("download status"), "{text}");
     }
 }

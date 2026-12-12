@@ -46,7 +46,7 @@ pub struct OpenArgs {
     pub headers: Option<serde_json::Value>,
     #[cfg_attr(
         feature = "clap",
-        arg(long, help = "User-Agent header for this navigation")
+        arg(long, help = "User-Agent for this tab from this navigation on")
     )]
     pub user_agent: Option<String>,
     #[cfg_attr(

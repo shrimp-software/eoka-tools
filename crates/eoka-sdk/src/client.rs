@@ -517,12 +517,18 @@ async fn send_download(
         Request::DownloadGet(args) | Request::DownloadCancel(args) => Some(args.id.as_str()),
         _ => None,
     };
+    let starting = matches!(request, Request::DownloadStart(_));
+    let job = |code: &str, action_status: Option<ActionStatus>| {
+        let never_created = starting && action_status == Some(ActionStatus::NotAttempted);
+        id.filter(|_| !never_created && code != "download_not_found")
+            .map(str::to_owned)
+    };
     let disconnected = |code, message, action_status| {
         Response::err_detail(
             eoka_protocol::ErrorDetail::new(code, message)
                 .retryable(false)
                 .context(ErrorContext {
-                    download_id: id.map(str::to_owned),
+                    download_id: job(code, Some(action_status)),
                     action_status: Some(action_status),
                     ..Default::default()
                 }),
@@ -577,12 +583,18 @@ async fn send_download(
             ActionStatus::MayHaveExecuted,
         ),
     };
-    if let (Some(error), Some(id)) = (response.error_detail.as_mut(), id) {
-        error
+    if let Some(error) = response.error_detail.as_mut() {
+        let action_status = error
             .context
-            .get_or_insert_with(Default::default)
-            .download_id
-            .get_or_insert_with(|| id.to_owned());
+            .as_ref()
+            .and_then(|context| context.action_status);
+        if let Some(id) = job(&error.code, action_status) {
+            error
+                .context
+                .get_or_insert_with(Default::default)
+                .download_id
+                .get_or_insert(id);
+        }
     }
     response
 }
