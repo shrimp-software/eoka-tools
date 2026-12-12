@@ -20,6 +20,16 @@ fn path_string() -> impl clap::builder::TypedValueParser<Value = String> {
 }
 
 #[cfg(feature = "clap")]
+fn coordinate(raw: &str) -> Result<f64, String> {
+    match raw.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(value),
+        _ => Err(format!(
+            "{raw:?} is not a coordinate; give a number of CSS pixels"
+        )),
+    }
+}
+
+#[cfg(feature = "clap")]
 fn input_mode() -> impl clap::builder::TypedValueParser<Value = crate::InputMode> {
     use clap::builder::TypedValueParser;
     clap::builder::PossibleValuesParser::new(["sequential", "bulk", "human"]).map(|mode| match mode
@@ -499,10 +509,10 @@ pub enum MouseButton {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseButtonArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
     #[cfg_attr(feature = "clap", arg(skip = MouseButton::Left))]
@@ -513,10 +523,10 @@ pub struct MouseButtonArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseMoveArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
 }
