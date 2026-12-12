@@ -343,15 +343,30 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_console(&self, args: &ConsoleArgs) -> Answer {
+        let level = args
+            .level
+            .as_deref()
+            .map(|level| match level.to_ascii_lowercase() {
+                warning if warning == "warning" => "warn".to_string(),
+                level => level,
+            });
+        if let Some(other) = level
+            .as_deref()
+            .filter(|level| !["log", "warn", "error", "info", "debug"].contains(level))
+        {
+            return Err(ServerError::invalid_params(format!(
+                "Unknown console level {other:?}; use log, warn, error, info or debug"
+            )));
+        }
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
-        let request = if args.clear {
-            "console-clear"
-        } else {
-            "console"
+        let request = match (args.clear, level.as_deref()) {
+            (true, Some(level)) => format!("console-clear-{level}"),
+            (true, None) => "console-clear".to_string(),
+            (false, _) => "console".to_string(),
         };
-        let mut entries = read_console_capture(&tab.page, request).await?;
-        if let (Some(level), Some(list)) = (args.level.as_deref(), entries.as_array_mut()) {
+        let mut entries = read_console_capture(&tab.page, &request).await?;
+        if let (Some(level), Some(list)) = (level.as_deref(), entries.as_array_mut()) {
             list.retain(|entry| entry["level"] == level);
         }
         Ok(Reply::Data(entries))

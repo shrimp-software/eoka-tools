@@ -341,6 +341,29 @@ fn save_state_keeps_every_sites_cookies() {
 
 #[test]
 #[ignore = "requires Chrome"]
+fn console_clear_with_a_level_keeps_the_other_levels_and_unknown_levels_are_refused() {
+    let session = Session::new("eoka-console-e2e-test");
+    succeeds(&session, &["open", "about:blank"]);
+    succeeds(&session, &["console"]);
+    succeeds(
+        &session,
+        &[
+            "exec",
+            "console.warn('w'); console.log('l'); console.warn('w2')",
+        ],
+    );
+    let warnings = session.run(&["--json", "console", "--level", "warning", "--clear"]);
+    assert_eq!(warnings.as_array().unwrap().len(), 2, "{warnings}");
+    let rest = session.run(&["--json", "console"]);
+    assert_eq!(rest[0]["text"], "l", "{rest}");
+    assert_eq!(rest.as_array().unwrap().len(), 1, "{rest}");
+    let (output, reply, _) = session.output(&["--json", "console", "--level", "warnings"]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
+}
+
+#[test]
+#[ignore = "requires Chrome"]
 fn open_resolves_a_path_against_the_current_page() {
     let session = Session::new("eoka-relative-open-e2e-test");
     let site = Site::start(|_| Reply::html("<title>relative</title>"));
