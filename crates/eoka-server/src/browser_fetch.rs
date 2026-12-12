@@ -26,6 +26,30 @@ pub async fn fetch(page: &Page, browser: Option<&Browser>, args: FetchArgs) -> A
             )
         })?;
     }
+    if request.method.is_empty()
+        || !request
+            .method
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
+    {
+        return Err(failed(
+            "invalid_input",
+            &format!("{:?} is not an HTTP method", request.method),
+        ));
+    }
+    if request.body.is_some()
+        && ["GET", "HEAD"]
+            .iter()
+            .any(|method| request.method.eq_ignore_ascii_case(method))
+    {
+        return Err(failed(
+            "invalid_input",
+            &format!(
+                "a {} request cannot have a body; send it as POST",
+                request.method.to_ascii_uppercase()
+            ),
+        ));
+    }
     let generation = Refresh::generation();
     let mut result = send(page, &request).await?;
     if let (Some(vendor), Some(browser)) = (clearance::challenge(&result), browser) {
@@ -55,6 +79,9 @@ async fn send(page: &Page, request: &BoundedFetchRequest) -> Result<FetchedRespo
         .await
         .map(FetchedResponse::from)
         .map_err(|error| {
+            if error.code() == eoka::ErrorCode::InvalidArgument {
+                return ServerError::from(error);
+            }
             ServerError::from_detail(
                 ErrorDetail::new("fetch_failed", error.to_string()).retryable(false),
             )
