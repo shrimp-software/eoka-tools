@@ -166,6 +166,10 @@ function (options, ...nodes) {
     function escape(text) {
         return text.replace(/([\\`*_[\]])/g, '\\$1');
     }
+    function fence(text, least) {
+        const longest = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length));
+        return '`'.repeat(Math.max(least, longest + 1));
+    }
     let pending = '';
     function flushLine() {
         const line = pending.replace(/[ \t]+/g, ' ').trim();
@@ -210,7 +214,10 @@ function (options, ...nodes) {
         }
         if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP') {
             const text = content.replace(/\s+/g, ' ').trim();
-            return text && !state.pre ? '`' + text.replace(/`/g, '') + '`' : content;
+            if (!text || state.pre) return content;
+            const ticks = fence(text, 1);
+            const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+            return ticks + pad + text + pad + ticks;
         }
         if (tag === 'SUP' && /^\[?\d+\]?$/.test(content.trim()) && element.querySelector('a[href^="#"]')) return '';
         return content;
@@ -298,9 +305,11 @@ function (options, ...nodes) {
         if (tag === 'PRE') {
             gap(prefix);
             const language = (element.querySelector('code')?.className || element.className || '').match(/(?:lang|language)-([\w+#-]+)/)?.[1] || '';
-            emit('```' + language, prefix);
-            for (const line of (element.innerText || element.textContent).replace(/\n$/, '').split('\n')) lines.push(prefix + line);
-            emit('```', prefix);
+            const body = (element.innerText || element.textContent).replace(/\n$/, '');
+            const ticks = fence(body, 3);
+            emit(ticks + language, prefix);
+            for (const line of body.split('\n')) lines.push(prefix + line);
+            emit(ticks, prefix);
             gap(prefix);
             return;
         }
