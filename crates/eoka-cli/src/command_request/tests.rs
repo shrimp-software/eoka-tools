@@ -616,3 +616,19 @@ fn wait_takes_the_action_timeout_as_its_timeout() {
     };
     assert_eq!(args.timeout, Some(1500));
 }
+
+#[test]
+fn mouse_coordinates_take_negative_numbers_and_refuse_nan() {
+    let (_cli, command) = parsed_command(&["eoka", "mouse-move", "-5", "10.5"]);
+    let args = command_to_request(&command).args_json();
+    assert_eq!(
+        (args["x"].as_f64(), args["y"].as_f64()),
+        (Some(-5.0), Some(10.5))
+    );
+    for bad in ["nan", "inf", "x"] {
+        assert!(
+            Cli::try_parse_from(["eoka", "mouse-move", bad, "1"]).is_err(),
+            "{bad}"
+        );
+    }
+}

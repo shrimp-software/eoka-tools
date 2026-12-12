@@ -26,7 +26,7 @@
             case 'textarea': return 'textbox';
             case 'select': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
             case 'option': return 'option';
-            default: return null;
+            default: return el.isContentEditable && !el.parentElement?.isContentEditable ? 'textbox' : null;
         }
     };
     const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';

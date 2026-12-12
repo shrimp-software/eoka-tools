@@ -74,8 +74,15 @@ fn ensure_state_target(path: &Path) -> io::Result<()> {
 }
 
 pub fn write_state_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    ensure_state_target(path)?;
-    write_private_atomic(path, bytes)
+    ensure_state_target(path)
+        .and_then(|()| write_private_atomic(path, bytes))
+        .map_err(|error| {
+            let named = path.display().to_string();
+            if error.to_string().contains(&named) {
+                return error;
+            }
+            io::Error::new(error.kind(), format!("{named}: {error}"))
+        })
 }
 
 fn web_origin(url: &str) -> Option<String> {
@@ -421,5 +428,14 @@ mod tests {
             ..Default::default()
         };
         assert!(skipped.notice("https://a.test").contains("skipped 2"));
+    }
+    #[test]
+    fn a_state_file_in_a_missing_directory_is_named() {
+        let path = std::env::temp_dir().join("eoka-missing-dir-for-test/state.json");
+        let error = write_state_file(&path, b"{}").unwrap_err();
+        assert!(
+            error.to_string().starts_with(&path.display().to_string()),
+            "{error}"
+        );
     }
 }

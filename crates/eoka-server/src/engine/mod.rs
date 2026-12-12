@@ -129,8 +129,8 @@ impl Engine {
                 } else {
                     ScriptPolicyMode::AllowAll
                 },
-                js_allow.clone(),
-                js_block.clone(),
+                script_policy::domain_rules(js_allow),
+                script_policy::domain_rules(js_block),
             ),
             LaunchSpec::Connect { .. } | LaunchSpec::Reuse => ScriptPolicyState::default(),
         };

@@ -203,8 +203,8 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
   if (options.viewport !== undefined) {
     const viewport = options.viewport;
     checkOptionKeys(viewport, ['width', 'height', 'deviceScaleFactor'], 'viewport');
-    if (!viewport || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height) || viewport.width < 1 || viewport.height < 1 || viewport.width > 2_147_483_647 || viewport.height > 2_147_483_647) {
-      throw new ConfigurationError('viewport width and height must be positive integers at most 2147483647');
+    if (!viewport || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height) || viewport.width < 1 || viewport.height < 1 || viewport.width > 10_000_000 || viewport.height > 10_000_000) {
+      throw new ConfigurationError('viewport width and height must be positive integers at most 10000000');
     }
     if (viewport.deviceScaleFactor !== undefined && (!Number.isFinite(viewport.deviceScaleFactor) || viewport.deviceScaleFactor <= 0)) {
       throw new ConfigurationError('viewport deviceScaleFactor must be finite and positive');

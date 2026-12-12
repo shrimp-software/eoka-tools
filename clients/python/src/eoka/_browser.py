@@ -84,8 +84,8 @@ def _viewport(value: tuple[int, int]) -> tuple[int, int]:
     if not isinstance(value, tuple) or len(value) != 2:
         raise invalid("viewport is a (width, height) tuple")
     for side in value:
-        if isinstance(side, bool) or not isinstance(side, int) or not 0 < side <= 2_147_483_647:
-            raise invalid("viewport dimensions must be ints from 1 to 2147483647")
+        if isinstance(side, bool) or not isinstance(side, int) or not 0 < side <= 10_000_000:
+            raise invalid("viewport dimensions must be ints from 1 to 10000000")
     return value
 
 

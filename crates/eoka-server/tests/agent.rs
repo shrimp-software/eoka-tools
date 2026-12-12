@@ -787,6 +787,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <div aria-hidden="true"><button>Aria hidden</button></div>
         <div inert><button>Inert</button></div>
         <input list="suggestions" aria-label="With list"><datalist id="suggestions"><option value="x"></datalist>
+        <div contenteditable aria-label="Editor"><p>Body <b>bold</b></p></div>
     `"#).discard().await.unwrap();
     let agent = AgentSession::default();
     let view = agent
@@ -839,6 +840,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
             "switch \"Wifi\" checked",
             "button \"Menu\" collapsed",
             "combobox \"With list\"",
+            "textbox \"Editor\"",
         ]
     );
 }

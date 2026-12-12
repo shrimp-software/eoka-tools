@@ -596,7 +596,7 @@ fn the_frame_marker_is_bound_only_in_locators() {
 }
 
 #[test]
-fn a_screenshot_path_ending_in_jpg_or_webp_picks_that_format() {
+fn a_screenshot_path_picks_its_format_and_refuses_one_it_cannot_hold() {
     let shot = |output: &str, format: Option<crate::sidecar::ScreenshotFormat>| ScreenshotArgs {
         output: Some(output.into()),
         format,
@@ -608,6 +608,18 @@ fn a_screenshot_path_ending_in_jpg_or_webp_picks_that_format() {
     assert_eq!(shot("/tmp/a", None).mime_type(), "image/png");
     let explicit = shot("/tmp/a.jpg", Some(crate::sidecar::ScreenshotFormat::Png));
     assert_eq!(explicit.mime_type(), "image/png");
+    assert!(explicit.validate().is_err());
+    assert!(shot("/tmp/a.gif", None).validate().is_err());
+    assert!(
+        shot("/tmp/a.png", Some(crate::sidecar::ScreenshotFormat::Webp))
+            .validate()
+            .is_err()
+    );
+    assert!(
+        shot("/tmp/a.out", Some(crate::sidecar::ScreenshotFormat::Webp))
+            .validate()
+            .is_ok()
+    );
     let mut quality = shot("/tmp/a.jpg", None);
     quality.quality = Some(50);
     assert!(quality.validate().is_ok());

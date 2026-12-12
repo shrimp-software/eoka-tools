@@ -20,6 +20,16 @@ fn path_string() -> impl clap::builder::TypedValueParser<Value = String> {
 }
 
 #[cfg(feature = "clap")]
+fn coordinate(raw: &str) -> Result<f64, String> {
+    match raw.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(value),
+        _ => Err(format!(
+            "{raw:?} is not a coordinate; give a number of CSS pixels"
+        )),
+    }
+}
+
+#[cfg(feature = "clap")]
 fn input_mode() -> impl clap::builder::TypedValueParser<Value = crate::InputMode> {
     use clap::builder::TypedValueParser;
     clap::builder::PossibleValuesParser::new(["sequential", "bulk", "human"]).map(|mode| match mode
@@ -146,22 +156,66 @@ pub struct ScreenshotArgs {
 }
 
 impl ScreenshotArgs {
-    fn effective_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
-        if self.format.is_some() || self.annotate {
-            return self.format;
-        }
-        let extension = std::path::Path::new(self.output.as_deref()?)
-            .extension()?
-            .to_str()?
-            .to_ascii_lowercase();
-        match extension.as_str() {
+    fn output_extension(&self) -> Option<String> {
+        Some(
+            std::path::Path::new(self.output.as_deref()?)
+                .extension()?
+                .to_str()?
+                .to_ascii_lowercase(),
+        )
+    }
+
+    fn named_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
+        match self.output_extension()?.as_str() {
+            "png" => Some(crate::sidecar::ScreenshotFormat::Png),
             "jpg" | "jpeg" => Some(crate::sidecar::ScreenshotFormat::Jpeg),
             "webp" => Some(crate::sidecar::ScreenshotFormat::Webp),
             _ => None,
         }
     }
 
+    fn effective_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
+        if self.format.is_some() || self.annotate {
+            return self.format;
+        }
+        self.named_format()
+            .filter(|format| *format != crate::sidecar::ScreenshotFormat::Png)
+    }
+
+    fn check_output_name(&self) -> Result<(), crate::sidecar::ServerError> {
+        let Some(extension) = self.output_extension() else {
+            return Ok(());
+        };
+        if matches!(
+            extension.as_str(),
+            "gif" | "bmp" | "tif" | "tiff" | "avif" | "heic" | "svg" | "ico"
+        ) {
+            return Err(crate::sidecar::ServerError::invalid_params(format!(
+                "screenshots are PNG, JPEG or WebP, not .{extension}; name the file .png, .jpg or .webp"
+            )));
+        }
+        let given = if self.annotate {
+            Some(crate::sidecar::ScreenshotFormat::Png)
+        } else {
+            self.format
+        };
+        match (given, self.named_format()) {
+            (Some(given), Some(named)) if given != named => {
+                Err(crate::sidecar::ServerError::invalid_params(format!(
+                    "the output is named .{extension} but the screenshot is {}; make the format and the file name agree",
+                    match given {
+                        crate::sidecar::ScreenshotFormat::Png => "PNG",
+                        crate::sidecar::ScreenshotFormat::Jpeg => "JPEG",
+                        crate::sidecar::ScreenshotFormat::Webp => "WebP",
+                    }
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), crate::sidecar::ServerError> {
+        self.check_output_name()?;
         crate::sidecar::validate_screenshot(
             self.effective_format(),
             self.quality,
@@ -455,10 +509,10 @@ pub enum MouseButton {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseButtonArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
     #[cfg_attr(feature = "clap", arg(skip = MouseButton::Left))]
@@ -469,10 +523,10 @@ pub struct MouseButtonArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseMoveArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
 }
