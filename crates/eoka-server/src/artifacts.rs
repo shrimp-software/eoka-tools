@@ -84,8 +84,13 @@ impl StagedArtifact {
                     None,
                 )
             })?;
-            let parent = dunce::canonicalize(parent)
-                .map_err(|error| FileFailure::new(RecordingFailureStage::Start, error, None))?;
+            let parent = dunce::canonicalize(parent).map_err(|error| {
+                FileFailure::new(
+                    RecordingFailureStage::Start,
+                    format!("output directory {}: {error}", parent.display()),
+                    None,
+                )
+            })?;
             let output = parent.join(name);
             match std::fs::symlink_metadata(&output) {
                 Ok(_) => {
@@ -108,9 +113,13 @@ impl StagedArtifact {
                 use std::os::unix::fs::OpenOptionsExt;
                 options.mode(0o600);
             }
-            let file = options
-                .open(&partial)
-                .map_err(|error| FileFailure::new(RecordingFailureStage::Start, error, None))?;
+            let file = options.open(&partial).map_err(|error| {
+                FileFailure::new(
+                    RecordingFailureStage::Start,
+                    format!("cannot write in {}: {error}", parent.display()),
+                    None,
+                )
+            })?;
             let identity = crate::file_publication::identity(&file).map_err(|error| {
                 FileFailure::new(RecordingFailureStage::Start, error, Some(&partial))
             })?;
@@ -326,6 +335,22 @@ mod tests {
         assert_eq!(
             failure.partial_path.as_deref(),
             Some(stage.partial.to_str().unwrap())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_output_directory_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let missing = root.path().join("absent").join("capture.png");
+        let Err(failure) = StagedArtifact::prepare(missing.to_str().unwrap()).await else {
+            panic!("a missing directory must be refused");
+        };
+        assert!(
+            failure
+                .message
+                .contains(root.path().join("absent").to_str().unwrap()),
+            "{}",
+            failure.message
         );
     }
 

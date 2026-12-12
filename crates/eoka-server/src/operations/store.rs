@@ -239,9 +239,9 @@ impl Store {
     }
 
     pub async fn get(self: &Arc<Self>, id: String) -> Result<OperationRecord> {
-        self.find(id)
-            .await?
-            .ok_or_else(|| anyhow!("operation_not_found"))
+        self.find(id.clone()).await?.ok_or_else(|| {
+            anyhow!("operation_not_found: no operation with ID {id} in this session; operations list shows the recent ones")
+        })
     }
 
     pub async fn find(self: &Arc<Self>, id: String) -> Result<Option<OperationRecord>> {
