@@ -1011,8 +1011,8 @@ class Page:
 
         A 640x360 viewport at ``device_scale_factor=2`` captures a 1280x720 PNG.
         """
-        _bounded_int(width, "width", 1, 2_147_483_647)
-        _bounded_int(height, "height", 1, 2_147_483_647)
+        _bounded_int(width, "width", 1, 10_000_000)
+        _bounded_int(height, "height", 1, 10_000_000)
         scale = scale_factor(device_scale_factor)
         self._session.require_capability("viewportEmulation")
         await self.invoke("emulate", {"width": width, "height": height, "dpr": scale, "desktop": True}, timeout=timeout)
