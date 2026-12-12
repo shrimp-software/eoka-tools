@@ -911,3 +911,17 @@ async fn late_staging_after_terminal_shutdown_keeps_path_without_changing_outcom
     assert!(stage.partial.exists());
     assert!(!output.exists());
 }
+
+#[test]
+fn the_recording_already_on_a_page_is_named() {
+    let manager = RecordingManager::default();
+    manager.admit(indexed_params(1)).unwrap();
+    let mut other_page = indexed_params(2);
+    other_page.page_id = "elsewhere".to_owned();
+    manager.admit(other_page).unwrap();
+    assert_eq!(
+        manager.active_on(&indexed_params(3)).as_deref(),
+        Some(indexed_params(1).recording_id.as_str())
+    );
+    assert_eq!(manager.active_on(&indexed_params(1)), None);
+}
