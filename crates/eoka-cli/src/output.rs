@@ -55,17 +55,23 @@ pub fn print_response(response: &Response, json_mode: bool) {
                     println!("{text}");
                 }
             }
-            other => print!("{}", human(other)),
+            other => print!("{}", human(other, response_cmd(response))),
         }
     }
 }
 
-fn human(value: &serde_json::Value) -> String {
+fn response_cmd(response: &Response) -> Option<&str> {
+    response.meta.as_ref().and_then(|meta| meta.cmd.as_deref())
+}
+
+fn human(value: &serde_json::Value, cmd: Option<&str>) -> String {
     if value.get("outcome").is_some() && value.get("action").is_some() {
         return operation(value);
     }
-    if value.get("url").is_some() && value.get("truncated").is_some() {
-        return extracted(value);
+    match cmd {
+        Some("extract") => return extracted(value),
+        Some("fetch") => return fetched(value),
+        _ => {}
     }
     let mut pruned = value.clone();
     prune_nulls(&mut pruned);
@@ -73,6 +79,31 @@ fn human(value: &serde_json::Value) -> String {
         "{}\n",
         serde_json::to_string_pretty(&pruned).unwrap_or_default()
     )
+}
+
+fn fetched(value: &serde_json::Value) -> String {
+    let mut text = format!(
+        "{} {} {}\n",
+        value["status"],
+        value["statusText"].as_str().unwrap_or_default(),
+        value["url"].as_str().unwrap_or_default()
+    );
+    if let Some(reason) = value["bodyOmitted"].as_str() {
+        text.push_str(&format!("[body omitted: {reason}]\n"));
+        return text;
+    }
+    let body = value["body"].as_str().unwrap_or_default();
+    text.push_str(body);
+    if !body.is_empty() && !body.ends_with('\n') {
+        text.push('\n');
+    }
+    if value["truncated"] == true {
+        text.push_str(&format!(
+            "[truncated after {} bytes; raise --max-body]\n",
+            value["bytesRead"]
+        ));
+    }
+    text
 }
 
 fn extracted(value: &serde_json::Value) -> String {
@@ -277,12 +308,24 @@ mod tests {
     #[test]
     fn a_receipt_prints_as_one_line() {
         let record = json!({"action":"navigate","outcome":"verified_complete","state":"finished","receipt":{"elapsed_ms":51,"effect":null},"error":null});
-        assert_eq!(human(&record), "navigate: verified_complete (51 ms)\n");
+        assert_eq!(
+            human(&record, None),
+            "navigate: verified_complete (51 ms)\n"
+        );
+    }
+
+    #[test]
+    fn a_fetch_prints_its_status_and_body_not_an_empty_extract() {
+        let fetched = json!({"url":"https://a.test/api","status":200,"statusText":"OK","body":"{\"id\":1}","truncated":true,"bytesRead":8,"bodyOmitted":null});
+        assert_eq!(
+            human(&fetched, Some("fetch")),
+            "200 OK https://a.test/api\n{\"id\":1}\n[truncated after 8 bytes; raise --max-body]\n"
+        );
     }
 
     #[test]
     fn other_data_drops_null_fields() {
-        assert_eq!(human(&json!({"a":1,"b":null})), "{\n  \"a\": 1\n}\n");
+        assert_eq!(human(&json!({"a":1,"b":null}), None), "{\n  \"a\": 1\n}\n");
     }
 
     #[test]
