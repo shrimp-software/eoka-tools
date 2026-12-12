@@ -603,3 +603,16 @@ fn daemon_backed_cli_commands_map_to_cataloged_protocol_operations() {
         "catalog operations with no CLI command (add one in cli.rs and list it here): {unreachable:?}"
     );
 }
+
+#[test]
+fn wait_takes_the_action_timeout_as_its_timeout() {
+    let (_cli, command) = parsed_command(&["eoka", "wait", "--text", "Done"]);
+    let settings = eoka_protocol::ActionSettings {
+        timeout_ms: Some(1500),
+        ..Default::default()
+    };
+    let Request::Wait(args) = with_action_settings(command_to_request(&command), settings) else {
+        panic!("wait maps to Request::Wait");
+    };
+    assert_eq!(args.timeout, Some(1500));
+}
