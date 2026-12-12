@@ -330,9 +330,16 @@ impl super::scope::PageScope {
             return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported"));
         }
         let page = self.require_tab()?.page.clone();
+        let is_frame_id = |text: &str| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        };
         let frame = match frame.strip_prefix("id:") {
             Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
+            None if is_frame_id(frame) => eoka::Frame::Id(frame.into()),
             None => eoka::Frame::Selector(frame.into()),
         };
         let value: Value = page.eval(&code).frame(frame).await?;
