@@ -158,7 +158,34 @@ pub(super) fn resolve_open_url_for_state(
         let origin = web_origin(&saved.url).ok_or_else(relative)?;
         return Ok(format!("{origin}{url}"));
     }
+    checked_navigation_url(url)?;
     Ok(url.to_string())
+}
+
+pub(super) fn checked_navigation_url(url: &str) -> Result<(), ServerError> {
+    let refused = |why: String| {
+        Err(ServerError::coded(
+            eoka_protocol::DetailCode::InvalidInput,
+            why,
+        ))
+    };
+    match url::Url::parse(url) {
+        Err(error) => refused(format!(
+            "{url:?} is not a URL ({error}); pass a full URL such as https://example.com/ or a path relative to an open http(s) page"
+        )),
+        Ok(parsed) if parsed.scheme() == "javascript" => {
+            refused("javascript: URLs are not opened; run script with eval".to_owned())
+        }
+        Ok(parsed)
+            if parsed.cannot_be_a_base()
+                && parsed.path().starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            refused(format!(
+                "{url:?} has no scheme; pass http://{url} or https://{url}"
+            ))
+        }
+        Ok(_) => Ok(()),
+    }
 }
 
 pub(super) fn state_should_prime_open(saved: &SavedState, url: &str) -> bool {

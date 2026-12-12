@@ -35,6 +35,31 @@ fn atomic_open_state_resolves_relative_url_to_saved_origin() {
 }
 
 #[test]
+fn urls_chrome_cannot_open_are_refused_before_navigating() {
+    for url in [
+        "https://example.com/",
+        "about:blank",
+        "data:text/html,hi",
+        "file:///tmp/a.html",
+    ] {
+        assert!(checked_navigation_url(url).is_ok(), "{url}");
+    }
+    for (url, says) in [
+        ("notaurl", "is not a URL"),
+        ("localhost:8811/x", "pass http://localhost:8811/x"),
+        ("JavaScript:alert(1)", "javascript: URLs"),
+    ] {
+        let error = checked_navigation_url(url).unwrap_err();
+        assert!(error.message.contains(says), "{url}: {}", error.message);
+        let code = error
+            .data
+            .and_then(|data| data.detail)
+            .map(|detail| detail.code);
+        assert_eq!(code.as_deref(), Some("invalid_input"), "{url}");
+    }
+}
+
+#[test]
 fn atomic_open_state_rejects_relative_url_without_saved_origin() {
     let saved = saved_state_with_storage("about:blank");
 

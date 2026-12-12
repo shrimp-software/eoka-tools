@@ -23,6 +23,9 @@ impl Engine {
     }
 
     pub(super) async fn cmd_tab_new(&mut self, args: &TabNewArgs) -> Answer {
+        if let Some(url) = args.url.as_deref() {
+            super::storage::checked_navigation_url(url)?;
+        }
         self.ensure_browser().await?;
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
