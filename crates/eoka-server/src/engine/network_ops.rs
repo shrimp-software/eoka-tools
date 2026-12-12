@@ -149,6 +149,11 @@ impl Engine {
     pub(super) async fn cmd_network_export(&mut self, args: &NetworkExportArgs) -> Answer {
         let path = args.path.as_str();
         let format = args.format.as_str();
+        if !matches!(format, "har" | "json") {
+            return Err(ServerError::invalid_params(format!(
+                "Unknown network export format '{format}'; use har or json"
+            )));
+        }
         let settle_ms = args.settle_ms;
         let Some(recorder) = self.network.as_ref() else {
             return Err(recorder_idle());
