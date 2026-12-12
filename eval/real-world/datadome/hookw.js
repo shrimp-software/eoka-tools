@@ -1,9 +1,9 @@
 // Diagnosis hook (window and worker): logs every API DataDome's check reads.
 ;(function ddhook() {
   const G = globalThis;
-  if (!/captcha-delivery/.test(String(G.location && G.location.href))) return;
+  if (!new RegExp(G.DDHOST || 'captcha-delivery').test(String(G.origin))) return;
   const isWorker = typeof G.document === 'undefined';
-  if (!isWorker) console.debug('DDLOG', 'HREF', location.href);
+  if (!isWorker) setTimeout(() => console.debug('DDLOG', 'HREF', document.URL), 0);
   const logs = [], seen = new Set();
   const bc = new BroadcastChannel('ddlog');
   const show = (v) => { const t = typeof v; if (v === null || t !== 'object' && t !== 'function') return String(v);

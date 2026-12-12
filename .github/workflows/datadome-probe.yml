@@ -18,6 +18,15 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get install -y xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Dump interstitial reads (raw Chrome)
+      - name: Build eoka-next CLI
         run: |
-          for i in 1 2; do xvfb-run -a bash eval/real-world/datadome/dump.sh "$(command -v google-chrome)"; done
+          git fetch --depth 1 origin eoka-next && git worktree add /tmp/next FETCH_HEAD
+          (cd /tmp/next && printf '\n[patch.crates-io]\neoka = { git = "https://github.com/shrimp-software/eoka", branch = "claude/project-thread-tf7vzq" }\n' >> Cargo.toml && cargo build -p eoka-cli)
+          echo /tmp/next/target/debug >> "$GITHUB_PATH"
+      - name: Rendering, audio and timing (eoka headless vs headed)
+        run: xvfb-run -a bash eval/real-world/datadome/fp2.sh
+      - name: Raw Chrome headless vs headed
+        run: |
+          for m in "--headless=new" ""; do
+            SETTLE_MS=3000 FP_FILE=eval/real-world/datadome/fp2.js xvfb-run -a node eval/real-world/datadome/raw.mjs "$(command -v google-chrome)" "raw$m" https://example.com/ $m | sed 's/^/FP2 raw /'
+          done
