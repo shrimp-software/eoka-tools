@@ -202,6 +202,17 @@ impl Engine {
 
     pub(super) async fn cmd_intercept_add(&mut self, args: &InterceptAddArgs) -> Answer {
         let url_pattern = args.url_pattern.clone();
+        if url_pattern.trim().is_empty() {
+            return Err(ServerError::invalid_params(
+                "intercept needs a URL pattern, such as */api/*",
+            ));
+        }
+        if !(100..=599).contains(&args.status) {
+            return Err(ServerError::invalid_params(format!(
+                "status {} is not an HTTP status; use 100 to 599",
+                args.status
+            )));
+        }
         let capture = args.capture.as_deref().map(std::path::PathBuf::from);
         let respond = args.respond.as_deref().map(std::path::PathBuf::from);
         let status = args.status;

@@ -425,6 +425,18 @@ fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
     let (output, reply, _) = session.output(&["--json", "find", " "]);
     assert!(!output.status.success());
     assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
+    for args in [
+        ["network", "intercept", "add", " ", "--status", "404"],
+        ["network", "intercept", "add", "*/api/*", "--status", "999"],
+    ] {
+        let (output, reply, _) = session.output(&[&["--json"][..], &args[..]].concat());
+        assert!(!output.status.success(), "{args:?}");
+        assert_eq!(
+            reply["error_detail"]["code"],
+            json!("invalid_params"),
+            "{reply}"
+        );
+    }
     succeeds(
         &session,
         &[
