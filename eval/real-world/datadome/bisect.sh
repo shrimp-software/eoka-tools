@@ -9,7 +9,7 @@ for round in 1 2; do
     if [[ $v == base || $v == headed ]]; then unset EOKA_EXP_SKIP; else export EOKA_EXP_SKIP=$v; fi
     eoka open "$U" --session "$s" --"$M" --json >/dev/null 2>&1
     sleep 25
-    r=$(eoka eval --file "$HERE/probe.js" --session "$s" --"$M" --json | jq -c '{dd:.result.dd // .dd, nav:.result.nav // .nav, title:.result.title // .title}' 2>/dev/null)
+    r=$(eoka eval --file "$HERE/probe.js" --session "$s" --"$M" --json | head -c 700)
     md=$(eoka eval '(async()=>(await navigator.mediaDevices.enumerateDevices()).length)()' --session "$s" --"$M" --json 2>/dev/null | head -c 200)
     echo "BISECT r$round $v $r media=$md"
     eoka close --session "$s" --"$M" >/dev/null 2>&1
