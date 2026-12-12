@@ -594,3 +594,31 @@ fn the_frame_marker_is_bound_only_in_locators() {
     assert_eq!(value["action"]["value"], "@frame");
     assert!(value["options"]["expect"]["target"]["frame_id"].is_null());
 }
+
+#[test]
+fn a_screenshot_path_ending_in_jpg_or_webp_picks_that_format() {
+    let shot = |output: &str, format: Option<crate::sidecar::ScreenshotFormat>| ScreenshotArgs {
+        output: Some(output.into()),
+        format,
+        ..ScreenshotArgs::default()
+    };
+    assert_eq!(shot("/tmp/a.JPG", None).mime_type(), "image/jpeg");
+    assert_eq!(shot("/tmp/a.webp", None).mime_type(), "image/webp");
+    assert_eq!(shot("/tmp/a.png", None).mime_type(), "image/png");
+    assert_eq!(shot("/tmp/a", None).mime_type(), "image/png");
+    let explicit = shot("/tmp/a.jpg", Some(crate::sidecar::ScreenshotFormat::Png));
+    assert_eq!(explicit.mime_type(), "image/png");
+    let mut quality = shot("/tmp/a.jpg", None);
+    quality.quality = Some(50);
+    assert!(quality.validate().is_ok());
+}
+
+#[test]
+fn shell_word_quotes_only_what_a_shell_would_split() {
+    assert_eq!(crate::shell_word("work-2"), "work-2");
+    assert_eq!(crate::shell_word("/tmp/a.json"), "/tmp/a.json");
+    assert_eq!(crate::shell_word("my work"), "'my work'");
+    assert_eq!(crate::shell_word("it's"), "'it'\"'\"'s'");
+    assert_eq!(crate::shell_word("$HOME"), "'$HOME'");
+    assert_eq!(crate::shell_word(""), "''");
+}

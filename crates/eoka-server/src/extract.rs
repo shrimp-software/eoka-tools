@@ -280,6 +280,11 @@ fn missing_selector(selector: &str) -> ServerError {
 }
 
 pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> {
+    if args.max_chars == 0 {
+        return Err(ServerError::invalid_params(
+            "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
+        ));
+    }
     let sessions = page.frame_sessions().await?;
     let reads = gather(
         sessions
@@ -398,6 +403,11 @@ fn paginate(
         body.push_str(&format!(
             "\n\n[cut at character {next} of {total}; continue with offset {next}]"
         ));
+    } else if args.offset > 0 && args.offset >= total {
+        body = format!(
+            "[offset {} is past the end: the page has {total} characters]",
+            args.offset
+        );
     }
     PageRead {
         text: body,
@@ -441,6 +451,9 @@ async fn extract_frame(
 }
 
 pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, ServerError> {
+    if args.max_groups == 0 {
+        return Err(ServerError::invalid_params("max_groups must be at least 1"));
+    }
     let sessions = page.frame_sessions().await?;
     let results = gather(
         sessions

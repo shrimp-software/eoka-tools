@@ -135,9 +135,14 @@ impl EokaServer {
         }
         match operation.reply {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
-                reply::agent(operation.cmd, response)
+                reply::agent(operation.cmd, response, arguments["mode"] == "explore")
             }
             OperationReply::Envelope => reply::envelope(response),
+            _ if operation.cmd == "scroll"
+                && matches!(&response, Ok(reply) if reply.failure().is_some()) =>
+            {
+                reply::envelope(response)
+            }
             OperationReply::Image => reply::image(response, page.as_ref()),
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),

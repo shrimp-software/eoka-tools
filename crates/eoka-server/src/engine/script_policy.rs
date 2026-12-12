@@ -28,9 +28,17 @@ impl ScriptPolicyState {
     }
 
     pub fn resolve(&self, host: &str) -> bool {
-        match self.mode {
-            ScriptPolicyMode::BlockAll => self.allow.iter().any(|entry| host_matches(entry, host)),
-            ScriptPolicyMode::AllowAll => !self.block.iter().any(|entry| host_matches(entry, host)),
+        let closest = |list: &[String]| {
+            list.iter()
+                .filter(|entry| host_matches(entry, host))
+                .map(String::len)
+                .max()
+        };
+        match (closest(&self.allow), closest(&self.block)) {
+            (Some(allow), Some(block)) => allow >= block,
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => self.mode == ScriptPolicyMode::AllowAll,
         }
     }
 
@@ -52,12 +60,14 @@ impl ScriptPolicyState {
     }
 
     pub fn add_allow(&mut self, domain: String) {
+        self.block.retain(|d| !d.eq_ignore_ascii_case(&domain));
         if !self.allow.iter().any(|d| d.eq_ignore_ascii_case(&domain)) {
             self.allow.push(domain);
         }
     }
 
     pub fn add_block(&mut self, domain: String) {
+        self.allow.retain(|d| !d.eq_ignore_ascii_case(&domain));
         if !self.block.iter().any(|d| d.eq_ignore_ascii_case(&domain)) {
             self.block.push(domain);
         }
@@ -168,6 +178,20 @@ mod tests {
         assert!(policy.resolve("example.com"));
         assert!(!policy.resolve("evil.example"));
         assert!(!policy.resolve("sub.evil.example"));
+    }
+
+    #[test]
+    fn the_latest_rule_for_a_domain_and_the_closest_domain_win() {
+        let mut policy = ScriptPolicyState::default();
+        policy.add_block("example.com".into());
+        policy.add_allow("example.com".into());
+        assert!(policy.resolve("example.com"));
+        assert_eq!(policy.status().block, Vec::<String>::new());
+        policy.add_block("example.com".into());
+        assert!(!policy.resolve("example.com"));
+        policy.add_allow("docs.example.com".into());
+        assert!(policy.resolve("docs.example.com"));
+        assert!(!policy.resolve("shop.example.com"));
     }
 
     #[test]

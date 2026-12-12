@@ -5,6 +5,18 @@ use crate::{
     OperationRecord, OperationStatus, Response,
 };
 
+pub fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/:=@%+,-".contains(c));
+    if plain {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\"'\"'"))
+    }
+}
+
 pub fn observation_text(observation: &AgentObservation) -> String {
     let mut text = String::new();
     if let Some(page) = &observation.page {

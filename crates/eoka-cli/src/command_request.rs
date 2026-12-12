@@ -75,7 +75,15 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
         Request::DblClick(args) | Request::Hover(args) => args.operation = settings,
         Request::Fill(args) => args.operation = settings,
         Request::Open(args) => args.operation = settings,
-        Request::Wait(args) => args.expect = settings.expect,
+        Request::Wait(args) => {
+            if settings.operation_id.is_some() {
+                usage_error("wait does not take --operation-id");
+            }
+            args.expect = settings.expect;
+            if args.timeout.is_none() {
+                args.timeout = settings.timeout_ms;
+            }
+        }
         Request::Select(args) => args.operation = settings,
         Request::Key(args) => args.operation = settings,
         Request::Back(_) | Request::Forward(_) | Request::Reload => {
@@ -93,7 +101,10 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
         {
             usage_error(format!(
                 "{} does not take --expect, --operation-id or --action-timeout-ms",
-                request.cmd()
+                eoka_protocol::operation_by_cmd(request.cmd()).map_or_else(
+                    || request.cmd().to_owned(),
+                    eoka_protocol::OperationSpec::cli_command,
+                )
             ))
         }
         _ => {}

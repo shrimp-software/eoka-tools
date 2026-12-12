@@ -125,15 +125,33 @@ pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerErro
     Ok(saved)
 }
 
+fn check_cookie(name: &str, value: &str) -> Result<(), ServerError> {
+    let unsafe_char = |c: char| c.is_control() || c == ';';
+    if name.is_empty() || name.contains(|c: char| unsafe_char(c) || c == '=') {
+        return Err(ServerError::invalid_params(
+            "A cookie name must be non-empty, without `=`, `;` or control characters",
+        ));
+    }
+    if value.contains(unsafe_char) {
+        return Err(ServerError::invalid_params(
+            "A cookie value cannot hold `;` or control characters; percent-encode them (`%3B`)",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_open_url_for_state(
     url: &str,
     saved: Option<&SavedState>,
 ) -> Result<String, ServerError> {
     if url.starts_with('/') && !url.starts_with("//") {
         let relative = || {
+            let path = url.split(['?', '#']).next().unwrap_or_default();
             ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                "Relative URLs require --load-state with a saved http(s) URL.",
+                format!(
+                    "{path} is relative; pass the full URL, such as https://example.com{path}, or load a saved state whose http(s) URL gives the site"
+                ),
             )
         };
         let saved = saved.ok_or_else(relative)?;
@@ -194,12 +212,18 @@ impl super::scope::PageScope {
         let name = args.name.as_str();
         let value = args.value.as_str();
         let path = args.path.as_deref().unwrap_or("/");
+        check_cookie(name, value)?;
 
         let tab = self.require_tab()?;
         let domain = match args.domain.as_deref() {
             Some(d) => d.to_string(),
             None => tab.page.eval("location.hostname").no_await().await?,
         };
+        if domain.is_empty() {
+            return Err(ServerError::invalid_params(
+                "This page has no host to set a cookie for; pass --domain or open a site first",
+            ));
+        }
 
         let cookie = eoka::SessionCookie {
             name: name.to_string(),
@@ -219,23 +243,49 @@ impl super::scope::PageScope {
     pub(super) async fn cmd_delete_cookie(&self, args: &DeleteCookieArgs) -> Answer {
         let name = args.name.as_str();
         let tab = self.require_tab()?;
-        let domain = match args.domain.as_deref() {
-            Some(d) => d.to_string(),
-            None => {
+        let (host, exact) = match args.domain.as_deref() {
+            Some(domain) => (domain.trim_start_matches('.').to_ascii_lowercase(), true),
+            None => (
                 tab.page
                     .eval::<String>("location.hostname")
                     .no_await()
                     .await?
-            }
+                    .to_ascii_lowercase(),
+                false,
+            ),
         };
-        tab.page
-            .session()
-            .send::<_, Value>(
-                "Network.deleteCookies",
-                &json!({ "name": name, "domain": domain }),
-            )
-            .await?;
-        Ok(Reply::text(format!("Deleted cookie: {name}")))
+        let cookies = tab.page.all_cookies().await?.into_iter().filter(|c| {
+            let domain = c.domain.to_ascii_lowercase();
+            match domain.strip_prefix('.') {
+                Some(parent) if !exact => host == parent || host.ends_with(&domain),
+                Some(parent) => host == parent,
+                None => host == domain,
+            }
+        });
+        let place = host.clone();
+        let matching: Vec<_> = cookies.into_iter().filter(|c| c.name == name).collect();
+        if matching.is_empty() {
+            return Ok(Reply::text(format!(
+                "No cookie named {name} on {place}; nothing deleted"
+            )));
+        }
+        for cookie in &matching {
+            let mut params = json!({ "name": name, "domain": cookie.domain, "path": cookie.path });
+            if let Some(key) = &cookie.partition_key {
+                params["partitionKey"] = json!({
+                    "topLevelSite": key.top_level_site,
+                    "hasCrossSiteAncestor": key.has_cross_site_ancestor,
+                });
+            }
+            tab.page
+                .session()
+                .send::<_, Value>("Network.deleteCookies", &params)
+                .await?;
+        }
+        Ok(Reply::text(match matching.as_slice() {
+            [one] => format!("Deleted cookie: {name} ({}{})", one.domain, one.path),
+            many => format!("Deleted {} cookies named {name}", many.len()),
+        }))
     }
 
     pub(super) async fn cmd_clear_cookies(&self) -> Answer {

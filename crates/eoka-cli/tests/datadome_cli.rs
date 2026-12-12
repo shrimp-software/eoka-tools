@@ -236,7 +236,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
         .find(|frame| frame["url"].as_str().unwrap().contains("/captcha/"))
         .unwrap();
     let auth_id = format!("id:{}", auth["id"].as_str().unwrap());
-    let child_id = format!("id:{}", child["id"].as_str().unwrap());
+    let child_id = child["id"].as_str().unwrap().to_string();
     let result = cli.ok(&["frame-eval", "iframe", r"(() => {const input=document.createElement('input');input.id='fixture-email';input.value='fixture@example.invalid';document.body.appendChild(input);return {host:location.hostname,email:input.value,embedded:window!==window.top}})()"]).await;
     let result: Value = serde_json::from_str(result.as_str().unwrap()).unwrap();
     assert_eq!(

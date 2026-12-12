@@ -12,8 +12,15 @@ pub(crate) async fn run_batch(
     file: Option<&std::path::Path>,
     bail: bool,
 ) -> Result<Response, String> {
-    let source = read_batch_source(input, file)?;
-    let requests = parse_batch_requests(&source)?;
+    let requests =
+        match read_batch_source(input, file).and_then(|source| parse_batch_requests(&source)) {
+            Ok(requests) => requests,
+            Err(message) => {
+                return Ok(Response::err_detail(
+                    eoka_protocol::ErrorDetail::new("invalid_input", message).explained(),
+                ))
+            }
+        };
     let mut responses = Vec::with_capacity(requests.len());
     let mut first_error = None;
     let mut shutdown_daemon = false;
@@ -54,6 +61,9 @@ fn read_batch_source(
     input: Option<&str>,
     file: Option<&std::path::Path>,
 ) -> Result<String, String> {
+    if let (Some(_), Some(_)) = (input, file) {
+        return Err("Pass the batch inline or with --file, not both".into());
+    }
     if let Some(path) = file {
         return std::fs::read_to_string(path)
             .map_err(|e| format!("Failed to read batch file '{}': {}", path.display(), e));
@@ -214,6 +224,28 @@ mod tests {
     use super::*;
     use crate::cli::test_support::parsed_command;
     use crate::cli::Command;
+
+    #[tokio::test]
+    async fn a_malformed_batch_is_invalid_input() {
+        let spec = LaunchSpec::launch(true);
+        for input in ["{}", "[1]", "nojson"] {
+            let response = run_batch("unused", spec.clone(), Some(input), None, false)
+                .await
+                .unwrap();
+            assert_eq!(
+                response.error_detail.unwrap().code,
+                "invalid_input",
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_batch_comes_inline_or_from_a_file_not_both() {
+        let error =
+            read_batch_source(Some("[]"), Some(std::path::Path::new("steps.json"))).unwrap_err();
+        assert!(error.contains("not both"), "{error}");
+    }
 
     #[test]
     fn batch_cli_accepts_inline_json_argument() {

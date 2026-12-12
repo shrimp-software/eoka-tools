@@ -46,7 +46,7 @@ pub struct OpenArgs {
     pub headers: Option<serde_json::Value>,
     #[cfg_attr(
         feature = "clap",
-        arg(long, help = "User-Agent header for this navigation")
+        arg(long, help = "User-Agent for this tab from this navigation on")
     )]
     pub user_agent: Option<String>,
     #[cfg_attr(
@@ -98,7 +98,7 @@ pub struct ScreenshotArgs {
             short,
             long,
             value_parser = path_string(),
-            help = "PNG path [default: eoka-screenshot-<ms>.png in the temp dir]"
+            help = "Image path; .jpg or .webp picks that format when --format is not given [default: eoka-screenshot-<ms>.png in the temp dir]"
         )
     )]
     pub output: Option<String>,
@@ -146,9 +146,24 @@ pub struct ScreenshotArgs {
 }
 
 impl ScreenshotArgs {
+    fn effective_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
+        if self.format.is_some() || self.annotate {
+            return self.format;
+        }
+        let extension = std::path::Path::new(self.output.as_deref()?)
+            .extension()?
+            .to_str()?
+            .to_ascii_lowercase();
+        match extension.as_str() {
+            "jpg" | "jpeg" => Some(crate::sidecar::ScreenshotFormat::Jpeg),
+            "webp" => Some(crate::sidecar::ScreenshotFormat::Webp),
+            _ => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), crate::sidecar::ServerError> {
         crate::sidecar::validate_screenshot(
-            self.format,
+            self.effective_format(),
             self.quality,
             self.clip.as_ref(),
             Some(self.full_page),
@@ -173,7 +188,7 @@ impl ScreenshotArgs {
 
     pub fn options(&self) -> eoka::ScreenshotOptions {
         crate::sidecar::screenshot_options(
-            self.format,
+            self.effective_format(),
             self.quality,
             self.clip.as_ref(),
             Some(self.full_page),
@@ -181,7 +196,10 @@ impl ScreenshotArgs {
     }
 
     pub fn mime_type(&self) -> &'static str {
-        match self.format.unwrap_or(crate::sidecar::ScreenshotFormat::Png) {
+        match self
+            .effective_format()
+            .unwrap_or(crate::sidecar::ScreenshotFormat::Png)
+        {
             crate::sidecar::ScreenshotFormat::Png => "image/png",
             crate::sidecar::ScreenshotFormat::Jpeg => "image/jpeg",
             crate::sidecar::ScreenshotFormat::Webp => "image/webp",
@@ -189,7 +207,10 @@ impl ScreenshotArgs {
     }
 
     pub fn extension(&self) -> &'static str {
-        match self.format.unwrap_or(crate::sidecar::ScreenshotFormat::Png) {
+        match self
+            .effective_format()
+            .unwrap_or(crate::sidecar::ScreenshotFormat::Png)
+        {
             crate::sidecar::ScreenshotFormat::Png => "png",
             crate::sidecar::ScreenshotFormat::Jpeg => "jpg",
             crate::sidecar::ScreenshotFormat::Webp => "webp",

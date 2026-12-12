@@ -54,6 +54,7 @@ impl Config {
             .unwrap_or_default();
 
         params::substitute_value(&mut value, params, &defs)?;
+        keys::coerce::<Config>(&mut value);
 
         let config: Config = serde_yaml::from_value(value)?;
         config.validate()?;

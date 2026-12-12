@@ -31,7 +31,8 @@
             try { return String(value); } catch (_) { return '[unserializable]'; }
         }
     };
-    for (const level of ['log', 'warn', 'error', 'info', 'debug']) {
+    const LEVELS = ['log', 'warn', 'error', 'info', 'debug'];
+    for (const level of LEVELS) {
         const original = console_[level];
         if (typeof original !== 'function') continue;
         console_[level] = new Proxy(original, {
@@ -57,13 +58,17 @@
     apply(addListener, document, [CHANNEL, (event) => {
         const request = event.detail;
         let answer;
-        if (request === 'console' || request === 'console-clear') {
+        let clearing = request === 'console-clear' ? '*' : null;
+        for (const level of LEVELS) if (request === 'console-clear-' + level) clearing = level;
+        if (request === 'console' || clearing) {
             answer = apply(map, consoleEntries, [(entry) => ({
                 level: entry.level,
                 text: apply(join, apply(map, entry.args, [format]), [' ']),
                 ts: entry.ts,
             })]);
-            if (request === 'console-clear') apply(splice, consoleEntries, [0, consoleEntries.length]);
+            for (let i = consoleEntries.length - 1; clearing && i >= 0; i--) {
+                if (clearing === '*' || consoleEntries[i].level === clearing) apply(splice, consoleEntries, [i, 1]);
+            }
         } else if (request === 'errors' || request === 'errors-clear') {
             answer = apply(map, errorEntries, [(entry) => {
                 const error = entry.error;

@@ -284,9 +284,10 @@ async fn prepare_script(
 }
 
 fn callable_script(source: &str) -> String {
-    let expression = source.trim_end().trim_end_matches(';');
+    let expression = source.trim().trim_end_matches(';').trim_end();
+    let literal = super::target::json_str(expression);
     format!(
-        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaResult = await (typeof eokaValue === 'function' ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
+        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaLead = (text) => text.replace(/^(?:\\s|\\/\\/[^\\n]*(?:\\n|$)|\\/\\*[\\s\\S]*?\\*\\/|\\()*/, ''); const eokaCall = typeof eokaValue === 'function' && (eokaArguments.length > 0 || eokaLead({literal}).startsWith(eokaLead(Function.prototype.toString.call(eokaValue)))); const eokaResult = await (eokaCall ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
     )
 }
 
@@ -329,9 +330,16 @@ impl super::scope::PageScope {
             return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported"));
         }
         let page = self.require_tab()?.page.clone();
+        let is_frame_id = |text: &str| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        };
         let frame = match frame.strip_prefix("id:") {
             Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
+            None if is_frame_id(frame) => eoka::Frame::Id(frame.into()),
             None => eoka::Frame::Selector(frame.into()),
         };
         let value: Value = page.eval(&code).frame(frame).await?;

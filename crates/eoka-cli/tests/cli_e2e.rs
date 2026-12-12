@@ -313,3 +313,183 @@ fn network_record_exports_local_fetch_to_har() {
     assert_eq!(log["entries"].as_array().unwrap().len(), 0);
     succeeds(&session, &["open", "about:blank"]);
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn save_state_keeps_every_sites_cookies() {
+    let session = Session::new("eoka-state-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>state</title>"));
+    let state = session.directory.path().join("state.json");
+    let state = state.to_string_lossy().into_owned();
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["set-cookie", "here", "1"]);
+    succeeds(
+        &session,
+        &["set-cookie", "sso", "2", "--domain", "accounts.example"],
+    );
+    succeeds(&session, &["save-state", &state]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    let mut names: Vec<&str> = saved["cookies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|cookie| cookie["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["here", "sso"]);
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn console_clear_with_a_level_keeps_the_other_levels_and_unknown_levels_are_refused() {
+    let session = Session::new("eoka-console-e2e-test");
+    succeeds(&session, &["open", "about:blank"]);
+    succeeds(&session, &["console"]);
+    succeeds(
+        &session,
+        &[
+            "exec",
+            "console.warn('w'); console.log('l'); console.warn('w2')",
+        ],
+    );
+    let warnings = session.run(&["--json", "console", "--level", "warning", "--clear"]);
+    assert_eq!(warnings.as_array().unwrap().len(), 2, "{warnings}");
+    let rest = session.run(&["--json", "console"]);
+    assert_eq!(rest[0]["text"], "l", "{rest}");
+    assert_eq!(rest.as_array().unwrap().len(), 1, "{rest}");
+    let (output, reply, _) = session.output(&["--json", "console", "--level", "warnings"]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn open_resolves_a_path_against_the_current_page() {
+    let session = Session::new("eoka-relative-open-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>relative</title>"));
+    succeeds(&session, &["open", &site.url("/docs/a/")]);
+    succeeds(&session, &["open", "../b?q=1"]);
+    let url = session.run(&["--json", "eval", "location.href"]);
+    assert_eq!(url, json!(site.url("/docs/b?q=1")));
+    succeeds(&session, &["open", "/top"]);
+    let url = session.run(&["--json", "eval", "location.href"]);
+    assert_eq!(url, json!(site.url("/top")));
+    for path in [" ", "https://elsewhere.example/x"] {
+        let (output, reply, _) = session.output(&["--json", "spa-navigate", path]);
+        assert!(!output.status.success(), "{path}");
+        assert_eq!(
+            reply["error_detail"]["code"],
+            json!("invalid_params"),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn delete_cookie_removes_domain_and_deeper_path_cookies_and_says_when_none_matched() {
+    let session = Session::new("eoka-delete-cookie-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>cookies</title>"));
+    let state = session.directory.path().join("state.json");
+    let state = state.to_string_lossy().into_owned();
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["set-cookie", "deep", "1", "--path", "/sub"]);
+    succeeds(
+        &session,
+        &["set-cookie", "sso", "2", "--domain", ".accounts.example"],
+    );
+    let deep = session.run_text(&["delete-cookie", "deep"]);
+    assert!(deep.starts_with("Deleted cookie: deep"), "{deep}");
+    let sso = session.run_text(&["delete-cookie", "sso", "--domain", "accounts.example"]);
+    assert!(sso.starts_with("Deleted cookie: sso"), "{sso}");
+    let none = session.run_text(&["delete-cookie", "never-set"]);
+    assert!(none.contains("nothing deleted"), "{none}");
+    succeeds(&session, &["save-state", &state]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!(saved["cookies"], json!([]));
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
+    let session = Session::new("eoka-eval-e2e-test");
+    succeeds(&session, &["open", "about:blank"]);
+    let value = session.run(&["--json", "eval", "({text: 'hi', gone: null})"]);
+    assert_eq!(value, json!({"text": "hi", "gone": null}));
+    let printed = session.run_text(&["eval", "({text: 'hi', gone: null})"]);
+    assert!(printed.contains("\"gone\": null"), "{printed}");
+    assert_eq!(session.run_text(&["eval", "null"]).trim(), "null");
+    let (output, reply, _) = session.output(&["--json", "exists", "a["]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_argument"));
+    let (output, reply, _) = session.output(&["--json", "find", " "]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
+    succeeds(
+        &session,
+        &[
+            "exec",
+            "window.onfocus = () => { document.title = 'called' }",
+        ],
+    );
+    assert_eq!(
+        session.run(&["--json", "eval", "document.title"]),
+        json!("")
+    );
+    assert_eq!(
+        session.run(&["--json", "eval", "// sum\n(a) => 2"]),
+        json!(2)
+    );
+    for flags in [["--width", "0"], ["--dpr", "0"]] {
+        let (output, reply, _) = session.output(&["--json", "emulate", flags[0], flags[1]]);
+        assert!(!output.status.success(), "{flags:?}: {reply}");
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn open_headers_add_to_the_persistent_headers_for_one_navigation() {
+    let session = Session::new("eoka-headers-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>headers</title>"));
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["headers", r#"{"X-Keep":"1"}"#]);
+    session.run(&[
+        "--json",
+        "network",
+        "record",
+        "start",
+        "--pattern",
+        "*/visit*",
+    ]);
+    succeeds(
+        &session,
+        &[
+            "open",
+            &site.url("/visit-once"),
+            "--headers",
+            r#"{"X-Once":"2"}"#,
+        ],
+    );
+    succeeds(&session, &["open", &site.url("/visit-after")]);
+    let sent = |id: &str| {
+        let shown = session.run(&["--json", "network", "show", id]);
+        let headers = shown["entry"]["request"]["headers"]
+            .as_object()
+            .unwrap()
+            .clone();
+        (
+            headers.get("X-Keep").cloned(),
+            headers.get("X-Once").cloned(),
+        )
+    };
+    assert_eq!(sent("1"), (Some(json!("1")), Some(json!("2"))));
+    assert_eq!(sent("2"), (Some(json!("1")), None));
+    let (output, reply, _) = session.output(&[
+        "--json",
+        "open",
+        &site.url("/visit-bad"),
+        "--headers",
+        r#"{"X-Bad":5}"#,
+    ]);
+    assert!(!output.status.success(), "{reply}");
+}
