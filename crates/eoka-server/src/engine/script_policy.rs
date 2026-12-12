@@ -104,6 +104,34 @@ fn host_matches(entry: &str, host: &str) -> bool {
     host == entry || host.ends_with(&format!(".{entry}"))
 }
 
+fn domain_rule(raw: &str) -> Result<String, ServerError> {
+    let raw = raw.trim();
+    let host = url::Url::parse(raw)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| raw.to_owned());
+    let domain = host
+        .trim_start_matches("*.")
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if domain.is_empty() || domain.contains(|c: char| c.is_whitespace() || "/:*?#@".contains(c)) {
+        return Err(ServerError::coded(
+            eoka_protocol::DetailCode::InvalidInput,
+            format!(
+                "{raw:?} is not a domain; give a host such as example.com, which also covers its subdomains"
+            ),
+        ));
+    }
+    Ok(domain)
+}
+
+pub fn domain_rules(raw: &[String]) -> Vec<String> {
+    raw.iter()
+        .map(|entry| domain_rule(entry).unwrap_or_else(|_| entry.clone()))
+        .collect()
+}
+
 pub fn parse_mode(raw: &str) -> Result<ScriptPolicyMode, String> {
     match raw {
         "block-all" => Ok(ScriptPolicyMode::BlockAll),
@@ -124,20 +152,21 @@ impl Engine {
     }
 
     pub(super) async fn cmd_js_allow(&mut self, args: &DomainArgs) -> Answer {
-        let domain = args.domain.clone();
+        let domain = domain_rule(&args.domain)?;
         self.script_policy.add_allow(domain);
         Reply::json(self.script_policy.status())
     }
 
     pub(super) async fn cmd_js_block(&mut self, args: &DomainArgs) -> Answer {
-        let domain = args.domain.clone();
+        let domain = domain_rule(&args.domain)?;
         self.script_policy.add_block(domain);
         Reply::json(self.script_policy.status())
     }
 
     pub(super) async fn cmd_js_remove(&mut self, args: &DomainArgs) -> Answer {
         let domain = args.domain.as_str();
-        if self.script_policy.remove(domain) {
+        let rule = domain_rule(domain).unwrap_or_else(|_| domain.to_owned());
+        if self.script_policy.remove(&rule) {
             Reply::json(self.script_policy.status())
         } else {
             Err(ServerError::coded(
@@ -239,5 +268,20 @@ mod tests {
         assert!(policy.remove("evil.example"));
         assert!(policy.resolve("evil.example"));
         assert!(!policy.remove("evil.example"));
+    }
+
+    #[test]
+    fn a_rule_is_a_domain_and_what_is_not_one_is_refused() {
+        for (raw, domain) in [
+            ("Example.com", "example.com"),
+            ("*.example.com", "example.com"),
+            (".example.com", "example.com"),
+            ("https://shop.example.com/cart", "shop.example.com"),
+        ] {
+            assert_eq!(domain_rule(raw).unwrap(), domain, "{raw}");
+        }
+        for raw in ["", "  ", "*", "example.com/path", "a b"] {
+            assert!(domain_rule(raw).is_err(), "{raw:?}");
+        }
     }
 }
