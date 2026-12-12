@@ -341,6 +341,30 @@ fn save_state_keeps_every_sites_cookies() {
 
 #[test]
 #[ignore = "requires Chrome"]
+fn delete_cookie_removes_domain_and_deeper_path_cookies_and_says_when_none_matched() {
+    let session = Session::new("eoka-delete-cookie-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>cookies</title>"));
+    let state = session.directory.path().join("state.json");
+    let state = state.to_string_lossy().into_owned();
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["set-cookie", "deep", "1", "--path", "/sub"]);
+    succeeds(
+        &session,
+        &["set-cookie", "sso", "2", "--domain", ".accounts.example"],
+    );
+    let deep = session.run_text(&["delete-cookie", "deep"]);
+    assert!(deep.starts_with("Deleted cookie: deep"), "{deep}");
+    let sso = session.run_text(&["delete-cookie", "sso", "--domain", "accounts.example"]);
+    assert!(sso.starts_with("Deleted cookie: sso"), "{sso}");
+    let none = session.run_text(&["delete-cookie", "never-set"]);
+    assert!(none.contains("nothing deleted"), "{none}");
+    succeeds(&session, &["save-state", &state]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!(saved["cookies"], json!([]));
+}
+
+#[test]
+#[ignore = "requires Chrome"]
 fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
     let session = Session::new("eoka-eval-e2e-test");
     succeeds(&session, &["open", "about:blank"]);

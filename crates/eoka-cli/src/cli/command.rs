@@ -231,7 +231,7 @@ pub enum Command {
         #[command(subcommand)]
         action: ApiAction,
     },
-    #[command(about = "Get all cookies")]
+    #[command(about = "Get the cookies the current page sends (save-state keeps every site's)")]
     Cookies,
     #[command(about = "Set a cookie")]
     SetCookie(eoka_protocol::SetCookieArgs),

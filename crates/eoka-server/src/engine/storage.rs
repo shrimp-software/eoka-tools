@@ -243,23 +243,49 @@ impl super::scope::PageScope {
     pub(super) async fn cmd_delete_cookie(&self, args: &DeleteCookieArgs) -> Answer {
         let name = args.name.as_str();
         let tab = self.require_tab()?;
-        let domain = match args.domain.as_deref() {
-            Some(d) => d.to_string(),
-            None => {
+        let (host, exact) = match args.domain.as_deref() {
+            Some(domain) => (domain.trim_start_matches('.').to_ascii_lowercase(), true),
+            None => (
                 tab.page
                     .eval::<String>("location.hostname")
                     .no_await()
                     .await?
-            }
+                    .to_ascii_lowercase(),
+                false,
+            ),
         };
-        tab.page
-            .session()
-            .send::<_, Value>(
-                "Network.deleteCookies",
-                &json!({ "name": name, "domain": domain }),
-            )
-            .await?;
-        Ok(Reply::text(format!("Deleted cookie: {name}")))
+        let cookies = tab.page.all_cookies().await?.into_iter().filter(|c| {
+            let domain = c.domain.to_ascii_lowercase();
+            match domain.strip_prefix('.') {
+                Some(parent) if !exact => host == parent || host.ends_with(&domain),
+                Some(parent) => host == parent,
+                None => host == domain,
+            }
+        });
+        let place = host.clone();
+        let matching: Vec<_> = cookies.into_iter().filter(|c| c.name == name).collect();
+        if matching.is_empty() {
+            return Ok(Reply::text(format!(
+                "No cookie named {name} on {place}; nothing deleted"
+            )));
+        }
+        for cookie in &matching {
+            let mut params = json!({ "name": name, "domain": cookie.domain, "path": cookie.path });
+            if let Some(key) = &cookie.partition_key {
+                params["partitionKey"] = json!({
+                    "topLevelSite": key.top_level_site,
+                    "hasCrossSiteAncestor": key.has_cross_site_ancestor,
+                });
+            }
+            tab.page
+                .session()
+                .send::<_, Value>("Network.deleteCookies", &params)
+                .await?;
+        }
+        Ok(Reply::text(match matching.as_slice() {
+            [one] => format!("Deleted cookie: {name} ({}{})", one.domain, one.path),
+            many => format!("Deleted {} cookies named {name}", many.len()),
+        }))
     }
 
     pub(super) async fn cmd_clear_cookies(&self) -> Answer {
