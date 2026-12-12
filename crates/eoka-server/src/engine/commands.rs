@@ -44,7 +44,11 @@ impl Engine {
         {
             return args;
         }
-        let Some(tab) = self.state.as_ref().and_then(|state| state.current_tab()) else {
+        let Some(tab) = self
+            .state
+            .as_ref()
+            .and_then(state::BrowserState::current_tab)
+        else {
             return args;
         };
         let Some(base) = tab

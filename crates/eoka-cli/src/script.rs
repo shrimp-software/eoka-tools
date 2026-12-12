@@ -309,7 +309,7 @@ async fn save(
     let run = format!(
         "eoka --session {} script run {}{params}",
         eoka_protocol::shell_word(session),
-        eoka_protocol::shell_word(&path.to_string())
+        eoka_protocol::shell_word(&path)
     );
     let mut text = if args.path.is_some() {
         format!(
