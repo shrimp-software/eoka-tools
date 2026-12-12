@@ -675,3 +675,12 @@ for (const method of ['server.shutdown', 'browser.close']) {
     clean(transport);
   });
 }
+
+test('operation history keeps a finished download, which has no action receipt', async t => {
+  const transport = await start(t, 'download-history');
+  const [record] = await transport.invoke('operations.list', {});
+  assert.equal(record.action, 'download');
+  assert.equal(record.outcome, 'verified_complete');
+  await transport.close();
+  clean(transport);
+});

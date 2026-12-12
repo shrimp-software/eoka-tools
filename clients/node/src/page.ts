@@ -785,7 +785,7 @@ export class Page implements InvokeClient {
     if (images !== undefined) params.images = images;
     if (maxChars !== undefined) params.max_chars = maxChars;
     if (offset !== undefined) params.offset = offset;
-    const read = await this.invoke('read', params, options);
+    const read = await this.invoke('read', params, callOptions(options));
     const result: PageRead = { text: read.text, url: read.url, title: read.title, truncated: read.truncated };
     if (read.next_offset != null) result.nextOffset = read.next_offset;
     return result;
@@ -802,7 +802,7 @@ export class Page implements InvokeClient {
     if (images !== undefined) params.images = images;
     if (maxGroups !== undefined) params.max_groups = maxGroups;
     if (maxRows !== undefined) params.max_rows = maxRows;
-    const extracted = await this.invoke('extract', params, options);
+    const extracted = await this.invoke('extract', params, callOptions(options));
     const groups = (extracted.groups ?? []).map((group) => {
       const result: ExtractedGroup = { kind: group.kind, selector: group.selector, count: group.count, columns: group.columns, rows: group.rows };
       if (group.name) result.name = group.name;

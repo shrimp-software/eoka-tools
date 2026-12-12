@@ -186,6 +186,11 @@ input.on('line', async line => {
   else if (mode === 'backpressure') reply(request.id, { result: { index: evaluations } });
   else if (mode === 'invalid-result') reply(request.id, {});
   else if (mode === 'operation-error') process.stdout.write(`${JSON.stringify({ id: request.id, error: { code: 'Action', message: 'Unknown outcome', data: { operation_id: request.params.operation_id, receipt: receipt({ outcome: 'outcome_unknown', dispatch: 'may_have_been_sent', verification: null }) } } })}\n`);
+  else if (mode === 'download-history') reply(request.id, [{
+    id: '9a433862-1a3d-4a0c-beea-c0fa72bab46b', action: 'download', target_id: 'page', runtime_id: 'runtime',
+    started_at_ms: 1, finished_at_ms: 2, dispatch_intent: true, preparation_intent: false,
+    outcome: 'verified_complete', state: 'finished', receipt: null,
+  }]);
   else if (mode === 'invalid-operation') reply(request.id, {
     id: request.params.id, action: 'click', target_id: 'page', runtime_id: 'runtime',
     started_at_ms: 1, finished_at_ms: 2, dispatch_intent: true, preparation_intent: true,

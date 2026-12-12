@@ -83,7 +83,7 @@ try {
 }
 ```
 
-`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible and at most 1 MiB. The result is typed as what JSON makes of the function's return type (`Jsonified<T>`: a `Date` becomes a `string`, functions and `undefined` properties drop out), and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
+`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be plain JSON and at most 1 MiB: a result holding `undefined`, a `Date`, a `Map` or another class instance is refused rather than converted, so return `date.toISOString()` or `[...map]` yourself. The result is typed as `Jsonified<T>` of the function's return type, and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
 ```js
 const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
