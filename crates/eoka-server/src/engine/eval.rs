@@ -284,9 +284,10 @@ async fn prepare_script(
 }
 
 fn callable_script(source: &str) -> String {
-    let expression = source.trim_end().trim_end_matches(';');
+    let expression = source.trim().trim_end_matches(';').trim_end();
+    let literal = super::target::json_str(expression);
     format!(
-        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaResult = await (typeof eokaValue === 'function' ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
+        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaLead = (text) => text.replace(/^(?:\\s|\\/\\/[^\\n]*(?:\\n|$)|\\/\\*[\\s\\S]*?\\*\\/|\\()*/, ''); const eokaCall = typeof eokaValue === 'function' && (eokaArguments.length > 0 || eokaLead({literal}).startsWith(eokaLead(Function.prototype.toString.call(eokaValue)))); const eokaResult = await (eokaCall ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
     )
 }
 

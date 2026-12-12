@@ -352,6 +352,21 @@ fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
     let (output, reply, _) = session.output(&["--json", "exists", "a["]);
     assert!(!output.status.success());
     assert_eq!(reply["error_detail"]["code"], json!("invalid_argument"));
+    succeeds(
+        &session,
+        &[
+            "exec",
+            "window.onfocus = () => { document.title = 'called' }",
+        ],
+    );
+    assert_eq!(
+        session.run(&["--json", "eval", "document.title"]),
+        json!("")
+    );
+    assert_eq!(
+        session.run(&["--json", "eval", "// sum\n(a) => 2"]),
+        json!(2)
+    );
     for flags in [["--width", "0"], ["--dpr", "0"]] {
         let (output, reply, _) = session.output(&["--json", "emulate", flags[0], flags[1]]);
         assert!(!output.status.success(), "{flags:?}: {reply}");
