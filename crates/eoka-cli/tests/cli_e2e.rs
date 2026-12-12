@@ -413,6 +413,9 @@ fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
     let (output, reply, _) = session.output(&["--json", "exists", "a["]);
     assert!(!output.status.success());
     assert_eq!(reply["error_detail"]["code"], json!("invalid_argument"));
+    let (output, reply, _) = session.output(&["--json", "find", " "]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_params"));
     succeeds(
         &session,
         &[

@@ -292,9 +292,19 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_find(&self, args: &TextArgs) -> Answer {
+        let needle = args
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if needle.is_empty() {
+            return Err(ServerError::invalid_params(
+                "find needs text to look for; use view to list every control",
+            ));
+        }
         let tab = self.require_tab()?;
         let (_, observation) = self.agent.labels(&tab.page).await?;
-        let needle = args.text.to_lowercase();
         let found = controls_text(observation, |control| {
             control.name.to_lowercase().contains(&needle)
         });
