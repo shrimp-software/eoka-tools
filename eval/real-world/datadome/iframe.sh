@@ -6,6 +6,6 @@ for M in headless headed; do
   s="if-$RANDOM"
   eoka open "$U" --session "$s" --"$M" --json >/dev/null 2>&1; sleep 8
   echo "IFP $M top $(eoka eval --file "$HERE/ifp.js" --session "$s" --"$M" --json | head -c 900)"
-  echo "IFP $M frame $(eoka frame-eval 'iframe[src*="captcha-delivery"]' --file "$HERE/ifp.js" --session "$s" --"$M" --json | head -c 900)"
+  echo "IFP $M frame $(eoka frame-eval 'iframe[src*="captcha-delivery"]' "(() => { $(cat "$HERE/ifp.js") })()" --session "$s" --"$M" --json | head -c 900)"
   eoka close --session "$s" --"$M" >/dev/null 2>&1
 done
