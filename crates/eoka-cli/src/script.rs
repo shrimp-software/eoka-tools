@@ -306,7 +306,11 @@ async fn save(
         .iter()
         .map(|param| format!(" --param {param}=..."))
         .collect();
-    let run = format!("eoka --session {session} script run {path}{params}");
+    let run = format!(
+        "eoka --session {} script run {}{params}",
+        eoka_protocol::shell_word(session),
+        eoka_protocol::shell_word(&path.to_string())
+    );
     let mut text = if args.path.is_some() {
         format!(
             "Saved {} steps to {path}, starting at {}\n",

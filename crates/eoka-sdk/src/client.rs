@@ -364,10 +364,8 @@ fn log_path(session_name: &str) -> String {
 fn session_flag(session_name: &str) -> String {
     if session_name == "default" {
         String::new()
-    } else if session_name.contains(' ') {
-        format!("--session '{session_name}' ")
     } else {
-        format!("--session {session_name} ")
+        format!("--session {} ", eoka_protocol::shell_word(session_name))
     }
 }
 

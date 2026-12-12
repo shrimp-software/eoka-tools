@@ -110,7 +110,7 @@ impl<'a> Remedies<'a> {
     fn command(&self, cli: &str, mcp: &str, catalog: &str) -> String {
         match self.surface {
             Surface::Cli => match self.session.filter(|name| *name != "default") {
-                Some(name) => format!("`eoka --session {name} {cli}`"),
+                Some(name) => format!("`eoka --session {} {cli}`", eoka_protocol::shell_word(name)),
                 None => format!("`eoka {cli}`"),
             },
             Surface::Mcp => format!("`{mcp}`"),

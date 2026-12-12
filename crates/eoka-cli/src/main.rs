@@ -322,6 +322,7 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         .as_deref()
         .map(|url| eoka_server::api::library::list(Some(url)))
         .unwrap_or_default();
+    let session = eoka_protocol::shell_word(session);
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
     let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
     Some(format!(

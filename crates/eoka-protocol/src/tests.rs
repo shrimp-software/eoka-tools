@@ -612,3 +612,13 @@ fn a_screenshot_path_ending_in_jpg_or_webp_picks_that_format() {
     quality.quality = Some(50);
     assert!(quality.validate().is_ok());
 }
+
+#[test]
+fn shell_word_quotes_only_what_a_shell_would_split() {
+    assert_eq!(crate::shell_word("work-2"), "work-2");
+    assert_eq!(crate::shell_word("/tmp/a.json"), "/tmp/a.json");
+    assert_eq!(crate::shell_word("my work"), "'my work'");
+    assert_eq!(crate::shell_word("it's"), "'it'\"'\"'s'");
+    assert_eq!(crate::shell_word("$HOME"), "'$HOME'");
+    assert_eq!(crate::shell_word(""), "''");
+}
