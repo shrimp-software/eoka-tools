@@ -67,3 +67,17 @@ fn storage_seed_js_sets_saved_storage_before_navigation_scripts() {
     assert!(js.contains("\"auth\":\"ok\""));
     assert!(js.contains("\"flow\":\"booking\""));
 }
+
+#[test]
+fn a_cookie_that_would_break_its_header_is_refused_before_chrome() {
+    assert!(check_cookie("sid", "abc 123").is_ok());
+    for (name, value) in [
+        ("", "x"),
+        ("a=b", "x"),
+        ("a;b", "x"),
+        ("sid", "a;b"),
+        ("sid", "a\nb"),
+    ] {
+        assert!(check_cookie(name, value).is_err(), "{name:?}={value:?}");
+    }
+}

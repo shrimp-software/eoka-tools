@@ -416,11 +416,16 @@ async fn every_mcp_tool_answers() {
         ("get_text", json!({"selector": "#h"})),
         ("get_text", json!({"selector": "#absent"})),
         ("exists", json!({"selector": "#h"})),
+        ("exists", json!({"selector": "a["})),
         ("navigate", json!({"url": format!("{origin}/")})),
         ("agent_observe", json!({"max_controls": 3})),
         (
             "agent_step",
             json!({"action": {"kind": "hover", "target": "css:#b"}}),
+        ),
+        (
+            "agent_step",
+            json!({"action": {"kind": "click", "target": "css:#b"}, "mode": "explore"}),
         ),
         ("click", json!({"target": "css:#b"})),
         ("fill", json!({"target": "css:#i", "text": "Ada"})),
@@ -515,6 +520,8 @@ async fn every_mcp_tool_answers() {
         ("page_info", json!({})),
         ("close_tab", json!({"tab_id": "$new"})),
         ("close_tab", json!({"tab_id": "missing"})),
+        ("switch_tab", json!({"tab_id": "missing"})),
+        ("close_tab", json!({"tab_id": "$first"})),
         ("download_list", json!({})),
         (
             "download_start",

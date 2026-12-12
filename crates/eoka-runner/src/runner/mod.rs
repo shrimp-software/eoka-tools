@@ -49,7 +49,8 @@ impl Runner {
             c.user_agent = config.user_agent.clone();
             c.viewport_width = config.viewport.as_ref().map_or(1280, |v| v.width);
             c.viewport_height = config.viewport.as_ref().map_or(720, |v| v.height);
-            c.sandbox = true;
+            c.sandbox = std::env::var(eoka_protocol::env::NO_SANDBOX)
+                .map_or(true, |value| value == "0" || value == "false");
             c
         };
 

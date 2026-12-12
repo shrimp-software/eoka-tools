@@ -313,3 +313,43 @@ fn network_record_exports_local_fetch_to_har() {
     assert_eq!(log["entries"].as_array().unwrap().len(), 0);
     succeeds(&session, &["open", "about:blank"]);
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn save_state_keeps_every_sites_cookies() {
+    let session = Session::new("eoka-state-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>state</title>"));
+    let state = session.directory.path().join("state.json");
+    let state = state.to_string_lossy().into_owned();
+    succeeds(&session, &["open", &site.url("/")]);
+    succeeds(&session, &["set-cookie", "here", "1"]);
+    succeeds(
+        &session,
+        &["set-cookie", "sso", "2", "--domain", "accounts.example"],
+    );
+    succeeds(&session, &["save-state", &state]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    let mut names: Vec<&str> = saved["cookies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|cookie| cookie["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["here", "sso"]);
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn eval_prints_the_whole_value_and_exists_refuses_bad_css() {
+    let session = Session::new("eoka-eval-e2e-test");
+    succeeds(&session, &["open", "about:blank"]);
+    let value = session.run(&["--json", "eval", "({text: 'hi', gone: null})"]);
+    assert_eq!(value, json!({"text": "hi", "gone": null}));
+    let printed = session.run_text(&["eval", "({text: 'hi', gone: null})"]);
+    assert!(printed.contains("\"gone\": null"), "{printed}");
+    assert_eq!(session.run_text(&["eval", "null"]).trim(), "null");
+    let (output, reply, _) = session.output(&["--json", "exists", "a["]);
+    assert!(!output.status.success());
+    assert_eq!(reply["error_detail"]["code"], json!("invalid_argument"));
+}

@@ -93,7 +93,10 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
         {
             usage_error(format!(
                 "{} does not take --expect, --operation-id or --action-timeout-ms",
-                request.cmd()
+                eoka_protocol::operation_by_cmd(request.cmd()).map_or_else(
+                    || request.cmd().to_owned(),
+                    |operation| operation.cli_command()
+                )
             ))
         }
         _ => {}

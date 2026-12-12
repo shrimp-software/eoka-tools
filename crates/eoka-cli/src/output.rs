@@ -1,9 +1,36 @@
 use eoka_protocol::Response;
 
+const PAGE_VALUES: &[&str] = &[
+    "eval",
+    "frame_eval",
+    "get_attribute",
+    "storage",
+    "dump_storage",
+];
+
+fn page_value(response: &Response) -> bool {
+    response
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.cmd.as_deref())
+        .is_some_and(|cmd| PAGE_VALUES.contains(&cmd))
+}
+
 pub fn print_response(response: &Response, json_mode: bool) {
     if json_mode {
         let mut value = serde_json::to_value(response).unwrap_or_default();
-        prune_nulls(&mut value);
+        if page_value(response) {
+            let data = value
+                .get_mut("data")
+                .map(serde_json::Value::take)
+                .or_else(|| response.ok.then_some(serde_json::Value::Null));
+            prune_nulls(&mut value);
+            if let (Some(data), Some(envelope)) = (data, value.as_object_mut()) {
+                envelope.insert("data".into(), data);
+            }
+        } else {
+            prune_nulls(&mut value);
+        }
         println!("{value}");
         return;
     }
@@ -13,9 +40,16 @@ pub fn print_response(response: &Response, json_mode: bool) {
         return;
     }
 
+    if response.data.is_none() && page_value(response) {
+        println!("null");
+    }
     if let Some(ref data) = response.data {
         match data {
             serde_json::Value::String(s) => println!("{s}"),
+            other if page_value(response) => println!(
+                "{}",
+                serde_json::to_string_pretty(other).unwrap_or_default()
+            ),
             serde_json::Value::Object(obj) if obj.get("text").is_some() => {
                 if let Some(text) = obj.get("text").and_then(|value| value.as_str()) {
                     println!("{text}");
@@ -216,8 +250,23 @@ fn format_error(response: &Response) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::human;
+    use super::{human, page_value};
+    use eoka_protocol::{Response, ResponseMeta};
     use serde_json::json;
+
+    fn from(cmd: &str, data: serde_json::Value) -> Response {
+        Response::ok(data).with_meta(ResponseMeta {
+            cmd: Some(cmd.into()),
+            ..ResponseMeta::default()
+        })
+    }
+
+    #[test]
+    fn page_values_are_printed_whole() {
+        assert!(page_value(&from("eval", json!({"text":"x","n":null}))));
+        assert!(page_value(&from("get_attribute", json!({"value":null}))));
+        assert!(!page_value(&from("info", json!({}))));
+    }
 
     #[test]
     fn a_receipt_prints_as_one_line() {

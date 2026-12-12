@@ -6,13 +6,15 @@ use eoka::{Browser, Page, StealthConfig};
 use super::profile::{clone_profile_dir, ClonedProfile};
 use super::proxy_forward::ProxyForwarder;
 
+fn unknown_tab(tab_id: &str) -> eoka::Error {
+    eoka::Error::coded(
+        eoka::ErrorCode::InvalidArgument,
+        format!("Tab {tab_id} not found"),
+    )
+}
+
 fn tracked_tab_page(tabs: &Tabs, tab_id: &str) -> eoka::Result<Page> {
-    tabs.page(tab_id).ok_or_else(|| {
-        eoka::Error::coded(
-            eoka::ErrorCode::InvalidArgument,
-            format!("Tab {tab_id} not found"),
-        )
-    })
+    tabs.page(tab_id).ok_or_else(|| unknown_tab(tab_id))
 }
 
 fn reconcile_closed_tab(
@@ -224,6 +226,15 @@ impl BrowserState {
 
     async fn ensure_tracked(&mut self, tab_id: &str) -> eoka::Result<()> {
         if !self.tabs.contains(tab_id) {
+            if !self
+                .browser
+                .tabs()
+                .await?
+                .iter()
+                .any(|tab| tab.id == tab_id)
+            {
+                return Err(unknown_tab(tab_id));
+            }
             let page = self.browser.attach_page(tab_id).await?;
             self.track(page);
         }
@@ -269,7 +280,10 @@ impl BrowserState {
     pub async fn close_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
         let page = tracked_tab_page(&self.tabs, tab_id)?;
         if self.tabs.len() <= 1 {
-            return Err(eoka::Error::cdp_msg("Cannot close the last tab"));
+            return Err(eoka::Error::coded(
+                eoka::ErrorCode::InvalidArgument,
+                "Cannot close the last tab; open another tab first, or close the session",
+            ));
         }
         let release_result =
             tokio::time::timeout(std::time::Duration::from_secs(2), page.release_all_inputs())

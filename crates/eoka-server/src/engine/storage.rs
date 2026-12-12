@@ -125,15 +125,33 @@ pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerErro
     Ok(saved)
 }
 
+fn check_cookie(name: &str, value: &str) -> Result<(), ServerError> {
+    let unsafe_char = |c: char| c.is_control() || c == ';';
+    if name.is_empty() || name.contains(|c: char| unsafe_char(c) || c == '=') {
+        return Err(ServerError::invalid_params(
+            "A cookie name must be non-empty, without `=`, `;` or control characters",
+        ));
+    }
+    if value.contains(unsafe_char) {
+        return Err(ServerError::invalid_params(
+            "A cookie value cannot hold `;` or control characters; percent-encode them (`%3B`)",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_open_url_for_state(
     url: &str,
     saved: Option<&SavedState>,
 ) -> Result<String, ServerError> {
     if url.starts_with('/') && !url.starts_with("//") {
         let relative = || {
+            let path = url.split(['?', '#']).next().unwrap_or_default();
             ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                "Relative URLs require --load-state with a saved http(s) URL.",
+                format!(
+                    "{path} is relative; pass the full URL, such as https://example.com{path}, or load a saved state whose http(s) URL gives the site"
+                ),
             )
         };
         let saved = saved.ok_or_else(relative)?;
@@ -194,12 +212,18 @@ impl super::scope::PageScope {
         let name = args.name.as_str();
         let value = args.value.as_str();
         let path = args.path.as_deref().unwrap_or("/");
+        check_cookie(name, value)?;
 
         let tab = self.require_tab()?;
         let domain = match args.domain.as_deref() {
             Some(d) => d.to_string(),
             None => tab.page.eval("location.hostname").no_await().await?,
         };
+        if domain.is_empty() {
+            return Err(ServerError::invalid_params(
+                "This page has no host to set a cookie for; pass --domain or open a site first",
+            ));
+        }
 
         let cookie = eoka::SessionCookie {
             name: name.to_string(),

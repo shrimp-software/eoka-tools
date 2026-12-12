@@ -25,7 +25,7 @@ variables! {
     PERSIST = "EOKA_PERSIST", ["eoka-cli"], "Keep a durable Chrome profile for the session across restarts (`--persist`)";
     GEO_ALIGN = "EOKA_GEO_ALIGN", ["eoka-cli"], "Match timezone and language to the exit IP, looked up at ipwho.is (`--geo-align`; off by default)";
     NO_GEO_ALIGN = "EOKA_NO_GEO_ALIGN", ["eoka-cli"], "Kept for older scripts: geo alignment is off unless `--geo-align` is given (`--no-geo-align`)";
-    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`)";
+    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp", "eoka-runner"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server and eoka-runner take any value but `0` or `false`)";
     NO_JS = "EOKA_NO_JS", ["eoka-cli"], "Start with JavaScript blocked by default (`--no-js`)";
     AUTO_SOLVE_CLOUDFLARE = "EOKA_AUTO_SOLVE_CLOUDFLARE", ["eoka-cli", "eoka-mcp"], "Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`)";
     PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy URL for a launched browser (`--proxy`)";
