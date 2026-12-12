@@ -1,4 +1,6 @@
+use super::paginate;
 use super::schema::fill;
+use eoka_protocol::ReadArgs;
 use eoka_protocol::{ExtractedGroup, PageExtract};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -235,4 +237,23 @@ fn schemas_fill_from_hidden_page_state_columns() {
         json!({"title": "Rain jacket", "price": 80.0, "in_stock": false})
     );
     assert!(missing.is_empty());
+}
+
+#[test]
+fn an_offset_past_the_end_says_so_instead_of_returning_nothing() {
+    let args = ReadArgs {
+        offset: 50,
+        ..ReadArgs::default()
+    };
+    let read = paginate("short page".into(), "u".into(), "t".into(), false, &args);
+    assert!(read.text.contains("past the end"), "{}", read.text);
+    assert_eq!(read.next_offset, None);
+    let args = ReadArgs {
+        offset: 5,
+        max_chars: 3,
+        ..ReadArgs::default()
+    };
+    let read = paginate("short page".into(), "u".into(), "t".into(), false, &args);
+    assert!(read.text.starts_with(" pa"), "{}", read.text);
+    assert_eq!(read.next_offset, Some(8));
 }
