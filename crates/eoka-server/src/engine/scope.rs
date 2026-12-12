@@ -235,6 +235,7 @@ impl Engine {
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
             Request::Open(args) => {
+                let args = self.resolve_open_url(args).await;
                 let plan = OpenPlan::new(&args).map(|mut plan| {
                     plan.script_enabled = self.open_script(&plan.url);
                     Box::new(plan)

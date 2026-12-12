@@ -341,6 +341,20 @@ fn save_state_keeps_every_sites_cookies() {
 
 #[test]
 #[ignore = "requires Chrome"]
+fn open_resolves_a_path_against_the_current_page() {
+    let session = Session::new("eoka-relative-open-e2e-test");
+    let site = Site::start(|_| Reply::html("<title>relative</title>"));
+    succeeds(&session, &["open", &site.url("/docs/a/")]);
+    succeeds(&session, &["open", "../b?q=1"]);
+    let url = session.run(&["--json", "eval", "location.href"]);
+    assert_eq!(url, json!(site.url("/docs/b?q=1")));
+    succeeds(&session, &["open", "/top"]);
+    let url = session.run(&["--json", "eval", "location.href"]);
+    assert_eq!(url, json!(site.url("/top")));
+}
+
+#[test]
+#[ignore = "requires Chrome"]
 fn delete_cookie_removes_domain_and_deeper_path_cookies_and_says_when_none_matched() {
     let session = Session::new("eoka-delete-cookie-e2e-test");
     let site = Site::start(|_| Reply::html("<title>cookies</title>"));

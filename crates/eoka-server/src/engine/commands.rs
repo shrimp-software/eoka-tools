@@ -2,6 +2,7 @@ use super::*;
 
 impl Engine {
     pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Answer {
+        let args = &self.resolve_open_url(args.clone()).await;
         let mut plan = scope::OpenPlan::new(args)?;
         self.ensure_browser().await?;
         plan.script_enabled = self.open_script(&plan.url);
@@ -35,6 +36,31 @@ impl Engine {
         let record = self.scope_of(Some(tab)).open(plan).await?;
         self.sync_current_target_features().await?;
         Ok(Reply::Action(record))
+    }
+
+    pub(super) async fn resolve_open_url(&self, mut args: OpenArgs) -> OpenArgs {
+        if args.load_state.is_some()
+            || url::Url::parse(&args.url) != Err(url::ParseError::RelativeUrlWithoutBase)
+        {
+            return args;
+        }
+        let Some(tab) = self.state.as_ref().and_then(|state| state.current_tab()) else {
+            return args;
+        };
+        let Some(base) = tab
+            .page
+            .url()
+            .await
+            .ok()
+            .and_then(|base| url::Url::parse(&base).ok())
+            .filter(|base| matches!(base.scheme(), "http" | "https"))
+        else {
+            return args;
+        };
+        if let Ok(joined) = base.join(&args.url) {
+            args.url = joined.into();
+        }
+        args
     }
 
     pub(super) fn open_script(&mut self, url: &str) -> Option<bool> {

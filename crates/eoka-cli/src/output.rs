@@ -206,7 +206,7 @@ fn format_error(response: &Response) -> String {
         .as_ref()
         .and_then(|meta| meta.session.as_deref())
         .unwrap_or("default");
-    let quote = |value: &str| format!("'{}'", value.replace('\'', "'\"'\"'"));
+    let quote = eoka_protocol::shell_word;
     let operation_id = context
         .and_then(|c| c.operation_id.as_deref())
         .or_else(|| data.and_then(|d| d["operation_id"].as_str()))
