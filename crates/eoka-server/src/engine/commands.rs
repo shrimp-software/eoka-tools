@@ -326,16 +326,23 @@ impl super::scope::PageScope {
             "bottom" => "window.scrollTo(0, document.body.scrollHeight)",
             _ => {
                 let target = self.agent.resolve_target(&tab.page, target_str).await?;
-                let id = uuid::Uuid::new_v4().to_string();
+                let id = args
+                    .operation
+                    .operation_id
+                    .clone()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                let options =
+                    crate::operations::commands::options(&serde_json::to_value(&args.operation)?)?;
+                let budget = options.timeout_ms.saturating_add(5_000);
                 self.operations
                     .submit(
                         tab.page.clone(),
                         id.clone(),
                         eoka::Action::ScrollIntoView { target },
-                        Default::default(),
+                        options,
                     )
                     .await?;
-                return Ok(Reply::Action(self.operations.wait(&id, 30_000).await?));
+                return Ok(Reply::Action(self.operations.wait(&id, budget).await?));
             }
         };
         tab.page.eval(js).no_await().discard().await?;

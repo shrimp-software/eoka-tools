@@ -397,6 +397,7 @@ async fn every_mcp_tool_answers() {
         ),
         ("scroll", json!({"target": "css:#b"})),
         ("scroll", json!({"target": "down"})),
+        ("scroll", json!({"target": "css:#missing", "timeout_ms": 300})),
         ("mouse_move", json!({"x": 5, "y": 5})),
         ("mouse_down", json!({"x": 5, "y": 5, "button": "left"})),
         ("mouse_up", json!({"x": 5, "y": 5, "button": "left"})),
