@@ -131,7 +131,8 @@ def _subject(wire: Mapping[str, Any]) -> str:
     url = wire.get("url")
     if isinstance(url, str):
         parts = urlsplit(url)
-        return f"{kind} {(parts.scheme + '://' + parts.netloc + parts.path)[:200]!r}"
+        origin = f"{parts.scheme}://{parts.netloc}" if parts.netloc else f"{parts.scheme}:" if parts.scheme else ""
+        return f"{kind} {(origin + parts.path)[:200]!r}"
     return kind
 
 

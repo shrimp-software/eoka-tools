@@ -439,3 +439,12 @@ fn a_perform_step_that_answers_a_dialog_is_refused_by_the_runner() {
     let refused = crate::runner::prepare_for_tests(&config.actions[0]).unwrap_err();
     assert!(refused.to_string().contains("eoka script run"), "{refused}");
 }
+
+#[test]
+fn a_param_fills_a_numeric_or_boolean_field() {
+    let yaml = "name: T\nparams:\n  wait: { default: \"250\" }\n  idle: { default: \"true\" }\ntarget:\n  url: https://example.com\nactions:\n  - wait: { ms: \"${wait}\" }\n  - fill: { selector: \"#zip\", value: \"${wait}\" }\n";
+    let config = Config::parse_with_params(yaml, &Params::new().set("wait", "1500")).unwrap();
+    let text = format!("{:?}", config.actions);
+    assert!(text.contains("1500"), "{text}");
+    assert!(text.contains("\"1500\""), "{text}");
+}

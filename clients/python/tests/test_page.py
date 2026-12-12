@@ -192,3 +192,11 @@ async def test_operation_ids_must_be_uuids(fake: Fake) -> None:
     assert caught.value.not_sent
     assert caught.value.operation_id == "order-42"
     assert "actions.perform" not in fake.methods()
+
+
+def test_a_failure_names_the_url_it_was_given_without_query() -> None:
+    from eoka._page import _subject
+
+    assert _subject({"kind": "navigate", "url": "https://a.example/x?token=1#f"}) == "navigate 'https://a.example/x'"
+    assert _subject({"kind": "navigate", "url": "/page2.html?q=1"}) == "navigate '/page2.html'"
+    assert _subject({"kind": "navigate", "url": "about:blank"}) == "navigate 'about:blank'"
