@@ -243,6 +243,20 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
             "wait takes one condition: ms, expect, text, url, selector or load; run one wait per condition",
         ));
     }
+    for (name, given) in [
+        ("text", &args.text),
+        ("url", &args.url),
+        ("selector", &args.selector),
+    ] {
+        if given
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(ServerError::invalid_params(format!(
+                "wait {name} is blank, which every page matches; give the {name} to wait for"
+            )));
+        }
+    }
     if let Some(load) = args.load.as_deref() {
         if !matches!(
             load.to_ascii_lowercase().as_str(),
@@ -397,6 +411,10 @@ mod tests {
         assert!(check_wait(&args(None, None, Some("NetworkIdle"))).is_ok());
         let both = check_wait(&args(Some("Done"), Some("/next"), None)).unwrap_err();
         assert!(both.message.contains("one condition"), "{}", both.message);
+        for blank in [args(Some(" "), None, None), args(None, Some(""), None)] {
+            let refused = check_wait(&blank).unwrap_err();
+            assert!(refused.message.contains("blank"), "{}", refused.message);
+        }
         let unknown = check_wait(&args(None, None, Some("domcontentloaded"))).unwrap_err();
         assert!(
             unknown.message.contains("networkidle"),
