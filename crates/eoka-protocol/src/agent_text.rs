@@ -219,6 +219,9 @@ pub fn agent_text(cmd: &str, response: &Response) -> Option<String> {
 
 pub fn control_line(control: &AgentControl) -> String {
     let mut line = format!("{} {} {:?}", control.target, control.role, control.name);
+    if let Some(value) = &control.value {
+        let _ = write!(line, " value={value:?}");
+    }
     let flags = [
         (control.disabled, "disabled"),
         (control.focused, "focused"),
@@ -239,6 +242,14 @@ pub fn control_line(control: &AgentControl) -> String {
     }
     if let Some(message) = &control.validation_message {
         let _ = write!(line, " {message:?}");
+    }
+    if !control.options.is_empty() {
+        let quoted: Vec<String> = control
+            .options
+            .iter()
+            .map(|option| format!("{option:?}"))
+            .collect();
+        let _ = write!(line, " options {}", quoted.join(" "));
     }
     line
 }

@@ -78,9 +78,50 @@ fn record_text(response: &Response) -> Option<String> {
     Some(text)
 }
 
+fn error_text(response: &Response) -> Option<String> {
+    if response.ok || response.data.is_some() {
+        return None;
+    }
+    let Some(detail) = &response.error_detail else {
+        return response.error.clone();
+    };
+    let mut text = detail.labelled();
+    if let Some(hint) = &detail.hint {
+        text.push_str("\nhint: ");
+        text.push_str(hint);
+    }
+    if let Some(context) = &detail.context {
+        if let Some(id) = &context.operation_id {
+            text.push_str("\noperation ");
+            text.push_str(id);
+        }
+        if let Some(id) = &context.download_id {
+            text.push_str("\ndownload ");
+            text.push_str(id);
+        }
+        match context.action_status {
+            Some(eoka_protocol::ActionStatus::NotAttempted) => {
+                text.push_str("\nthe action was not attempted");
+            }
+            Some(eoka_protocol::ActionStatus::MayHaveExecuted) => {
+                text.push_str("\nthe action may have run");
+            }
+            None => {}
+        }
+        if let Some(page) = &context.page {
+            text.push_str(&format!("\npage: {} | {}", page.title, page.url));
+            for message in &page.messages {
+                text.push_str("\n! ");
+                text.push_str(message);
+            }
+        }
+    }
+    Some(text)
+}
+
 fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
-    let text = match record_text(&response) {
+    let text = match record_text(&response).or_else(|| error_text(&response)) {
         Some(text) => text,
         None => serde_json::to_string(&response).map_err(internal)?,
     };
@@ -101,7 +142,7 @@ fn data(response: Answer, page: Option<&eoka_server::eoka::Page>) -> Result<Valu
     }
     let message = error.message.clone();
     Err(tool_error(
-        serde_json::to_string(&Response::answered(Err(error))).unwrap_or(message),
+        error_text(&Response::answered(Err(error))).unwrap_or(message),
     ))
 }
 

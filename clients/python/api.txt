@@ -27,6 +27,8 @@ eoka.class AgentControl()
   expanded: bool | None
   frame: str | None
   validation_message: str | None
+  value: str | None
+  options: tuple[str, ...]
 eoka.class AgentFrame()
   url: str
   title: str
@@ -848,11 +850,13 @@ eoka.ops.class AgentControl
   frame: str | None
   invalid: bool
   name: str
+  options: list[str]
   readonly: bool
   required: bool
   role: str
   target: str
   validation_message: str | None
+  value: str | None
 eoka.ops.class AgentObservation
   controls: list[AgentControl]
   next_cursor: str | None
