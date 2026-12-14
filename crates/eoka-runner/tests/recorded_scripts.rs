@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
-use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::ScriptSaveArgs;
 use eoka_runner::{Config, Params};
 use eoka_server::engine::blockers::Remedies;
@@ -51,7 +51,7 @@ fn recorded() -> Recorder {
             &Action::Fill {
                 target: backend(id),
                 value: value.into(),
-                input_mode: InputMode::Sequential,
+                input_mode: None,
             },
             &defaults,
             &[],
@@ -69,7 +69,7 @@ fn recorded() -> Recorder {
                 matching: eoka::TextMatch::Contains,
             })),
             text: "ada@example.com".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &typed,
         &[],
@@ -181,7 +181,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
         &Action::Fill {
             target,
             value: "4242".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &ActionOptions::default(),
         &frames,

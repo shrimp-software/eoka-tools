@@ -118,12 +118,8 @@ async fn document_identity(page: &Page) -> Result<String> {
     Ok(format!("{id}:{loader}"))
 }
 
-pub(crate) fn pace(human: bool) -> eoka::Pace {
-    if human {
-        eoka::Pace::Human
-    } else {
-        eoka::Pace::Native
-    }
+pub(crate) fn pace(human: bool) -> Option<eoka::Pace> {
+    human.then_some(eoka::Pace::Human)
 }
 
 fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::Control> {
@@ -699,12 +695,8 @@ impl AgentSession {
             .ok_or_else(|| anyhow!("operation_id is required"))?
             .to_owned();
         let options = crate::operations::commands::options(&arguments)?;
-        let input_mode: eoka::InputMode = serde_json::from_value(
-            arguments
-                .get("input_mode")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!("sequential")),
-        )?;
+        let input_mode: Option<eoka::InputMode> =
+            serde_json::from_value(arguments.get("input_mode").cloned().unwrap_or_default())?;
         let canonical = command_key(
             command,
             page.target_id().as_str(),
@@ -1186,9 +1178,10 @@ fn command_key(
     command: &str,
     target_id: &str,
     arguments: &serde_json::Value,
-    input_mode: eoka::InputMode,
+    input_mode: Option<eoka::InputMode>,
     options: &eoka::ActionOptions,
 ) -> Result<Vec<u8>> {
+    let input_mode = input_mode.unwrap_or(eoka::InputMode::Sequential);
     let mut key = serde_json::json!({"command":command,"target_id":target_id,"target":arguments["target"],"text":arguments["text"],"value":arguments["value"],"key":arguments["key"],"input_mode":input_mode,"options":options});
     if !arguments["delta"].is_null() {
         key["delta"] = arguments["delta"].clone();
@@ -1206,13 +1199,9 @@ mod command_key_tests {
 
     fn key(command: &str, arguments: serde_json::Value) -> String {
         let options = crate::operations::commands::options(&arguments).unwrap();
-        let input_mode = serde_json::from_value(
-            arguments
-                .get("input_mode")
-                .cloned()
-                .unwrap_or_else(|| json!("sequential")),
-        )
-        .unwrap();
+        let input_mode =
+            serde_json::from_value(arguments.get("input_mode").cloned().unwrap_or_default())
+                .unwrap();
         String::from_utf8(command_key(command, "TAB", &arguments, input_mode, &options).unwrap())
             .unwrap()
     }

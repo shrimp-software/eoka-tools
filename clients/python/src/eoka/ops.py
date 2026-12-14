@@ -1757,8 +1757,8 @@ class Operations:
                 after the action has already run.
             human: Move and press like a person: a curved pointer path, an aim point inside
                 the target and human press timing, with wheel scrolling to an off-screen
-                target. Slower (about half a second more); use on sites that score mouse
-                behaviour.
+                target. Already the default in a stealth session; asks for it without
+                stealth.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -2069,10 +2069,12 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: How text is entered: sequential (default) enters one character at a time
-                at machine speed; bulk inserts the value at once; human clicks the field
-                and types at a person's pace (about 4 characters a second, slower), for
-                sites that score typing.
+            input_mode: How text is entered. human (the default in a stealth session) clicks the
+                field and types at a person's pace, about 4 characters a second,
+                speeding up only when long text would miss the deadline; sequential
+                enters one character at a time at machine speed (the default without
+                stealth); bulk inserts the value at once. Bot checks such as Amazon's
+                flag machine-speed typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
@@ -2965,8 +2967,8 @@ class SyncOperations:
                 after the action has already run.
             human: Move and press like a person: a curved pointer path, an aim point inside
                 the target and human press timing, with wheel scrolling to an off-screen
-                target. Slower (about half a second more); use on sites that score mouse
-                behaviour.
+                target. Already the default in a stealth session; asks for it without
+                stealth.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -3277,10 +3279,12 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: How text is entered: sequential (default) enters one character at a time
-                at machine speed; bulk inserts the value at once; human clicks the field
-                and types at a person's pace (about 4 characters a second, slower), for
-                sites that score typing.
+            input_mode: How text is entered. human (the default in a stealth session) clicks the
+                field and types at a person's pace, about 4 characters a second,
+                speeding up only when long text would miss the deadline; sequential
+                enters one character at a time at machine speed (the default without
+                stealth); bulk inserts the value at once. Bot checks such as Amazon's
+                flag machine-speed typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.

@@ -321,11 +321,11 @@ pub struct ClickArgs {
         feature = "clap",
         arg(
             long,
-            help = "Move along a curved path, aim inside the target and press with a person's timing (slower); scrolls an off-screen target with the mouse wheel"
+            help = "Move along a curved path, aim inside the target and press with a person's timing; the default with stealth, so this asks for it without stealth"
         )
     )]
     #[schemars(
-        description = "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour."
+        description = "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Already the default in a stealth session; asks for it without stealth."
     )]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub human: bool,
@@ -369,16 +369,15 @@ pub struct FillArgs {
     pub value: String,
     #[cfg_attr(feature = "clap", arg(
             long,
-            default_value = "sequential",
             value_parser = input_mode(),
-            help = "sequential enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second)"
+            help = "human (the default with stealth) clicks the field and types at a person's pace, about 4 characters a second; sequential enters one character at a time at machine speed (the default without stealth); bulk inserts the value at once"
         )
     )]
     #[schemars(
-        description = "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
+        description = "How text is entered. human (the default in a stealth session) clicks the field and types at a person's pace, about 4 characters a second, speeding up only when long text would miss the deadline; sequential enters one character at a time at machine speed (the default without stealth); bulk inserts the value at once. Bot checks such as Amazon's flag machine-speed typing."
     )]
-    #[serde(default)]
-    pub input_mode: crate::InputMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_mode: Option<crate::InputMode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]

@@ -163,7 +163,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 | `Timeout(d)` | The action's budget (default 30s; a sooner `ctx` deadline shortens it). `d <= 0` fails with `CodeInvalidParams`. |
 | `MissingTarget(d)` | How long a target that matches nothing may stay missing (default 5s). `d <= 0` fails with `CodeInvalidParams`. |
 | `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. On any other action it fails with `CodeInvalidParams`. |
-| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
+| `WithInputMode(m)` | `InputHuman` (the default with stealth), `InputSequential` (the default without), or `InputBulk` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
 | `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
 | `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
 | `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |

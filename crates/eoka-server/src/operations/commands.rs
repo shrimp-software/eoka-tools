@@ -140,9 +140,7 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
             target: required()?,
             value: string("value").or_else(|_| string("text"))?,
             input_mode: serde_json::from_value(
-                args.get("input_mode")
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!("sequential")),
+                args.get("input_mode").cloned().unwrap_or_default(),
             )?,
         },
         "select" => Action::Select {

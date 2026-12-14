@@ -63,7 +63,7 @@ export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_
 export type SelfVerifyingAction = Exclude<Action, ExpectingAction>;
 /** Options for `fill`: action options plus the text input mode. */
 export type InputOptions = PerformOptions & {
-  /** `"sequential"` (default) types character by character, `"bulk"` inserts at once, `"human"` types with human timing. */
+  /** `"human"` clicks the field and types at a person's pace (the default with stealth), `"sequential"` types character by character at machine speed (the default without), `"bulk"` inserts at once. */
   inputMode?: InputMode;
 };
 
@@ -645,7 +645,7 @@ export class Page implements InvokeClient {
 
   /** Replaces the value of an input, textarea or editable element and checks the value took. */
   async fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'fill', target: locator(target), value, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
   /** Selects options by their `value` attribute (several for a multiple select) and checks the selection. */
@@ -669,7 +669,7 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
-  /** Clicks along a human pointer path with human timing. */
+  /** Clicks along a human pointer path with human timing, as a stealth session's `click` already does. */
   async humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
     return this.verified({ kind: 'click', target: locator(target), pace: 'human' }, options);
   }
@@ -680,14 +680,14 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: textLocator(text, exact), pace: 'human' }, performOptions);
   }
 
-  /** Fills with human key rhythm (`inputMode: "human"`). Allow about 240 ms a character. */
+  /** Fills with human key rhythm (`inputMode: "human"`), as a stealth session's `fill` already does. About 240 ms a character. */
   async humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, inputMode: 'human' }, options);
   }
 
   /** Types text into the target without clearing it first. `expect` is required. */
   async type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
-    return this.verified({ kind: 'type', target: locator(target), text, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'type', target: locator(target), text, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
   /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */

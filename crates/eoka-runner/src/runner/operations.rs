@@ -52,11 +52,7 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
         Action::Click(a) => (
             Core::Click {
                 target: locator(&a.target)?,
-                pace: if a.human {
-                    eoka::Pace::Human
-                } else {
-                    eoka::Pace::Native
-                },
+                pace: a.human.then_some(eoka::Pace::Human),
                 count: eoka::ClickCount::Single,
             },
             &a.operation,
@@ -85,7 +81,7 @@ pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
             Core::Fill {
                 target: locator(&a.target)?,
                 value: String::new(),
-                input_mode: Default::default(),
+                input_mode: None,
             },
             &a.operation,
             false,
