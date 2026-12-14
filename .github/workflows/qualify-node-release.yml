@@ -208,8 +208,16 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
       - name: Install macOS decoder
-        if: startsWith(matrix.platform, 'darwin-')
+        if: matrix.platform == 'darwin-arm64'
         run: brew install ffmpeg
+      # Homebrew has no Intel bottles for ffmpeg's dependencies, so brew builds them from source past the job timeout.
+      - name: Install macOS Intel decoder
+        if: matrix.platform == 'darwin-x64'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ffmpeg" --no-save --ignore-scripts @ffmpeg-installer/darwin-x64@4.1.0 @ffprobe-installer/darwin-x64@5.1.0
+          chmod +x "$RUNNER_TEMP"/ffmpeg/node_modules/@ff*-installer/darwin-x64/ff*
+          echo "$RUNNER_TEMP/ffmpeg/node_modules/@ffmpeg-installer/darwin-x64" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/ffmpeg/node_modules/@ffprobe-installer/darwin-x64" >> "$GITHUB_PATH"
       - name: Install Windows decoder
         if: matrix.platform == 'win32-x64'
         run: choco install ffmpeg --yes --no-progress
