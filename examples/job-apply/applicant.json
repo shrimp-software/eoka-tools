@@ -1,0 +1,16 @@
+{
+  "First Name": "Ada",
+  "Last Name": "Lovelace",
+  "Full name": "Ada Lovelace",
+  "Email": "ada@example.com",
+  "Phone": "415 555 0100",
+  "Current location": "London, United Kingdom",
+  "LinkedIn": "https://www.linkedin.com/in/ada-lovelace",
+  "Website": "https://ada.dev",
+  "Resume": "resume.pdf",
+  "Cover Letter": "I have spent ten years building data platforms and would love to do it at your company.",
+  "authorized to work": "Yes",
+  "sponsorship": "No",
+  "hear about": "Company website",
+  "I agree": true
+}

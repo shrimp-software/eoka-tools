@@ -648,7 +648,7 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'fill', target: locator(target), value, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
-  /** Selects options by their `value` attribute (several for a multiple select) and checks the selection. */
+  /** Selects options by their `value` attribute (several for a multiple select), or one option by its visible text when no option has that value, and checks the selection. */
   async select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }

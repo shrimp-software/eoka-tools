@@ -21,6 +21,8 @@ const WRAPPED: &str = "<title>Wrapped</title><main><h1>Store</h1><div style=disp
 
 const STATE: &str = r#"<title>Deals</title><main><h2>Deals</h2><ul class=deals><li><a href=/d/1>Solar lamp</a> <span>$12.50</span></li><li><a href=/d/2>Rain jacket</a> <span>$80.00</span></li><li><a href=/d/3>Trail mix</a> <span>$4.25</span></li></ul></main><script id=__NEXT_DATA__ type=application/json>{"props":{"pageProps":{"deals":[{"id":1,"title":"Solar lamp","price":{"amount":12.5,"formatted":"$12.50"},"inStock":true},{"id":2,"title":"Rain jacket","price":{"amount":80,"formatted":"$80.00"},"inStock":false},{"id":3,"title":"Trail mix","price":{"amount":4.25,"formatted":"$4.25"},"inStock":true},{"id":4,"title":"Camp stove","price":{"amount":45,"formatted":"$45.00"},"inStock":true}],"previous":[{"title":"Gone kettle","sku":"K1"},{"title":"Gone toaster","sku":"T1"}]}}}</script><script>window.__STATE__ = JSON.parse('{"cart":{"items":[{"name":"Old cart item","qty":1},{"name":"Other cart item","qty":2}]}}')</script>"#;
 
+const PRODUCT: &str = "<title>Arc lamp | Acme Home</title><main><h1>Arc lamp</h1><table><tr><th>Price</th><td>\u{a3}51.77</td></tr><tr><th>Availability</th><td>In stock (22 available)</td></tr></table></main>";
+
 const CODE: &str = "<title>Code</title><main><h1>Markdown help</h1><p>Wrap code in backticks, as in <code>`print(1)`</code> or <code>a``b</code>, and keep reading after it.</p><pre><code class=language-md>Fence a block like this:\n```py\nprint(1)\n```</code></pre><p>The end of the guide for writing code.</p></main>";
 
 const FRAMES: &str =
@@ -51,6 +53,8 @@ async fn site() -> Site {
                     WRAPPED.to_owned()
                 } else if request.starts_with("GET /state ") {
                     STATE.to_owned()
+                } else if request.starts_with("GET /product ") {
+                    PRODUCT.to_owned()
                 } else if request.starts_with("GET /code ") {
                     CODE.to_owned()
                 } else if request.starts_with("GET /frames ") {
@@ -335,6 +339,28 @@ async fn extract_reads_the_records_a_page_embeds_and_shows() {
         serde_json::json!({"title": "Rain jacket", "price": 80.0, "in_stock": false, "url": "/d/2"})
     );
     assert_eq!(data[3]["title"], "Camp stove");
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_schema_names_the_item_by_its_only_heading() {
+    let site = site().await;
+    let browser = browser().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{}/product", site.port))
+        .await
+        .unwrap();
+    let schema = serde_json::json!({"type": "object", "properties": {"name": {"type": "string"}, "price": {"type": "number"}}});
+    let extracted = eoka_server::extract::extract(
+        &page,
+        serde_json::from_value(serde_json::json!({ "schema": schema })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        extracted.data,
+        Some(serde_json::json!({"name": "Arc lamp", "price": 51.77}))
+    );
 }
 
 #[tokio::test]

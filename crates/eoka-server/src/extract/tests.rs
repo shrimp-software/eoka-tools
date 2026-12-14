@@ -136,6 +136,15 @@ fn object_schemas_read_fields_json_ld_and_nested_lists() {
     assert_eq!(data["brand"], "Acme");
     assert_eq!(data["price"], 19.99);
     assert_eq!(data["stories"][1]["title"], "SQLite");
+    let stock = json!({"type": "object", "properties": {"availability": {"type": "string"}, "in_stock": {"type": "boolean"}}});
+    let (data, _) = fill(&stock, &product, "").unwrap();
+    assert_eq!(data["availability"], "In stock");
+    assert_eq!(data["in_stock"], true);
+    let mut group = page(Vec::new());
+    group.structured.push(json!({"@type": "ProductGroup", "name": "Fleece", "hasVariant": [{"name": "Fleece - S", "offers": {"price": "169.00"}}]}));
+    let product = json!({"type": "object", "properties": {"name": {"type": "string"}, "price": {"type": "number"}}});
+    let (data, _) = fill(&product, &group, "").unwrap();
+    assert_eq!(data, json!({"name": "Fleece", "price": 169.0}));
     assert_eq!(missing, ["sku"]);
 }
 

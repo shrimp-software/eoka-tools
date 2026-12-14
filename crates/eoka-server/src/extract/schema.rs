@@ -350,10 +350,33 @@ fn fill_list(
     )
 }
 
+fn schema_org_words(text: &str) -> String {
+    let Some(term) = ["https://schema.org/", "http://schema.org/"]
+        .iter()
+        .find_map(|base| text.strip_prefix(base))
+        .filter(|term| !term.is_empty() && term.chars().all(char::is_alphanumeric))
+    else {
+        return text.to_owned();
+    };
+    let mut words = String::new();
+    for (index, letter) in term.chars().enumerate() {
+        if index > 0 && letter.is_uppercase() {
+            words.push(' ');
+            words.extend(letter.to_lowercase());
+        } else {
+            words.push(letter);
+        }
+    }
+    words
+}
+
 fn flatten(value: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
     match value {
         Value::Object(object) => {
-            for (key, inner) in object {
+            let (scalars, nested): (Vec<_>, Vec<_>) = object
+                .iter()
+                .partition(|(_, inner)| !inner.is_object() && !inner.is_array());
+            for (key, inner) in scalars.into_iter().chain(nested) {
                 if key.starts_with('@') {
                     continue;
                 }
@@ -370,7 +393,7 @@ fn flatten(value: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
                 flatten(first, prefix, out);
             }
         }
-        Value::String(text) => out.push((prefix.to_owned(), text.clone())),
+        Value::String(text) => out.push((prefix.to_owned(), schema_org_words(text))),
         Value::Number(number) => out.push((prefix.to_owned(), number.to_string())),
         Value::Bool(flag) => out.push((prefix.to_owned(), flag.to_string())),
         Value::Null => {}

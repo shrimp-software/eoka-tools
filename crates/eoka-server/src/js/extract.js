@@ -361,6 +361,10 @@ function (options, ...nodes) {
         chosen.push(group);
     }
     chosen.sort((a, b) => (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const headings = [...scope.querySelectorAll('h1')].filter(shown);
+    const firstItems = (value) => Array.isArray(value) ? value.slice(0, 3).map(firstItems)
+        : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, firstItems(inner)])) : value;
+    const fitted = (entries) => [entries, firstItems(entries)].find((value) => JSON.stringify(value).length <= 8000) || [];
     const structured = [];
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
         try {
@@ -381,7 +385,8 @@ function (options, ...nodes) {
             return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count: group.rows.length, columns: group.columns, rows };
         }),
         fields,
-        structured: JSON.stringify(structured).length <= 8000 ? structured : [],
+        structured: fitted(structured),
+        heading: headings.length === 1 ? clean(text(headings[0])) : '',
         truncated,
         hosts: closedRoots.size ? 0 : hostCount(),
     };

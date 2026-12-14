@@ -183,7 +183,8 @@ type AgentControl struct {
 	Invalid bool `json:"invalid"`
 	// ValidationMessage is the browser's validation message, when invalid.
 	ValidationMessage *string `json:"validation_message"`
-	// Target is the control's ID for AgentStep, valid for this observation.
+	// Target is the control's ref (@eN) for AgentStep, or CSS(Target) in any page
+	// action, until the page navigates.
 	Target string `json:"target"`
 	// Role is the control's ARIA role.
 	Role string `json:"role"`

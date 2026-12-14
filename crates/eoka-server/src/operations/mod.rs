@@ -342,10 +342,7 @@ impl OperationManager {
                     dialog = Some(opened);
                     None
                 },
-                result = async {
-                    let call = page.act(action).options(options);
-                    if execution.exploratory { call.await } else { call.strict().await }
-                } => Some(result),
+                result = act(&page, action, options, execution.exploratory) => Some(result),
             };
             let unpainted = match &result {
                 Some(Err(error)) if awaited_frames(kind, error) => frames_stalled(&page).await,
@@ -571,6 +568,25 @@ impl OperationManager {
     }
     pub fn is_active(&self) -> bool {
         self.inner.jobs.lock().map_or(true, |j| !j.is_empty())
+    }
+}
+
+async fn act(
+    page: &Page,
+    mut action: Action,
+    options: ActionOptions,
+    exploratory: bool,
+) -> eoka::Result<eoka::ActionReceipt> {
+    if let Action::Select { values, by, .. } = &mut action {
+        if values.len() == 1 && *by == eoka::OptionMatch::Value {
+            *by = eoka::OptionMatch::ValueOrLabel;
+        }
+    }
+    let call = page.act(action).options(options);
+    if exploratory {
+        call.await
+    } else {
+        call.strict().await
     }
 }
 

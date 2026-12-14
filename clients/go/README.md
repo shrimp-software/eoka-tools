@@ -171,7 +171,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (exactly one option, by value, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value or else visible text, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 `Navigate{URL, Referrer, Headers}`, `History{Delta}`, `SelectText{Target, Text}`

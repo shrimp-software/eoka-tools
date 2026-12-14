@@ -56,7 +56,18 @@ fn operation_error(error: anyhow::Error, id: Option<String>) -> ServerError {
     error
 }
 
-pub async fn perform(state: &AppState, params: Value) -> Result<Value, ServerError> {
+pub async fn perform(state: &AppState, mut params: Value) -> Result<Value, ServerError> {
+    if let Some(page) = params["pageId"].as_str().and_then(|id| state.page(id).ok()) {
+        for field in ["action", "options"] {
+            if let Some(value) = params.get_mut(field) {
+                state
+                    .agent
+                    .resolve_css_references(&page, value)
+                    .await
+                    .map_err(|error| ServerError::invalid_params(error.to_string()))?;
+            }
+        }
+    }
     let args: ActionPerformParams = parse_params(params)?;
     let page = state.page(&args.page_id)?;
     let id = args.operation_id;
