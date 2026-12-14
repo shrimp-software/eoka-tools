@@ -461,7 +461,7 @@ impl Engine {
             }),
             Request::LiveStart(args) => {
                 let page = self.require_tab()?.page.clone();
-                Reply::json(self.live.start(&page, Some(args.control)).await?)
+                Reply::json(self.live.start(&page, args.control).await?)
             }
             Request::Handoff(args) => {
                 let page = self.require_tab()?.page.clone();

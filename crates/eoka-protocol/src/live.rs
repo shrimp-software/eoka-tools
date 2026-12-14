@@ -10,12 +10,18 @@ pub const HANDOFF_REASON_MAX_CHARS: usize = 500;
 pub struct LiveStartArgs {
     #[cfg_attr(
         feature = "clap",
-        arg(long, help = "Let viewers use the mouse and keyboard, not only watch")
+        arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "true",
+            help = "Let viewers use the mouse and keyboard (--control=false: watch only); omitted keeps a running view's setting"
+        )
     )]
     #[schemars(
-        description = "Let viewers control the page with mouse and keyboard. Default false: watch only. A handoff gives control until the person hands back."
+        description = "Let viewers control the page with mouse and keyboard (true) or only watch (false). Omit it to keep a running view's setting; a new view starts watch only. A handoff gives control until the person hands back."
     )]
-    pub control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]

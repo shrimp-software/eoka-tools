@@ -835,8 +835,6 @@ async fn controls_are_named_as_assistive_technology_names_them() {
             "textbox \"Notes\" readonly",
             "button \"Submit\"",
             "combobox \"Size\" collapsed",
-            "option \"Small\"",
-            "option \"Large\"",
             "button \"Inside disabled\" disabled",
             "switch \"Wifi\" checked",
             "button \"Menu\" collapsed",
@@ -844,6 +842,13 @@ async fn controls_are_named_as_assistive_technology_names_them() {
             "textbox \"Editor\"",
         ]
     );
+    let size = view
+        .controls
+        .iter()
+        .find(|control| control.name == "Size")
+        .unwrap();
+    assert_eq!(size.value.as_deref(), Some("Large"));
+    assert_eq!(size.options, ["Small", "Large"]);
 }
 
 #[tokio::test]

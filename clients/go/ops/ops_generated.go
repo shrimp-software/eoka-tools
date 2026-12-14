@@ -2381,8 +2381,9 @@ type LiveView struct {
 
 // LiveStartInput is part of the live.start operation's input.
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
 

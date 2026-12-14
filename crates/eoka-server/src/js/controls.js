@@ -145,6 +145,14 @@
         if (aria === 'mixed') return null;
         return tristate(aria) ?? (role === 'radio' ? null : false);
     };
+    const VALUED = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider']);
+    const valueOf = el => {
+        const tag = el.localName;
+        if (tag === 'select') return Array.from(el.selectedOptions, option => option.text).join(', ');
+        if (tag === 'textarea') return el.value;
+        if (tag !== 'input') return '';
+        return el.type === 'password' ? '\u2022'.repeat(el.value.length) : el.value;
+    };
     let focused = document.activeElement;
     while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
     const elements = [];
@@ -179,10 +187,12 @@
                     | (invalid ? 32 : 0)
                     | (checked === true ? 64 : checked === false ? 128 : 0)
                     | (expanded === true ? 256 : expanded === false ? 512 : 0);
-                const control = [role, nameOf(el, role), flags];
+                const inSelect = tag === 'option' && !!el.closest('select');
+                const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0), null,
+                    VALUED.has(role) ? valueOf(el) || null : null,
+                    tag === 'select' ? Array.from(el.options, option => squash(option.label || option.text)) : null];
                 if (invalid) {
-                    const message = el.validationMessage || referenced(el, 'aria-errormessage') || referenced(el, 'aria-describedby');
-                    if (message) control.push(message);
+                    control[3] = el.validationMessage || referenced(el, 'aria-errormessage') || referenced(el, 'aria-describedby') || null;
                 }
                 elements.push(el);
                 controls.push(control);
@@ -257,14 +267,6 @@
     const quote = text => JSON.stringify(text);
     const FLAG_WORDS = [[2, 'disabled'], [16, 'required'], [1, 'focused'], [64, 'checked'],
         [256, 'expanded'], [512, 'collapsed'], [32, 'invalid']];
-    const VALUED = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider']);
-    const valueOf = el => {
-        const tag = el.localName;
-        if (tag === 'select') return Array.from(el.selectedOptions, option => option.text).join(', ');
-        if (tag === 'textarea') return el.value;
-        if (tag !== 'input') return '';
-        return el.type === 'password' ? '\u2022'.repeat(el.value.length) : el.value;
-    };
     const snapshot = (refs, all, base) => {
         const position = new Map(elements.map((el, index) => [el, index]));
         const labels = new Map(refs);

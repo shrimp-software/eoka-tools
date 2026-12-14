@@ -370,6 +370,7 @@ impl AgentSession {
         let mut controls = Vec::new();
         for (position, node) in capture.nodes.iter().enumerate() {
             if !control_role(&node.role)
+                || node.in_select
                 || args.role.as_ref().is_some_and(|role| &node.role != role)
                 || args
                     .name
@@ -400,6 +401,8 @@ impl AgentSession {
                     .collect::<String>()
                     .trim()
                     .to_owned(),
+                value: node.value.clone(),
+                options: node.options.clone(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
