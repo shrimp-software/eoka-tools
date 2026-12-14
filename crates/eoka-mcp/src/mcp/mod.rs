@@ -510,8 +510,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         geo_align: false,
         auto_solve_cloudflare: std::env::var(eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE)
             .is_ok_and(|value| value == "1" || value == "true"),
-        sandbox: std::env::var(eoka_protocol::env::NO_SANDBOX)
-            .map_or(true, |value| value == "0" || value == "false"),
+        sandbox: !eoka_protocol::env::no_sandbox(),
     }
 }
 
