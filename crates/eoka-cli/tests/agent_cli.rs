@@ -103,7 +103,7 @@ fn a_click_verified_in_a_new_tab_makes_that_tab_current() {
     session.run(&["exec", "()=>{document.body.innerHTML='<button id=go>Go</button>';go.onclick=()=>{const child=window.open('about:blank');child.document.body.innerHTML='<p id=ready>Ready</p>'}}"]);
     let response = session.run(&[
         "--expect",
-        r##"{"kind":"visible","target":"css:#ready"}"##,
+        r#"{"kind":"visible","target":"css:#ready"}"#,
         "click",
         "css:#go",
     ]);
