@@ -18,5 +18,5 @@ links=$($eoka extract --json --schema "$results" |
 printf '# %s\n\n' "$question"
 for link in $links; do
   $eoka open "$link" >/dev/null || continue
-  $eoka read --json --max-chars 6000 | jq -r '.data | "## [\(.title)](\(.url))\n\n\(.text)\n"'
+  $eoka read --json --max-chars 6000 | jq -r '.data | "---\n\nSource: [\(.title)](\(.url))\n\n\(.text)\n"'
 done

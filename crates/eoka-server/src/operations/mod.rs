@@ -605,10 +605,13 @@ async fn act(
             if error.code() == eoka::ErrorCode::TargetUnavailable
                 && error.to_string().contains("options are unavailable") =>
         {
-            run(by_label, options).await.map(|mut receipt| {
-                receipt.action = "select".into();
-                receipt
-            })
+            match run(by_label, options).await {
+                Ok(mut receipt) => {
+                    receipt.action = "select".into();
+                    Ok(receipt)
+                }
+                Err(_) => Err(error),
+            }
         }
         (result, _) => result,
     }

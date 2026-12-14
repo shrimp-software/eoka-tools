@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Browser, EokaError, expectChecked, expectHidden } from "@cbxss/eoka";
+import { Browser, EokaError, expectChecked, expectHidden, expectValue, label } from "@cbxss/eoka";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -40,8 +40,9 @@ async function answer(page, control, value) {
     await page.click(control.target, { expect: expectChecked(control.target) });
   } else if (control.role === "combobox" && control.options) {
     await page.select(control.target, String(value));
-  } else if (control.role === "button" && isFile(value)) {
-    await page.upload(control.target, resolve(value));
+  } else if (control.role === "combobox") {
+    await page.fill(control.target, String(value));
+    await page.pressKey("Enter", { expect: expectValue(control.target, "") });
   } else if (control.editable && typeof value === "string") {
     await page.fill(control.target, value);
   } else {
@@ -50,15 +51,32 @@ async function answer(page, control, value) {
   return true;
 }
 
+async function attach(page, controls, key, path) {
+  try {
+    await page.upload(label(key), path);
+    return true;
+  } catch (error) {
+    if (!(error instanceof EokaError)) throw error;
+  }
+  const button = controls.find((control) => control.role === "button" && control.name.toLowerCase().includes(key.toLowerCase()));
+  if (!button) return false;
+  await page.upload(button.target, path);
+  return true;
+}
+
 const browser = await Browser.launch({ headless: !flags.headed });
 let missing = [];
 try {
   const page = await browser.newPage(url);
   const controls = await controlsOf(page);
+  let unticked = 0;
   for (const control of controls) {
     const value = answerFor(control);
+    if (isFile(value)) continue;
     if (value === undefined) {
-      if (control.required) missing.push(control.name);
+      if (!control.required) continue;
+      if (control.role === "checkbox" || control.role === "radio") unticked += 1;
+      else missing.push(control.name);
       continue;
     }
     try {
@@ -69,6 +87,17 @@ try {
       if (control.required) missing.push(control.name);
     }
   }
+  for (const [key, value] of answers.filter(([, value]) => isFile(value))) {
+    try {
+      if (await attach(page, controls, key, resolve(value))) console.log(`  ✓ ${key}: ${value}`);
+      else console.log(`  - no "${key}" upload on this form`);
+    } catch (error) {
+      if (!(error instanceof EokaError)) throw error;
+      console.log(`  ✗ ${key}: ${error.message}`);
+      missing.push(key);
+    }
+  }
+  if (unticked) missing.push(`${unticked} required checkboxes or radio buttons`);
   writeFileSync("application.png", await page.screenshot({ fullPage: true }));
   console.log("Saved application.png");
 

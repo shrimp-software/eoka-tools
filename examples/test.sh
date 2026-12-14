@@ -23,12 +23,12 @@ mkdir -p node_modules/@cbxss
 ln -s "$examples/../clients/node" node_modules/@cbxss/eoka
 cp "$examples/job-apply/apply.mjs" "$examples/job-apply/applicant.json" .
 printf '%%PDF-1.4\n%%%%EOF\n' > resume.pdf
-node apply.mjs "$site/job.html" --submit > apply.txt
-expect "✓ Resume/CV" apply.txt
+node apply.mjs "$site/job.html" --submit > apply.txt || { cat apply.txt; exit 1; }
+expect "✓ Resume: resume.pdf" apply.txt
 expect "✓ Will you now or in the future require sponsorship" apply.txt
 expect "Thank you for applying" apply.txt
 
 SEARCH_URL="$site/html/?q=" sh "$examples/research/research.sh" "rust async runtimes" 2 > research.md
-expect "^## \[Async Rust in 2026" research.md
+expect "^Source: \[Async Rust in 2026" research.md
 expect "Pick the current-thread runtime" research.md
 echo "examples ok"

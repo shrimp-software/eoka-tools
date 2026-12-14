@@ -11,6 +11,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from eoka import EokaError, sync
 
@@ -26,6 +27,9 @@ PRODUCT = {
 
 def read_product(page: sync.Page, url: str) -> dict:
     page.goto(url)
+    landed = page.url()
+    if urlsplit(landed).path.rstrip("/") != urlsplit(url).path.rstrip("/"):
+        raise ValueError(f"redirected to {landed}")
     found = page.extract(schema=PRODUCT)
     product = found.get("data") or {}
     if not isinstance(product.get("price"), (int, float)):
@@ -51,6 +55,7 @@ def main() -> int:
     history = json.loads(args.history.read_text()) if args.history.exists() else {}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     alerts = []
+    failed = 0
     with sync.launch() as browser:
         page = browser.new_page()
         for url in args.urls:
@@ -58,6 +63,7 @@ def main() -> int:
                 product = read_product(page, url)
             except (EokaError, ValueError) as error:
                 print(f"{url}: {error}", file=sys.stderr)
+                failed += 1
                 continue
             seen = history.setdefault(url, [])
             print(describe(product, seen[-1] if seen else None))
@@ -67,7 +73,7 @@ def main() -> int:
     args.history.write_text(json.dumps(history, indent=2) + "\n")
     for alert in alerts:
         print("ALERT", alert)
-    return 1 if alerts else 0
+    return 2 if failed else 1 if alerts else 0
 
 
 if __name__ == "__main__":

@@ -373,7 +373,10 @@ fn schema_org_words(text: &str) -> String {
 fn flatten(value: &Value, prefix: &str, out: &mut Vec<(String, String)>) {
     match value {
         Value::Object(object) => {
-            for (key, inner) in object {
+            let (scalars, nested): (Vec<_>, Vec<_>) = object
+                .iter()
+                .partition(|(_, inner)| !inner.is_object() && !inner.is_array());
+            for (key, inner) in scalars.into_iter().chain(nested) {
                 if key.starts_with('@') {
                     continue;
                 }
