@@ -714,6 +714,20 @@ async fn bounded_fetch_limits_binary_and_endless_responses() {
         .as_str()
         .unwrap()
         .contains("fetch_response_too_large"));
+    for (flag, value) in [
+        ("--method", "GE T"),
+        ("--body", "x"),
+        ("--redirect", "bogus"),
+    ] {
+        let refused = cli
+            .call(&["fetch", &format!("{}/text", fixture.url), flag, value])
+            .await;
+        assert!(
+            ["invalid_input", "invalid_argument"]
+                .contains(&refused["error_detail"]["code"].as_str().unwrap()),
+            "{flag}: {refused}"
+        );
+    }
     let before = fixture.sent.load(Ordering::Relaxed);
     let endless = cli
         .ok(&[

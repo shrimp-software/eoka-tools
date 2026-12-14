@@ -37,7 +37,7 @@ export type AgentMode = ("explore" | "verify");
 
 /** The protocol type AgentObservation, generated from the eoka-protocol schema. */
 export type AgentObservation = { "controls": Array<AgentObservation__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (AgentObservation__PageContext | null); "tab_id": string; "tabs": Array<AgentObservation__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
-export type AgentObservation__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
+export type AgentObservation__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "options"?: Array<string>; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); "value"?: (string | null); };
 export type AgentObservation__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; };
 export type AgentObservation__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
 export type AgentObservation__PageContext = { "frames"?: Array<AgentObservation__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
@@ -49,7 +49,7 @@ export type AgentStepResult__ActionOutcome = ("not_dispatched" | "outcome_unknow
 export type AgentStepResult__ActionReceipt = { "action": AgentStepResult__ActionKind; "already_satisfied": boolean; "cleanup_pending": boolean; "destination_target_id"?: (string | null); "dialog"?: (AgentStepResult__DialogKind | null); "dispatch": AgentStepResult__DispatchState; "download_guid"?: (string | null); "effect"?: (AgentStepResult__ClickEffect | null); "elapsed_ms": number; "finished_at_ms": number; "outcome": AgentStepResult__ActionOutcome; "preparation_may_have_executed": boolean; "started_at_ms": number; "target_id": string; "verification"?: (AgentStepResult__Evidence | null); };
 export type AgentStepResult__ActionStatus = ("not_attempted" | "may_have_executed");
 export type AgentStepResult__AgentChanges = { "added"?: Array<AgentStepResult__AgentControl>; "changed"?: Array<AgentStepResult__AgentControl>; "headings"?: Array<string>; "messages"?: Array<string>; "removed"?: Array<string>; "tabs"?: (Array<AgentStepResult__AgentTab> | null); "text"?: (string | null); "title"?: (string | null); "total_controls"?: (number | null); "url"?: (string | null); };
-export type AgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
+export type AgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "options"?: Array<string>; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); "value"?: (string | null); };
 export type AgentStepResult__AgentObservation = { "controls": Array<AgentStepResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (AgentStepResult__PageContext | null); "tab_id": string; "tabs": Array<AgentStepResult__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
 export type AgentStepResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; };
 export type AgentStepResult__ClickEffect = ("none" | "dom_change" | "value_change" | "same_document_navigation" | "navigation" | "form_submit" | "download" | "new_tab");
@@ -301,7 +301,7 @@ export type MethodAgentObserveParams = { "cursor"?: (string | null); "max_contro
 
 /** The protocol type MethodAgentObserveResult, generated from the eoka-protocol schema. */
 export type MethodAgentObserveResult = { "controls": Array<MethodAgentObserveResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodAgentObserveResult__PageContext | null); "tab_id": string; "tabs": Array<MethodAgentObserveResult__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
-export type MethodAgentObserveResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
+export type MethodAgentObserveResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "options"?: Array<string>; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); "value"?: (string | null); };
 export type MethodAgentObserveResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; };
 export type MethodAgentObserveResult__FrameContext = { "headings": Array<string>; "messages": Array<string>; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
 export type MethodAgentObserveResult__PageContext = { "frames"?: Array<MethodAgentObserveResult__FrameContext>; "headings": Array<string>; "messages": Array<string>; "ready_state": string; "tab_id": string; "text_excerpt": string; "title": string; "truncated": boolean; "url": string; };
@@ -324,7 +324,7 @@ export type MethodAgentStepResult__ActionOutcome = ("not_dispatched" | "outcome_
 export type MethodAgentStepResult__ActionReceipt = { "action": MethodAgentStepResult__ActionKind; "already_satisfied": boolean; "cleanup_pending": boolean; "destination_target_id"?: (string | null); "dialog"?: (MethodAgentStepResult__DialogKind | null); "dispatch": MethodAgentStepResult__DispatchState; "download_guid"?: (string | null); "effect"?: (MethodAgentStepResult__ClickEffect | null); "elapsed_ms": number; "finished_at_ms": number; "outcome": MethodAgentStepResult__ActionOutcome; "preparation_may_have_executed": boolean; "started_at_ms": number; "target_id": string; "verification"?: (MethodAgentStepResult__Evidence | null); };
 export type MethodAgentStepResult__ActionStatus = ("not_attempted" | "may_have_executed");
 export type MethodAgentStepResult__AgentChanges = { "added"?: Array<MethodAgentStepResult__AgentControl>; "changed"?: Array<MethodAgentStepResult__AgentControl>; "headings"?: Array<string>; "messages"?: Array<string>; "removed"?: Array<string>; "tabs"?: (Array<MethodAgentStepResult__AgentTab> | null); "text"?: (string | null); "title"?: (string | null); "total_controls"?: (number | null); "url"?: (string | null); };
-export type MethodAgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
+export type MethodAgentStepResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "options"?: Array<string>; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); "value"?: (string | null); };
 export type MethodAgentStepResult__AgentObservation = { "controls": Array<MethodAgentStepResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodAgentStepResult__PageContext | null); "tab_id": string; "tabs": Array<MethodAgentStepResult__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
 export type MethodAgentStepResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; };
 export type MethodAgentStepResult__ClickEffect = ("none" | "dom_change" | "value_change" | "same_document_navigation" | "navigation" | "form_submit" | "download" | "new_tab");
@@ -360,6 +360,13 @@ export type MethodApiCompileResult__ApiSpec = { "endpoints": Record<string, Meth
 export type MethodApiCompileResult__ApiToken = { "from": MethodApiCompileResult__ApiTokenSource; "in": MethodApiCompileResult__ApiLocation; "name": string; "prefix"?: string; };
 export type MethodApiCompileResult__ApiTokenSource = ({ "kind": "cookie"; "name": string; } | { "kind": "meta"; "name": string; } | { "kind": "input"; "name": string; } | { "kind": "storage"; "name": string; });
 export type MethodApiCompileResult__ApiType = ("string" | "integer" | "number" | "boolean" | "object" | "array");
+
+/** The protocol type MethodApiExportParams, generated from the eoka-protocol schema. */
+export type MethodApiExportParams = { "format"?: MethodApiExportParams__ApiExportFormat; "name": string; "pageId": string; };
+export type MethodApiExportParams__ApiExportFormat = ("openapi" | "typescript");
+
+/** The protocol type MethodApiExportResult, generated from the eoka-protocol schema. */
+export type MethodApiExportResult = { "text": string; };
 
 /** The protocol type MethodApiListParams, generated from the eoka-protocol schema. */
 export type MethodApiListParams = { "pageId": string; "url"?: (string | null); };
@@ -919,7 +926,7 @@ export type MethodLiveHandoffResult__Handoff = { "ended_at_ms"?: (number | null)
 export type MethodLiveHandoffResult__HandoffState = ("with_human" | "returned" | "cancelled");
 
 /** The protocol type MethodLiveStartParams, generated from the eoka-protocol schema. */
-export type MethodLiveStartParams = { "control"?: boolean; "pageId": string; };
+export type MethodLiveStartParams = { "control"?: (boolean | null); "pageId": string; };
 
 /** The protocol type MethodLiveStartResult, generated from the eoka-protocol schema. */
 export type MethodLiveStartResult = { "control": boolean; "handoff"?: (MethodLiveStartResult__Handoff | null); "tab_id"?: (string | null); "url": string; "viewers": number; };
@@ -1299,7 +1306,7 @@ export type MethodScriptRunParams = { "base_dir"?: (string | null); "name"?: (st
 /** The protocol type MethodScriptRunResult, generated from the eoka-protocol schema. */
 export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "retargeted"?: Array<MethodScriptRunResult__ScriptRetarget>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; };
 export type MethodScriptRunResult__ActionStatus = ("not_attempted" | "may_have_executed");
-export type MethodScriptRunResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); };
+export type MethodScriptRunResult__AgentControl = { "checked"?: (boolean | null); "disabled"?: boolean; "editable"?: boolean; "expanded"?: (boolean | null); "focused"?: boolean; "frame"?: (string | null); "invalid"?: boolean; "name": string; "options"?: Array<string>; "readonly"?: boolean; "required"?: boolean; "role": string; "target": string; "validation_message"?: (string | null); "value"?: (string | null); };
 export type MethodScriptRunResult__AgentObservation = { "controls": Array<MethodScriptRunResult__AgentControl>; "next_cursor"?: (string | null); "observation_id": string; "page"?: (MethodScriptRunResult__PageContext | null); "tab_id": string; "tabs": Array<MethodScriptRunResult__AgentTab>; "total_controls": number; "truncated"?: boolean; "warnings"?: Array<string>; };
 export type MethodScriptRunResult__AgentTab = { "id": string; "selected": boolean; "title": string; "url": string; };
 export type MethodScriptRunResult__ErrorContext = { "action_status"?: (MethodScriptRunResult__ActionStatus | null); "download_id"?: (string | null); "operation_id"?: (string | null); "page"?: (MethodScriptRunResult__PageContext | null); "phase"?: (string | null); };
@@ -1477,6 +1484,7 @@ export type MethodParams = {
   "agent.step": MethodAgentStepParams;
   "api.call": MethodApiCallParams;
   "api.compile": MethodApiCompileParams;
+  "api.export": MethodApiExportParams;
   "api.list": MethodApiListParams;
   "back": MethodBackParams;
   "browser.close": MethodBrowserCloseParams;
@@ -1601,6 +1609,7 @@ export type MethodResults = {
   "agent.step": MethodAgentStepResult;
   "api.call": MethodApiCallResult;
   "api.compile": MethodApiCompileResult;
+  "api.export": MethodApiExportResult;
   "api.list": MethodApiListResult;
   "back": MethodBackResult;
   "browser.close": MethodBrowserCloseResult;
@@ -1736,4 +1745,4 @@ export type ProtocolResponse<M extends MethodName = MethodName> = ProtocolSucces
 /** The sidecar protocol version this SDK speaks. */
 export const protocolVersion = {"major":4,"minor":0} as const;
 /** Every protocol method name. */
-export const methodNames = ["actions.perform","agent.observe","agent.step","api.call","api.compile","api.list","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.list","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;
+export const methodNames = ["actions.perform","agent.observe","agent.step","api.call","api.compile","api.export","api.list","back","browser.close","browser.close_tab","browser.connect","browser.launch","browser.new_page","browser.tabs","captcha.datadome","captcha.detect","captcha.inject","captcha.turnstile","clear_cookies","click","click_shadow","clone_from","console","content","cookies","delete_cookie","dialog.accept","dialog.dismiss","double_click","download.cancel","download.get","download.list","download.start","download.wait","dump_storage","emulate","errors","eval","exec","exists","extract","fake_camera","fetch","fill","find","forward","frame_eval","frames","get_attribute","get_text","headers","hover","info","intercept.add","intercept.list","intercept.log","intercept.remove","js.allow","js.block","js.list","js.mode","js.remove","key","key.down","key.up","live.handoff","live.start","live.stop","live.wait","load_state","mouse.down","mouse.move","mouse.up","network.clear","network.export","network.log","network.record.start","network.record.status","network.record.stop","network.replay","network.show","network.wait","open","operations.cancel","operations.get","operations.list","operations.wait","page.capture_state","page.restore_state","page.solve_captcha","read","recording.cancel","recording.get","recording.start","recording.stop","release_all_inputs","reload","requests.cancel","save_state","screenshot","script.clear","script.list","script.run","script.save","script.show","scroll","select","server.hello","server.shutdown","set_cookie","set_storage","snapshot","spa.info","spa.navigate","storage","text","wait","wasm.find","wasm.info","wasm.read","wasm.write"] as const;

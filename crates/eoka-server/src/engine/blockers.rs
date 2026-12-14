@@ -110,7 +110,7 @@ impl<'a> Remedies<'a> {
     fn command(&self, cli: &str, mcp: &str, catalog: &str) -> String {
         match self.surface {
             Surface::Cli => match self.session.filter(|name| *name != "default") {
-                Some(name) => format!("`eoka --session {name} {cli}`"),
+                Some(name) => format!("`eoka --session {} {cli}`", eoka_protocol::shell_word(name)),
                 None => format!("`eoka {cli}`"),
             },
             Surface::Mcp => format!("`{mcp}`"),
@@ -133,6 +133,43 @@ impl<'a> Remedies<'a> {
                 .map_or(command, |operation| operation.path)
                 .to_owned(),
             Surface::Mcp => command.to_owned(),
+        }
+    }
+
+    pub fn network_follow_ups(&self, since: u64) -> Vec<String> {
+        match self.surface {
+            Surface::Cli => vec![
+                format!("eoka network log --since {since} --compact"),
+                "eoka network show <id> --body".into(),
+                "eoka network har /tmp/session.har".into(),
+            ],
+            Surface::Mcp => vec![
+                format!("network_log with since {since} and compact true"),
+                "network_show with id and body true".into(),
+                "network_export with path".into(),
+            ],
+            Surface::Catalog | Surface::Sidecar => vec![
+                format!("network.log with since {since} and compact true"),
+                "network.show with id and body true".into(),
+                "network.export with path".into(),
+            ],
+        }
+    }
+
+    pub fn network_start(&self) -> Vec<String> {
+        match self.surface {
+            Surface::Cli => vec![
+                "eoka network record start".into(),
+                "eoka network log --since 0 --compact".into(),
+            ],
+            Surface::Mcp => vec![
+                "network_record_start".into(),
+                "network_log with since 0 and compact true".into(),
+            ],
+            Surface::Catalog | Surface::Sidecar => vec![
+                "network.record.start".into(),
+                "network.log with since 0 and compact true".into(),
+            ],
         }
     }
 

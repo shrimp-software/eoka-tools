@@ -21,7 +21,9 @@ eoka operations list --limit 100
 In the CLI and SDKs, click, double-click and key commands require an explicit
 expectation. MCP runs them without one and reports `outcome_unknown` with a note
 to read the page before acting again; it never reports them verified. Fill,
-select and hover verify intrinsic results. CLI/MCP convenience commands wait within their response budget and return a
+select and hover verify intrinsic results. An action verified in a tab it
+opened (a link with `target=_blank`, a popup) makes that tab current, as
+`step` does, so the next command reads the result. CLI/MCP convenience commands wait within their response budget and return a
 completion status with the operation record. Sidecar admission returns a record;
 SDK convenience wrappers wait for verified completion. A waiter timing out or
 disconnecting does not cancel the operation. `operations cancel ID` requests

@@ -231,7 +231,7 @@ pub enum Command {
         #[command(subcommand)]
         action: ApiAction,
     },
-    #[command(about = "Get all cookies")]
+    #[command(about = "Get the cookies the current page sends (save-state keeps every site's)")]
     Cookies,
     #[command(about = "Set a cookie")]
     SetCookie(eoka_protocol::SetCookieArgs),
@@ -257,9 +257,15 @@ pub enum Command {
     LoadState(eoka_protocol::LoadStateArgs),
     #[command(about = "Set persistent extra HTTP headers")]
     Headers(eoka_protocol::HeadersArgs),
-    #[command(about = "Read browser console output")]
+    #[command(
+        about = "Read browser console output",
+        long_about = "Read browser console output. Capture starts in a tab at its first console or errors command; output from before that is not kept."
+    )]
     Console(eoka_protocol::ConsoleArgs),
-    #[command(about = "Read JavaScript errors")]
+    #[command(
+        about = "Read JavaScript errors",
+        long_about = "Read uncaught JavaScript errors. Capture starts in a tab at its first console or errors command; errors from before that are not kept."
+    )]
     Errors(eoka_protocol::ClearFlagArgs),
     #[command(about = "Tab management")]
     Tab {

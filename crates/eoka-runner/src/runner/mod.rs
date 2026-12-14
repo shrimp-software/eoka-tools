@@ -33,6 +33,13 @@ pub struct Runner {
     page: Page,
 }
 
+fn display_available() -> bool {
+    !cfg!(target_os = "linux")
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
 impl Runner {
     pub async fn new(config: &BrowserConfig) -> Result<Self> {
         let proxy = config
@@ -41,9 +48,13 @@ impl Runner {
             .map(eoka_server::proxy::parse)
             .transpose()
             .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let headless = config.headless || !display_available();
+        if headless && !config.headless {
+            warn!("No display found (DISPLAY and WAYLAND_DISPLAY are unset); running headless");
+        }
         let stealth = {
             let mut c = eoka::BrowserConfig::default();
-            c.launch.headless = config.headless;
+            c.launch.headless = headless;
             c.cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
             c.proxy = proxy.clone().map(Into::into);
             if let Some(stealth) = c.stealth_mut() {
@@ -51,13 +62,13 @@ impl Runner {
             }
             c.viewport.width = config.viewport.as_ref().map_or(1280, |v| v.width);
             c.viewport.height = config.viewport.as_ref().map_or(720, |v| v.height);
-            c.launch.sandbox = true;
+            c.launch.sandbox = !eoka_protocol::env::no_sandbox();
             c
         };
 
         debug!(
             "Launching browser (headless: {}, proxy: {})",
-            config.headless,
+            headless,
             proxy.is_some()
         );
         let browser = Browser::launch().config(stealth).await?;

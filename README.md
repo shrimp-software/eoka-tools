@@ -108,6 +108,8 @@ call also returns the args for the next page. Calls go out from a tab on the
 site, with Chrome's cookies and TLS, and nothing renders. A 401, 403 or 419 loads
 the page once to refresh the session, then the call is sent again. `eoka-mcp`
 lists every kept endpoint as its own tool, such as `shop_search(q, page)`.
+`eoka api export shop` prints the API as an OpenAPI document, and
+`--format typescript` as typed functions that call it through the Node SDK.
 
 When the agent hits something only a person can do (an MFA code, a login, a
 captcha that will not solve), it can hand the browser over. `live handoff`
@@ -145,7 +147,7 @@ await browser.close();
 
 **Go:** `go get github.com/shrimp-software/eoka-tools/clients/go@latest` (releases are tagged `clients/go/vX.Y.Z`, so `@vX.Y.Z` pins one). See the [Go client](clients/go/README.md).
 
-**Python:** `pip install eoka` (Python 3.11+, async and sync APIs). See the [Python client](clients/python/README.md).
+**Python** (3.11+, async and sync APIs): not on PyPI yet, so `pip install "eoka @ git+https://github.com/shrimp-software/eoka-tools#subdirectory=clients/python"`. See the [Python client](clients/python/README.md).
 
 **Rust:** see the [Rust SDK](crates/eoka-sdk/README.md).
 
@@ -174,7 +176,7 @@ actions:
 | [**eoka-sdk**](crates/eoka-sdk) | Rust SDK for typed Eoka browser sessions |
 | [**eoka-tack**](crates/eoka-tack) | Tack `ToolSet` adapter generated from the Eoka protocol catalog |
 | [**@cbxss/eoka**](clients/node) | Node/TypeScript SDK for private sidecar sessions: `npm install @cbxss/eoka` |
-| [**eoka** (Python)](clients/python) | Python SDK, async and sync, for private sidecar sessions: `pip install eoka` |
+| [**eoka** (Python)](clients/python) | Python SDK, async and sync, for private sidecar sessions (PyPI release pending) |
 | [**eoka-runner**](crates/eoka-runner) | Declarative YAML automation runner |
 | [**eoka-solvers**](crates/eoka-solvers) | Optional CAPTCHA plugins: Anti-Captcha provider and local DataDome slider |
 | [**eoka-email**](crates/eoka-email) | IMAP helpers for OTP and verification-link flows |

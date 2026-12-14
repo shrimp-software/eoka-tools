@@ -125,22 +125,80 @@ pub(super) fn read_saved_state_file(path: &str) -> Result<SavedState, ServerErro
     Ok(saved)
 }
 
+fn check_cookie(name: &str, value: &str) -> Result<(), ServerError> {
+    let unsafe_char = |c: char| c.is_control() || c == ';';
+    if name.is_empty() || name.contains(|c: char| unsafe_char(c) || c == '=') {
+        return Err(ServerError::invalid_params(
+            "A cookie name must be non-empty, without `=`, `;` or control characters",
+        ));
+    }
+    if value.contains(unsafe_char) {
+        return Err(ServerError::invalid_params(
+            "A cookie value cannot hold `;` or control characters; percent-encode them (`%3B`)",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_open_url_for_state(
     url: &str,
     saved: Option<&SavedState>,
 ) -> Result<String, ServerError> {
     if url.starts_with('/') && !url.starts_with("//") {
         let relative = || {
+            let path = url.split(['?', '#']).next().unwrap_or_default();
             ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
-                "Relative URLs require --load-state with a saved http(s) URL.",
+                format!(
+                    "{path} is relative; pass the full URL, such as https://example.com{path}, open an http(s) page first, or load a saved state whose http(s) URL gives the site"
+                ),
             )
         };
         let saved = saved.ok_or_else(relative)?;
         let origin = web_origin(&saved.url).ok_or_else(relative)?;
         return Ok(format!("{origin}{url}"));
     }
+    checked_navigation_url(url)?;
     Ok(url.to_string())
+}
+
+fn no_web_storage(error: ServerError) -> ServerError {
+    if !error
+        .message
+        .contains("SecurityError: Failed to read the '")
+    {
+        return error;
+    }
+    ServerError::coded(
+        eoka_protocol::DetailCode::PreconditionFailed,
+        "this page has no web storage (about:blank, data: URLs and sandboxed pages have none); open an http(s) page first",
+    )
+}
+
+pub(super) fn checked_navigation_url(url: &str) -> Result<(), ServerError> {
+    let refused = |why: String| {
+        Err(ServerError::coded(
+            eoka_protocol::DetailCode::InvalidInput,
+            why,
+        ))
+    };
+    match url::Url::parse(url) {
+        Err(error) => refused(format!(
+            "{url:?} is not a URL ({error}); pass a full URL such as https://example.com/ or a path relative to an open http(s) page"
+        )),
+        Ok(parsed) if parsed.scheme() == "javascript" => {
+            refused("javascript: URLs are not opened; run script with eval".to_owned())
+        }
+        Ok(parsed)
+            if parsed.cannot_be_a_base()
+                && parsed.path().starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            refused(format!(
+                "{url:?} has no scheme; pass http://{url} or https://{url}"
+            ))
+        }
+        Ok(_) => Ok(()),
+    }
 }
 
 pub(super) fn state_should_prime_open(saved: &SavedState, url: &str) -> bool {
@@ -194,12 +252,18 @@ impl super::scope::PageScope {
         let name = args.name.as_str();
         let value = args.value.as_str();
         let path = args.path.as_deref().unwrap_or("/");
+        check_cookie(name, value)?;
 
         let tab = self.require_tab()?;
         let domain = match args.domain.as_deref() {
             Some(d) => d.to_string(),
             None => tab.page.eval("location.hostname").no_await().await?,
         };
+        if domain.is_empty() {
+            return Err(ServerError::invalid_params(
+                "This page has no host to set a cookie for; pass --domain or open a site first",
+            ));
+        }
 
         let cookie = {
             let mut built = eoka::SessionCookie::default();
@@ -220,23 +284,54 @@ impl super::scope::PageScope {
     pub(super) async fn cmd_delete_cookie(&self, args: &DeleteCookieArgs) -> Answer {
         let name = args.name.as_str();
         let tab = self.require_tab()?;
-        let domain = match args.domain.as_deref() {
-            Some(d) => d.to_string(),
-            None => {
+        let (host, exact) = match args.domain.as_deref() {
+            Some(domain) => (domain.trim_start_matches('.').to_ascii_lowercase(), true),
+            None => (
                 tab.page
                     .eval::<String>("location.hostname")
                     .no_await()
                     .await?
-            }
+                    .to_ascii_lowercase(),
+                false,
+            ),
         };
-        tab.page
-            .session()
-            .send::<_, Value>(
-                "Network.deleteCookies",
-                &json!({ "name": name, "domain": domain }),
-            )
-            .await?;
-        Ok(Reply::text(format!("Deleted cookie: {name}")))
+        let matching: Vec<_> = tab
+            .page
+            .all_cookies()
+            .await?
+            .into_iter()
+            .filter(|c| {
+                let domain = c.domain.to_ascii_lowercase();
+                c.name == name
+                    && match domain.strip_prefix('.') {
+                        Some(parent) if !exact => host == parent || host.ends_with(&domain),
+                        Some(parent) => host == parent,
+                        None => host == domain,
+                    }
+            })
+            .collect();
+        if matching.is_empty() {
+            return Ok(Reply::text(format!(
+                "No cookie named {name} on {host}; nothing deleted"
+            )));
+        }
+        for cookie in &matching {
+            let mut params = json!({ "name": name, "domain": cookie.domain, "path": cookie.path });
+            if let Some(key) = &cookie.partition_key {
+                params["partitionKey"] = json!({
+                    "topLevelSite": key.top_level_site,
+                    "hasCrossSiteAncestor": key.has_cross_site_ancestor,
+                });
+            }
+            tab.page
+                .session()
+                .send::<_, Value>("Network.deleteCookies", &params)
+                .await?;
+        }
+        Ok(Reply::text(match matching.as_slice() {
+            [one] => format!("Deleted cookie: {name} ({}{})", one.domain, one.path),
+            many => format!("Deleted {} cookies named {name}", many.len()),
+        }))
     }
 
     pub(super) async fn cmd_clear_cookies(&self) -> Answer {
@@ -257,11 +352,19 @@ impl super::scope::PageScope {
 
         if let Some(k) = key {
             let js = format!("{}.getItem({})", s, json_str(k));
-            let val: Value = tab.page.eval(&js).await?;
+            let val: Value = tab
+                .page
+                .eval(&js)
+                .await
+                .map_err(|error| no_web_storage(error.into()))?;
             Ok(Reply::Data(val))
         } else {
             let js = format!("JSON.stringify(Object.fromEntries(Object.entries({s})))");
-            Ok(Reply::Data(eval_json_or_string(&tab.page, &js).await?))
+            Ok(Reply::Data(
+                eval_json_or_string(&tab.page, &js)
+                    .await
+                    .map_err(no_web_storage)?,
+            ))
         }
     }
 
@@ -276,7 +379,12 @@ impl super::scope::PageScope {
         };
         let tab = self.require_tab()?;
         let js = format!("{}.setItem({}, {})", s, json_str(key), json_str(value));
-        tab.page.eval(&js).no_await().discard().await?;
+        tab.page
+            .eval(&js)
+            .no_await()
+            .discard()
+            .await
+            .map_err(|error| no_web_storage(error.into()))?;
         Ok(Reply::text(format!("Set {s}.{key} = \"{value}\"")))
     }
 
@@ -286,7 +394,11 @@ impl super::scope::PageScope {
                     localStorage: Object.fromEntries(Object.entries(localStorage)),\
                     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
                 })";
-        Ok(Reply::Data(eval_json_or_string(&tab.page, js).await?))
+        Ok(Reply::Data(
+            eval_json_or_string(&tab.page, js)
+                .await
+                .map_err(no_web_storage)?,
+        ))
     }
 
     pub(super) async fn cmd_save_state(&self, args: &PathArgs) -> Answer {

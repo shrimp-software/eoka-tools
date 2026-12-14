@@ -279,7 +279,7 @@ impl OperationSpec {
                 serde_json::json!({"yaml":"name: t\ntarget: { url: about:blank }\n"})
             }
             "find" => serde_json::json!({"text":"needle"}),
-            "api_compile" => serde_json::json!({"name":"shop"}),
+            "api_compile" | "api_export" => serde_json::json!({"name":"shop"}),
             "api_call" => serde_json::json!({"name":"shop","endpoint":"search"}),
             "recording_start" => serde_json::json!({"path":"/tmp/recording.mp4"}),
             "recording_get" | "recording_stop" | "recording_cancel" => {
@@ -593,4 +593,44 @@ fn the_frame_marker_is_bound_only_in_locators() {
     assert_eq!(value["action"]["target"]["frame_id"], "F9");
     assert_eq!(value["action"]["value"], "@frame");
     assert!(value["options"]["expect"]["target"]["frame_id"].is_null());
+}
+
+#[test]
+fn a_screenshot_path_picks_its_format_and_refuses_one_it_cannot_hold() {
+    let shot = |output: &str, format: Option<crate::sidecar::ScreenshotFormat>| ScreenshotArgs {
+        output: Some(output.into()),
+        format,
+        ..ScreenshotArgs::default()
+    };
+    assert_eq!(shot("/tmp/a.JPG", None).mime_type(), "image/jpeg");
+    assert_eq!(shot("/tmp/a.webp", None).mime_type(), "image/webp");
+    assert_eq!(shot("/tmp/a.png", None).mime_type(), "image/png");
+    assert_eq!(shot("/tmp/a", None).mime_type(), "image/png");
+    let explicit = shot("/tmp/a.jpg", Some(crate::sidecar::ScreenshotFormat::Png));
+    assert_eq!(explicit.mime_type(), "image/png");
+    assert!(explicit.validate().is_err());
+    assert!(shot("/tmp/a.gif", None).validate().is_err());
+    assert!(
+        shot("/tmp/a.png", Some(crate::sidecar::ScreenshotFormat::Webp))
+            .validate()
+            .is_err()
+    );
+    assert!(
+        shot("/tmp/a.out", Some(crate::sidecar::ScreenshotFormat::Webp))
+            .validate()
+            .is_ok()
+    );
+    let mut quality = shot("/tmp/a.jpg", None);
+    quality.quality = Some(50);
+    assert!(quality.validate().is_ok());
+}
+
+#[test]
+fn shell_word_quotes_only_what_a_shell_would_split() {
+    assert_eq!(crate::shell_word("work-2"), "work-2");
+    assert_eq!(crate::shell_word("/tmp/a.json"), "/tmp/a.json");
+    assert_eq!(crate::shell_word("my work"), "'my work'");
+    assert_eq!(crate::shell_word("it's"), "'it'\"'\"'s'");
+    assert_eq!(crate::shell_word("$HOME"), "'$HOME'");
+    assert_eq!(crate::shell_word(""), "''");
 }

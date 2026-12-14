@@ -68,14 +68,14 @@ func NotSent(err error) bool
     been sent; for actions, OperationError.Uncertain says more.
 
 func ParseLocator(line string) (Locator, error)
-    ParseLocator reads the one-line form used by the CLI, scripts and
-    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
-    or "id:" followed by the value, where "role:button:Save" names the role
-    and accessible name. "text=", "label=" and "role=" are the exact forms
-    ("role=button:Save" matches the whole name), so ParseLocator reads back
-    what Locator.String writes. A line without a known prefix fails with
-    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-    so write "css:#save".
+    ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+    "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
+    where "role:button:Save" names the role and accessible name. "text=",
+    "label=" and "role=" are the exact forms ("role=button:Save" matches
+    the whole name), so ParseLocator reads back what Locator.String writes.
+    A line without a known prefix fails with CodeInvalidParams, as it does
+    in the eoka CLI: "#save" could be CSS or text, so write "css:#save".
+    An AgentControl.Target such as "@e3" is not a locator; pass it to AgentStep.
 
 
 TYPES
@@ -212,6 +212,11 @@ type AgentControl struct {
 	Checked *bool `json:"checked"`
 	// Expanded is the expanded state of a disclosure control.
 	Expanded *bool `json:"expanded"`
+	// Value is the current value of a text field, select or slider, when
+	// it has one. A password shows one bullet per character.
+	Value *string `json:"value,omitempty"`
+	// Options are the option labels of a native select, in order.
+	Options []string `json:"options,omitempty"`
 	// Frame names the frame the control is in, when not the main frame.
 	Frame *string `json:"frame,omitempty"`
 }
@@ -752,7 +757,7 @@ const (
 	// CodePatching is the "patching" reason, reported in class Internal. Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
 	CodePatching Code = "patching"
 
-	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
+	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
 	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
@@ -2670,6 +2675,9 @@ const (
 	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
 	MethodAPICompile = "api.compile"
 
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
 	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
 	MethodAPIList = "api.list"
 
@@ -3029,6 +3037,20 @@ type APIEndpoint struct {
 }
     APIEndpoint is part of an operation's result.
 
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
+}
+    APIExport is part of an operation's result.
+
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+    APIExportInput is part of the api.export operation's input.
+
 type APIList struct {
 	// Apis is the "apis" field.
 	Apis []APISpec `json:"apis"`
@@ -3249,6 +3271,9 @@ func (c Client) APICall(ctx context.Context, input APICallInput) (APICallResult,
 
 func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompileResult, error)
     APICompile calls the catalog operation "api.compile" on the page.
+
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error)
+    APIExport calls the catalog operation "api.export" on the page.
 
 func (c Client) APIList(ctx context.Context, input APIListInput) (APIList, error)
     APIList calls the catalog operation "api.list" on the page.
@@ -4148,8 +4173,9 @@ type LiveHandoffInput struct {
     LiveHandoffInput is part of the live.handoff operation's input.
 
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
     LiveStartInput is part of the live.start operation's input.
@@ -4325,13 +4351,14 @@ type NetworkLogFilters struct {
     NetworkLogFilters is part of an operation's result.
 
 type NetworkLogInput struct {
-	// Compact is the "compact" field; leave it unset for the server default.
+	// Compact is only id, method, status and URL per request.
 	Compact *bool `json:"compact,omitempty"`
 	// Limit is the "limit" field; leave it unset for the server default.
 	Limit *uint64 `json:"limit,omitempty"`
 	// Method is the "method" field; leave it unset for the server default.
 	Method *string `json:"method,omitempty"`
-	// Pattern is the "pattern" field; leave it unset for the server default.
+	// Pattern is part of the URL such as /api/, or a glob such as */api/*. A word
+	// with no / or * matches only that host, such as crates.io.
 	Pattern *string `json:"pattern,omitempty"`
 	// Since is the "since" field; leave it unset for the server default.
 	Since *uint64 `json:"since,omitempty"`

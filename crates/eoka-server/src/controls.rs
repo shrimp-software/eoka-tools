@@ -20,6 +20,7 @@ const CHECKED: u32 = 64;
 const UNCHECKED: u32 = 128;
 const EXPANDED: u32 = 256;
 const COLLAPSED: u32 = 512;
+const IN_SELECT: u32 = 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Control {
@@ -35,16 +36,26 @@ pub struct Control {
     pub required: bool,
     pub invalid: bool,
     pub validation_message: Option<String>,
+    pub value: Option<String>,
+    pub options: Vec<String>,
+    pub in_select: bool,
     source: usize,
     index: usize,
 }
 
 #[derive(Deserialize)]
-struct Raw(String, String, u32, #[serde(default)] Option<String>);
+struct Raw(
+    String,
+    String,
+    u32,
+    #[serde(default)] Option<String>,
+    #[serde(default)] Option<String>,
+    #[serde(default)] Option<Vec<String>>,
+);
 
 impl Control {
     fn from_raw(raw: Raw, frame: Option<FrameRef>, source: usize, index: usize) -> Self {
-        let Raw(role, name, flags, message) = raw;
+        let Raw(role, name, flags, message, value, options) = raw;
         let has = |flag: u32| flags & flag != 0;
         let either = |yes: u32, no: u32| {
             if has(yes) {
@@ -70,6 +81,13 @@ impl Control {
             validation_message: message
                 .map(|message| message.chars().take(200).collect())
                 .filter(|message: &String| !message.is_empty()),
+            value: value.map(|value| value.chars().take(200).collect()),
+            options: options
+                .unwrap_or_default()
+                .into_iter()
+                .map(|option| option.chars().take(80).collect())
+                .collect(),
+            in_select: has(IN_SELECT),
             source,
             index,
         }
@@ -84,6 +102,8 @@ impl Control {
                 role.into(),
                 name.into(),
                 if editable { EDITABLE } else { 0 },
+                None,
+                None,
                 None,
             ),
             None,

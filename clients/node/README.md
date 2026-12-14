@@ -83,7 +83,7 @@ try {
 }
 ```
 
-`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible and at most 1 MiB. The result is typed as what JSON makes of the function's return type (`Jsonified<T>`: a `Date` becomes a `string`, functions and `undefined` properties drop out), and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
+`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be plain JSON and at most 1 MiB: a result holding `undefined`, a `Date`, a `Map` or another class instance is refused rather than converted, so return `date.toISOString()` or `[...map]` yourself. The result is typed as `Jsonified<T>` of the function's return type, and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
 ```js
 const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
@@ -273,6 +273,7 @@ To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`.
 | `EOKA_RUNTIME_DIR` | Scratch directory for sessions |
 | `EOKA_CHROME_PATH` | Use your own Chrome binary |
 | `EOKA_SERVER_BIN` | Use your own `eoka-server` binary |
+| `EOKA_NO_SANDBOX` | `1` runs Chrome without its sandbox, for containers that run as root |
 | `HTTPS_PROXY`, `NO_PROXY` | Proxy for the Chrome download |
 
 ## Internals
@@ -326,7 +327,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 USER node
 ```
 
-Run as a non-root user. On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
+Run as a non-root user (as root, set `EOKA_NO_SANDBOX=1`). On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
 
 ## Examples
 

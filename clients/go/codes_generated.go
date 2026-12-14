@@ -317,7 +317,7 @@ const (
 	// CodePatching is the "patching" reason, reported in class Internal. Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
 	CodePatching Code = "patching"
 
-	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
+	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
 	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
@@ -648,7 +648,7 @@ var codeHints = map[Code]string{
 	CodeSerialization:                   "A value could not be converted to or from JSON. Check the arguments and the page's result.",
 	CodeIo:                              "A file or process operation failed. Check the path and its permissions, then retry.",
 	CodePatching:                        "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
-	CodeNoBrowserOpen:                   "Run eoka open before browser observation or interaction commands.",
+	CodeNoBrowserOpen:                   "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.",
 	CodeBrowserLost:                     "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
 	CodeNoActiveTab:                     "Open a URL or switch to an existing tab before page commands.",
 	CodeSessionUnavailable:              "Start the session by opening a URL, then run this command.",

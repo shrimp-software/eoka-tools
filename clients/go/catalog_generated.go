@@ -5,6 +5,7 @@ package eoka
 const (
 	opAPICall             = "api.call"
 	opAPICompile          = "api.compile"
+	opAPIExport           = "api.export"
 	opAPIList             = "api.list"
 	opBack                = "back"
 	opCaptchaDatadome     = "captcha.datadome"

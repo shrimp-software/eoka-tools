@@ -121,6 +121,7 @@ fn payload<P: DeserializeOwned + JsonSchema, E: de::Error>(
     mut value: serde_yaml::Value,
 ) -> Result<P, E> {
     keys::check::<P>(name, &value).map_err(E::custom)?;
+    keys::coerce::<P>(&mut value);
     if name == "perform" {
         if let serde_yaml::Value::Mapping(map) = &mut value {
             map.entry("operation_id".into())

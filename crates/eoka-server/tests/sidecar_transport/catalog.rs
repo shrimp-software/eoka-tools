@@ -360,6 +360,11 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ("api.compile", json!({"name":"sweep"}), true),
         ("api.list", json!({}), true),
         (
+            "api.export",
+            json!({"name":"sweep","format":"typescript"}),
+            true,
+        ),
+        (
             "api.call",
             json!({"name":"sweep","endpoint":"items","args":{"page":2}}),
             true,

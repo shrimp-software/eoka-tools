@@ -486,25 +486,25 @@ fn core_errors_keep_their_wire_codes_and_messages() {
         (
             eoka::testing::error(eoka::ErrorCode::Timeout, "late"),
             ErrorCode::Timeout,
-            "timeout: late",
+            "late",
             None,
         ),
         (
             eoka::testing::error(eoka::ErrorCode::InvalidArgument, "bad"),
             ErrorCode::InvalidParams,
-            "invalid_argument: bad",
+            "bad",
             None,
         ),
         (
             eoka::testing::error(eoka::ErrorCode::LaunchFailed, "no chrome"),
             ErrorCode::Internal,
-            "launch_failed: no chrome",
+            "no chrome",
             None,
         ),
         (
             eoka::testing::error(eoka::ErrorCode::TargetStale, "gone"),
             ErrorCode::Operation,
-            "target_stale: gone",
+            "gone",
             None,
         ),
         (
@@ -712,7 +712,12 @@ fn managed_params_validate_paths_dimensions_and_scale_before_browser_work() {
     )
     .is_ok());
     assert!(validate_params("browser.launch", &json!({"deviceScaleFactor":1.5})).is_ok());
-    for (width, height, scale) in [(0, 360, 1.0), (640, u32::MAX, 1.0), (640, 360, -1.0)] {
+    for (width, height, scale) in [
+        (0, 360, 1.0),
+        (640, u32::MAX, 1.0),
+        (10_000_001, 360, 1.0),
+        (640, 360, -1.0),
+    ] {
         assert_eq!(
             validate_viewport(width, height, scale).unwrap_err().code,
             ErrorCode::InvalidParams
@@ -725,6 +730,7 @@ fn managed_params_validate_paths_dimensions_and_scale_before_browser_work() {
         );
     }
     assert!(validate_viewport(640, 360, 1.0).is_ok());
+    assert!(validate_viewport(10_000_000, 360, 1.0).is_ok());
     assert!(validate_params(
         "browser.connect",
         &json!({"wsEndpoint":"ws://localhost/devtools/browser/id","sandbox":true})
@@ -841,7 +847,7 @@ fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
     let launch = &bundle["methods"]["browser.launch"]["params"];
     assert_eq!(
         launch["properties"]["viewportWidth"]["maximum"].as_f64(),
-        Some(f64::from(i32::MAX))
+        Some(10_000_000.0)
     );
     let wait = &bundle["methods"]["operations.wait"]["params"];
     assert_eq!(

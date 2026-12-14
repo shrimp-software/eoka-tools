@@ -240,7 +240,7 @@ fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
             let error = &record["result"]["error"];
             assert_eq!(
                 error["message"],
-                "timeout: Action deadline exceeded during preparation: target not found (css:#missing)",
+                "Action deadline exceeded during preparation: target not found (css:#missing)",
                 "{value:?}: {record}"
             );
             assert_eq!(error["code"], "action_timeout", "{record}");
@@ -576,5 +576,25 @@ fn a_waiting_agent_step_on_one_page_does_not_delay_agent_calls_on_another() {
         .take(&blocked.server, slow, Duration::from_secs(15))
         .expect("the slow step must answer");
     assert!(finished.get("result").is_some(), "{finished}");
+    blocked.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn function_eval_names_the_raw_form_when_the_code_is_not_a_function() {
+    let mut blocked = Blocked::current();
+    let page = blocked.page();
+    let (reply, _) = blocked.call(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"document.title"}),
+    );
+    let message = reply["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("evaluate takes a function"), "{reply}");
+    assert!(message.contains("evaluateRaw"), "{reply}");
+    let sum = blocked.ok(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"(a, b) => a + b // sum","arguments":[2, 3]}),
+    );
+    assert_eq!(sum, 5);
     blocked.finish();
 }

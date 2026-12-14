@@ -5,6 +5,18 @@ use crate::{
     OperationRecord, OperationStatus, Response,
 };
 
+pub fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/:=@%+,-".contains(c));
+    if plain {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\"'\"'"))
+    }
+}
+
 pub fn observation_text(observation: &AgentObservation) -> String {
     let mut text = String::new();
     if let Some(page) = &observation.page {
@@ -78,6 +90,22 @@ pub fn opened_text(record: OperationRecord, observed: Result<AgentObservation, S
         changes: None,
         observation_error,
     })
+}
+
+pub fn action_text(record: OperationRecord, error: Option<&ErrorDetail>) -> String {
+    let mut text = step_text(&AgentStepResult {
+        status: record.status(),
+        operation_id: record.id.clone(),
+        operation_error: error.cloned().or_else(|| record.error.clone()),
+        operation: Some(record),
+        observation: None,
+        changes: None,
+        observation_error: None,
+    });
+    if let Some(hint) = error.and_then(|error| error.hint.as_deref()) {
+        let _ = writeln!(text, "hint: {hint}");
+    }
+    text
 }
 
 pub fn kept_script_line(script: &crate::KeptScript) -> String {
@@ -191,6 +219,9 @@ pub fn agent_text(cmd: &str, response: &Response) -> Option<String> {
 
 pub fn control_line(control: &AgentControl) -> String {
     let mut line = format!("{} {} {:?}", control.target, control.role, control.name);
+    if let Some(value) = &control.value {
+        let _ = write!(line, " value={value:?}");
+    }
     let flags = [
         (control.disabled, "disabled"),
         (control.focused, "focused"),
@@ -211,6 +242,14 @@ pub fn control_line(control: &AgentControl) -> String {
     }
     if let Some(message) = &control.validation_message {
         let _ = write!(line, " {message:?}");
+    }
+    if !control.options.is_empty() {
+        let quoted: Vec<String> = control
+            .options
+            .iter()
+            .map(|option| format!("{option:?}"))
+            .collect();
+        let _ = write!(line, " options {}", quoted.join(" "));
     }
     line
 }

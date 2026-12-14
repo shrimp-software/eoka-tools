@@ -228,7 +228,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `server.hello` | `protocol` | `HelloResult` |
 | `server.shutdown` | none | `Empty` |
 
-Catalog operations (97), each taking its catalog input plus `pageId`: `api.call`, `api.compile`, `api.list`, `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `extract`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `live.handoff`, `live.start`, `live.stop`, `live.wait`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.replay`, `network.show`, `network.wait`, `open`, `read`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.list`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
+Catalog operations (98), each taking its catalog input plus `pageId`: `api.call`, `api.compile`, `api.export`, `api.list`, `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `extract`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `live.handoff`, `live.start`, `live.stop`, `live.wait`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.replay`, `network.show`, `network.wait`, `open`, `read`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.list`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
 <!-- /generated:methods -->
 
 The sections below describe behavior the schemas can't express.
@@ -338,7 +338,9 @@ never cleanup targets.
 - Evaluation: `eval` returns the JSON value (a top-level undefined is null)
   and `exec` discards it. With `function: true`, `code` is
   function source called once with the JSON `arguments`; otherwise it is an
-  expression, function or statement body, as in the CLI. `raw: true` with
+  expression, function or statements, as in the CLI. Statements answer the
+  value of the last one, as in a console, unless they use top-level `await` or
+  `return`; then they are a function body and answer what they return. `raw: true` with
   `json: true` returns a raw expression's strict JSON value; `raw` alone returns
   the CLI's text rendering; `function` conflicts with `raw`, and `json` requires
   `raw`. Script failures keep the `Cdp` code and `data.cdp`.

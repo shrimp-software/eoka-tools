@@ -28,6 +28,7 @@ __all__ = [
     "ApiEndpoint",
     "ApiSpec",
     "ApiCompileResult",
+    "ApiExport",
     "ApiList",
     "FrameContext",
     "PageContext",
@@ -109,6 +110,7 @@ __all__ = [
 METHODS: tuple[str, ...] = (
     "api.call",
     "api.compile",
+    "api.export",
     "api.list",
     "back",
     "captcha.datadome",
@@ -341,6 +343,13 @@ class ApiCompileResult(TypedDict):
     """
     warnings: list[str]
     """Requests left out, and values compile could not trace."""
+
+
+class ApiExport(TypedDict):
+    """Part of a catalog operation's result."""
+
+    text: str
+    """The exported file's text."""
 
 
 class ApiList(TypedDict):
@@ -1421,6 +1430,8 @@ class AgentControl(TypedDict):
     """The "invalid" field; absent when the server omits it."""
     name: str
     """The "name" field."""
+    options: NotRequired[list[str]]
+    """The "options" field; absent when the server omits it."""
     readonly: NotRequired[bool]
     """The "readonly" field; absent when the server omits it."""
     required: NotRequired[bool]
@@ -1431,6 +1442,8 @@ class AgentControl(TypedDict):
     """The "target" field."""
     validation_message: NotRequired[str | None]
     """The "validation_message" field; absent when the server omits it."""
+    value: NotRequired[str | None]
+    """The "value" field; absent when the server omits it."""
 
 
 class AgentTab(TypedDict):
@@ -1667,6 +1680,17 @@ class Operations:
                 the operation requests).
         """
         return cast("ApiCompileResult", await self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
+
+    async def api_export(self, *, name: str, format: Literal["openapi", "typescript"] | None = None, call_timeout: float | None = None) -> ApiExport:
+        """Calls the catalog operation "api.export" on the page.
+
+        Args:
+            name: Name of a kept API, as api_list shows it.
+            format: The "format" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiExport", await self._page.invoke("api.export", _params({"name": name, "format": format}), timeout=call_timeout))
 
     async def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
         """Calls the catalog operation "api.list" on the page.
@@ -2332,8 +2356,9 @@ class Operations:
         """Calls the catalog operation "live.start" on the page.
 
         Args:
-            control: Let viewers control the page with mouse and keyboard. Default false:
-                watch only. A handoff gives control until the person hands back.
+            control: Let viewers control the page with mouse and keyboard (true) or only
+                watch (false). Omit it to keep a running view's setting; a new view
+                starts watch only. A handoff gives control until the person hands back.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -2430,10 +2455,11 @@ class Operations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
-            compact: The "compact" parameter; None leaves it to the server default.
+            compact: Only id, method, status and URL per request.
             limit: The "limit" parameter; None leaves it to the server default.
             method: The "method" parameter; None leaves it to the server default.
-            pattern: The "pattern" parameter; None leaves it to the server default.
+            pattern: Part of the URL such as /api/, or a glob such as */api/*. A word with no
+                / or * matches only that host, such as crates.io.
             since: The "since" parameter; None leaves it to the server default.
             status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
@@ -2877,6 +2903,17 @@ class SyncOperations:
                 the operation requests).
         """
         return cast("ApiCompileResult", self._page.invoke("api.compile", _params({"name": name}), timeout=call_timeout))
+
+    def api_export(self, *, name: str, format: Literal["openapi", "typescript"] | None = None, call_timeout: float | None = None) -> ApiExport:
+        """Calls the catalog operation "api.export" on the page.
+
+        Args:
+            name: Name of a kept API, as api_list shows it.
+            format: The "format" parameter; None leaves it to the server default.
+            call_timeout: Seconds to wait for the reply (default 120, extended by any wait
+                the operation requests).
+        """
+        return cast("ApiExport", self._page.invoke("api.export", _params({"name": name, "format": format}), timeout=call_timeout))
 
     def api_list(self, *, url: str | None = None, call_timeout: float | None = None) -> ApiList:
         """Calls the catalog operation "api.list" on the page.
@@ -3542,8 +3579,9 @@ class SyncOperations:
         """Calls the catalog operation "live.start" on the page.
 
         Args:
-            control: Let viewers control the page with mouse and keyboard. Default false:
-                watch only. A handoff gives control until the person hands back.
+            control: Let viewers control the page with mouse and keyboard (true) or only
+                watch (false). Omit it to keep a running view's setting; a new view
+                starts watch only. A handoff gives control until the person hands back.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -3640,10 +3678,11 @@ class SyncOperations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
-            compact: The "compact" parameter; None leaves it to the server default.
+            compact: Only id, method, status and URL per request.
             limit: The "limit" parameter; None leaves it to the server default.
             method: The "method" parameter; None leaves it to the server default.
-            pattern: The "pattern" parameter; None leaves it to the server default.
+            pattern: Part of the URL such as /api/, or a glob such as */api/*. A word with no
+                / or * matches only that host, such as crates.io.
             since: The "since" parameter; None leaves it to the server default.
             status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait

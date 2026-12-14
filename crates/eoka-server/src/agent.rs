@@ -60,6 +60,7 @@ struct View {
     backends: Vec<Option<i64>>,
     shown: Vec<usize>,
     observation: AgentObservation,
+    baseline: Option<AgentObservation>,
     role: Option<String>,
     name: Option<String>,
 }
@@ -103,6 +104,10 @@ impl std::fmt::Display for RejectedAction {
 }
 impl std::error::Error for RejectedAction {}
 
+fn is_icon_glyph(c: char) -> bool {
+    matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+}
+
 async fn document_identity(page: &Page) -> Result<String> {
     let tree: serde_json::Value = page
         .session()
@@ -134,6 +139,14 @@ fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::C
             name: node.name.clone(),
         })
         .collect()
+}
+
+fn toggled(role: &str, checked: bool, target: LocatorSpec) -> Option<eoka::Expectation> {
+    let toggles = matches!(role, "checkbox" | "switch") || (role == "radio" && !checked);
+    toggles.then_some(eoka::Expectation::Checked {
+        target,
+        checked: !checked,
+    })
 }
 
 fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
@@ -212,6 +225,9 @@ fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<us
 }
 
 const MAX_EARLIER_TARGETS: usize = 20_000;
+const FIRST_LOOK_QUIET: Duration = Duration::from_millis(300);
+const FIRST_LOOK_BUDGET: Duration = Duration::from_millis(1500);
+const AFTER_STEP_QUIET: Duration = Duration::from_millis(200);
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -310,13 +326,27 @@ impl AgentSession {
         }
     }
 
+    fn seen(&self, page: &Page, document: &str) -> bool {
+        self.views()
+            .get(page.target_id().as_str())
+            .is_some_and(|view| view.document == document)
+    }
+
     async fn capture(
         &self,
         browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
-        let document = document_identity(page).await?;
+        let mut document = document_identity(page).await?;
+        if !self.seen(page, &document) {
+            let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
+            let _ = page
+                .wait_until(eoka::Expectation::network_idle(FIRST_LOOK_QUIET))
+                .timeout(budget)
+                .await;
+            document = document_identity(page).await?;
+        }
         let listed = Instant::now();
         let (capture, context, tabs) = tokio::join!(
             controls::capture(page),
@@ -354,15 +384,20 @@ impl AgentSession {
                     earlier.extend(view.targets.clone());
                     earlier
                 }),
-                previous
-                    .filter(|view| view.role.is_none() && view.name.is_none())
-                    .map(|view| view.observation.clone()),
+                previous.and_then(|view| {
+                    if view.role.is_none() && view.name.is_none() {
+                        Some(view.observation.clone())
+                    } else {
+                        view.baseline.clone()
+                    }
+                }),
             )
         };
         let mut shown = Vec::new();
         let mut controls = Vec::new();
         for (position, node) in capture.nodes.iter().enumerate() {
             if !control_role(&node.role)
+                || node.in_select
                 || args.role.as_ref().is_some_and(|role| &node.role != role)
                 || args
                     .name
@@ -385,7 +420,16 @@ impl AgentSession {
                 },
                 target: String::new(),
                 role: node.role.clone(),
-                name: node.name.chars().take(200).collect(),
+                name: node
+                    .name
+                    .chars()
+                    .filter(|c| !is_icon_glyph(*c))
+                    .take(200)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
+                value: node.value.clone(),
+                options: node.options.clone(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
@@ -445,6 +489,11 @@ impl AgentSession {
                 backends,
                 shown,
                 observation,
+                baseline: if args.role.is_some() || args.name.is_some() {
+                    before.clone()
+                } else {
+                    None
+                },
                 role: args.role.clone(),
                 name: args.name.clone(),
             },
@@ -528,7 +577,7 @@ impl AgentSession {
             .filter(|control| !control.target.is_empty())
             .map(|control| (control.target.as_str(), control))
             .collect();
-        if earlier.len() < after.controls.len() {
+        if before.total_controls > earlier.len() && earlier.len() < after.controls.len() {
             return None;
         }
         let now: std::collections::HashSet<&str> = after
@@ -750,6 +799,10 @@ impl AgentSession {
         command: &str,
         target: &str,
     ) -> Result<(LocatorSpec, script::Replayable)> {
+        if matches!(crate::Target::parse(target), crate::Target::Live(pattern) if pattern.is_blank())
+        {
+            bail!(crate::operations::commands::BLANK_TARGET);
+        }
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
                 if let Ok(capture) = controls::capture(page).await {
@@ -834,6 +887,54 @@ impl AgentSession {
             script_controls(&view.capture.nodes, &view.backends)
         };
         Ok((pinned, controls))
+    }
+
+    fn viewed_toggle(&self, page: &Page, label: &str) -> Option<eoka::Expectation> {
+        let views = self.views();
+        let view = views.get(page.target_id().as_str())?;
+        let pinned = view.targets.get(label)?;
+        let position = view
+            .backends
+            .iter()
+            .position(|backend| *backend == Some(pinned.backend_node_id))?;
+        let control = view.capture.nodes.get(position)?;
+        toggled(&control.role, control.checked?, pinned.clone().locator())
+    }
+
+    async fn toggle(
+        &self,
+        page: &Page,
+        step: &AgentAction,
+        action: &Action,
+    ) -> Option<eoka::Expectation> {
+        if let AgentAction::Click { target, .. } = step {
+            if let crate::Target::Ref(label) = crate::Target::parse(target) {
+                return self.viewed_toggle(page, &label);
+            }
+        }
+        let Action::Click {
+            target,
+            count: eoka::ClickCount::Single,
+            ..
+        } = action
+        else {
+            return None;
+        };
+        let elements = page.locator(target.clone()).all().await.ok()?;
+        let [element] = elements.as_slice() else {
+            return None;
+        };
+        let attribute =
+            |name: &'static str| async move { element.get_attribute(name).await.ok().flatten() };
+        let role = match attribute("role").await {
+            Some(role) => role,
+            None if element.tag_name().await.ok()?.eq_ignore_ascii_case("input") => {
+                attribute("type").await?
+            }
+            None => return None,
+        };
+        let checked = element.is_checked().await.ok()?;
+        toggled(&role.trim().to_ascii_lowercase(), checked, target.clone())
     }
 
     async fn action(
@@ -985,6 +1086,10 @@ impl AgentSession {
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
                     let replayable = with_fallbacks(page, &action, replayable).await;
+                    let expect = match (&args.expect, args.mode) {
+                        (None, AgentMode::Verify) => self.toggle(page, &args.action, &action).await,
+                        (expect, _) => expect.clone(),
+                    };
                     let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
                         let settle = Duration::from_millis(250);
                         let remaining = operation_deadline
@@ -1003,7 +1108,7 @@ impl AgentSession {
                                 ActionOptions::default()
                                     .with_destination(args.destination)
                                     .with_timeout(Duration::from_millis(action_timeout_ms))
-                                    .with_expect(args.expect.clone()),
+                                    .with_expect(expect),
                                 args.action_timeout_ms,
                             ),
                             Execution {
@@ -1102,6 +1207,15 @@ impl AgentSession {
                     blocker.code(),
                     blocker.describe()
                 );
+            }
+            if status != OperationStatus::NotDispatched
+                && self.seen(page, &document_identity(page).await?)
+            {
+                let budget = deadline.saturating_duration_since(Instant::now()) / 2;
+                let _ = page
+                    .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
+                    .timeout(budget.min(FIRST_LOOK_BUDGET))
+                    .await;
             }
             self.capture(Some(browser), page, &observe_args).await
         })

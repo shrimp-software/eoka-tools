@@ -26,6 +26,17 @@ fn cache_key(api: &str, source: &ApiTokenSource) -> String {
     format!("{api}\u{0}{source:?}")
 }
 
+fn signed_out(endpoint: &eoka_protocol::ApiEndpoint, response: &FetchedResponse) -> Option<String> {
+    let html = endpoint.returns.is_some()
+        && (200..300).contains(&response.status)
+        && serde_json::from_str::<serde_json::Value>(&response.body).is_err()
+        && response.body.trim_start().starts_with('<');
+    html.then(|| {
+        url::Url::parse(&response.url)
+            .map_or_else(|_| response.url.clone(), |url| url.path().to_owned())
+    })
+}
+
 impl Engine {
     pub(super) async fn api_compile(&mut self, args: ApiCompileArgs) -> Answer {
         crate::script::library::key(&args.name)
@@ -34,7 +45,7 @@ impl Engine {
         let Some(recorder) = self.network.clone() else {
             return Err(refused(
                 "api_not_recorded",
-                "Nothing was recorded. Start network recording (network record start), do the task once, then compile",
+                "Nothing was recorded. Start network recording, do the task once, then compile",
             ));
         };
         let exchanges = recorder.exchanges().await;
@@ -113,7 +124,8 @@ impl Engine {
                     },
                 )
                 .await?;
-            if REFUSED.contains(&response.status) && !refreshed {
+            let signed_out = signed_out(&endpoint, &response);
+            if (REFUSED.contains(&response.status) || signed_out.is_some()) && !refreshed {
                 let page = self.api_page(&spec).await?;
                 page.goto(&spec.page).await?;
                 refreshed = true;
@@ -125,6 +137,15 @@ impl Engine {
                     format!(
                         "{} answered {} even after loading {} again. Sign in or clear its challenge in the browser, or do the task with its kept script, then call again",
                         spec.site, response.status, spec.page
+                    ),
+                ));
+            }
+            if let Some(landing) = signed_out {
+                return Err(refused(
+                    "api_refused",
+                    format!(
+                        "{} answered with a page from {landing} instead of JSON, even after loading {} again; the browser is probably signed out. Sign in in the browser or load a saved state, then call again",
+                        spec.site, spec.page
                     ),
                 ));
             }
@@ -311,5 +332,34 @@ impl LocationName for ApiToken {
             eoka_protocol::ApiLocation::Body => "Body field",
             eoka_protocol::ApiLocation::Path => "Path param",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signed_out;
+    use serde_json::json;
+
+    fn response(url: &str, body: &str) -> eoka_protocol::FetchedResponse {
+        serde_json::from_value(json!({"url":url,"status":200,"statusText":"OK","type":"basic",
+            "redirected":true,"headers":{},"body":body,"truncated":false,"bytesRead":body.len(),"bodyOmitted":null}))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_json_endpoint_answering_a_login_page_reads_as_signed_out() {
+        let endpoint = eoka_protocol::ApiEndpoint {
+            returns: Some(json!({"type":"object"})),
+            ..Default::default()
+        };
+        let login = response(
+            "http://shop.test/login?next=/api/orders",
+            "<!doctype html><form>",
+        );
+        assert_eq!(signed_out(&endpoint, &login).as_deref(), Some("/login"));
+        let json = response("http://shop.test/api/orders", r#"{"items":[]}"#);
+        assert_eq!(signed_out(&endpoint, &json), None);
+        let text = eoka_protocol::ApiEndpoint::default();
+        assert_eq!(signed_out(&text, &login), None);
     }
 }

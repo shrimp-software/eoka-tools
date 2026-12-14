@@ -72,8 +72,15 @@ pub fn failure(error: anyhow::Error, id: Option<String>) -> ServerError {
     .with_result(serde_json::json!({"operation_id":id,"status":status}))
 }
 
+pub const BLANK_TARGET: &str =
+    "target is blank; pass a reference from view or a locator such as text:Submit";
+
 pub fn live_locator(target: &str) -> Result<LocatorSpec> {
-    let query = match Target::parse(target) {
+    let parsed = Target::parse(target);
+    if matches!(&parsed, Target::Live(pattern) if pattern.is_blank()) {
+        return Err(anyhow!(BLANK_TARGET));
+    }
+    let query = match parsed {
         Target::Live(LivePattern::Css(selector)) => LocatorQuery::Css { selector },
         Target::Live(LivePattern::Id(id)) => LocatorQuery::Css {
             selector: format!("[id={}]", serde_json::to_string(&id)?),

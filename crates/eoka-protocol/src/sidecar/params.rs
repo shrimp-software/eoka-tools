@@ -7,8 +7,8 @@ pub struct Empty {}
 dto!(LaunchParams {
     #[serde(default = "default_headless")] headless: bool,
     user_agent: Option<String>, timezone: Option<String>,
-    #[schemars(range(min = 1, max = 2147483647))] viewport_width: Option<u32>,
-    #[schemars(range(min = 1, max = 2147483647))] viewport_height: Option<u32>,
+    #[schemars(range(min = 1, max = 10000000))] viewport_width: Option<u32>,
+    #[schemars(range(min = 1, max = 10000000))] viewport_height: Option<u32>,
     user_data_dir: Option<String>, proxy: Option<ProxyParams>,
     executable_path: Option<String>, runtime_dir: Option<String>,
     #[serde(default = "default_sandbox")] sandbox: bool,
@@ -71,10 +71,12 @@ dto!(BrowserSessionResult {
     ownership: BrowserOwnership,
     browser_version: String,
 });
+const MAX_VIEWPORT: u32 = 10_000_000;
+
 pub fn validate_viewport(width: u32, height: u32, scale: f64) -> Result<(), ServerError> {
-    if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
+    if width == 0 || height == 0 || width > MAX_VIEWPORT || height > MAX_VIEWPORT {
         return Err(ServerError::invalid_params(
-            "viewport dimensions must be positive and no greater than 2147483647",
+            "viewport dimensions must be positive and no greater than 10000000",
         ));
     }
     if !scale.is_finite() || scale <= 0.0 {

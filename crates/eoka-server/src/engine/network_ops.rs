@@ -149,6 +149,11 @@ impl Engine {
     pub(super) async fn cmd_network_export(&mut self, args: &NetworkExportArgs) -> Answer {
         let path = args.path.as_str();
         let format = args.format.as_str();
+        if !matches!(format, "har" | "json") {
+            return Err(ServerError::invalid_params(format!(
+                "Unknown network export format '{format}'; use har or json"
+            )));
+        }
         let settle_ms = args.settle_ms;
         let Some(recorder) = self.network.as_ref() else {
             return Err(recorder_idle());
@@ -193,15 +198,23 @@ impl Engine {
             body_pending: 0,
             body_failed: 0,
             warnings: Vec::new(),
-            suggested_commands: vec![
-                "eoka network record start".into(),
-                "eoka network log --since 0 --compact".into(),
-            ],
+            suggested_commands: blockers::Remedies::new(None).network_start(),
         }
     }
 
     pub(super) async fn cmd_intercept_add(&mut self, args: &InterceptAddArgs) -> Answer {
         let url_pattern = args.url_pattern.clone();
+        if url_pattern.trim().is_empty() {
+            return Err(ServerError::invalid_params(
+                "intercept needs a URL pattern, such as */api/*",
+            ));
+        }
+        if !(100..=599).contains(&args.status) {
+            return Err(ServerError::invalid_params(format!(
+                "status {} is not an HTTP status; use 100 to 599",
+                args.status
+            )));
+        }
         let capture = args.capture.as_deref().map(std::path::PathBuf::from);
         let respond = args.respond.as_deref().map(std::path::PathBuf::from);
         let status = args.status;

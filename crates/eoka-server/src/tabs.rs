@@ -11,6 +11,7 @@ use crate::sync::lock;
 pub struct Tab {
     pub page: Page,
     console_injected: AtomicBool,
+    extra_headers: Mutex<HashMap<String, String>>,
 }
 
 impl Tab {
@@ -18,7 +19,22 @@ impl Tab {
         Self {
             page,
             console_injected: AtomicBool::new(false),
+            extra_headers: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn extra_headers(&self) -> HashMap<String, String> {
+        lock(&self.extra_headers).clone()
+    }
+
+    pub async fn set_extra_headers(&self, headers: HashMap<String, String>) -> eoka::Result<()> {
+        self.apply_headers(headers.clone()).await?;
+        *lock(&self.extra_headers) = headers;
+        Ok(())
+    }
+
+    pub async fn apply_headers(&self, headers: HashMap<String, String>) -> eoka::Result<()> {
+        self.page.set_extra_headers(headers).await
     }
 
     pub fn console_injected(&self) -> bool {

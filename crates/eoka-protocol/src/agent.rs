@@ -206,6 +206,10 @@ pub struct AgentControl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
 }
 

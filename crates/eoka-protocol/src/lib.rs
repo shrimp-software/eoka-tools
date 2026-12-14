@@ -28,8 +28,8 @@ pub mod wire;
 
 pub use agent::*;
 pub use agent_text::{
-    agent_text, changes_text, control_line, kept_apis_text, kept_script_line, kept_scripts_text,
-    observation_text, opened_text, step_text,
+    action_text, agent_text, changes_text, control_line, kept_apis_text, kept_script_line,
+    kept_scripts_text, observation_text, opened_text, shell_word, step_text,
 };
 pub use api::*;
 pub use args::*;

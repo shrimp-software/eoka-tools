@@ -82,7 +82,8 @@ params as its typed input. It calls the site's JSON API from the browser with
 its cookies and fresh tokens, without rendering, and returns the response and
 `next`, the args for the next page. `navigate` lists the kept APIs for the site.
 `api_call` and `api_list` are in the standard set; `api_compile` is opt-in with
-`network_record_start`, which must run before the task it compiles. The tool
+`network_record_start`, which must run before the task it compiles, and
+`api_export` (OpenAPI or TypeScript text) is opt-in. The tool
 list changes when an API is compiled.
 
 When the agent is stuck on something only a person can do (MFA, a login, a

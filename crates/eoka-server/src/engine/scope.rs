@@ -240,6 +240,7 @@ impl Engine {
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
             Request::Open(args) => {
+                let args = self.resolve_open_url(args).await;
                 let plan = OpenPlan::new(&args).map(|mut plan| {
                     plan.script_enabled = self.open_script(&plan.url);
                     Box::new(plan)
@@ -316,6 +317,12 @@ impl PageScope {
         matches!(request, scoped_request!())
     }
 
+    fn browser_lost(&self) -> bool {
+        self.tab
+            .as_ref()
+            .is_some_and(|tab| tab.page.session().transport().is_closed())
+    }
+
     pub(super) fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
         self.tab.clone().ok_or_else(super::no_tab)
     }
@@ -352,6 +359,9 @@ impl PageScope {
                 Prepared::Nothing => guard.run(cmd, args, Box::pin(self.dispatch(request))).await,
             },
         };
+        if self.browser_lost() {
+            return super::lost_mid_answer(answer);
+        }
         guard.diagnose(cmd, args, policy, answer).await
     }
 
@@ -495,7 +505,14 @@ impl PageScope {
             .headers
             .as_ref()
             .filter(|v| !v.is_null())
-            .and_then(|v| serde_json::from_value(v.clone()).ok());
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|error| {
+                ServerError::coded(
+                    eoka_protocol::DetailCode::InvalidInput,
+                    format!("Invalid headers: {error}; pass an object of string values"),
+                )
+            })?;
         let operation_id = args
             .operation
             .operation_id
@@ -515,8 +532,10 @@ impl PageScope {
         if args.bypass_csp {
             tab.page.set_bypass_csp(true).await?;
         }
-        if let Some(ref h) = headers {
-            tab.page.set_extra_headers(h.clone()).await?;
+        if let Some(ref once) = headers {
+            let mut merged = tab.extra_headers();
+            merged.extend(once.clone());
+            tab.apply_headers(merged).await?;
         }
         if let Some(js) = args.inject_js.as_deref() {
             let source = if std::path::Path::new(js)
@@ -575,10 +594,7 @@ impl PageScope {
                 .await;
         }
         if headers.is_some() {
-            let _ = tab
-                .page
-                .set_extra_headers(std::collections::HashMap::new())
-                .await;
+            let _ = tab.apply_headers(tab.extra_headers()).await;
         }
         Ok(nav_result?)
     }

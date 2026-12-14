@@ -90,15 +90,18 @@ func (l Locator) InFrame(frameID string) Locator {
 	return l
 }
 
-// ParseLocator reads the one-line form used by the CLI, scripts and
-// AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
-// "id:" followed by the value, where "role:button:Save" names the role and
-// accessible name. "text=", "label=" and "role=" are the exact forms
-// ("role=button:Save" matches the whole name), so ParseLocator reads back what
-// Locator.String writes. A line without a known prefix fails with
-// CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-// so write "css:#save".
+// ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+// "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
+// where "role:button:Save" names the role and accessible name. "text=",
+// "label=" and "role=" are the exact forms ("role=button:Save" matches the
+// whole name), so ParseLocator reads back what Locator.String writes. A line
+// without a known prefix fails with CodeInvalidParams, as it does in the eoka
+// CLI: "#save" could be CSS or text, so write "css:#save". An
+// AgentControl.Target such as "@e3" is not a locator; pass it to AgentStep.
 func ParseLocator(line string) (Locator, error) {
+	if strings.HasPrefix(line, "@") {
+		return Locator{}, invalidArgument("%q is a control target from AgentObserve; pass it to AgentStep, or write a locator such as role:button:Save here", line)
+	}
 	for _, kind := range []string{"text", "label", "role"} {
 		if value, exact := strings.CutPrefix(line, kind+"="); exact {
 			locator, err := ParseLocator(kind + ":" + value)

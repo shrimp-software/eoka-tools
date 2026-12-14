@@ -12,7 +12,11 @@ const DEADLINES: &str = "Deadlines:\n  Every command returns within a bounded ti
     after_long_help = DEADLINES
 )]
 pub struct Cli {
-    #[arg(long, global = true, help = "Expected action result as typed JSON")]
+    #[arg(
+        long,
+        global = true,
+        help = r#"Expected action result as typed JSON, such as '{"kind":"url","value":"/done","contains":true}'"#
+    )]
     pub expect: Option<String>,
     #[arg(long, global = true, help = "Stable UUID for a consequential action")]
     pub operation_id: Option<String>,

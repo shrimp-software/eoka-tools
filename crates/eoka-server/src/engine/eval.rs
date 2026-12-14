@@ -24,7 +24,7 @@ pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize)
             ));
         }
         let code = if args.function {
-            code
+            function_script(&code)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
@@ -90,7 +90,7 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Answer {
         page.eval(&code).discard().await?;
     } else {
         let code = if args.function {
-            code
+            function_script(&code)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
@@ -290,6 +290,9 @@ async fn prepare_script(
     }
     let statements = statement_script(source);
     match syntax_error(page, &statements).await? {
+        None if syntax_error(page, &script_probe(source)).await?.is_none() => {
+            Ok(completion_script(source))
+        }
         None => Ok(statements),
         Some(error) => Err(ServerError::invalid_params(format!(
             "JavaScript does not parse: {error}"
@@ -297,15 +300,33 @@ async fn prepare_script(
     }
 }
 
-fn callable_script(source: &str) -> String {
-    let expression = source.trim_end().trim_end_matches(';');
+fn function_script(source: &str) -> String {
     format!(
-        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaResult = await (typeof eokaValue === 'function' ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
+        "(function (...eokaArguments) {{ const eokaFunction = ({source}\n); if (typeof eokaFunction !== 'function') throw new TypeError('evaluate takes a function, such as () => document.title; this code is not one. Use the raw form (evaluateRaw, EvaluateRaw or evaluate_raw) for an expression'); return eokaFunction(...eokaArguments); }})"
+    )
+}
+
+fn callable_script(source: &str) -> String {
+    let expression = source.trim().trim_end_matches(';').trim_end();
+    let literal = super::target::json_str(expression);
+    format!(
+        "(async (...eokaArguments) => {{ const eokaValue = ({expression}\n); if (typeof eokaValue !== 'function' && eokaArguments.length) throw new TypeError('arguments were given but code is not a function'); const eokaLead = (text) => text.replace(/^(?:\\s|\\/\\/[^\\n]*(?:\\n|$)|\\/\\*[\\s\\S]*?\\*\\/|\\()*/, ''); const eokaCall = typeof eokaValue === 'function' && (eokaArguments.length > 0 || eokaLead({literal}).startsWith(eokaLead(Function.prototype.toString.call(eokaValue)))); const eokaResult = await (eokaCall ? eokaValue(...eokaArguments) : eokaValue); return eokaResult === undefined ? null : eokaResult; }})"
     )
 }
 
 fn statement_script(source: &str) -> String {
     format!("(async () => {{ const eokaResult = await (async () => {{\n{source}\n}})(); return eokaResult === undefined ? null : eokaResult; }})")
+}
+
+fn script_probe(source: &str) -> String {
+    format!("class EokaProbe {{ static {{\n{source}\n}} }}")
+}
+
+fn completion_script(source: &str) -> String {
+    format!(
+        "(async () => {{ const eokaResult = await (0, eval)({}); return eokaResult === undefined ? null : eokaResult; }})",
+        json_str(source)
+    )
 }
 
 async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>, ServerError> {
@@ -343,9 +364,16 @@ impl super::scope::PageScope {
             return Err(ServerError::invalid_params("Use a CSS frame selector or id:<frame-id> from frames; bare URLs and indices are not supported"));
         }
         let page = self.require_tab()?.page.clone();
+        let is_frame_id = |text: &str| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        };
         let frame = match frame.strip_prefix("id:") {
             Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
+            None if is_frame_id(frame) => eoka::Frame::Id(frame.into()),
             None => eoka::Frame::Element(eoka::LocatorSpec::css(frame)),
         };
         let value: Value = page.eval(&code).frame(frame).await?;
@@ -445,6 +473,30 @@ mod tests {
         .unwrap();
 
         assert_eq!(text, "abc...(truncated 20 chars)");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Chrome"]
+    async fn statements_answer_their_last_value() {
+        let browser = eoka::Browser::launch().await.unwrap();
+        let page = browser.new_blank_page().await.unwrap();
+        let run = |code: &str| ScriptArgs {
+            code: Some(code.to_owned()),
+            ..ScriptArgs::default()
+        };
+        for (code, expected) in [
+            ("let a = 1; a + 1", json!(2)),
+            ("void 0; [1, 2].map(v => { return v * 2 })", json!([2, 4])),
+            ("const b = 2; return b * 3", json!(6)),
+            ("if (true) { 'yes' }", json!("yes")),
+        ] {
+            let Ok(Reply::Data(value)) = evaluate(&page, &run(code), FUNCTION_RESULT_BYTES).await
+            else {
+                panic!("{code}");
+            };
+            assert_eq!(value, expected, "{code}");
+        }
+        browser.close().await.unwrap();
     }
 
     #[tokio::test]

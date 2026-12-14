@@ -157,6 +157,8 @@ def parse_locator(line: str) -> Locator:
         return role(role_name, name=accessible if named else None)
     if colon and kind in _PREFIXES:
         return Locator(cast("LocatorKind", kind), value)
+    if line.startswith("@"):
+        raise invalid(f"{line!r} is a control target from observe(); pass it to step(), or write a locator such as role:button:Save here")
     raise invalid(f"locator {line!r} has no known prefix; write css:, text:, role:, label:, placeholder: or id: before the value")
 
 

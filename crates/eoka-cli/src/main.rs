@@ -18,7 +18,7 @@ mod skill;
 mod skill_examples;
 mod update;
 
-use cli::{CaptchaAction, Cli, Command, ToolsAction};
+use cli::{ApiAction, CaptchaAction, Cli, Command, ToolsAction};
 #[cfg(feature = "tack")]
 use eoka_protocol::OperationCapability;
 use eoka_protocol::{LaunchSpec, Response, ResponseMeta, ToolManifestEntry};
@@ -230,6 +230,26 @@ async fn main() {
             .await;
             std::process::exit(code);
         }
+        Command::Api {
+            action: ApiAction::List(args),
+        } => {
+            let list = eoka_server::api::library::list(args.url.as_deref());
+            return finish(
+                &Response::ok(json!(list)).with_meta(meta("api_list")),
+                json_mode,
+            );
+        }
+        Command::Api {
+            action: ApiAction::Export(args),
+        } => {
+            let response = match eoka_server::api::export(&args.name, args.format) {
+                Ok(text) => Response::ok(json!(eoka_protocol::ApiExport { text })),
+                Err(message) => Response::err_detail(
+                    eoka_protocol::ErrorDetail::new("api_invalid", message).retryable(false),
+                ),
+            };
+            return finish(&response.with_meta(meta("api_export")), json_mode);
+        }
         Command::Download(args) => {
             let response =
                 download_cmd::run(args, session, spec, json_mode, cli.operation_id.clone())
@@ -310,6 +330,7 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         .as_deref()
         .map(|url| eoka_server::api::library::list(Some(url)))
         .unwrap_or_default();
+    let session = eoka_protocol::shell_word(session);
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
     let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
     Some(format!(

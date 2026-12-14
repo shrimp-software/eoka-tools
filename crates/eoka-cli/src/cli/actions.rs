@@ -378,4 +378,9 @@ pub enum ApiAction {
         long_about = "List the APIs kept under EOKA_STATE_DIR/apis with each endpoint's method, path and params. --url keeps only those for that URL's site. Needs no session."
     )]
     List(eoka_protocol::ApiListArgs),
+    #[command(
+        about = "Print a kept API as an OpenAPI document or a typed TypeScript module",
+        long_about = "Print a kept API as an OpenAPI 3.1 document (--format openapi, the default) or as a TypeScript module (--format typescript) with one typed function per endpoint that calls it through the eoka Node SDK's api.call. Needs no session."
+    )]
+    Export(eoka_protocol::ApiExportArgs),
 }

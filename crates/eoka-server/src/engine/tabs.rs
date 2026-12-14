@@ -23,6 +23,9 @@ impl Engine {
     }
 
     pub(super) async fn cmd_tab_new(&mut self, args: &TabNewArgs) -> Answer {
+        if let Some(url) = args.url.as_deref() {
+            super::storage::checked_navigation_url(url)?;
+        }
         self.ensure_browser().await?;
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
@@ -57,6 +60,21 @@ impl Engine {
         };
         if let Some(enabled) = script_enabled {
             self.script_policy.note_applied(enabled);
+        }
+        if let Some(requested) = args.url.as_deref() {
+            let mut script = self.operations.script();
+            script.record(
+                &uuid::Uuid::new_v4().to_string(),
+                Some(&crate::script::Origin::new("open")),
+                &eoka::Action::Navigate {
+                    url: requested.to_owned(),
+                    referrer: None,
+                    headers: std::collections::HashMap::new(),
+                },
+                &eoka::ActionOptions::default(),
+                &[],
+            );
+            script.landed(url.clone());
         }
         self.sync_current_target_features().await?;
         Ok(Reply::text(format!(

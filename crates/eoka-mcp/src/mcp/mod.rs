@@ -135,9 +135,17 @@ impl EokaServer {
         }
         match operation.reply {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
-                reply::agent(operation.cmd, response)
+                reply::agent(operation.cmd, response, arguments["mode"] == "explore")
+            }
+            OperationReply::Envelope if matches!(operation.cmd, "api_compile" | "api_list") => {
+                reply::apis(response)
             }
             OperationReply::Envelope => reply::envelope(response),
+            _ if operation.cmd == "scroll"
+                && matches!(&response, Ok(reply) if reply.failure().is_some()) =>
+            {
+                reply::envelope(response)
+            }
             OperationReply::Image => reply::image(response, page.as_ref()),
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
@@ -502,8 +510,7 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
         geo_align: false,
         auto_solve_cloudflare: std::env::var(eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE)
             .is_ok_and(|value| value == "1" || value == "true"),
-        sandbox: std::env::var(eoka_protocol::env::NO_SANDBOX)
-            .map_or(true, |value| value == "0" || value == "false"),
+        sandbox: !eoka_protocol::env::no_sandbox(),
     }
 }
 

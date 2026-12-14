@@ -394,6 +394,80 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
     browser.close().await.unwrap();
 }
 
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn checkbox_and_radio_clicks_verify_their_new_state_and_date_fields_are_listed() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML='<label><input type=checkbox id=terms> I accept</label><label><input type=radio name=plan> Basic</label><label><input type=radio name=plan> Pro</label><label>Start <input type=date id=start></label>'")
+        .discard()
+        .await
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::in_directory(directory.path().into());
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let control = |name: &str| {
+        view.controls
+            .iter()
+            .find(|control| control.name == name)
+            .unwrap_or_else(|| panic!("{name} missing from {:?}", view.controls))
+    };
+    assert_eq!(control("Start").role, "textbox");
+    let terms = control("I accept").target.clone();
+    let checked = |selector: &'static str| {
+        let page = page.clone();
+        async move {
+            page.eval::<bool>(&format!("document.querySelector('{selector}').checked"))
+                .await
+                .unwrap()
+        }
+    };
+    for expected in [true, false] {
+        let result = agent
+            .step(
+                &browser,
+                &browser,
+                &page,
+                &operations,
+                step(AgentAction::Click {
+                    target: terms.clone(),
+                    human: false,
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.operation.unwrap().outcome,
+            ActionOutcome::VerifiedComplete
+        );
+        assert_eq!(checked("#terms").await, expected);
+    }
+    let pro = step(AgentAction::Click {
+        target: "label:Pro".into(),
+        human: false,
+    });
+    let result = agent
+        .step(&browser, &browser, &page, &operations, pro.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        result.operation.unwrap().outcome,
+        ActionOutcome::VerifiedComplete
+    );
+    let mut again = pro;
+    again.operation_id = None;
+    let result = agent
+        .step(&browser, &browser, &page, &operations, again)
+        .await
+        .unwrap();
+    assert_eq!(result.operation_error.unwrap().code, "expectation_required");
+    browser.close().await.unwrap();
+}
+
 struct FramedSite {
     port: u16,
     task: tokio::task::JoinHandle<()>,
@@ -792,6 +866,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <label>Notes <textarea readonly></textarea></label>
         <input type="submit">
         <select aria-label="Size"><option>Small</option><option selected>Large</option></select>
+        <div hidden><select aria-label="Sort"><option>Newest</option></select></div>
         <fieldset disabled><button>Inside disabled</button></fieldset>
         <div role="switch" aria-checked="true">Wifi</div>
         <button aria-expanded="false">Menu</button>
@@ -799,6 +874,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <div aria-hidden="true"><button>Aria hidden</button></div>
         <div inert><button>Inert</button></div>
         <input list="suggestions" aria-label="With list"><datalist id="suggestions"><option value="x"></datalist>
+        <div contenteditable aria-label="Editor"><p>Body <b>bold</b></p></div>
     `"#).discard().await.unwrap();
     let agent = AgentSession::default();
     let view = agent
@@ -845,14 +921,20 @@ async fn controls_are_named_as_assistive_technology_names_them() {
             "textbox \"Notes\" readonly",
             "button \"Submit\"",
             "combobox \"Size\" collapsed",
-            "option \"Small\"",
-            "option \"Large\"",
             "button \"Inside disabled\" disabled",
             "switch \"Wifi\" checked",
             "button \"Menu\" collapsed",
             "combobox \"With list\"",
+            "textbox \"Editor\"",
         ]
     );
+    let size = view
+        .controls
+        .iter()
+        .find(|control| control.name == "Size")
+        .unwrap();
+    assert_eq!(size.value.as_deref(), Some("Large"));
+    assert_eq!(size.options, ["Small", "Large"]);
 }
 
 #[tokio::test]
@@ -963,5 +1045,100 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
         .controls
         .iter()
         .all(|c| ![gift, apply, link].contains(&c.target.as_str())));
+    browser.close().await.unwrap();
+}
+
+async fn serve_late_render() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let (kind, body) = if request.starts_with("GET /data") {
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    ("text/plain", "<input aria-label=Search oninput=\"if(!document.querySelector('[role=listbox]')){const l=document.createElement('div');l.setAttribute('role','listbox');for(const n of ['a','b','c']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;l.append(o)}this.after(l)}\"><a href=/docs>Docs\u{f35d}</a>")
+                } else {
+                    ("text/html", "<title>Late</title><script>fetch('/data').then(r=>r.text()).then(t=>{document.body.innerHTML=t})</script>")
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    origin
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report_changes() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    let origin = serve_late_render().await;
+    page.goto(&origin).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::in_directory(directory.path().into());
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let names: Vec<&str> = view.controls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Search", "Docs"]);
+    let filtered = agent
+        .observe(
+            &browser,
+            &page,
+            AgentObserveArgs {
+                role: Some("textbox".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let search = filtered.controls[0].target.clone();
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            step(AgentAction::Fill {
+                target: search,
+                value: "x".into(),
+                input_mode: Default::default(),
+            }),
+        )
+        .await
+        .unwrap();
+    let changes = result.changes.unwrap();
+    assert_eq!(changes.added.len(), 4, "{changes:?}");
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: String::new(),
+                human: false,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(result
+        .operation_error
+        .unwrap()
+        .message
+        .contains("target is blank"));
     browser.close().await.unwrap();
 }

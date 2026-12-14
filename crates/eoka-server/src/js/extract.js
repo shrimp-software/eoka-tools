@@ -210,7 +210,7 @@ function (options, ...nodes) {
             if (performance.now() > deadline) { truncated = true; return; }
             if (node.nodeType === Node.TEXT_NODE) {
                 const value = clean(node.textContent);
-                if (value) out.push({ key: path || `${index}`, value, name: path ? nameFromKey(path) : 'text' });
+                if (value) out.push({ key: path || `${index}`, value, name: path ? nameFromKey(path) : 'text', label: labelBefore(node) });
                 continue;
             }
             if (node.nodeType !== Node.ELEMENT_NODE) continue;
@@ -221,10 +221,11 @@ function (options, ...nodes) {
             ordinals.set(sig, ordinal);
             const key = `${path}/${index}:${sig}#${ordinal}`;
             const name = node.getAttribute('itemprop') || node.getAttribute('data-testid') || (tag === 'TIME' ? 'time' : /^H[1-6]$/.test(tag) ? 'title' : nameFromKey(key) === tag.toLowerCase() && path ? nameFromKey(path) : nameFromKey(key));
+            const label = node.getAttribute('itemprop') || node.getAttribute('data-testid') ? '' : labelBefore(node);
             if (tag === 'IMG') {
                 if (options.images) {
                     const source = node.currentSrc || node.src;
-                    if (source && !source.startsWith('data:')) out.push({ key: `${key}@src`, value: source, name: `${name} image` });
+                    if (source && !source.startsWith('data:')) out.push({ key: `${key}@src`, value: source, name: `${name} image`, label: label && `${label} image` });
                 }
                 continue;
             }
@@ -233,14 +234,26 @@ function (options, ...nodes) {
                 const anchor = tag === 'A' ? node : [...node.querySelectorAll('a[href]')].filter(shown).length === 1 ? node.querySelector('a[href]') : null;
                 const full = clean(anchor?.getAttribute('title') || node.getAttribute('title') || '');
                 if (full && /(\.\.\.|…)$/.test(value) && full.startsWith(value.replace(/(\.\.\.|…)$/, '').trim())) value = full;
-                if (value) out.push({ key, value, name });
+                if (value) out.push({ key, value, name, label });
                 const target = anchor ? href(anchor) : '';
-                if (target && value) out.push({ key: `${key}@href`, value: target, name: `${name} url` });
+                if (target && value) out.push({ key: `${key}@href`, value: target, name: `${name} url`, label: label && `${label} url` });
                 if (tag === 'TIME' && node.getAttribute('datetime')) out.push({ key: `${key}@datetime`, value: node.getAttribute('datetime'), name: 'datetime' });
                 continue;
             }
             leaves(node, index, out, key, depth + 1);
         }
+    }
+    function spaced(node) {
+        if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+        if (node.nodeType !== Node.ELEMENT_NODE || skipped.has(node.tagName.toUpperCase()) || !shown(node)) return '';
+        return [...node.childNodes].map(spaced).join(' ');
+    }
+    function labelBefore(node) {
+        let sibling = node.previousSibling;
+        while (sibling && (sibling.nodeType === Node.COMMENT_NODE || (sibling.nodeType === Node.TEXT_NODE && !clean(sibling.textContent)))) sibling = sibling.previousSibling;
+        if (!sibling || (sibling.nodeType === Node.ELEMENT_NODE && sibling.querySelector('a[href],img'))) return '';
+        const label = clean(spaced(sibling)).replace(/\s*:$/, '');
+        return label.length <= 40 && /\p{L}/u.test(label) ? label : '';
     }
     function nameFromKey(key) {
         const last = key.split('/').pop().replace(/^\d+:/, '').replace(/[#@].*/, '');
@@ -283,7 +296,12 @@ function (options, ...nodes) {
         }
         const keys = kept;
         if (!keys.length) return;
-        const columns = uniqueNames(keys.map(([, entry]) => entry.name));
+        const labelled = ([key, entry]) => {
+            const labels = new Set(items.map((values) => values.get(key)?.label).filter((label) => label !== undefined));
+            const [label] = labels;
+            return labels.size === 1 && label ? label : entry.name;
+        };
+        const columns = uniqueNames(keys.map(labelled));
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));

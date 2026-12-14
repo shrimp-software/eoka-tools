@@ -20,6 +20,16 @@ fn path_string() -> impl clap::builder::TypedValueParser<Value = String> {
 }
 
 #[cfg(feature = "clap")]
+fn coordinate(raw: &str) -> Result<f64, String> {
+    match raw.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(value),
+        _ => Err(format!(
+            "{raw:?} is not a coordinate; give a number of CSS pixels"
+        )),
+    }
+}
+
+#[cfg(feature = "clap")]
 fn input_mode() -> impl clap::builder::TypedValueParser<Value = crate::InputMode> {
     use clap::builder::TypedValueParser;
     clap::builder::PossibleValuesParser::new(["sequential", "bulk", "human"]).map(|mode| match mode
@@ -46,7 +56,7 @@ pub struct OpenArgs {
     pub headers: Option<serde_json::Value>,
     #[cfg_attr(
         feature = "clap",
-        arg(long, help = "User-Agent header for this navigation")
+        arg(long, help = "User-Agent for this tab from this navigation on")
     )]
     pub user_agent: Option<String>,
     #[cfg_attr(
@@ -98,7 +108,7 @@ pub struct ScreenshotArgs {
             short,
             long,
             value_parser = path_string(),
-            help = "PNG path [default: eoka-screenshot-<ms>.png in the temp dir]"
+            help = "Image path; .jpg or .webp picks that format when --format is not given [default: eoka-screenshot-<ms>.png in the temp dir]"
         )
     )]
     pub output: Option<String>,
@@ -146,9 +156,68 @@ pub struct ScreenshotArgs {
 }
 
 impl ScreenshotArgs {
+    fn output_extension(&self) -> Option<String> {
+        Some(
+            std::path::Path::new(self.output.as_deref()?)
+                .extension()?
+                .to_str()?
+                .to_ascii_lowercase(),
+        )
+    }
+
+    fn named_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
+        match self.output_extension()?.as_str() {
+            "png" => Some(crate::sidecar::ScreenshotFormat::Png),
+            "jpg" | "jpeg" => Some(crate::sidecar::ScreenshotFormat::Jpeg),
+            "webp" => Some(crate::sidecar::ScreenshotFormat::Webp),
+            _ => None,
+        }
+    }
+
+    fn effective_format(&self) -> Option<crate::sidecar::ScreenshotFormat> {
+        if self.format.is_some() || self.annotate {
+            return self.format;
+        }
+        self.named_format()
+            .filter(|format| *format != crate::sidecar::ScreenshotFormat::Png)
+    }
+
+    fn check_output_name(&self) -> Result<(), crate::sidecar::ServerError> {
+        let Some(extension) = self.output_extension() else {
+            return Ok(());
+        };
+        if matches!(
+            extension.as_str(),
+            "gif" | "bmp" | "tif" | "tiff" | "avif" | "heic" | "svg" | "ico"
+        ) {
+            return Err(crate::sidecar::ServerError::invalid_params(format!(
+                "screenshots are PNG, JPEG or WebP, not .{extension}; name the file .png, .jpg or .webp"
+            )));
+        }
+        let given = if self.annotate {
+            Some(crate::sidecar::ScreenshotFormat::Png)
+        } else {
+            self.format
+        };
+        match (given, self.named_format()) {
+            (Some(given), Some(named)) if given != named => {
+                Err(crate::sidecar::ServerError::invalid_params(format!(
+                    "the output is named .{extension} but the screenshot is {}; make the format and the file name agree",
+                    match given {
+                        crate::sidecar::ScreenshotFormat::Png => "PNG",
+                        crate::sidecar::ScreenshotFormat::Jpeg => "JPEG",
+                        crate::sidecar::ScreenshotFormat::Webp => "WebP",
+                    }
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), crate::sidecar::ServerError> {
+        self.check_output_name()?;
         crate::sidecar::validate_screenshot(
-            self.format,
+            self.effective_format(),
             self.quality,
             self.clip.as_ref(),
             Some(self.full_page),
@@ -173,7 +242,7 @@ impl ScreenshotArgs {
 
     pub fn options(&self) -> crate::sidecar::ScreenshotSettings {
         crate::sidecar::screenshot_options(
-            self.format,
+            self.effective_format(),
             self.quality,
             self.clip.as_ref(),
             Some(self.full_page),
@@ -181,7 +250,10 @@ impl ScreenshotArgs {
     }
 
     pub fn mime_type(&self) -> &'static str {
-        match self.format.unwrap_or(crate::sidecar::ScreenshotFormat::Png) {
+        match self
+            .effective_format()
+            .unwrap_or(crate::sidecar::ScreenshotFormat::Png)
+        {
             crate::sidecar::ScreenshotFormat::Png => "image/png",
             crate::sidecar::ScreenshotFormat::Jpeg => "image/jpeg",
             crate::sidecar::ScreenshotFormat::Webp => "image/webp",
@@ -189,7 +261,10 @@ impl ScreenshotArgs {
     }
 
     pub fn extension(&self) -> &'static str {
-        match self.format.unwrap_or(crate::sidecar::ScreenshotFormat::Png) {
+        match self
+            .effective_format()
+            .unwrap_or(crate::sidecar::ScreenshotFormat::Png)
+        {
             crate::sidecar::ScreenshotFormat::Png => "png",
             crate::sidecar::ScreenshotFormat::Jpeg => "jpg",
             crate::sidecar::ScreenshotFormat::Webp => "webp",
@@ -433,10 +508,10 @@ pub enum MouseButton {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseButtonArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
     #[cfg_attr(feature = "clap", arg(skip = MouseButton::Left))]
@@ -447,10 +522,10 @@ pub struct MouseButtonArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct MouseMoveArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Viewport X in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport X in CSS pixels"))]
     #[schemars(description = "Viewport horizontal coordinate in CSS pixels.")]
     pub x: f64,
-    #[cfg_attr(feature = "clap", arg(help = "Viewport Y in CSS pixels"))]
+    #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
 }
@@ -1036,6 +1111,9 @@ pub struct NetworkLogArgs {
     #[cfg_attr(feature = "clap", arg(long, help = "Maximum entries to return"))]
     pub limit: Option<usize>,
     #[cfg_attr(feature = "clap", arg(long, help = "URL glob such as */api/*"))]
+    #[schemars(
+        description = "Part of the URL such as /api/, or a glob such as */api/*. A word with no / or * matches only that host, such as crates.io."
+    )]
     pub pattern: Option<String>,
     #[cfg_attr(feature = "clap", arg(long, help = "Only this HTTP method"))]
     pub method: Option<String>,
@@ -1048,6 +1126,7 @@ pub struct NetworkLogArgs {
     pub since: Option<u64>,
     #[cfg_attr(feature = "clap", arg(long, help = "One line per request"))]
     #[serde(default)]
+    #[schemars(description = "Only id, method, status and URL per request.")]
     pub compact: bool,
 }
 

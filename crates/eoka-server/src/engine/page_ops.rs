@@ -257,7 +257,49 @@ fn button(button: eoka_protocol::MouseButton) -> MouseButton {
     }
 }
 
+fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
+    let conditions = [
+        args.ms.is_some(),
+        args.expect.is_some(),
+        args.text.is_some(),
+        args.url.is_some(),
+        args.selector.is_some(),
+        args.load.is_some() || args.network_idle.is_some(),
+    ];
+    if conditions.into_iter().filter(|given| *given).count() > 1 {
+        return Err(ServerError::invalid_params(
+            "wait takes one condition: ms, expect, text, url, selector or load; run one wait per condition",
+        ));
+    }
+    for (name, given) in [
+        ("text", &args.text),
+        ("url", &args.url),
+        ("selector", &args.selector),
+    ] {
+        if given
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(ServerError::invalid_params(format!(
+                "wait {name} is blank, which every page matches; give the {name} to wait for"
+            )));
+        }
+    }
+    if let Some(load) = args.load.as_deref() {
+        if !matches!(
+            load.to_ascii_lowercase().as_str(),
+            "networkidle" | "network_idle" | "idle"
+        ) {
+            return Err(ServerError::invalid_params(format!(
+                "load waits for network idle and takes networkidle, not {load:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 async fn wait(page: &Page, args: &WaitArgs) -> Answer {
+    check_wait(args)?;
     if let Some(ms) = args.ms {
         let ms = ms.min(30_000);
         tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -337,7 +379,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         return Ok(Reply::text("Network idle"));
     }
     Err(ServerError::invalid_params(
-        "Provide ms, --text, --url, --selector, or --load",
+        "wait needs a condition: ms, expect, text, url, selector or load",
     ))
 }
 
@@ -416,6 +458,31 @@ fn navigated(error: &eoka::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_takes_one_known_condition() {
+        let args = |text: Option<&str>, url: Option<&str>, load: Option<&str>| WaitArgs {
+            text: text.map(Into::into),
+            url: url.map(Into::into),
+            load: load.map(Into::into),
+            ..WaitArgs::default()
+        };
+        assert!(check_wait(&args(Some("Done"), None, None)).is_ok());
+        assert!(check_wait(&args(None, None, Some("networkidle"))).is_ok());
+        assert!(check_wait(&args(None, None, Some("NetworkIdle"))).is_ok());
+        let both = check_wait(&args(Some("Done"), Some("/next"), None)).unwrap_err();
+        assert!(both.message.contains("one condition"), "{}", both.message);
+        for blank in [args(Some(" "), None, None), args(None, Some(""), None)] {
+            let refused = check_wait(&blank).unwrap_err();
+            assert!(refused.message.contains("blank"), "{}", refused.message);
+        }
+        let unknown = check_wait(&args(None, None, Some("domcontentloaded"))).unwrap_err();
+        assert!(
+            unknown.message.contains("networkidle"),
+            "{}",
+            unknown.message
+        );
+    }
 
     #[test]
     fn an_inline_screenshot_is_bounded_before_base64_expansion() {

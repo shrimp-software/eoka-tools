@@ -66,20 +66,24 @@ async fn actions_work_without_ids_and_find_fields_by_label() {
     )
     .await;
 
-    let fill = data(&done(&client, "fill", json!({"target": "Name", "value": "Ada"})).await);
-    assert_eq!(fill["outcome"], "verified_complete", "{fill}");
-    assert!(uuid::Uuid::parse_str(fill["id"].as_str().unwrap()).is_ok());
+    let fill = done(&client, "fill", json!({"target": "Name", "value": "Ada"})).await;
+    assert!(fill.starts_with("fill: verified ("), "{fill}");
     assert_eq!(
         page_value(&client, "() => document.querySelector('#name').value").await,
         "Ada"
     );
 
-    let unverified = data(&done(&client, "click", json!({"target": "Join"})).await);
-    assert_eq!(unverified["status"], "outcome_unknown", "{unverified}");
-    assert!(unverified["note"]
-        .as_str()
-        .unwrap()
-        .contains("not verified"));
+    let unverified = done(&client, "click", json!({"target": "Join"})).await;
+    let operation = unverified
+        .lines()
+        .next()
+        .and_then(|line| line.split("; operation ").nth(1))
+        .unwrap_or_default();
+    assert!(
+        unverified.starts_with("click: outcome_unknown") && unverified.contains("not verified"),
+        "{unverified}"
+    );
+    assert!(uuid::Uuid::parse_str(operation).is_ok(), "{unverified}");
     assert_eq!(
         page_value(&client, "() => !!document.querySelector('#done')").await,
         true
@@ -91,18 +95,16 @@ async fn actions_work_without_ids_and_find_fields_by_label() {
     )
     .await;
 
-    let click = data(
-        &done(
-            &client,
-            "click",
-            json!({
-                "target": "Join",
-                "expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#done"}}}
-            }),
-        )
-        .await,
-    );
-    assert_eq!(click["outcome"], "verified_complete", "{click}");
+    let click = done(
+        &client,
+        "click",
+        json!({
+            "target": "Join",
+            "expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#done"}}}
+        }),
+    )
+    .await;
+    assert!(click.starts_with("click: verified"), "{click}");
     let step = done(
         &client,
         "agent_step",
@@ -206,12 +208,9 @@ async fn catalog_tools_share_the_mcp_browser_and_current_tab() {
     assert!(attribute.contains("/next"), "{attribute}");
     failed(&client, "get_text", json!({})).await;
     let absent = failed(&client, "get_text", json!({"selector": "#absent"})).await;
-    assert!(
-        absent.contains("\"code\":\"element_not_found\""),
-        "{absent}"
-    );
+    assert!(absent.starts_with("element_not_found: "), "{absent}");
     let reload = done(&client, "reload", json!({})).await;
-    assert!(reload.contains("verified_complete"), "{reload}");
+    assert!(reload.starts_with("reload: verified"), "{reload}");
     let info = done(&client, "page_info", json!({})).await;
     assert!(info.contains("one"), "{info}");
     finish(client).await;
@@ -237,7 +236,7 @@ async fn intercepted_click_keeps_durable_identity_and_does_not_replay() {
         json!({"id": navigation, "timeout_ms": 30000}),
     )
     .await;
-    assert!(navigated.contains("verified_complete"), "{navigated}");
+    assert!(navigated.starts_with("navigate: verified"), "{navigated}");
     let id = uuid::Uuid::new_v4().to_string();
     for _ in 0..2 {
         done(
@@ -258,7 +257,7 @@ async fn intercepted_click_keeps_durable_identity_and_does_not_replay() {
             json!({"id": id, "timeout_ms": 3000}),
         )
         .await;
-        assert!(waited.contains("verified_complete"), "{waited}");
+        assert!(waited.starts_with("click: verified"), "{waited}");
     }
     let result = page_value(
         &client,
@@ -291,7 +290,7 @@ async fn mcp_observation_and_download_failures_share_page_context() {
         json!({"id": navigation, "timeout_ms": 30000}),
     )
     .await;
-    assert!(navigated.contains("verified_complete"), "{navigated}");
+    assert!(navigated.starts_with("navigate: verified"), "{navigated}");
     let view = done(&client, "agent_observe", json!({})).await;
     let refused = failed(
         &client,
@@ -307,14 +306,11 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     assert!(view.starts_with("MCP fixture | data:"), "{view}");
     assert!(view.contains("\n! Transfer unavailable\n"), "{view}");
     assert_eq!(view.matches(" button ").count(), 1, "{view}");
-    let refused: Value = serde_json::from_str(&refused).expect(&refused);
-    let context = &refused["error_detail"]["context"];
-    assert_eq!(context["action_status"], "not_attempted", "{refused}");
-    assert_eq!(
-        context["page"]["messages"],
-        json!(["Transfer unavailable"]),
+    assert!(
+        refused.contains("\nthe action was not attempted\n"),
         "{refused}"
     );
+    assert!(refused.ends_with("\n! Transfer unavailable"), "{refused}");
 }
 
 #[tokio::test]
@@ -346,7 +342,7 @@ async fn mcp_scripts_run_expressions_and_statements_exactly_once() {
         ("const n = window.runs;\nreturn n + 1", json!(4)),
         ("await Promise.resolve({a: [1]})", json!({"a": [1]})),
         ("void (window.runs += 1)", json!(null)),
-        ("window.runs += 1;\nconst unused = 0;", json!(null)),
+        ("window.runs += 1;\nconst unused = 0;", json!(5)),
         ("window.runs", json!(5)),
     ] {
         let value = data(&done(&client, "eval", json!({"code": code})).await);

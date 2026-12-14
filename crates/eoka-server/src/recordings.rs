@@ -353,9 +353,29 @@ impl RecordingManager {
                 .failure
                 .as_ref()
                 .expect("failed recording has failure evidence");
-            return Err(entry.error(failure.code, failure.message.clone()));
+            let mut message = failure.message.clone();
+            if failure.code == ErrorCode::RecordingAlreadyActive {
+                if let Some(active) = self.active_on(&entry.params) {
+                    message.push_str(&format!(
+                        ": recording {active}; stop it with that ID before starting another"
+                    ));
+                }
+            }
+            return Err(entry.error(failure.code, message));
         }
         Ok(record)
+    }
+
+    fn active_on(&self, params: &RecordingStartParams) -> Option<String> {
+        lock(&self.history)
+            .entries
+            .values()
+            .find(|other| {
+                other.params.recording_id != params.recording_id
+                    && other.params.page_id == params.page_id
+                    && !terminal(lock(&other.state).record.state)
+            })
+            .map(|other| other.params.recording_id.clone())
     }
 
     pub async fn get(&self, id: &str) -> Result<RecordingRecord, ServerError> {

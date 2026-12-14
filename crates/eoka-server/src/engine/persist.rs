@@ -71,7 +71,7 @@ impl SavedCookie {
 
 pub async fn capture_state(page: &Page) -> eoka::Result<SavedState> {
     let cookies: Vec<SavedCookie> = page
-        .cookies()
+        .all_cookies()
         .await?
         .into_iter()
         .map(SavedCookie::from)

@@ -82,7 +82,7 @@ params:
     description: "Wait timeout"
 
 browser:
-  headless: false
+  headless: false                       # headed by default; headless when Linux has no display
   proxy: "socks5://user:pass@host:port"  # optional
   user_agent: "Custom UA"               # optional
   viewport:                             # optional

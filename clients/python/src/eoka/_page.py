@@ -131,7 +131,8 @@ def _subject(wire: Mapping[str, Any]) -> str:
     url = wire.get("url")
     if isinstance(url, str):
         parts = urlsplit(url)
-        return f"{kind} {(parts.scheme + '://' + parts.netloc + parts.path)[:200]!r}"
+        origin = f"{parts.scheme}://{parts.netloc}" if parts.netloc else f"{parts.scheme}:" if parts.scheme else ""
+        return f"{kind} {(origin + parts.path)[:200]!r}"
     return kind
 
 
@@ -1010,8 +1011,8 @@ class Page:
 
         A 640x360 viewport at ``device_scale_factor=2`` captures a 1280x720 PNG.
         """
-        _bounded_int(width, "width", 1, 2_147_483_647)
-        _bounded_int(height, "height", 1, 2_147_483_647)
+        _bounded_int(width, "width", 1, 10_000_000)
+        _bounded_int(height, "height", 1, 10_000_000)
         scale = scale_factor(device_scale_factor)
         self._session.require_capability("viewportEmulation")
         await self.invoke("emulate", {"width": width, "height": height, "dpr": scale, "desktop": True}, timeout=timeout)

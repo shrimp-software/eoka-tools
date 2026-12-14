@@ -91,7 +91,7 @@ with its `@eN` reference, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow
-roots and form values. The `observe` command was removed; `view --json` gives
+roots and form values (controls carry those). The `observe` command was removed; `view --json` gives
 the structured form and `snapshot` the full accessibility tree.
 
 Download failures can include `error_detail.context`: optional `page`,
@@ -338,6 +338,21 @@ refresh cookies and tokens and sends the call again (`refreshed: true`); if
 that is refused too it fails with `api_refused`. `api list [--url URL]` needs
 no session.
 
+`api export NAME` prints the API as an OpenAPI 3.1 document, with tokens as
+security schemes that say where each value is read from. Endpoints that share a
+method and path (GraphQL operations) are keyed `/path#endpoint`.
+`--format typescript` prints a module with typed args and responses and one
+function per endpoint, sent through the Node SDK's `api.call` so cookies,
+tokens and refreshes still apply; it throws `ApiError` on a non-2xx answer:
+
+```ts
+import { shopApi } from "./shop.js";
+const shop = shopApi(page.ops);
+const { data, next } = await shop.search({ q: "lamp" });
+```
+
+Neither needs a session; export again after compiling more endpoints.
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:
@@ -367,7 +382,7 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_PERSIST` | eoka-cli | Keep a durable Chrome profile for the session across restarts (`--persist`) |
 | `EOKA_GEO_ALIGN` | eoka-cli | Match timezone and language to the exit IP, looked up at ipwho.is (`--geo-align`; off by default) |
 | `EOKA_NO_GEO_ALIGN` | eoka-cli | Kept for older scripts: geo alignment is off unless `--geo-align` is given (`--no-geo-align`) |
-| `EOKA_NO_SANDBOX` | eoka-cli, eoka-mcp | Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`) |
+| `EOKA_NO_SANDBOX` | eoka-cli, eoka-mcp, eoka-runner, eoka-server | Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server, eoka-runner and the SDKs' eoka-server take any value but `0` or `false`) |
 | `EOKA_NO_JS` | eoka-cli | Start with JavaScript blocked by default (`--no-js`) |
 | `EOKA_AUTO_SOLVE_CLOUDFLARE` | eoka-cli, eoka-mcp | Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`) |
 | `EOKA_PROXY` | eoka-cli, eoka-mcp | Proxy for a launched browser (`--proxy`): a URL or `host:port:user:pass`, optionally followed by its two-letter country, which sets the browser's timezone, languages and geolocation |

@@ -709,3 +709,10 @@ fn a_daemon_that_exits_at_start_is_reported_with_its_own_error() {
     assert_eq!(last_daemon_error(&log), None);
     std::fs::remove_file(&log).unwrap();
 }
+
+#[test]
+fn a_hint_quotes_a_session_name_with_a_space() {
+    assert_eq!(super::session_flag("default"), "");
+    assert_eq!(super::session_flag("work"), "--session work ");
+    assert_eq!(super::session_flag("my work"), "--session 'my work' ");
+}

@@ -197,7 +197,7 @@ detail_codes! {
         "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.";
 
     NoBrowserOpen = "no_browser_open", Operation, YES, 1,
-        "Run eoka open before browser observation or interaction commands.";
+        "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.";
     BrowserLost = "browser_lost", Operation, YES, 1,
         "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.";
     NoActiveTab = "no_active_tab", Operation, YES, 1,

@@ -874,3 +874,17 @@ test('do runs any action verified and refuses null-safe options', async () => {
   await page.do({ kind: 'history', delta: 0 }, null);
   await assert.rejects(page.do({ kind: 'click', target: 'css:#a' }), error => error.code === 'expectation_required');
 });
+
+test('read and extract send their own options as params and only call options to the client', async () => {
+  const calls = [];
+  const page = new Page({ invoke: async (method, params, options) => {
+    calls.push({ method, params, options });
+    return method === 'read' ? { text: 't', url: 'u', title: 'x', truncated: false } : { groups: [], url: 'u', truncated: false };
+  } }, 'tab');
+  await page.read({ maxChars: 80, selector: 'main', timeoutMs: 5000 });
+  await page.extract({ maxRows: 3, full: true });
+  assert.deepEqual(calls[0].params, { pageId: 'tab', selector: 'main', max_chars: 80 });
+  assert.deepEqual(calls[0].options, { timeoutMs: 5000 });
+  assert.deepEqual(calls[1].params, { pageId: 'tab', full: true, max_rows: 3 });
+  assert.deepEqual(calls[1].options, {});
+});

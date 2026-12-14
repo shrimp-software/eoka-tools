@@ -54,7 +54,7 @@ pub(crate) fn stealth_config(params: LaunchParams) -> Result<BrowserConfig, Serv
         }
         c.launch.chrome_path = params.executable_path.map(Into::into);
         c.launch.runtime_dir = params.runtime_dir.map(Into::into);
-        c.launch.sandbox = params.sandbox;
+        c.launch.sandbox = params.sandbox && !eoka_protocol::env::no_sandbox();
         c.viewport.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
         c
     };

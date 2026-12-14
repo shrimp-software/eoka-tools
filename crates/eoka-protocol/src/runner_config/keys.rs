@@ -19,6 +19,13 @@ pub(crate) fn check<T: JsonSchema>(context: &str, value: &Value) -> Result<(), S
     Walker { defs }.walk(context, value, root)
 }
 
+pub(crate) fn coerce<T: JsonSchema>(value: &mut Value) {
+    let root = SchemaGenerator::default().into_root_schema_for::<T>();
+    let root = root.as_value();
+    let defs = root.get("$defs").and_then(Json::as_object);
+    Walker { defs }.coerce(value, root);
+}
+
 pub(crate) fn single_key_map_error(kind: &str, first: &str, extra: &str) -> String {
     format!("{kind} `{first}` has a sibling key `{extra}`; write each {kind} as its own list item")
 }
@@ -59,6 +66,75 @@ impl<'a> Walker<'a> {
         match branches.as_slice() {
             [only] => Some(only),
             _ => None,
+        }
+    }
+
+    fn scalar_types(&self, schema: &'a Json) -> Vec<&'a str> {
+        let schema = self.resolve(schema);
+        let mut types: Vec<&str> = match schema.get("type") {
+            Some(Json::String(kind)) => vec![kind.as_str()],
+            Some(Json::Array(kinds)) => kinds.iter().filter_map(Json::as_str).collect(),
+            _ => Vec::new(),
+        };
+        for key in ["anyOf", "oneOf"] {
+            for branch in schema
+                .get(key)
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+            {
+                types.extend(self.scalar_types(branch));
+            }
+        }
+        types
+    }
+
+    fn coerce(&self, value: &mut Value, schema: &'a Json) {
+        match value {
+            Value::Mapping(_) => {
+                let Some(schema) = self.object_schema(schema, value) else {
+                    return;
+                };
+                let properties = schema.get("properties").and_then(Json::as_object);
+                let additional = schema.get("additionalProperties").filter(|a| a.is_object());
+                let Value::Mapping(map) = value else {
+                    return;
+                };
+                for (key, child) in map.iter_mut() {
+                    let child_schema = key
+                        .as_str()
+                        .and_then(|key| properties.and_then(|p| p.get(key)))
+                        .or(additional);
+                    if let Some(child_schema) = child_schema {
+                        self.coerce(child, child_schema);
+                    }
+                }
+            }
+            Value::Sequence(items) => {
+                if let Some(item_schema) = self.resolve(schema).get("items") {
+                    for item in items {
+                        self.coerce(item, item_schema);
+                    }
+                }
+            }
+            Value::String(text) => {
+                let types = self.scalar_types(schema);
+                if types.contains(&"string") {
+                    return;
+                }
+                let parsed = match serde_yaml::from_str::<Value>(text.trim()) {
+                    Ok(Value::Bool(flag)) if types.contains(&"boolean") => Value::Bool(flag),
+                    Ok(Value::Number(number))
+                        if types.contains(&"number")
+                            || (types.contains(&"integer") && !number.is_f64()) =>
+                    {
+                        Value::Number(number)
+                    }
+                    _ => return,
+                };
+                *value = parsed;
+            }
+            _ => {}
         }
     }
 

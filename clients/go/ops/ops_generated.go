@@ -28,6 +28,9 @@ const (
 	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
 	MethodAPICompile = "api.compile"
 
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
 	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
 	MethodAPIList = "api.list"
 
@@ -319,6 +322,7 @@ func Methods() []string {
 	return []string{
 		MethodAPICall,
 		MethodAPICompile,
+		MethodAPIExport,
 		MethodAPIList,
 		MethodBack,
 		MethodCaptchaDatadome,
@@ -446,6 +450,17 @@ func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompi
 		return result, err
 	}
 	err = c.page.Invoke(ctx, MethodAPICompile, params, &result)
+	return result, err
+}
+
+// APIExport calls the catalog operation "api.export" on the page.
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error) {
+	var result APIExport
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPIExport, params, &result)
 	return result, err
 }
 
@@ -1522,6 +1537,20 @@ type APICompileResult struct {
 	Warnings []string `json:"warnings"`
 }
 
+// APIExportInput is part of the api.export operation's input.
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+
+// APIExport is part of an operation's result.
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
+}
+
 // APIListInput is part of the api.list operation's input.
 type APIListInput struct {
 	// URL is only APIs of this URL's site.
@@ -2358,8 +2387,9 @@ type LiveView struct {
 
 // LiveStartInput is part of the live.start operation's input.
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
 
@@ -2482,13 +2512,14 @@ type NetworkExport struct {
 
 // NetworkLogInput is part of the network.log operation's input.
 type NetworkLogInput struct {
-	// Compact is the "compact" field; leave it unset for the server default.
+	// Compact is only id, method, status and URL per request.
 	Compact *bool `json:"compact,omitempty"`
 	// Limit is the "limit" field; leave it unset for the server default.
 	Limit *uint64 `json:"limit,omitempty"`
 	// Method is the "method" field; leave it unset for the server default.
 	Method *string `json:"method,omitempty"`
-	// Pattern is the "pattern" field; leave it unset for the server default.
+	// Pattern is part of the URL such as /api/, or a glob such as */api/*. A word
+	// with no / or * matches only that host, such as crates.io.
 	Pattern *string `json:"pattern,omitempty"`
 	// Since is the "since" field; leave it unset for the server default.
 	Since *uint64 `json:"since,omitempty"`
