@@ -125,6 +125,14 @@ fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::C
         .collect()
 }
 
+fn toggled(role: &str, checked: bool, target: LocatorSpec) -> Option<eoka::Expectation> {
+    let toggles = matches!(role, "checkbox" | "switch") || (role == "radio" && !checked);
+    toggles.then_some(eoka::Expectation::Checked {
+        target,
+        checked: !checked,
+    })
+}
+
 fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
     let same_frame: Vec<script::Control> = controls
         .iter()
@@ -370,6 +378,7 @@ impl AgentSession {
         let mut controls = Vec::new();
         for (position, node) in capture.nodes.iter().enumerate() {
             if !control_role(&node.role)
+                || node.in_select
                 || args.role.as_ref().is_some_and(|role| &node.role != role)
                 || args
                     .name
@@ -400,6 +409,8 @@ impl AgentSession {
                     .collect::<String>()
                     .trim()
                     .to_owned(),
+                value: node.value.clone(),
+                options: node.options.clone(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
@@ -849,6 +860,54 @@ impl AgentSession {
         Ok((pinned, controls))
     }
 
+    fn viewed_toggle(&self, page: &Page, label: &str) -> Option<eoka::Expectation> {
+        let views = self.views();
+        let view = views.get(page.target_id())?;
+        let pinned = view.targets.get(label)?;
+        let position = view
+            .backends
+            .iter()
+            .position(|backend| *backend == Some(pinned.backend_node_id))?;
+        let control = view.capture.nodes.get(position)?;
+        toggled(&control.role, control.checked?, pinned.clone().locator())
+    }
+
+    async fn toggle(
+        &self,
+        page: &Page,
+        step: &AgentAction,
+        action: &Action,
+    ) -> Option<eoka::Expectation> {
+        if let AgentAction::Click { target, .. } = step {
+            if let crate::Target::Ref(label) = crate::Target::parse(target) {
+                return self.viewed_toggle(page, &label);
+            }
+        }
+        let Action::Click {
+            target,
+            double: false,
+            ..
+        } = action
+        else {
+            return None;
+        };
+        let elements = page.locator_spec(target.clone()).all().await.ok()?;
+        let [element] = elements.as_slice() else {
+            return None;
+        };
+        let attribute =
+            |name: &'static str| async move { element.get_attribute(name).await.ok().flatten() };
+        let role = match attribute("role").await {
+            Some(role) => role,
+            None if element.tag_name().await.ok()?.eq_ignore_ascii_case("input") => {
+                attribute("type").await?
+            }
+            None => return None,
+        };
+        let checked = element.is_checked().await.ok()?;
+        toggled(&role.trim().to_ascii_lowercase(), checked, target.clone())
+    }
+
     async fn action(
         &self,
         page: &Page,
@@ -1000,6 +1059,10 @@ impl AgentSession {
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
                     let replayable = with_fallbacks(page, &action, replayable).await;
+                    let expect = match (&args.expect, args.mode) {
+                        (None, AgentMode::Verify) => self.toggle(page, &args.action, &action).await,
+                        (expect, _) => expect.clone(),
+                    };
                     let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
                         let settle = Duration::from_millis(250);
                         let remaining = operation_deadline
@@ -1018,7 +1081,7 @@ impl AgentSession {
                                 ActionOptions::default()
                                     .with_destination(args.destination)
                                     .with_timeout_ms(action_timeout_ms)
-                                    .with_expect(args.expect.clone()),
+                                    .with_expect(expect),
                                 args.action_timeout_ms,
                             ),
                             Execution {

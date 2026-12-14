@@ -208,10 +208,7 @@ async fn catalog_tools_share_the_mcp_browser_and_current_tab() {
     assert!(attribute.contains("/next"), "{attribute}");
     failed(&client, "get_text", json!({})).await;
     let absent = failed(&client, "get_text", json!({"selector": "#absent"})).await;
-    assert!(
-        absent.contains("\"code\":\"element_not_found\""),
-        "{absent}"
-    );
+    assert!(absent.starts_with("element_not_found: "), "{absent}");
     let reload = done(&client, "reload", json!({})).await;
     assert!(reload.starts_with("reload: verified"), "{reload}");
     let info = done(&client, "page_info", json!({})).await;
@@ -309,14 +306,11 @@ async fn mcp_observation_and_download_failures_share_page_context() {
     assert!(view.starts_with("MCP fixture | data:"), "{view}");
     assert!(view.contains("\n! Transfer unavailable\n"), "{view}");
     assert_eq!(view.matches(" button ").count(), 1, "{view}");
-    let refused: Value = serde_json::from_str(&refused).expect(&refused);
-    let context = &refused["error_detail"]["context"];
-    assert_eq!(context["action_status"], "not_attempted", "{refused}");
-    assert_eq!(
-        context["page"]["messages"],
-        json!(["Transfer unavailable"]),
+    assert!(
+        refused.contains("\nthe action was not attempted\n"),
         "{refused}"
     );
+    assert!(refused.ends_with("\n! Transfer unavailable"), "{refused}");
 }
 
 #[tokio::test]

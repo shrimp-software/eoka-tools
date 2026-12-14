@@ -211,6 +211,11 @@ type AgentControl struct {
 	Checked *bool `json:"checked"`
 	// Expanded is the expanded state of a disclosure control.
 	Expanded *bool `json:"expanded"`
+	// Value is the current value of a text field, select or slider, when
+	// it has one. A password shows one bullet per character.
+	Value *string `json:"value,omitempty"`
+	// Options are the option labels of a native select, in order.
+	Options []string `json:"options,omitempty"`
 	// Frame names the frame the control is in, when not the main frame.
 	Frame *string `json:"frame,omitempty"`
 }
@@ -4152,8 +4157,9 @@ type LiveHandoffInput struct {
     LiveHandoffInput is part of the live.handoff operation's input.
 
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
     LiveStartInput is part of the live.start operation's input.

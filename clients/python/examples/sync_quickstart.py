@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 from eoka import EokaError, sync
 
 
 def main(url: str) -> None:
-    with sync.launch(sandbox=os.environ.get("EOKA_NO_SANDBOX") != "1") as browser:
+    with sync.launch() as browser:
         page = browser.new_page(url)
         print(page.title())
         for control in page.observe(max_controls=10).controls:
