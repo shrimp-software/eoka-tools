@@ -13,20 +13,27 @@ node apply.mjs https://job-boards.greenhouse.io/COMPANY/jobs/ID --submit
 ```
 
 ```
-  ✓ First Name *
-  ✓ Resume/CV *
-  ✓ Are you legally authorized to work in the United States? *
+  ✓ First Name
+  ✓ Email
+  ✓ Do you require visa sponsorship?
+  ...
 Saved application.png
 
 Add answers for these required fields to applicant.json
-  - Will you now or in the future require sponsorship for employment visa status? *
+  - Country
+  - Why Anthropic?
+  ...
 ```
 
-Each key in `applicant.json` is part of a field's label, matched without case.
-A value is text to type, an option's visible text, `true` to tick a box, or the
-path of a file to upload. Required fields without an answer are listed and
-nothing is submitted. `--headed` shows the browser.
+Each key in `applicant.json` is a word or phrase of a field's label, matched
+without case. A value is text to type, an option's visible text, `true` to tick
+a box, or the path of a file to upload (found by the label of its field group
+and confirmed when the page shows the file name). Required fields without an
+answer are listed, and so is a field the page cleared after filling, such as a
+location box that only takes one of its suggestions. Nothing is submitted
+without `--submit`. `--headed` shows the browser.
 
 The agent reads the form with `observe` and passes each control's `target` to
-`fill`, `select`, `upload` and `click`; every action checks its result before
-it returns.
+`fill`, `select` and `click`; every action checks its result before it returns.
+Custom dropdowns are opened and their option clicked, never confirmed with
+Enter, which can submit a form.

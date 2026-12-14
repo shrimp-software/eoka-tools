@@ -67,21 +67,31 @@ function markFileInput(key) {
 }
 
 async function attach(page, key, path) {
+  const shown = expectVisible(text(basename(path)));
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (!(await page.evaluate(markFileInput, [key]))) return false;
+    if (!(await page.evaluate(markFileInput, [key]))) {
+      if (attempt === 0) return false;
+      break;
+    }
     try {
       await page.upload("input[data-upload]", path);
     } catch (error) {
       if (!(error instanceof EokaError) || error.code !== "target_stale") throw error;
     }
     try {
-      await page.waitUntil(expectVisible(text(basename(path))), { timeoutMs: 8000 });
+      await page.waitUntil(shown, { timeoutMs: 8000 });
       return true;
     } catch (error) {
       if (!(error instanceof EokaError)) throw error;
     }
   }
-  throw new Error(`${basename(path)} never showed on the page`);
+  try {
+    await page.waitUntil(shown, { timeoutMs: 8000 });
+    return true;
+  } catch (error) {
+    if (!(error instanceof EokaError)) throw error;
+  }
+  throw new Error(`uploaded, but ${basename(path)} never showed on the page`);
 }
 
 const browser = await Browser.launch({ headless: !flags.headed });
@@ -113,6 +123,15 @@ try {
     } catch (error) {
       console.log(`  ✗ ${key}: ${error.message}`);
       missing.push(key);
+    }
+  }
+  const filled = new Map((await controlsOf(page)).map((control) => [control.name, control]));
+  for (const control of controls) {
+    const value = answerFor(control);
+    const now = filled.get(control.name);
+    if (control.editable && control.role !== "combobox" && typeof value === "string" && now && now.value !== value) {
+      console.log(`  ✗ ${control.name}: the page cleared it; pick one of its suggestions by hand`);
+      if (control.required) missing.push(control.name);
     }
   }
   if (unticked) missing.push(`${unticked} required checkboxes, radio buttons or unlabelled fields`);
