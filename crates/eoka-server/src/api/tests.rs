@@ -118,6 +118,23 @@ fn typed_text_and_ids_are_required_and_the_rest_default_to_what_was_sent() {
 }
 
 #[test]
+fn typed_text_left_in_the_search_box_is_a_param_not_a_token() {
+    let clues = Clues {
+        typed: vec!["websocket".into()],
+        inputs: vec![("q".into(), "websocket".into())],
+        ..clues()
+    };
+    let exchanges = [get(
+        "/api/v1/crates?page=1&q=websocket",
+        json!({"crates": [{"id": "ws"}]}),
+    )];
+    let (spec, _) = compile("crates", &exchanges, &clues);
+    let crates = &spec.endpoints["crates"];
+    assert!(crates.tokens.is_empty(), "{:?}", crates.tokens);
+    assert!(crates.params["q"].required);
+}
+
+#[test]
 fn tokens_are_traced_to_their_source() {
     let (spec, _) = compile("shop", &shop(), &clues());
     let cart = &spec.endpoints["post_cart"];

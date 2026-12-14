@@ -955,3 +955,98 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
         .all(|c| ![gift, apply, link].contains(&c.target.as_str())));
     browser.close().await.unwrap();
 }
+
+async fn serve_late_render() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let (kind, body) = if request.starts_with("GET /data") {
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    ("text/plain", "<input aria-label=Search oninput=\"if(!document.querySelector('[role=listbox]')){const l=document.createElement('div');l.setAttribute('role','listbox');for(const n of ['a','b','c']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;l.append(o)}this.after(l)}\"><a href=/docs>Docs\u{f35d}</a>")
+                } else {
+                    ("text/html", "<title>Late</title><script>fetch('/data').then(r=>r.text()).then(t=>{document.body.innerHTML=t})</script>")
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    origin
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report_changes() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    let origin = serve_late_render().await;
+    page.goto(&origin).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::in_directory(directory.path().into());
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let names: Vec<&str> = view.controls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Search", "Docs"]);
+    let filtered = agent
+        .observe(
+            &browser,
+            &page,
+            AgentObserveArgs {
+                role: Some("textbox".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let search = filtered.controls[0].target.clone();
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            step(AgentAction::Fill {
+                target: search,
+                value: "x".into(),
+                input_mode: Default::default(),
+            }),
+        )
+        .await
+        .unwrap();
+    let changes = result.changes.unwrap();
+    assert_eq!(changes.added.len(), 4, "{changes:?}");
+    let result = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: String::new(),
+                human: false,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(result
+        .operation_error
+        .unwrap()
+        .message
+        .contains("target is blank"));
+    browser.close().await.unwrap();
+}
