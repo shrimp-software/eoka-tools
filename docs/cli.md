@@ -80,7 +80,7 @@ with its `@eN` reference, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow
-roots and form values. The `observe` command was removed; `view --json` gives
+roots and form values (controls carry those). The `observe` command was removed; `view --json` gives
 the structured form and `snapshot` the full accessibility tree.
 
 Download failures can include `error_detail.context`: optional `page`,

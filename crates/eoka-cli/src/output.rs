@@ -9,11 +9,7 @@ const PAGE_VALUES: &[&str] = &[
 ];
 
 fn page_value(response: &Response) -> bool {
-    response
-        .meta
-        .as_ref()
-        .and_then(|meta| meta.cmd.as_deref())
-        .is_some_and(|cmd| PAGE_VALUES.contains(&cmd))
+    response_cmd(response).is_some_and(|cmd| PAGE_VALUES.contains(&cmd))
 }
 
 pub fn print_response(response: &Response, json_mode: bool) {
