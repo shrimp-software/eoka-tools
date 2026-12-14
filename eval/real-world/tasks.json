@@ -1,0 +1,21 @@
+[
+  {"id": "nowsecure", "vendor": "cloudflare", "steps": [{"open": "https://nowsecure.nl/"}, {"turnstile": true}]},
+  {"id": "scrapingcourse-cf", "vendor": "cloudflare", "steps": [{"open": "https://www.scrapingcourse.com/cloudflare-challenge"}, {"turnstile": true}]},
+  {"id": "indeed", "vendor": "cloudflare", "steps": [{"open": "https://www.indeed.com/"}, {"turnstile": true}, {"fill": "input#text-input-what", "text": "rust developer", "enter": true, "expect_url": "/jobs"}, {"click": "a.jcs-JobTitle, h2.jobTitle a", "expect_url": "jk="}]},
+  {"id": "udemy", "vendor": "cloudflare", "steps": [{"open": "https://www.udemy.com/"}, {"turnstile": true}, {"fill": "input[name=q]", "text": "rust", "enter": true, "expect_url": "/courses/search"}, {"click": "h3 a[href*='/course/']", "expect_url": "/course/"}]},
+  {"id": "etsy", "vendor": "datadome", "steps": [{"open": "https://www.etsy.com/"}, {"fill": "input[name=search_query]", "text": "ceramic mug", "enter": true, "expect_url": "/search"}, {"click": "a[href*='/listing/']", "expect_url": "/listing/"}]},
+  {"id": "tripadvisor", "vendor": "datadome", "steps": [{"open": "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html"}, {"click": "a[href*='/Hotel_Review-']", "expect_url": "Hotel_Review"}]},
+  {"id": "footlocker", "vendor": "datadome", "steps": [{"open": "https://www.footlocker.com/category/mens/shoes.html"}, {"click": "a.ProductCard-link", "expect_url": "/product/"}]},
+  {"id": "soundcloud", "vendor": "datadome", "steps": [{"open": "https://soundcloud.com/discover"}, {"fill": "input[type=search]", "text": "lofi beats", "enter": true, "expect_url": "/search"}]},
+  {"id": "nike", "vendor": "akamai", "steps": [{"open": "https://www.nike.com/w/mens-shoes-nik1zy7ok"}, {"click": "a.product-card__link-overlay, a[href*='/t/']", "expect_url": "/t/"}]},
+  {"id": "lowes", "vendor": "akamai", "steps": [{"open": "https://www.lowes.com/"}, {"fill": "input[type=search], input#search-query", "text": "cordless drill", "enter": true, "expect_url": "/search"}, {"click": "a[href*='/pd/']", "expect_url": "/pd/"}]},
+  {"id": "homedepot", "vendor": "akamai", "steps": [{"open": "https://www.homedepot.com/"}, {"fill": "input#typeahead-search-field-input, input[type=search]", "text": "cordless drill", "enter": true, "expect_url": "rill"}, {"click": "a[href*='/p/']", "expect_url": "/p/"}]},
+  {"id": "walmart", "vendor": "perimeterx", "steps": [{"open": "https://www.walmart.com/"}, {"fill": "input[type=search], input[name=q]", "text": "headphones", "enter": true, "expect_url": "/search"}, {"click": "a[href*='/ip/']", "expect_url": "/ip/"}]},
+  {"id": "wayfair", "vendor": "perimeterx", "steps": [{"open": "https://www.wayfair.com/keyword.php?keyword=desk"}, {"click": "a[href*='/pdp/']", "expect_url": "/pdp/"}]},
+  {"id": "ssense", "vendor": "perimeterx", "steps": [{"open": "https://www.ssense.com/en-us/men"}, {"click": "a[href*='/product/']", "expect_url": "/product/"}]},
+  {"id": "hyatt", "vendor": "kasada", "steps": [{"open": "https://www.hyatt.com/"}, {"open": "https://www.hyatt.com/explore-hotels"}]},
+  {"id": "google", "vendor": "google", "steps": [{"open": "https://www.google.com/"}, {"fill": "textarea[name=q], input[name=q]", "text": "rust async runtime", "enter": true, "expect_url": "/search"}, {"click": "a#pnnext", "expect_url": "start=10"}], "short_pages": true},
+  {"id": "recaptcha-v3", "vendor": "recaptcha", "steps": [{"open": "https://recaptcha-demo.appspot.com/recaptcha-v3-request-scores.php"}, {"read": "\"score\":\\s*([0-9.]+)", "wait_s": 15}]},
+  {"id": "recaptcha-v2", "vendor": "recaptcha", "steps": [{"open": "https://www.google.com/recaptcha/api2/demo"}, {"checkbox": "I'm not a robot"}], "short_pages": true},
+  {"id": "amazon", "vendor": "amazon", "steps": [{"open": "https://www.amazon.com/"}, {"fill": "input#twotabsearchtextbox", "text": "usb c cable", "enter": true, "expect_url": "/s?"}, {"click": "a[href*='/dp/']", "expect_url": "/dp/"}]}
+]

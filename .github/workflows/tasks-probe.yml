@@ -1,0 +1,43 @@
+name: Tasks probe (temporary)
+
+# Temporary: runs eval/real-world/tasks.py on real protected sites from this branch.
+on:
+  push:
+    branches: [claude/project-thread-jj0rg3]
+
+permissions:
+  contents: read
+
+jobs:
+  tasks:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [headless, headed]
+        input: [agent, human]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        with:
+          cache-key: tasks-probe
+      - name: Build the eoka CLI against eoka main
+        run: |
+          git clone --depth=1 -b claude/project-thread-jj0rg3 https://github.com/shrimp-software/eoka "$RUNNER_TEMP/eoka"
+          git -C "$RUNNER_TEMP/eoka" log -1 --oneline
+          printf '\n[patch.crates-io]\neoka = { path = "%s" }\n' "$RUNNER_TEMP/eoka" >> Cargo.toml
+          cargo build -p eoka-cli
+      - name: Chrome
+        run: |
+          echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          google-chrome --version
+          sudo apt-get -o Acquire::Retries=3 install -y xvfb xauth >/dev/null 2>&1 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          curl -s https://ipinfo.io/json | head -8
+      - name: Run tasks
+        run: |
+          args=(eval/real-world/tasks.py --tasks eval/real-world/tasks3.json --eoka "$PWD/target/debug/eoka" --out "$RUNNER_TEMP/tasks.jsonl")
+          if [ "${{ matrix.mode }}" = headed ]; then args+=(--headed); fi
+          if [ "${{ matrix.input }}" = human ]; then args+=(--human); fi
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 "${args[@]}"
