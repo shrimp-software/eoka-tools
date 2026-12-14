@@ -294,6 +294,10 @@ class AgentControl:
     """The frame the control is in, when not the main frame."""
     validation_message: str | None = None
     """The browser's validation message, when invalid."""
+    value: str | None = None
+    """The current value of a text field, select or slider, when it has one. A password shows one bullet per character."""
+    options: tuple[str, ...] = ()
+    """The option labels of a native select, in order."""
 
 
 @dataclass(frozen=True, slots=True)

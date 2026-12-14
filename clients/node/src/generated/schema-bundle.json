@@ -1014,6 +1014,12 @@
         "name": {
           "type": "string"
         },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "readonly": {
           "type": "boolean"
         },
@@ -1027,6 +1033,12 @@
           "type": "string"
         },
         "validation_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
           "type": [
             "string",
             "null"
@@ -9819,9 +9831,11 @@
         "additionalProperties": false,
         "properties": {
           "control": {
-            "default": false,
-            "description": "Let viewers control the page with mouse and keyboard. Default false: watch only. A handoff gives control until the person hands back.",
-            "type": "boolean"
+            "description": "Let viewers control the page with mouse and keyboard (true) or only watch (false). Omit it to keep a running view's setting; a new view starts watch only. A handoff gives control until the person hands back.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "pageId": {
             "type": "string"

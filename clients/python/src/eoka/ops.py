@@ -1427,6 +1427,8 @@ class AgentControl(TypedDict):
     """The "invalid" field; absent when the server omits it."""
     name: str
     """The "name" field."""
+    options: NotRequired[list[str]]
+    """The "options" field; absent when the server omits it."""
     readonly: NotRequired[bool]
     """The "readonly" field; absent when the server omits it."""
     required: NotRequired[bool]
@@ -1437,6 +1439,8 @@ class AgentControl(TypedDict):
     """The "target" field."""
     validation_message: NotRequired[str | None]
     """The "validation_message" field; absent when the server omits it."""
+    value: NotRequired[str | None]
+    """The "value" field; absent when the server omits it."""
 
 
 class AgentTab(TypedDict):
@@ -2343,8 +2347,9 @@ class Operations:
         """Calls the catalog operation "live.start" on the page.
 
         Args:
-            control: Let viewers control the page with mouse and keyboard. Default false:
-                watch only. A handoff gives control until the person hands back.
+            control: Let viewers control the page with mouse and keyboard (true) or only
+                watch (false). Omit it to keep a running view's setting; a new view
+                starts watch only. A handoff gives control until the person hands back.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
@@ -3559,8 +3564,9 @@ class SyncOperations:
         """Calls the catalog operation "live.start" on the page.
 
         Args:
-            control: Let viewers control the page with mouse and keyboard. Default false:
-                watch only. A handoff gives control until the person hands back.
+            control: Let viewers control the page with mouse and keyboard (true) or only
+                watch (false). Omit it to keep a running view's setting; a new view
+                starts watch only. A handoff gives control until the person hands back.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """

@@ -195,6 +195,11 @@ type AgentControl struct {
 	Checked *bool `json:"checked"`
 	// Expanded is the expanded state of a disclosure control.
 	Expanded *bool `json:"expanded"`
+	// Value is the current value of a text field, select or slider, when
+	// it has one. A password shows one bullet per character.
+	Value *string `json:"value,omitempty"`
+	// Options are the option labels of a native select, in order.
+	Options []string `json:"options,omitempty"`
 	// Frame names the frame the control is in, when not the main frame.
 	Frame *string `json:"frame,omitempty"`
 }
