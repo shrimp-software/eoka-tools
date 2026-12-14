@@ -5,7 +5,7 @@
   };
   return {
     metas: pairs([...document.querySelectorAll('meta[name], meta[property]')].map((m) => [m.getAttribute('name') || m.getAttribute('property'), m.content])),
-    inputs: pairs([...document.querySelectorAll('input[name]')].map((i) => [i.name, i.value])),
+    inputs: pairs([...document.querySelectorAll('input[type=hidden][name]')].map((i) => [i.name, i.value])),
     storage: pairs([...storage(localStorage), ...storage(sessionStorage)]),
   };
 })()

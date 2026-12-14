@@ -48,6 +48,7 @@ struct View {
     backends: Vec<Option<i64>>,
     shown: Vec<usize>,
     observation: AgentObservation,
+    baseline: Option<AgentObservation>,
     role: Option<String>,
     name: Option<String>,
 }
@@ -90,6 +91,10 @@ impl std::fmt::Display for RejectedAction {
     }
 }
 impl std::error::Error for RejectedAction {}
+
+fn is_icon_glyph(c: char) -> bool {
+    matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+}
 
 async fn document_identity(page: &Page) -> Result<String> {
     let tree: serde_json::Value = page
@@ -196,19 +201,9 @@ fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<us
 }
 
 const MAX_EARLIER_TARGETS: usize = 20_000;
-const SETTLE_IDLE: Duration = Duration::from_millis(300);
-const BLANK_PAGE_SETTLE: Duration = Duration::from_secs(2);
-const STEP_SETTLE: Duration = Duration::from_secs(1);
-
-fn still_rendering(capture: &Controls, context: Option<&eoka_protocol::PageContext>) -> bool {
-    capture.nodes.is_empty()
-        && context.is_some_and(|page| {
-            page.url.starts_with("http")
-                && page.text_excerpt.is_empty()
-                && page.headings.is_empty()
-                && page.frames.is_empty()
-        })
-}
+const FIRST_LOOK_QUIET: Duration = Duration::from_millis(300);
+const FIRST_LOOK_BUDGET: Duration = Duration::from_millis(1500);
+const AFTER_STEP_QUIET: Duration = Duration::from_millis(200);
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -307,38 +302,39 @@ impl AgentSession {
         }
     }
 
+    fn seen(&self, page: &Page, document: &str) -> bool {
+        self.views()
+            .get(page.target_id())
+            .is_some_and(|view| view.document == document)
+    }
+
     async fn capture(
         &self,
         browser: Option<&Browser>,
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
-        let mut settled = false;
-        let (document, listed, capture, context, tabs) = loop {
-            let document = document_identity(page).await?;
-            let listed = Instant::now();
-            let (capture, context, tabs) = tokio::join!(
-                controls::capture(page),
-                page_context::capture(page),
-                async {
-                    match browser {
-                        Some(browser) => browser.tabs().await.map(Some),
-                        None => Ok(None),
-                    }
+        let mut document = document_identity(page).await?;
+        if !self.seen(page, &document) {
+            let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
+            let _ = page.wait_for_network_idle(FIRST_LOOK_QUIET, budget).await;
+            document = document_identity(page).await?;
+        }
+        let listed = Instant::now();
+        let (capture, context, tabs) = tokio::join!(
+            controls::capture(page),
+            page_context::capture(page),
+            async {
+                match browser {
+                    Some(browser) => browser.tabs().await.map(Some),
+                    None => Ok(None),
                 }
-            );
-            let capture = capture?;
-            if document != document_identity(page).await? {
-                bail!("document_changed: observe again after navigation");
             }
-            if settled || !still_rendering(&capture, context.as_ref()) {
-                break (document, listed, capture, context, tabs);
-            }
-            settled = true;
-            let _ = page
-                .wait_for_network_idle(SETTLE_IDLE, BLANK_PAGE_SETTLE)
-                .await;
-        };
+        );
+        let capture = capture?;
+        if document != document_identity(page).await? {
+            bail!("document_changed: observe again after navigation");
+        }
         let id = format!(
             "o{}",
             self.next_observation
@@ -361,9 +357,13 @@ impl AgentSession {
                     earlier.extend(view.targets.clone());
                     earlier
                 }),
-                previous
-                    .filter(|view| view.role.is_none() && view.name.is_none())
-                    .map(|view| view.observation.clone()),
+                previous.and_then(|view| {
+                    if view.role.is_none() && view.name.is_none() {
+                        Some(view.observation.clone())
+                    } else {
+                        view.baseline.clone()
+                    }
+                }),
             )
         };
         let mut shown = Vec::new();
@@ -392,7 +392,14 @@ impl AgentSession {
                 },
                 target: String::new(),
                 role: node.role.clone(),
-                name: node.name.chars().take(200).collect(),
+                name: node
+                    .name
+                    .chars()
+                    .filter(|c| !is_icon_glyph(*c))
+                    .take(200)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
@@ -452,6 +459,11 @@ impl AgentSession {
                 backends,
                 shown,
                 observation,
+                baseline: if args.role.is_some() || args.name.is_some() {
+                    before.clone()
+                } else {
+                    None
+                },
                 role: args.role.clone(),
                 name: args.name.clone(),
             },
@@ -527,7 +539,7 @@ impl AgentSession {
             .filter(|control| !control.target.is_empty())
             .map(|control| (control.target.as_str(), control))
             .collect();
-        if earlier.len() < after.controls.len() {
+        if before.total_controls > earlier.len() && earlier.len() < after.controls.len() {
             return None;
         }
         let now: std::collections::HashSet<&str> = after
@@ -747,6 +759,10 @@ impl AgentSession {
         command: &str,
         target: &str,
     ) -> Result<(LocatorSpec, script::Replayable)> {
+        if matches!(crate::Target::parse(target), crate::Target::Live(pattern) if pattern.is_blank())
+        {
+            bail!(crate::operations::commands::BLANK_TARGET);
+        }
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
                 if let Ok(capture) = controls::capture(page).await {
@@ -1086,10 +1102,6 @@ impl AgentSession {
         } else {
             Some(page.clone())
         };
-        let dispatched = !matches!(
-            status,
-            OperationStatus::NotDispatched | OperationStatus::Running
-        );
         let observe_args = AgentObserveArgs {
             max_controls: args.max_controls,
             ..Default::default()
@@ -1105,15 +1117,13 @@ impl AgentSession {
                     blocker.describe()
                 );
             }
-            if dispatched {
-                let reserve = Duration::from_millis(500);
-                let settle = deadline
-                    .saturating_duration_since(Instant::now())
-                    .saturating_sub(reserve)
-                    .min(STEP_SETTLE);
-                if !settle.is_zero() {
-                    let _ = page.wait_for_network_idle(SETTLE_IDLE, settle).await;
-                }
+            if status != OperationStatus::NotDispatched
+                && self.seen(page, &document_identity(page).await?)
+            {
+                let budget = deadline.saturating_duration_since(Instant::now()) / 2;
+                let _ = page
+                    .wait_for_network_idle(AFTER_STEP_QUIET, budget.min(FIRST_LOOK_BUDGET))
+                    .await;
             }
             self.capture(Some(browser), page, &observe_args).await
         })
