@@ -136,6 +136,10 @@ fn object_schemas_read_fields_json_ld_and_nested_lists() {
     assert_eq!(data["brand"], "Acme");
     assert_eq!(data["price"], 19.99);
     assert_eq!(data["stories"][1]["title"], "SQLite");
+    let stock = json!({"type": "object", "properties": {"availability": {"type": "string"}, "in_stock": {"type": "boolean"}}});
+    let (data, _) = fill(&stock, &product, "").unwrap();
+    assert_eq!(data["availability"], "In stock");
+    assert_eq!(data["in_stock"], true);
     assert_eq!(missing, ["sku"]);
 }
 

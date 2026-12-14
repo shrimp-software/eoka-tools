@@ -361,6 +361,7 @@ function (options, ...nodes) {
         chosen.push(group);
     }
     chosen.sort((a, b) => (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const headings = [...scope.querySelectorAll('h1')].filter(shown);
     const structured = [];
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
         try {
@@ -382,6 +383,7 @@ function (options, ...nodes) {
         }),
         fields,
         structured: JSON.stringify(structured).length <= 8000 ? structured : [],
+        heading: headings.length === 1 ? clean(text(headings[0])) : '',
         truncated,
         hosts: closedRoots.size ? 0 : hostCount(),
     };

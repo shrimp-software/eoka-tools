@@ -1,0 +1,29 @@
+# Price tracker (Python)
+
+Opens each product page, reads its name, price and stock with `extract` (no
+selectors: it uses the page's JSON-LD, tables and headings), appends them to
+`prices.json` and prints what changed since the last run.
+
+```sh
+pip install "eoka @ git+https://github.com/shrimp-software/eoka-tools#subdirectory=clients/python"
+python price_tracker.py \
+  https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html \
+  https://books.toscrape.com/catalogue/tipping-the-velvet_999/index.html \
+  --below 40
+```
+
+```
+A Light in the Attic                                 51.77  In stock (22 available)
+Tipping the Velvet                                   53.74  In stock (20 available)  (was 55.10, -2.5%)
+```
+
+It exits 1 and prints an `ALERT` line for each price under `--below`, so a
+cron job can mail you the output:
+
+```cron
+0 8 * * * cd ~/prices && python price_tracker.py URL... --below 40 || true
+```
+
+To track more fields, add them to `PRODUCT`: `extract` fills any JSON Schema
+property it can match by name (`rating`, `brand`, `sku`, ...) and lists the
+rest in `missing`.

@@ -269,7 +269,7 @@ class AgentControl:
     """One interactive control in an observation. ``target`` addresses it in ``page.step``."""
 
     target: str
-    """The control's target for ``page.step``, valid for this observation."""
+    """The control's ref (``@eN``) for ``page.step`` or as the target of any page action, until the page navigates."""
     role: str
     """The ARIA role."""
     name: str

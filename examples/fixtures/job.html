@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Job Application for Backend Engineer at Acme</title></head><body>
+<div id="app_body"><h1 class="app-title">Backend Engineer</h1><div class="company-name">at Acme</div><div class="location">Remote</div>
+<div id="content"><p>We are hiring a backend engineer to build our data platform.</p></div>
+<form id="application_form" action="#" onsubmit="event.preventDefault(); submitApp()">
+<h2>Apply for this Job</h2>
+<div class="field"><label for="first_name">First Name <span class="asterisk">*</span></label><input type="text" id="first_name" name="job_application[first_name]" required></div>
+<div class="field"><label for="last_name">Last Name <span class="asterisk">*</span></label><input type="text" id="last_name" name="job_application[last_name]" required></div>
+<div class="field"><label for="email">Email <span class="asterisk">*</span></label><input type="text" id="email" name="job_application[email]" required></div>
+<div class="field"><label for="phone">Phone</label><input type="text" id="phone" name="job_application[phone]"></div>
+<div class="field"><label for="resume">Resume/CV <span class="asterisk">*</span></label><input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx,.txt,.rtf" required></div>
+<div class="field"><label for="cover_letter">Cover Letter</label><textarea id="cover_letter" name="cover_letter"></textarea></div>
+<div class="field"><label for="linkedin">LinkedIn Profile</label><input type="text" id="linkedin" name="job_application[answers_attributes][0][text_value]"></div>
+<div class="field"><label for="authorized">Are you legally authorized to work in the United States? <span class="asterisk">*</span></label>
+<select id="authorized" name="job_application[answers_attributes][1][boolean_value]" required><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="field"><label for="sponsorship">Will you now or in the future require sponsorship for employment visa status? <span class="asterisk">*</span></label>
+<select id="sponsorship" required><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+<div class="field"><label for="source">How did you hear about this job?</label>
+<select id="source"><option value="">Please select</option><option value="41">LinkedIn</option><option value="42">Company website</option><option value="43">Referral</option></select></div>
+<div class="field"><label><input type="checkbox" id="consent" required> I agree to the processing of my data for recruitment purposes.</label></div>
+<input type="submit" id="submit_app" value="Submit Application">
+</form></div>
+<div id="thanks" hidden><h1>Thank you for applying.</h1><p>Your application has been received.</p></div>
+<script>
+function submitApp(){const f=document.getElementById('application_form');if(!f.reportValidity())return;
+const data={};for(const el of f.elements){if(!el.id||el.type==='submit')continue;data[el.id]=el.type==='file'?[...el.files].map(x=>x.name).join(','):el.type==='checkbox'?el.checked:el.value;}
+Promise.resolve(data).then(()=>{document.getElementById('app_body').hidden=true;document.getElementById('thanks').hidden=false;});}
+</script></body></html>

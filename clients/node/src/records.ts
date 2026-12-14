@@ -167,7 +167,7 @@ export type StepStatus = 'running' | 'verified_complete' | 'not_dispatched' | 'o
 
 /** One interactive control in an observation. `target` is a one-line locator for `step`. */
 export interface AgentControl {
-  /** The one-line locator that targets this control. */
+  /** The control's ref (`@eN`): pass it to `step` or as the target of any page action, until the page navigates. */
   readonly target: string;
   /** Its ARIA role. */
   readonly role: string;
