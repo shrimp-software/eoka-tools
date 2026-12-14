@@ -22,6 +22,8 @@ const words = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").
 const answerFor = (control) => answers.find(([label]) => words(control.name).includes(words(label)))?.[1];
 const isFile = (value) => typeof value === "string" && /\.(pdf|docx?|txt|rtf)$/i.test(value) && existsSync(value);
 
+const typed = (control, value) => control.editable && control.role !== "combobox" && typeof value === "string";
+
 async function controlsOf(page) {
   const controls = [];
   let cursor;
@@ -100,6 +102,7 @@ try {
   const page = await browser.newPage(url);
   const controls = await controlsOf(page);
   let unticked = 0;
+  const filledText = [];
   for (const control of controls) {
     const value = answerFor(control);
     if (isFile(value)) continue;
@@ -110,7 +113,9 @@ try {
       continue;
     }
     try {
-      if (await answer(page, control, value)) console.log(`  ✓ ${control.name}`);
+      if (!(await answer(page, control, value))) continue;
+      if (typed(control, value)) filledText.push(control);
+      else console.log(`  ✓ ${control.name}`);
     } catch (error) {
       console.log(`  ✗ ${control.name}: ${error.message}`);
       if (control.required) missing.push(control.name);
@@ -125,12 +130,12 @@ try {
       missing.push(key);
     }
   }
-  const filled = new Map((await controlsOf(page)).map((control) => [control.name, control]));
-  for (const control of controls) {
-    const value = answerFor(control);
-    const now = filled.get(control.name);
-    if (control.editable && control.role !== "combobox" && typeof value === "string" && now && now.value !== value) {
-      console.log(`  ✗ ${control.name}: the page cleared it; pick one of its suggestions by hand`);
+  const now = new Map((await controlsOf(page)).map((control) => [control.name, control.value]));
+  for (const control of filledText) {
+    if (now.get(control.name) === answerFor(control)) {
+      console.log(`  ✓ ${control.name}`);
+    } else {
+      console.log(`  ✗ ${control.name}: the page cleared it after filling; pick one of its suggestions by hand`);
       if (control.required) missing.push(control.name);
     }
   }

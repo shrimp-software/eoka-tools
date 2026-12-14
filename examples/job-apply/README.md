@@ -29,7 +29,7 @@ Each key in `applicant.json` is a word or phrase of a field's label, matched
 without case. A value is text to type, an option's visible text, `true` to tick
 a box, or the path of a file to upload (found by the label of its field group
 and confirmed when the page shows the file name). Required fields without an
-answer are listed, and so is a field the page cleared after filling, such as a
+answer are listed, and so is a field the page cleared after filling ("✗ ... cleared it"), such as a
 location box that only takes one of its suggestions. Nothing is submitted
 without `--submit`. `--headed` shows the browser.
 
