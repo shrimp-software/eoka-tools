@@ -9,7 +9,7 @@ pub enum Command {
     View(eoka_protocol::AgentObserveArgs),
     #[command(
         about = "Perform one agent action and return its outcome and fresh page state",
-        long_about = "Perform one agent action and return its outcome and fresh page state.\n\nREQUEST is JSON. Steps verify by default: give clicks and keys an explicit expected result. Exploratory input needs \"mode\": \"explore\" and exits 4 when unverified. Fill is sequential native input unless \"input_mode\": \"bulk\"."
+        long_about = "Perform one agent action and return its outcome and fresh page state.\n\nREQUEST is JSON. Steps verify by default: give clicks and keys an explicit expected result. Exploratory input needs \"mode\": \"explore\" and exits 4 when unverified. Fill types like a person in a stealth session and at machine speed without; \"input_mode\": \"sequential\" or \"bulk\" picks one."
     )]
     Step {
         #[arg(help = "Step request as JSON")]
