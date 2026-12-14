@@ -28,24 +28,28 @@ impl Engine {
             .observation
             .as_ref()
             .map(|observation| observation.tab_id.clone());
-        if let (Some(id), Some(state)) = (destination, self.state.as_mut()) {
-            if state.current_tab_id.as_deref() != Some(id.as_str()) {
-                match state.attach_existing_tab(&id).await {
-                    Ok(()) => {
-                        if let Err(error) = self.sync_current_target_features().await {
-                            eprintln!(
-                                "[eoka] could not carry interception to the new tab: {error}"
-                            );
-                        }
-                    }
-                    Err(error) => {
-                        result.observation_error =
-                            Some(format!("Destination selection failed: {error}"));
-                    }
-                }
+        if let Some(id) = destination {
+            if let Err(error) = self.select_destination(&id).await {
+                result.observation_error = Some(format!("Destination selection failed: {error}"));
             }
         }
         Ok(Reply::Agent(result))
+    }
+}
+
+impl Engine {
+    pub(super) async fn select_destination(&mut self, id: &str) -> anyhow::Result<()> {
+        let Some(state) = self.state.as_mut() else {
+            return Ok(());
+        };
+        if state.current_tab_id.as_deref() == Some(id) {
+            return Ok(());
+        }
+        state.attach_existing_tab(id).await?;
+        if let Err(error) = self.sync_current_target_features().await {
+            eprintln!("[eoka] could not carry interception to the new tab: {error}");
+        }
+        Ok(())
     }
 }
 

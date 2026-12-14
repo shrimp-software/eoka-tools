@@ -103,6 +103,13 @@ func TestParseLocatorRefusesALineWithoutAPrefix(t *testing.T) {
 	}
 }
 
+func TestParseLocatorPointsAControlTargetAtAgentStep(t *testing.T) {
+	_, err := ParseLocator("@e3")
+	if !errors.Is(err, CodeInvalidParams) || !strings.Contains(err.Error(), "pass it to AgentStep") {
+		t.Errorf("ParseLocator(@e3) = %v", err)
+	}
+}
+
 func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
 	for _, locator := range []Locator{
 		CSS("#a"), CSS("a:hover"), Text("Go"), Text("Go").Exact(), Label("Email").Exact(),
