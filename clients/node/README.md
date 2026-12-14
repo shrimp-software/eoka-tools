@@ -69,7 +69,7 @@ An action resolves only after its result is verified. `click`, `doubleClick`, `c
 - **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select` (by option `value`), `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
-`clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.
+`clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. In a stealth session (the default) `click` and `fill` already move and type like a person: a human pointer path, and trusted key presses at irregular intervals, about 240 ms a character (long text speeds up to fit `timeoutMs`). `humanClick(target)`, `humanClickText(text)` and `humanFill(target, value)` ask for that without stealth; `inputMode: "sequential"` types at machine speed. These take the same options as `click` and `fill`, including `operationId`.
 
 The raw input methods send one event each and verify nothing. `mouseDown(x, y, { button })` and `mouseUp` default to the left button; coordinates are viewport CSS pixels. A held button or key stays held until its matching up event, so call `releaseAllInputs()` in a `finally`:
 

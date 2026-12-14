@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::{
     ErrorDetail, OperationStatus, Request, Response, ScriptSaveArgs, ScriptStep, ScriptStepKind,
     SCRIPT_MAX_STEPS,
@@ -77,7 +77,7 @@ fn fill(target: LocatorSpec, value: &str) -> Action {
     Action::Fill {
         target,
         value: value.into(),
-        input_mode: InputMode::Sequential,
+        input_mode: None,
     }
 }
 
@@ -128,7 +128,7 @@ fn login_trace() -> Vec<ScriptStep> {
         &Action::Type {
             target: Some(label("Email")),
             text: "ada@example.com".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
     );

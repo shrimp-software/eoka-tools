@@ -34,7 +34,7 @@ async def test_do_sends_one_action_and_returns_the_verified_receipt(fake: Fake) 
         assert receipt.elapsed == 0.05
     params = fake.requests("actions.perform")[0]["params"]
     assert params["pageId"] == "P1"
-    assert params["action"] == {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "a@b.c", "input_mode": "sequential"}
+    assert params["action"] == {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "a@b.c"}
     assert params["options"] == {"timeout_ms": 5000}
     assert len(params["operation_id"]) == 36
 

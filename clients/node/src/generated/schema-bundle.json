@@ -15,8 +15,15 @@
               "type": "string"
             },
             "pace": {
-              "$ref": "#/$defs/Pace",
-              "description": "How the pointer travels to the target."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pace"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the pointer travels to the target; `None` takes the page's\ndefault (see [`Pace`])."
             },
             "target": {
               "$ref": "#/$defs/LocatorSpec",
@@ -37,8 +44,15 @@
               "type": "string"
             },
             "pace": {
-              "$ref": "#/$defs/Pace",
-              "description": "How the pointer travels to the target."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pace"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the pointer travels to the target; `None` takes the page's\ndefault (see [`Pace`])."
             },
             "target": {
               "$ref": "#/$defs/LocatorSpec",
@@ -55,8 +69,15 @@
           "description": "Replace a form value and verify it.",
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "description": "How the text is delivered."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the text is delivered; `None` takes the page's default (see\n[`InputMode`])."
             },
             "kind": {
               "const": "fill",
@@ -82,8 +103,15 @@
           "description": "Type text without clearing, and verify an explicit condition.",
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "description": "How the text is delivered."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the text is delivered; `None` takes the page's default (see\n[`InputMode`])."
             },
             "kind": {
               "const": "type",
@@ -692,7 +720,7 @@
           "additionalProperties": false,
           "properties": {
             "human": {
-              "description": "Move and press like a person (slower).",
+              "description": "Move and press like a person. Already the default in a stealth session; asks for it without stealth.",
               "type": "boolean"
             },
             "kind": {
@@ -713,8 +741,14 @@
           "additionalProperties": false,
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "default": "sequential"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "kind": {
               "const": "fill",
@@ -738,8 +772,14 @@
           "additionalProperties": false,
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "default": "sequential"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "kind": {
               "const": "type",
@@ -801,7 +841,7 @@
           "additionalProperties": false,
           "properties": {
             "human": {
-              "description": "Move like a person (slower).",
+              "description": "Move like a person. Already the default in a stealth session; asks for it without stealth.",
               "type": "boolean"
             },
             "kind": {
@@ -2786,7 +2826,7 @@
       "type": "object"
     },
     "InputMode": {
-      "description": "Text event delivery, independent of pointer pacing.",
+      "description": "Text event delivery, independent of pointer pacing.\n\nA fill or typing that names no mode types like a person\n([`InputMode::Human`]) in [`Mode::Stealth`](crate::Mode::Stealth), the\ndefault, and at machine speed ([`InputMode::Sequential`]) in\n[`Mode::Plain`](crate::Mode::Plain).",
       "oneOf": [
         {
           "const": "sequential",
@@ -2800,7 +2840,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms, so text past roughly 100 characters needs more than the 30s\ndefault `timeout_ms`.",
+          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms. Text too long for that pace before the deadline (past roughly\n100 characters at the 30s default) types faster, down to machine\nspeed.",
           "type": "string"
         }
       ]
@@ -4125,7 +4165,7 @@
       ]
     },
     "Pace": {
-      "description": "How the pointer reaches a target.",
+      "description": "How the pointer reaches a target.\n\nA click or hover that names no pace moves like a person\n([`Pace::Human`]) in [`Mode::Stealth`](crate::Mode::Stealth), the\ndefault, and jumps ([`Pace::Native`]) in [`Mode::Plain`](crate::Mode::Plain).\nName [`Pace::Native`] on the action to skip the human path (0.3s to\n1.5s) on a stealth page.",
       "oneOf": [
         {
           "const": "native",
@@ -7230,7 +7270,7 @@
             "description": "A condition that is false now and true after the action, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. A wrong guess fails after the action has already run."
           },
           "human": {
-            "description": "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour.",
+            "description": "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Already the default in a stealth session; asks for it without stealth.",
             "type": "boolean"
           },
           "intercept_nav": {
@@ -8820,9 +8860,15 @@
             "description": "A condition that is false now and true after the action, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. A wrong guess fails after the action has already run."
           },
           "input_mode": {
-            "$ref": "#/$defs/InputMode",
-            "default": "sequential",
-            "description": "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
+            "anyOf": [
+              {
+                "$ref": "#/$defs/InputMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How text is entered. human (the default in a stealth session) clicks the field and types at a person's pace, about 4 characters a second, speeding up only when long text would miss the deadline; sequential enters one character at a time at machine speed (the default without stealth); bulk inserts the value at once. Bot checks such as Amazon's flag machine-speed typing."
           },
           "operation_id": {
             "description": "Optional UUID. Generated when omitted and returned as id. Send your own to retry safely after a lost response.",
@@ -13253,8 +13299,15 @@
               "type": "string"
             },
             "pace": {
-              "$ref": "#/$defs/Pace",
-              "description": "How the pointer travels to the target."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pace"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the pointer travels to the target; `None` takes the page's\ndefault (see [`Pace`])."
             },
             "target": {
               "$ref": "#/$defs/LocatorSpec",
@@ -13275,8 +13328,15 @@
               "type": "string"
             },
             "pace": {
-              "$ref": "#/$defs/Pace",
-              "description": "How the pointer travels to the target."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pace"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the pointer travels to the target; `None` takes the page's\ndefault (see [`Pace`])."
             },
             "target": {
               "$ref": "#/$defs/LocatorSpec",
@@ -13293,8 +13353,15 @@
           "description": "Replace a form value and verify it.",
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "description": "How the text is delivered."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the text is delivered; `None` takes the page's default (see\n[`InputMode`])."
             },
             "kind": {
               "const": "fill",
@@ -13320,8 +13387,15 @@
           "description": "Type text without clearing, and verify an explicit condition.",
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "description": "How the text is delivered."
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the text is delivered; `None` takes the page's default (see\n[`InputMode`])."
             },
             "kind": {
               "const": "type",
@@ -13755,7 +13829,7 @@
           "additionalProperties": false,
           "properties": {
             "human": {
-              "description": "Move and press like a person (slower).",
+              "description": "Move and press like a person. Already the default in a stealth session; asks for it without stealth.",
               "type": "boolean"
             },
             "kind": {
@@ -13776,8 +13850,14 @@
           "additionalProperties": false,
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "default": "sequential"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "kind": {
               "const": "fill",
@@ -13801,8 +13881,14 @@
           "additionalProperties": false,
           "properties": {
             "input_mode": {
-              "$ref": "#/$defs/InputMode",
-              "default": "sequential"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InputMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "kind": {
               "const": "type",
@@ -13864,7 +13950,7 @@
           "additionalProperties": false,
           "properties": {
             "human": {
-              "description": "Move like a person (slower).",
+              "description": "Move like a person. Already the default in a stealth session; asks for it without stealth.",
               "type": "boolean"
             },
             "kind": {
@@ -14923,7 +15009,7 @@
     },
     "InputMode": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "Text event delivery, independent of pointer pacing.",
+      "description": "Text event delivery, independent of pointer pacing.\n\nA fill or typing that names no mode types like a person\n([`InputMode::Human`]) in [`Mode::Stealth`](crate::Mode::Stealth), the\ndefault, and at machine speed ([`InputMode::Sequential`]) in\n[`Mode::Plain`](crate::Mode::Plain).",
       "oneOf": [
         {
           "const": "sequential",
@@ -14937,7 +15023,7 @@
         },
         {
           "const": "human",
-          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms, so text past roughly 100 characters needs more than the 30s\ndefault `timeout_ms`.",
+          "description": "Type like a person: click the field to focus it (select its old text\nwith the keyboard), then a `keydown`/`keyup` pair per character (US\nlayout codes where one exists) at irregular intervals averaging about\n240ms. Text too long for that pace before the deadline (past roughly\n100 characters at the 30s default) types faster, down to machine\nspeed.",
           "type": "string"
         }
       ],
