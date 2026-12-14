@@ -436,7 +436,7 @@ fn token_source(value: &str, clues: &Clues) -> Option<(ApiTokenSource, String)> 
         }
         _ => (String::new(), value),
     };
-    if token.len() < SHORTEST_TOKEN {
+    if token.len() < SHORTEST_TOKEN || clues.typed.iter().any(|typed| typed == token) {
         return None;
     }
     let find = |pairs: &[(String, String)]| {

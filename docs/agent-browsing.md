@@ -22,6 +22,11 @@ Role/name filters do not invalidate unchanged references. `snapshot` prints the
 full accessibility tree with the same references on its controls, and
 `snapshot --interactive` prints the view.
 
+The first observation of a new document, including the one `open` prints, waits
+up to 1.5 s for the network to go quiet, so a page that renders after fetching
+its data is observed rendered; a step waits the same way before it reports what
+changed.
+
 Observations include the selected tab, open tabs, bounded visible page context,
 and controls with accessible names, roles and disabled/checked/expanded/focused/editable/readonly/required/invalid state.
 In JSON a state that is off is left out: a missing boolean is `false`, and an
