@@ -1395,6 +1395,23 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
         "name" => Some("q:r1:".to_owned()),
         _ => None,
     };
+    let link = |name: &str| match name {
+        "href" => Some("/gems/nokogiri".to_owned()),
+        _ => None,
+    };
+    let found: Vec<String> = super::fallback::candidates(
+        "a",
+        link,
+        Some(("link", "nokogiri 1.19.7 1,321,528,187 downloads")),
+    )
+    .into_iter()
+    .map(|query| LocatorSpec::new(query).to_string())
+    .collect();
+    assert_eq!(found[0], r#"css:a[href="/gems/nokogiri"]"#);
+    let tokened = |name: &str| (name == "href").then(|| "/go?session=abc".to_owned());
+    assert!(!super::fallback::candidates("a", tokened, None)
+        .iter()
+        .any(|query| matches!(query, LocatorQuery::Css { .. })));
     let found = super::fallback::candidates("input", generated, Some(("textbox", "Email")));
     assert_eq!(
         found,

@@ -2441,10 +2441,11 @@ class Operations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
-            compact: The "compact" parameter; None leaves it to the server default.
+            compact: Only id, method, status and URL per request.
             limit: The "limit" parameter; None leaves it to the server default.
             method: The "method" parameter; None leaves it to the server default.
-            pattern: The "pattern" parameter; None leaves it to the server default.
+            pattern: Part of the URL such as /api/, or a glob such as */api/*. A word with no
+                / or * matches only that host, such as crates.io.
             since: The "since" parameter; None leaves it to the server default.
             status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
@@ -3656,10 +3657,11 @@ class SyncOperations:
         """Calls the catalog operation "network.log" on the page.
 
         Args:
-            compact: The "compact" parameter; None leaves it to the server default.
+            compact: Only id, method, status and URL per request.
             limit: The "limit" parameter; None leaves it to the server default.
             method: The "method" parameter; None leaves it to the server default.
-            pattern: The "pattern" parameter; None leaves it to the server default.
+            pattern: Part of the URL such as /api/, or a glob such as */api/*. A word with no
+                / or * matches only that host, such as crates.io.
             since: The "since" parameter; None leaves it to the server default.
             status: The "status" parameter; None leaves it to the server default.
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait

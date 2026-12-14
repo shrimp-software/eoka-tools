@@ -38,9 +38,52 @@ pub(super) fn agent(cmd: &str, answer: Answer, explore: bool) -> Result<CallTool
     }
 }
 
+pub(super) fn apis(answer: Answer) -> Result<CallToolResult, ErrorData> {
+    let response = Response::answered(answer);
+    let Some(data) = response.data.as_ref().filter(|_| response.ok) else {
+        return sent(response);
+    };
+    let call = "call: the tool named <api>_<endpoint> with these params";
+    if let Ok(compiled) = serde_json::from_value::<eoka_protocol::ApiCompileResult>(data.clone()) {
+        let mut text = format!("kept API {}\n", compiled.kept);
+        let warnings: String = compiled
+            .warnings
+            .iter()
+            .map(|warning| format!("warning: {warning}\n"))
+            .collect();
+        text.push_str(&eoka_protocol::kept_apis_text(
+            &eoka_protocol::ApiList {
+                apis: vec![compiled.spec],
+            },
+            call,
+        ));
+        text.push_str(&warnings);
+        return text_ok(text);
+    }
+    match serde_json::from_value::<eoka_protocol::ApiList>(data.clone()) {
+        Ok(list) if list.apis.is_empty() => text_ok("no kept APIs"),
+        Ok(list) => text_ok(eoka_protocol::kept_apis_text(&list, call)),
+        Err(_) => sent(response),
+    }
+}
+
+fn record_text(response: &Response) -> Option<String> {
+    let data = response.data.as_ref()?;
+    let record: eoka_protocol::OperationRecord = serde_json::from_value(data.clone()).ok()?;
+    let mut text = eoka_protocol::action_text(record, response.error_detail.as_ref());
+    if let Some(note) = data["note"].as_str() {
+        text.push_str(note);
+        text.push('\n');
+    }
+    Some(text)
+}
+
 fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
-    let text = serde_json::to_string(&response).map_err(internal)?;
+    let text = match record_text(&response) {
+        Some(text) => text,
+        None => serde_json::to_string(&response).map_err(internal)?,
+    };
     if ok {
         text_ok(text)
     } else {

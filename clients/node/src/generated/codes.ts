@@ -342,7 +342,7 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
   "no_browser_open": {
     "class": "Operation",
     "retryable": true,
-    "hint": "Run eoka open before browser observation or interaction commands."
+    "hint": "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command."
   },
   "browser_lost": {
     "class": "Operation",

@@ -1097,6 +1097,9 @@ pub struct NetworkLogArgs {
     #[cfg_attr(feature = "clap", arg(long, help = "Maximum entries to return"))]
     pub limit: Option<usize>,
     #[cfg_attr(feature = "clap", arg(long, help = "URL glob such as */api/*"))]
+    #[schemars(
+        description = "Part of the URL such as /api/, or a glob such as */api/*. A word with no / or * matches only that host, such as crates.io."
+    )]
     pub pattern: Option<String>,
     #[cfg_attr(feature = "clap", arg(long, help = "Only this HTTP method"))]
     pub method: Option<String>,
@@ -1109,6 +1112,7 @@ pub struct NetworkLogArgs {
     pub since: Option<u64>,
     #[cfg_attr(feature = "clap", arg(long, help = "One line per request"))]
     #[serde(default)]
+    #[schemars(description = "Only id, method, status and URL per request.")]
     pub compact: bool,
 }
 

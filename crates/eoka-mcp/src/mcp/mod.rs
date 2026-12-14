@@ -137,6 +137,9 @@ impl EokaServer {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
                 reply::agent(operation.cmd, response, arguments["mode"] == "explore")
             }
+            OperationReply::Envelope if matches!(operation.cmd, "api_compile" | "api_list") => {
+                reply::apis(response)
+            }
             OperationReply::Envelope => reply::envelope(response),
             _ if operation.cmd == "scroll"
                 && matches!(&response, Ok(reply) if reply.failure().is_some()) =>

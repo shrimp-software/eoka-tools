@@ -33,7 +33,7 @@ impl Engine {
         let Some(recorder) = self.network.clone() else {
             return Err(refused(
                 "api_not_recorded",
-                "Nothing was recorded. Start network recording (network record start), do the task once, then compile",
+                "Nothing was recorded. Start network recording, do the task once, then compile",
             ));
         };
         let exchanges = recorder.exchanges().await;

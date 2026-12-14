@@ -780,6 +780,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <label>Notes <textarea readonly></textarea></label>
         <input type="submit">
         <select aria-label="Size"><option>Small</option><option selected>Large</option></select>
+        <div hidden><select aria-label="Sort"><option>Newest</option></select></div>
         <fieldset disabled><button>Inside disabled</button></fieldset>
         <div role="switch" aria-checked="true">Wifi</div>
         <button aria-expanded="false">Menu</button>

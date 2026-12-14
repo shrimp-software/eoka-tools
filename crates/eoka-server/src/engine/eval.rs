@@ -276,6 +276,9 @@ async fn prepare_script(
     }
     let statements = statement_script(source);
     match syntax_error(page, &statements).await? {
+        None if syntax_error(page, &script_probe(source)).await?.is_none() => {
+            Ok(completion_script(source))
+        }
         None => Ok(statements),
         Some(error) => Err(ServerError::invalid_params(format!(
             "JavaScript does not parse: {error}"
@@ -299,6 +302,17 @@ fn callable_script(source: &str) -> String {
 
 fn statement_script(source: &str) -> String {
     format!("(async () => {{ const eokaResult = await (async () => {{\n{source}\n}})(); return eokaResult === undefined ? null : eokaResult; }})")
+}
+
+fn script_probe(source: &str) -> String {
+    format!("class EokaProbe {{ static {{\n{source}\n}} }}")
+}
+
+fn completion_script(source: &str) -> String {
+    format!(
+        "(async () => {{ const eokaResult = await (0, eval)({}); return eokaResult === undefined ? null : eokaResult; }})",
+        json_str(source)
+    )
 }
 
 async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>, ServerError> {
@@ -445,6 +459,30 @@ mod tests {
         .unwrap();
 
         assert_eq!(text, "abc...(truncated 20 chars)");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Chrome"]
+    async fn statements_answer_their_last_value() {
+        let browser = eoka::Browser::launch().await.unwrap();
+        let page = browser.new_blank_page().await.unwrap();
+        let run = |code: &str| ScriptArgs {
+            code: Some(code.to_owned()),
+            ..ScriptArgs::default()
+        };
+        for (code, expected) in [
+            ("let a = 1; a + 1", json!(2)),
+            ("void 0; [1, 2].map(v => { return v * 2 })", json!([2, 4])),
+            ("const b = 2; return b * 3", json!(6)),
+            ("if (true) { 'yes' }", json!("yes")),
+        ] {
+            let Ok(Reply::Data(value)) = evaluate(&page, &run(code), FUNCTION_RESULT_BYTES).await
+            else {
+                panic!("{code}");
+            };
+            assert_eq!(value, expected, "{code}");
+        }
+        browser.close().await.unwrap();
     }
 
     #[tokio::test]
