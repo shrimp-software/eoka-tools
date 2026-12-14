@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Browser, EokaError, expectChecked, expectHidden, expectValue, label } from "@cbxss/eoka";
+import { Browser, EokaError, expectChecked, expectFocused, expectHidden, label } from "@cbxss/eoka";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -41,8 +41,11 @@ async function answer(page, control, value) {
   } else if (control.role === "combobox" && control.options) {
     await page.select(control.target, String(value));
   } else if (control.role === "combobox") {
-    await page.fill(control.target, String(value));
-    await page.pressKey("Enter", { expect: expectValue(control.target, "") });
+    await page.click(control.target, { expect: expectFocused(control.target) });
+    const { controls } = await page.observe({ role: "option", name: String(value) });
+    const option = controls.find((candidate) => candidate.name.trim() === String(value));
+    if (!option) throw new Error(`no "${value}" option`);
+    await page.click(option.target, { expect: expectHidden(option.target) });
   } else if (control.editable && typeof value === "string") {
     await page.fill(control.target, value);
   } else {
@@ -75,14 +78,13 @@ try {
     if (isFile(value)) continue;
     if (value === undefined) {
       if (!control.required) continue;
-      if (control.role === "checkbox" || control.role === "radio") unticked += 1;
+      if (control.role === "checkbox" || control.role === "radio" || !control.name.trim()) unticked += 1;
       else missing.push(control.name);
       continue;
     }
     try {
       if (await answer(page, control, value)) console.log(`  ✓ ${control.name}`);
     } catch (error) {
-      if (!(error instanceof EokaError)) throw error;
       console.log(`  ✗ ${control.name}: ${error.message}`);
       if (control.required) missing.push(control.name);
     }
@@ -97,7 +99,7 @@ try {
       missing.push(key);
     }
   }
-  if (unticked) missing.push(`${unticked} required checkboxes or radio buttons`);
+  if (unticked) missing.push(`${unticked} required checkboxes, radio buttons or unlabelled fields`);
   writeFileSync("application.png", await page.screenshot({ fullPage: true }));
   console.log("Saved application.png");
 
