@@ -58,8 +58,9 @@ eoka --agent --session work step '{"action":{"kind":"click","target":"@e3"},"exp
 
 `open` prints its outcome and then the page, so it needs no `view` after it.
 `view` prints the page as text: `title | url`, `# heading`, `! message`, one
-line per control (`@e3 link "Learn more"`, then any of `disabled focused
-readonly required checked expanded collapsed invalid`), `frame URL` before the
+line per control (`@e3 link "Learn more"`, then a field's `value="..."`, any of
+`disabled focused readonly required checked expanded collapsed invalid`, and a
+select's `options`), `frame URL` before the
 controls inside that iframe, and `text:` with the visible page text. A flag that
 is not printed is off: a checkbox without `checked` is unchecked. `step` prints
 its outcome, then only what changed on the same page: `url`, `title`, new `#`

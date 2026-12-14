@@ -150,7 +150,7 @@ pub(super) fn resolve_open_url_for_state(
             ServerError::coded(
                 eoka_protocol::DetailCode::InvalidInput,
                 format!(
-                    "{path} is relative; pass the full URL, such as https://example.com{path}, or load a saved state whose http(s) URL gives the site"
+                    "{path} is relative; pass the full URL, such as https://example.com{path}, open an http(s) page first, or load a saved state whose http(s) URL gives the site"
                 ),
             )
         };
@@ -294,19 +294,24 @@ impl super::scope::PageScope {
                 false,
             ),
         };
-        let cookies = tab.page.all_cookies().await?.into_iter().filter(|c| {
-            let domain = c.domain.to_ascii_lowercase();
-            match domain.strip_prefix('.') {
-                Some(parent) if !exact => host == parent || host.ends_with(&domain),
-                Some(parent) => host == parent,
-                None => host == domain,
-            }
-        });
-        let place = host.clone();
-        let matching: Vec<_> = cookies.into_iter().filter(|c| c.name == name).collect();
+        let matching: Vec<_> = tab
+            .page
+            .all_cookies()
+            .await?
+            .into_iter()
+            .filter(|c| {
+                let domain = c.domain.to_ascii_lowercase();
+                c.name == name
+                    && match domain.strip_prefix('.') {
+                        Some(parent) if !exact => host == parent || host.ends_with(&domain),
+                        Some(parent) => host == parent,
+                        None => host == domain,
+                    }
+            })
+            .collect();
         if matching.is_empty() {
             return Ok(Reply::text(format!(
-                "No cookie named {name} on {place}; nothing deleted"
+                "No cookie named {name} on {host}; nothing deleted"
             )));
         }
         for cookie in &matching {
