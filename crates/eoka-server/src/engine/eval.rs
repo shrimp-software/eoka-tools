@@ -24,7 +24,7 @@ pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize)
             ));
         }
         let code = if args.function {
-            code
+            function_script(&code)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
@@ -90,7 +90,7 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Answer {
         page.eval(&code).discard().await?;
     } else {
         let code = if args.function {
-            code
+            function_script(&code)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
@@ -281,6 +281,12 @@ async fn prepare_script(
             "JavaScript does not parse: {error}"
         ))),
     }
+}
+
+fn function_script(source: &str) -> String {
+    format!(
+        "(function (...eokaArguments) {{ const eokaFunction = ({source}\n); if (typeof eokaFunction !== 'function') throw new TypeError('evaluate takes a function, such as () => document.title; this code is not one. Use the raw form (evaluateRaw, EvaluateRaw or evaluate_raw) for an expression'); return eokaFunction(...eokaArguments); }})"
+    )
 }
 
 fn callable_script(source: &str) -> String {

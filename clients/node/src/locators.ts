@@ -110,6 +110,7 @@ export function parseLocator(line: string): LocatorObject {
       return separator < 0 ? role(value) : role(value.slice(0, separator), { name: value.slice(separator + 1) });
     }
   }
+  if (line.startsWith('@')) throw new ConfigurationError(`"${line}" is a control target from observe(); pass it to step(), or write a locator such as role:button:Save here`, { requestState: 'not_sent' });
   throw new ConfigurationError(`Locator "${line}" has no known prefix; write css:, text:, role:, label:, placeholder: or id: before the value`, { requestState: 'not_sent' });
 }
 

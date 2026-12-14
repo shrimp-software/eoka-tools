@@ -68,14 +68,14 @@ func NotSent(err error) bool
     been sent; for actions, OperationError.Uncertain says more.
 
 func ParseLocator(line string) (Locator, error)
-    ParseLocator reads the one-line form used by the CLI, scripts and
-    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
-    or "id:" followed by the value, where "role:button:Save" names the role
-    and accessible name. "text=", "label=" and "role=" are the exact forms
-    ("role=button:Save" matches the whole name), so ParseLocator reads back
-    what Locator.String writes. A line without a known prefix fails with
-    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-    so write "css:#save".
+    ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+    "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
+    where "role:button:Save" names the role and accessible name. "text=",
+    "label=" and "role=" are the exact forms ("role=button:Save" matches
+    the whole name), so ParseLocator reads back what Locator.String writes.
+    A line without a known prefix fails with CodeInvalidParams, as it does
+    in the eoka CLI: "#save" could be CSS or text, so write "css:#save".
+    An AgentControl.Target such as "@e3" is not a locator; pass it to AgentStep.
 
 
 TYPES

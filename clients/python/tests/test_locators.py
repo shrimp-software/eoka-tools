@@ -32,6 +32,11 @@ def test_parse_locator_is_strict(line: str) -> None:
     assert caught.value.not_sent
 
 
+def test_parse_locator_points_a_control_target_at_step() -> None:
+    with pytest.raises(EokaError, match=r"control target from observe\(\); pass it to step\(\)"):
+        parse_locator("@e3")
+
+
 def test_locator_refinements_are_immutable() -> None:
     base = css(".row")
     third = base.nth(2).in_frame("F1")

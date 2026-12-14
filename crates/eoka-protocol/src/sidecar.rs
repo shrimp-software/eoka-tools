@@ -412,7 +412,7 @@ pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
     own_code(CORE_ERROR_CODES, detail_code)
 }
 
-pub const ROOT_SANDBOX_HINT: &str = "Chrome will not run its sandbox as root. Run as another user, or launch with the sandbox off: `sandbox: false` in the SDKs, `--no-sandbox` in the CLI or `EOKA_NO_SANDBOX=1`.";
+pub const ROOT_SANDBOX_HINT: &str = "Chrome will not run its sandbox as root. Run as another user, or launch with the sandbox off: `sandbox: false` in the SDKs, `--no-sandbox` or `EOKA_NO_SANDBOX=1` for the CLI and MCP server.";
 
 impl From<eoka::Error> for ServerError {
     fn from(error: eoka::Error) -> Self {

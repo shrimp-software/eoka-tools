@@ -20,6 +20,7 @@ test('parseLocator reads every one-line form and formatLocator writes it back', 
   for (const line of ['#save', 'xpath://a', '', 'Save']) {
     assert.throws(() => parseLocator(line), (error) => error.requestState === 'not_sent' && /no known prefix/.test(error.message));
   }
+  assert.throws(() => parseLocator('@e3'), (error) => error.requestState === 'not_sent' && /control target from observe\(\); pass it to step\(\)/.test(error.message));
   assert.throws(() => formatLocator(nth(css(hash), 1)), /no place for nth or inFrame/);
   assert.throws(() => formatLocator(inFrame(css(hash), 'F1')), /no place for nth or inFrame/);
 });
