@@ -137,7 +137,8 @@ it never cancels or repeats the operation. The independent action deadline
 continues to cover action queueing, preparation, input and verification.
 
 The default `mode: "verify"` requires explicit expectations for actions without
-intrinsic completion evidence. Fill/type use sequential native character input;
+intrinsic completion evidence. A click on a checkbox, switch or unchecked radio
+expects its checked state to flip. Fill/type use sequential native character input;
 `input_mode: "bulk"` is explicit. Value verification does not establish form
 validation. Use real Tab blur and an enabled/visible application condition.
 `mode: "explore"` permits unverified input and reports `outcome_unknown` (CLI exit
