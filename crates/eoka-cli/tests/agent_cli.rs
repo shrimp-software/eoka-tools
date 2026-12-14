@@ -96,6 +96,25 @@ fn popup_step_recovers_without_replaying_after_destination_selection() {
 }
 
 #[test]
+#[ignore = "requires Chrome; click verified in the tab it opened"]
+fn a_click_verified_in_a_new_tab_makes_that_tab_current() {
+    let session = Session::agent("click-new-tab");
+    session.run(&["open", "about:blank"]);
+    session.run(&["exec", "()=>{document.body.innerHTML='<button id=go>Go</button>';go.onclick=()=>{const child=window.open('about:blank');child.document.body.innerHTML='<p id=ready>Ready</p>'}}"]);
+    let response = session.run(&[
+        "--expect",
+        r#"{"kind":"visible","target":"css:#ready"}"#,
+        "click",
+        "css:#go",
+    ]);
+    assert_eq!(response["outcome"], "verified_complete", "{response}");
+    assert_eq!(
+        session.run(&["eval", "()=>document.querySelector('#ready')?.textContent"]),
+        "Ready"
+    );
+}
+
+#[test]
 #[ignore = "requires Chrome; shared JSON result validation"]
 fn cli_rejects_lossy_function_results() {
     let session = Session::agent("json-cli");
