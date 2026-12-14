@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Browser, EokaError, expectChecked, expectFocused, expectHidden, expectTextContains } from "@cbxss/eoka";
+import { Browser, EokaError, expectChecked, expectFocused, expectHidden, expectVisible, text } from "@cbxss/eoka";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -53,9 +53,10 @@ async function answer(page, control, value) {
 }
 
 function markFileInput(key) {
+  const fields = "input:not([type=hidden]), textarea, select";
   for (const input of document.querySelectorAll("input[type=file]")) {
     input.removeAttribute("data-upload");
-    for (let group = input.parentElement, depth = 0; group && depth < 4; group = group.parentElement, depth += 1) {
+    for (let group = input.parentElement; group && group.querySelectorAll(fields).length === 1; group = group.parentElement) {
       if (group.textContent.toLowerCase().includes(key.toLowerCase())) {
         input.setAttribute("data-upload", "");
         return true;
@@ -74,7 +75,7 @@ async function attach(page, key, path) {
       if (!(error instanceof EokaError) || error.code !== "target_stale") throw error;
     }
     try {
-      await page.waitUntil(expectTextContains("body", basename(path)), { timeoutMs: 8000 });
+      await page.waitUntil(expectVisible(text(basename(path))), { timeoutMs: 8000 });
       return true;
     } catch (error) {
       if (!(error instanceof EokaError)) throw error;
