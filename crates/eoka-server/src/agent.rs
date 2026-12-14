@@ -697,6 +697,8 @@ impl AgentSession {
         arguments: serde_json::Value,
     ) -> Result<OperationRecord> {
         if command == "action_perform" {
+            let mut arguments = arguments;
+            self.resolve_css_references(page, &mut arguments).await?;
             let request: eoka_protocol::ActionPerformArgs = serde_json::from_value(arguments)?;
             return operations
                 .submit_with(
@@ -762,6 +764,40 @@ impl AgentSession {
                 },
             )
             .await
+    }
+
+    pub(crate) async fn resolve_css_references(
+        &self,
+        page: &Page,
+        value: &mut serde_json::Value,
+    ) -> Result<()> {
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            if value["kind"] == "hidden" {
+                if let Some(reference) = css_reference(&value["target"]) {
+                    let (pinned, controls) = self.reference(page, &reference).await?;
+                    let live = replayable(&controls, &pinned, &reference);
+                    let locator = if live.unstable.is_none() {
+                        live.locator
+                    } else {
+                        pinned.locator()
+                    };
+                    value["target"] = serde_json::to_value(locator)?;
+                    continue;
+                }
+            }
+            if let Some(reference) = css_reference(value) {
+                let locator = self.resolve_reference(page, &reference).await?;
+                *value = serde_json::to_value(locator)?;
+                continue;
+            }
+            match value {
+                serde_json::Value::Object(object) => pending.extend(object.values_mut()),
+                serde_json::Value::Array(items) => pending.extend(items.iter_mut()),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     async fn resolve_command_target(
@@ -1276,10 +1312,39 @@ fn command_key(
     Ok(serde_json::to_vec(&key)?)
 }
 
+fn css_reference(value: &serde_json::Value) -> Option<String> {
+    let query = value.get("query")?;
+    if query.get("kind")?.as_str()? != "css"
+        || value.get("frame_id").is_some_and(|frame| !frame.is_null())
+    {
+        return None;
+    }
+    let selector = query.get("selector")?.as_str()?.trim();
+    let number = selector.strip_prefix("@e")?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| selector.to_owned())
+}
+
 #[cfg(test)]
 mod command_key_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn observed_refs_sent_as_css_are_recognised() {
+        let css = |selector: &str| json!({"query": {"kind": "css", "selector": selector}});
+        assert_eq!(css_reference(&css("@e12")).as_deref(), Some("@e12"));
+        assert_eq!(css_reference(&css("#e12")), None);
+        assert_eq!(css_reference(&css("@e")), None);
+        assert_eq!(
+            css_reference(&json!({"query": {"kind": "text", "text": "@e1"}})),
+            None
+        );
+        assert_eq!(
+            css_reference(&json!({"query": {"kind": "css", "selector": "@e1"}, "frame_id": "F"})),
+            None
+        );
+    }
 
     fn key(command: &str, arguments: serde_json::Value) -> String {
         let options = crate::operations::commands::options(&arguments).unwrap();

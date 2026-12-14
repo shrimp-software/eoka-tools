@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.62.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.62.0).
+   [`v0.63.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.63.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -171,7 +171,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (exactly one option, by value, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value or else visible text, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 `Navigate{URL, Referrer, Headers}`, `History{Delta}`, `SelectText{Target, Text}`

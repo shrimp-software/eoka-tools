@@ -177,8 +177,8 @@ func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Ex
 	return p.Do(ctx, Type{Target: target, Text: text}.Expecting(expect), options...)
 }
 
-// Select chooses one option of a select element by its value attribute, like
-// the Node SDK's select. To match a visible label, Do a SelectText.
+// Select chooses one option of a select element by its value attribute, or by
+// its visible text when no option has that value, like the Node SDK's select.
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Select{Target: target, Values: []string{value}}, options...)
 }

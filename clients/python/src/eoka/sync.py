@@ -406,7 +406,10 @@ class Page:
         wait_for_target: bool | None = None,
         operation_id: str | None = None,
     ) -> Receipt:
-        """Selects the options whose ``value`` attributes are ``values`` (several for a multiple select) and checks them."""
+        """Selects the options whose ``value`` attributes are ``values`` (several for a multiple select) and checks them.
+
+        A single value that is no option's ``value`` selects the option with that visible text.
+        """
         return self._runner.run(
             self._inner.select(
                 target, *values, expect=expect, timeout=timeout, missing_target=missing_target, wait_for_target=wait_for_target, operation_id=operation_id

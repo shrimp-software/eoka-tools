@@ -46,6 +46,8 @@ struct FrameExtract {
     #[serde(default)]
     structured: Vec<Value>,
     #[serde(default)]
+    heading: String,
+    #[serde(default)]
     truncated: bool,
     #[serde(default)]
     hosts: usize,
@@ -474,6 +476,7 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
     let mut full = Vec::new();
     let mut full_structured = Vec::new();
     let mut found = false;
+    let mut heading = String::new();
     for (frame, extracted) in sessions.iter().zip(results) {
         let extracted = match extracted {
             Ok(extracted) => extracted,
@@ -489,6 +492,9 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
             continue;
         }
         found = true;
+        if heading.is_empty() {
+            heading.clone_from(&extracted.heading);
+        }
         result.truncated |= extracted.truncated || extracted.state.truncated;
         let merged = state::merge(extracted.groups, extracted.state, args.selector.is_some());
         for mut pair in merged.groups {
@@ -518,7 +524,11 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
         result.truncated = true;
     }
     if let Some(wanted) = &args.schema {
-        let title = page.title().await.unwrap_or_default();
+        let title = if heading.is_empty() {
+            page.title().await.unwrap_or_default()
+        } else {
+            heading
+        };
         let source = PageExtract {
             groups: full,
             structured: full_structured,

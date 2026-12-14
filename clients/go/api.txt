@@ -199,7 +199,8 @@ type AgentControl struct {
 	Invalid bool `json:"invalid"`
 	// ValidationMessage is the browser's validation message, when invalid.
 	ValidationMessage *string `json:"validation_message"`
-	// Target is the control's ID for AgentStep, valid for this observation.
+	// Target is the control's ref (@eN) for AgentStep, or CSS(Target) in any page
+	// action, until the page navigates.
 	Target string `json:"target"`
 	// Role is the control's ARIA role.
 	Role string `json:"role"`
@@ -1975,8 +1976,8 @@ func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...Ac
     ScrollIntoView scrolls target into the viewport.
 
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
-    Select chooses one option of a select element by its value attribute,
-    like the Node SDK's select. To match a visible label, Do a SelectText.
+    Select chooses one option of a select element by its value attribute, or by
+    its visible text when no option has that value, like the Node SDK's select.
 
 func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
     SelectValues chooses options of a multiple select by value.

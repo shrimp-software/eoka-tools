@@ -351,10 +351,7 @@ impl OperationManager {
                     dialog = Some(opened);
                     None
                 },
-                result = async {
-                    if execution.exploratory { page.explore(action, options).await }
-                    else { page.act(action, options).await }
-                } => Some(result),
+                result = act(&page, action, options, execution.exploratory) => Some(result),
             };
             let unpainted = match &result {
                 Some(Err(error)) if awaited_frames(kind, error) => frames_stalled(&page).await,
@@ -580,6 +577,43 @@ impl OperationManager {
     }
     pub fn is_active(&self) -> bool {
         self.inner.jobs.lock().map_or(true, |j| !j.is_empty())
+    }
+}
+
+async fn act(
+    page: &Page,
+    action: Action,
+    options: ActionOptions,
+    exploratory: bool,
+) -> eoka::Result<eoka::ActionReceipt> {
+    let by_label = match &action {
+        Action::Select { target, values } if values.len() == 1 => Some(Action::SelectText {
+            target: target.clone(),
+            text: values[0].clone(),
+        }),
+        _ => None,
+    };
+    let run = |action, options| async move {
+        if exploratory {
+            page.explore(action, options).await
+        } else {
+            page.act(action, options).await
+        }
+    };
+    match (run(action, options.clone()).await, by_label) {
+        (Err(error), Some(by_label))
+            if error.code() == eoka::ErrorCode::TargetUnavailable
+                && error.to_string().contains("options are unavailable") =>
+        {
+            match run(by_label, options).await {
+                Ok(mut receipt) => {
+                    receipt.action = "select".into();
+                    Ok(receipt)
+                }
+                Err(_) => Err(error),
+            }
+        }
+        (result, _) => result,
     }
 }
 
