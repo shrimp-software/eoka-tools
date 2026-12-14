@@ -389,11 +389,7 @@ impl NetworkRecorder {
             body_pending: store.body_pending,
             body_failed: store.body_failed,
             warnings: Vec::new(),
-            suggested_commands: vec![
-                format!("eoka network log --since {next_since} --compact"),
-                "eoka network show <id> --body".to_string(),
-                "eoka network har /tmp/session.har".to_string(),
-            ],
+            suggested_commands: super::blockers::Remedies::new(None).network_follow_ups(next_since),
         }
     }
 }

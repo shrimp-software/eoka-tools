@@ -2505,13 +2505,14 @@ type NetworkExport struct {
 
 // NetworkLogInput is part of the network.log operation's input.
 type NetworkLogInput struct {
-	// Compact is the "compact" field; leave it unset for the server default.
+	// Compact is only id, method, status and URL per request.
 	Compact *bool `json:"compact,omitempty"`
 	// Limit is the "limit" field; leave it unset for the server default.
 	Limit *uint64 `json:"limit,omitempty"`
 	// Method is the "method" field; leave it unset for the server default.
 	Method *string `json:"method,omitempty"`
-	// Pattern is the "pattern" field; leave it unset for the server default.
+	// Pattern is part of the URL such as /api/, or a glob such as */api/*. A word
+	// with no / or * matches only that host, such as crates.io.
 	Pattern *string `json:"pattern,omitempty"`
 	// Since is the "since" field; leave it unset for the server default.
 	Since *uint64 `json:"since,omitempty"`

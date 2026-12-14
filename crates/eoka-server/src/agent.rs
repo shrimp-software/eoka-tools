@@ -196,6 +196,19 @@ fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<us
 }
 
 const MAX_EARLIER_TARGETS: usize = 20_000;
+const SETTLE_IDLE: Duration = Duration::from_millis(300);
+const BLANK_PAGE_SETTLE: Duration = Duration::from_secs(2);
+const STEP_SETTLE: Duration = Duration::from_secs(1);
+
+fn still_rendering(capture: &Controls, context: Option<&eoka_protocol::PageContext>) -> bool {
+    capture.nodes.is_empty()
+        && context.is_some_and(|page| {
+            page.url.starts_with("http")
+                && page.text_excerpt.is_empty()
+                && page.headings.is_empty()
+                && page.frames.is_empty()
+        })
+}
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -300,22 +313,32 @@ impl AgentSession {
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
-        let document = document_identity(page).await?;
-        let listed = Instant::now();
-        let (capture, context, tabs) = tokio::join!(
-            controls::capture(page),
-            page_context::capture(page),
-            async {
-                match browser {
-                    Some(browser) => browser.tabs().await.map(Some),
-                    None => Ok(None),
+        let mut settled = false;
+        let (document, listed, capture, context, tabs) = loop {
+            let document = document_identity(page).await?;
+            let listed = Instant::now();
+            let (capture, context, tabs) = tokio::join!(
+                controls::capture(page),
+                page_context::capture(page),
+                async {
+                    match browser {
+                        Some(browser) => browser.tabs().await.map(Some),
+                        None => Ok(None),
+                    }
                 }
+            );
+            let capture = capture?;
+            if document != document_identity(page).await? {
+                bail!("document_changed: observe again after navigation");
             }
-        );
-        let capture = capture?;
-        if document != document_identity(page).await? {
-            bail!("document_changed: observe again after navigation");
-        }
+            if settled || !still_rendering(&capture, context.as_ref()) {
+                break (document, listed, capture, context, tabs);
+            }
+            settled = true;
+            let _ = page
+                .wait_for_network_idle(SETTLE_IDLE, BLANK_PAGE_SETTLE)
+                .await;
+        };
         let id = format!(
             "o{}",
             self.next_observation
@@ -1063,6 +1086,10 @@ impl AgentSession {
         } else {
             Some(page.clone())
         };
+        let dispatched = !matches!(
+            status,
+            OperationStatus::NotDispatched | OperationStatus::Running
+        );
         let observe_args = AgentObserveArgs {
             max_controls: args.max_controls,
             ..Default::default()
@@ -1077,6 +1104,16 @@ impl AgentSession {
                     blocker.code(),
                     blocker.describe()
                 );
+            }
+            if dispatched {
+                let reserve = Duration::from_millis(500);
+                let settle = deadline
+                    .saturating_duration_since(Instant::now())
+                    .saturating_sub(reserve)
+                    .min(STEP_SETTLE);
+                if !settle.is_zero() {
+                    let _ = page.wait_for_network_idle(SETTLE_IDLE, settle).await;
+                }
             }
             self.capture(Some(browser), page, &observe_args).await
         })

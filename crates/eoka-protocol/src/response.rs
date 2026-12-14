@@ -325,7 +325,7 @@ mod tests {
         let detail = response.error_detail.unwrap();
         assert_eq!(detail.code, "no_browser_open");
         assert_eq!(detail.retryable, Some(true));
-        assert!(detail.hint.unwrap().contains("eoka open"));
+        assert!(detail.hint.unwrap().contains("Open a URL first"));
     }
 
     #[test]

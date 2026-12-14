@@ -5304,7 +5304,7 @@
     {
       "class": "Operation",
       "code": "no_browser_open",
-      "hint": "Run eoka open before browser observation or interaction commands.",
+      "hint": "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.",
       "retryable": true
     },
     {
@@ -10245,6 +10245,7 @@
         "properties": {
           "compact": {
             "default": false,
+            "description": "Only id, method, status and URL per request.",
             "type": "boolean"
           },
           "limit": {
@@ -10266,6 +10267,7 @@
             "type": "string"
           },
           "pattern": {
+            "description": "Part of the URL such as /api/, or a glob such as */api/*. A word with no / or * matches only that host, such as crates.io.",
             "type": [
               "string",
               "null"

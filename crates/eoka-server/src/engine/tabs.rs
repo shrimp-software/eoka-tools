@@ -61,6 +61,20 @@ impl Engine {
         if let Some(enabled) = script_enabled {
             self.script_policy.note_applied(enabled);
         }
+        if let Some(requested) = args.url.as_deref() {
+            let mut script = self.operations.script();
+            script.record(
+                &uuid::Uuid::new_v4().to_string(),
+                Some(&crate::script::Origin::new("open")),
+                &eoka::Action::Navigate {
+                    url: requested.to_owned(),
+                    referrer: None,
+                },
+                &eoka::ActionOptions::default(),
+                &[],
+            );
+            script.landed(url.clone());
+        }
         self.sync_current_target_features().await?;
         Ok(Reply::text(format!(
             "Opened new tab [{tab_id}]\nURL: {url}\nTitle: {title}"

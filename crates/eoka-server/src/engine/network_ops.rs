@@ -198,10 +198,7 @@ impl Engine {
             body_pending: 0,
             body_failed: 0,
             warnings: Vec::new(),
-            suggested_commands: vec![
-                "eoka network record start".into(),
-                "eoka network log --since 0 --compact".into(),
-            ],
+            suggested_commands: blockers::Remedies::new(None).network_start(),
         }
     }
 

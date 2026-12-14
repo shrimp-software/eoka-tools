@@ -338,7 +338,9 @@ never cleanup targets.
 - Evaluation: `eval` returns the JSON value (a top-level undefined is null)
   and `exec` discards it. With `function: true`, `code` is
   function source called once with the JSON `arguments`; otherwise it is an
-  expression, function or statement body, as in the CLI. `raw: true` with
+  expression, function or statements, as in the CLI. Statements answer the
+  value of the last one, as in a console, unless they use top-level `await` or
+  `return`; then they are a function body and answer what they return. `raw: true` with
   `json: true` returns a raw expression's strict JSON value; `raw` alone returns
   the CLI's text rendering; `function` conflicts with `raw`, and `json` requires
   `raw`. Script failures keep the `Cdp` code and `data.cdp`.

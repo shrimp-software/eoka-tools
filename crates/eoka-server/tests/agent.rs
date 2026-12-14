@@ -691,6 +691,13 @@ async fn serve_pages() -> String {
                 let request = String::from_utf8_lossy(&request[..read]);
                 let body = if request.starts_with("GET /opened") {
                     "<title>Opened</title><button>Inside</button>"
+                } else if request.starts_with("GET /data") {
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    "Results"
+                } else if request.starts_with("GET /app") {
+                    "<script>fetch('/data').then(r => r.text()).then(t => document.body.innerHTML = `<button>${t}</button>`)</script>"
+                } else if request.starts_with("GET /search") {
+                    "<button onclick=\"this.textContent='Loading'; fetch('/data').then(r => r.text()).then(t => this.textContent = t)\">Search</button>"
                 } else {
                     "<a href=/opened target=_blank>Open report</a>"
                 };
@@ -773,6 +780,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <button><svg><title>Settings</title></svg></button>
         <a href="/home"><img alt="Home logo"></a>
         <a href="/cart">Cart <span class="sr">(3 items)</span></a>
+        <a href="/docs">Docs <i>\uf35d</i></a>
         <button class="star" title="Favorite"></button>
         <span id="a">Search</span><span id="b">products</span><input aria-labelledby="a b">
         <label for="user">User name</label><input id="user" required>
@@ -780,6 +788,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
         <label>Notes <textarea readonly></textarea></label>
         <input type="submit">
         <select aria-label="Size"><option>Small</option><option selected>Large</option></select>
+        <div hidden><select aria-label="Sort"><option>Newest</option></select></div>
         <fieldset disabled><button>Inside disabled</button></fieldset>
         <div role="switch" aria-checked="true">Wifi</div>
         <button aria-expanded="false">Menu</button>
@@ -827,6 +836,7 @@ async fn controls_are_named_as_assistive_technology_names_them() {
             "button \"Settings\"",
             "link \"Home logo\"",
             "link \"Cart (3 items)\"",
+            "link \"Docs\"",
             "button \"\u{2605}\"",
             "textbox \"Search products\"",
             "textbox \"User name\" required",
@@ -953,5 +963,50 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
         .controls
         .iter()
         .all(|c| ![gift, apply, link].contains(&c.target.as_str())));
+    browser.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn an_app_that_renders_after_its_first_request_is_observed_rendered() {
+    let origin = serve_pages().await;
+    let browser = browser().await;
+    let page = browser.new_page(&format!("{origin}/app")).await.unwrap();
+    let agent = AgentSession::default();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    assert!(
+        view.controls
+            .iter()
+            .any(|control| control.name == "Results"),
+        "{view:?}"
+    );
+
+    page.goto(&format!("{origin}/search")).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let tabs = CountingTabs {
+        browser: &browser,
+        attached: Default::default(),
+    };
+    let mut request = explore(AgentAction::Click {
+        target: "role:button:Search".into(),
+        human: false,
+    });
+    request.timeout_ms = 5000;
+    let result = agent
+        .step(&browser, &tabs, &page, &operations, request)
+        .await
+        .unwrap();
+    let observation = result.observation.unwrap();
+    assert!(
+        observation
+            .controls
+            .iter()
+            .any(|control| control.name == "Results"),
+        "{observation:?}"
+    );
     browser.close().await.unwrap();
 }

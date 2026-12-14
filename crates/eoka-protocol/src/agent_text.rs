@@ -92,6 +92,22 @@ pub fn opened_text(record: OperationRecord, observed: Result<AgentObservation, S
     })
 }
 
+pub fn action_text(record: OperationRecord, error: Option<&ErrorDetail>) -> String {
+    let mut text = step_text(&AgentStepResult {
+        status: record.status(),
+        operation_id: record.id.clone(),
+        operation_error: error.cloned().or_else(|| record.error.clone()),
+        operation: Some(record),
+        observation: None,
+        changes: None,
+        observation_error: None,
+    });
+    if let Some(hint) = error.and_then(|error| error.hint.as_deref()) {
+        let _ = writeln!(text, "hint: {hint}");
+    }
+    text
+}
+
 pub fn kept_script_line(script: &crate::KeptScript) -> String {
     let mut line = format!(
         "{} \"{}\" starts at {}",

@@ -69,7 +69,7 @@ fn engine_preconditions_are_coded_rather_than_guessed() {
     let response = Response::server_error(no_browser());
     let detail = response.error_detail.unwrap();
     assert_eq!(detail.code, "no_browser_open");
-    assert!(detail.hint.unwrap().contains("eoka open"));
+    assert!(detail.hint.unwrap().contains("Open a URL first"));
     assert_eq!(
         Response::server_error(no_tab()).error_detail.unwrap().code,
         "no_active_tab"

@@ -356,8 +356,8 @@ class Code(StrEnum):
     (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
     """
     NO_BROWSER_OPEN = "no_browser_open"
-    """Reported in class Operation. Run eoka open before browser observation or
-    interaction commands.
+    """Reported in class Operation. Open a URL first (open in the CLI, navigate in MCP,
+    a new page in an SDK), then run this command.
     """
     BROWSER_LOST = "browser_lost"
     """Reported in class Operation. Launch a fresh browser: open a URL in the CLI or
@@ -807,7 +807,7 @@ _HINTS: dict[Code, str] = {
     Code.SERIALIZATION: "A value could not be converted to or from JSON. Check the arguments and the page's result.",
     Code.IO: "A file or process operation failed. Check the path and its permissions, then retry.",
     Code.PATCHING: "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
-    Code.NO_BROWSER_OPEN: "Run eoka open before browser observation or interaction commands.",
+    Code.NO_BROWSER_OPEN: "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.",
     Code.BROWSER_LOST: "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
     Code.NO_ACTIVE_TAB: "Open a URL or switch to an existing tab before page commands.",
     Code.SESSION_UNAVAILABLE: "Start the session by opening a URL, then run this command.",

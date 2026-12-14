@@ -32,6 +32,13 @@ fn stable(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
+fn linkable(href: &str) -> bool {
+    !href.trim().is_empty()
+        && href.len() <= 200
+        && !href.contains('?')
+        && !href.to_ascii_lowercase().starts_with("javascript:")
+}
+
 fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -57,6 +64,11 @@ pub fn candidates(
     if NAMED_TAGS.contains(&tag) {
         if let Some(name) = attribute("name").filter(|name| stable(name)) {
             found.push(css(format!("{tag}[name={}]", quoted(&name))));
+        }
+    }
+    if tag == "a" {
+        if let Some(href) = attribute("href").filter(|href| linkable(href)) {
+            found.push(css(format!("a[href={}]", quoted(&href))));
         }
     }
     if let Some(text) = attribute("placeholder").filter(|text| !text.trim().is_empty()) {
@@ -117,7 +129,10 @@ async fn described(
         return None;
     };
     let mut attributes = Vec::new();
-    for name in TEST_IDS.iter().chain(&["id", "name", "placeholder"]) {
+    for name in TEST_IDS
+        .iter()
+        .chain(&["id", "name", "href", "placeholder"])
+    {
         if let Ok(Some(value)) = element.get_attribute(name).await {
             attributes.push(((*name).to_owned(), value));
         }

@@ -136,6 +136,43 @@ impl<'a> Remedies<'a> {
         }
     }
 
+    pub fn network_follow_ups(&self, since: u64) -> Vec<String> {
+        match self.surface {
+            Surface::Cli => vec![
+                format!("eoka network log --since {since} --compact"),
+                "eoka network show <id> --body".into(),
+                "eoka network har /tmp/session.har".into(),
+            ],
+            Surface::Mcp => vec![
+                format!("network_log with since {since} and compact true"),
+                "network_show with id and body true".into(),
+                "network_export with path".into(),
+            ],
+            Surface::Catalog | Surface::Sidecar => vec![
+                format!("network.log with since {since} and compact true"),
+                "network.show with id and body true".into(),
+                "network.export with path".into(),
+            ],
+        }
+    }
+
+    pub fn network_start(&self) -> Vec<String> {
+        match self.surface {
+            Surface::Cli => vec![
+                "eoka network record start".into(),
+                "eoka network log --since 0 --compact".into(),
+            ],
+            Surface::Mcp => vec![
+                "network_record_start".into(),
+                "network_log with since 0 and compact true".into(),
+            ],
+            Surface::Catalog | Surface::Sidecar => vec![
+                "network.record.start".into(),
+                "network.log with since 0 and compact true".into(),
+            ],
+        }
+    }
+
     pub fn accept(&self) -> String {
         self.command("dialog accept", "accept_dialog", "dialog.accept")
     }

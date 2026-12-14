@@ -6,7 +6,7 @@
     const CHECKABLE = new Set(['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio']);
     const NOT_EDITABLE = new Set(['button', 'checkbox', 'radio', 'slider']);
     const NATIVE = new Set(['input', 'textarea', 'select', 'button', 'option']);
-    const squash = s => (s || '').replace(/\s+/g, ' ').trim();
+    const squash = s => (s || '').replace(/\p{Co}/gu, '').replace(/\s+/g, ' ').trim();
     const implicitRole = el => {
         switch (el.localName) {
             case 'a': case 'area': return el.hasAttribute('href') ? 'link' : null;
@@ -163,7 +163,7 @@
             const hidden = hiddenAbove || el.getAttribute('aria-hidden') === 'true';
             const inert = inertAbove || el.inert;
             const role = hidden || inert ? null : roleOf(el);
-            if (role && CONTROL.has(role) && (el.localName === 'option' ? !el.closest('datalist') : shown(el))) {
+            if (role && CONTROL.has(role) && (el.localName === 'option' ? !el.closest('datalist') && shown(el.closest('select') || el) : shown(el))) {
                 const tag = el.localName;
                 const native = NATIVE.has(tag);
                 const ariaInvalid = el.getAttribute('aria-invalid');
