@@ -773,6 +773,19 @@ impl AgentSession {
     ) -> Result<()> {
         let mut pending = vec![value];
         while let Some(value) = pending.pop() {
+            if value["kind"] == "hidden" {
+                if let Some(reference) = css_reference(&value["target"]) {
+                    let (pinned, controls) = self.reference(page, &reference).await?;
+                    let live = replayable(&controls, &pinned, &reference);
+                    let locator = if live.unstable.is_none() {
+                        live.locator
+                    } else {
+                        pinned.locator()
+                    };
+                    value["target"] = serde_json::to_value(locator)?;
+                    continue;
+                }
+            }
             if let Some(reference) = css_reference(value) {
                 let locator = self.resolve_reference(page, &reference).await?;
                 *value = serde_json::to_value(locator)?;

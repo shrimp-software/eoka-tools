@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Browser, EokaError, expectChecked, expectFocused, expectHidden, label } from "@cbxss/eoka";
+import { Browser, EokaError, expectChecked, expectFocused, expectHidden, expectTextContains } from "@cbxss/eoka";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -18,10 +18,8 @@ if (!url) {
 }
 
 const answers = Object.entries(JSON.parse(readFileSync(flags.applicant, "utf8")));
-const answerFor = (control) => {
-  const name = control.name.toLowerCase();
-  return answers.find(([label]) => name.includes(label.toLowerCase()))?.[1];
-};
+const words = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const answerFor = (control) => answers.find(([label]) => words(control.name).includes(words(label)))?.[1];
 const isFile = (value) => typeof value === "string" && /\.(pdf|docx?|txt|rtf)$/i.test(value) && existsSync(value);
 
 async function controlsOf(page) {
@@ -54,17 +52,35 @@ async function answer(page, control, value) {
   return true;
 }
 
-async function attach(page, controls, key, path) {
-  try {
-    await page.upload(label(key), path);
-    return true;
-  } catch (error) {
-    if (!(error instanceof EokaError)) throw error;
+function markFileInput(key) {
+  for (const input of document.querySelectorAll("input[type=file]")) {
+    input.removeAttribute("data-upload");
+    for (let group = input.parentElement, depth = 0; group && depth < 4; group = group.parentElement, depth += 1) {
+      if (group.textContent.toLowerCase().includes(key.toLowerCase())) {
+        input.setAttribute("data-upload", "");
+        return true;
+      }
+    }
   }
-  const button = controls.find((control) => control.role === "button" && control.name.toLowerCase().includes(key.toLowerCase()));
-  if (!button) return false;
-  await page.upload(button.target, path);
-  return true;
+  return false;
+}
+
+async function attach(page, key, path) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (!(await page.evaluate(markFileInput, [key]))) return false;
+    try {
+      await page.upload("input[data-upload]", path);
+    } catch (error) {
+      if (!(error instanceof EokaError) || error.code !== "target_stale") throw error;
+    }
+    try {
+      await page.waitUntil(expectTextContains("body", basename(path)), { timeoutMs: 8000 });
+      return true;
+    } catch (error) {
+      if (!(error instanceof EokaError)) throw error;
+    }
+  }
+  throw new Error(`${basename(path)} never showed on the page`);
 }
 
 const browser = await Browser.launch({ headless: !flags.headed });
@@ -77,7 +93,7 @@ try {
     const value = answerFor(control);
     if (isFile(value)) continue;
     if (value === undefined) {
-      if (!control.required) continue;
+      if (!control.required || control.role === "button") continue;
       if (control.role === "checkbox" || control.role === "radio" || !control.name.trim()) unticked += 1;
       else missing.push(control.name);
       continue;
@@ -91,10 +107,9 @@ try {
   }
   for (const [key, value] of answers.filter(([, value]) => isFile(value))) {
     try {
-      if (await attach(page, controls, key, resolve(value))) console.log(`  ✓ ${key}: ${value}`);
+      if (await attach(page, key, resolve(value))) console.log(`  ✓ ${key}: ${value}`);
       else console.log(`  - no "${key}" upload on this form`);
     } catch (error) {
-      if (!(error instanceof EokaError)) throw error;
       console.log(`  ✗ ${key}: ${error.message}`);
       missing.push(key);
     }
