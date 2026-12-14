@@ -11,7 +11,7 @@ use network::network_action_to_request;
 
 const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
 expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":"css:#id"}, {"kind":"text","target":"css:#id","value":"Saved"}, {"kind":"value","target":"css:#id","value":"x"}.
-fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
+fill, select and clicks on checkboxes and radios verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
 
 static JSON_ERRORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

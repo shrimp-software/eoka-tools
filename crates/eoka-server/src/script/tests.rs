@@ -250,6 +250,23 @@ fn view_targets_become_role_and_name_locators() {
 }
 
 #[test]
+fn an_expectation_on_the_view_target_is_recorded_with_its_replayable_locator() {
+    let mut recorder = Recorder::default();
+    recorder.record(
+        "op",
+        Some(&through_view("step", 13)),
+        &click(backend(13)),
+        &expect(json!({"kind":"checked","target":{"query":{"kind":"backend_node","id":13}},"checked":true})),
+        &[],
+    );
+    let step = &recorder.steps()[0];
+    let (action, options) = perform(step);
+    assert_eq!(options["expect"]["target"], action["target"]);
+    assert_eq!(options["expect"]["target"]["query"]["name"], "Sign in");
+    assert!(step.unstable.is_none(), "{:?}", step.unstable);
+}
+
+#[test]
 fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
     let controls = login_controls();
     let nameless = replayable(&controls, 15, "@ns:15");

@@ -13,7 +13,7 @@
             case 'button': return 'button';
             case 'input':
                 switch ((el.getAttribute('type') || '').toLowerCase()) {
-                    case 'hidden': case 'color': case 'date': case 'datetime-local': case 'month': case 'time': case 'week':
+                    case 'hidden': case 'color':
                         return null;
                     case 'button': case 'submit': case 'reset': case 'image': case 'file': return 'button';
                     case 'checkbox': return 'checkbox';
