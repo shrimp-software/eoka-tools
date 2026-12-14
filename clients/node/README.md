@@ -273,6 +273,7 @@ To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`.
 | `EOKA_RUNTIME_DIR` | Scratch directory for sessions |
 | `EOKA_CHROME_PATH` | Use your own Chrome binary |
 | `EOKA_SERVER_BIN` | Use your own `eoka-server` binary |
+| `EOKA_NO_SANDBOX` | `1` runs Chrome without its sandbox, for containers that run as root |
 | `HTTPS_PROXY`, `NO_PROXY` | Proxy for the Chrome download |
 
 ## Internals
@@ -326,7 +327,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 USER node
 ```
 
-Run as a non-root user. On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
+Run as a non-root user (as root, set `EOKA_NO_SANDBOX=1`). On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
 
 ## Examples
 

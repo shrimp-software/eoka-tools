@@ -25,7 +25,7 @@ import eoka "github.com/shrimp-software/eoka-tools/clients/go"
 ```go
 ctx := context.Background()
 
-b, err := eoka.Launch(ctx, eoka.WithProxy("socks5://user:password@host:1080"))
+b, err := eoka.Launch(ctx)
 if err != nil {
     log.Fatal(err)
 }
@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.60.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.60.0).
+   [`v0.61.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.61.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -246,7 +246,7 @@ viewport options remain available.
 | --- | --- |
 | `WithExecutablePath(path)` | Select an absolute Chrome executable path; an invalid explicit executable fails without discovery or fallback. |
 | `WithRuntimeDir(path)` | Use an absolute writable runtime root for private per-browser temporary files. The root remains caller-owned; only the owned unique child is removed. |
-| `WithSandbox(enabled)` | Chrome sandbox policy, `true` by default. Pass `false` only where the environment cannot provide a sandbox (some containers and CI runners). Unsupported sandbox environments fail without retrying unsandboxed. |
+| `WithSandbox(enabled)` | Chrome sandbox policy, `true` by default. Pass `false` only where the environment cannot provide a sandbox (some containers and CI runners); `EOKA_NO_SANDBOX=1` does the same for every launch. Unsupported sandbox environments fail without retrying unsandboxed. |
 | `WithViewport(width, height)` | CSS viewport dimensions, both positive and at most 10000000. |
 | `WithDeviceScaleFactor(scale)` | Finite positive DPR, effective default 1. It may be set without supplying dimensions. |
 | `WithAutoSolveCloudflare(interval, timeout)` | Have the server watch every tab and solve full-page Cloudflare challenges. Zero durations use 500ms and 30s. Also accepted by `Connect`; requires the `cloudflareAutoSolve` capability. |

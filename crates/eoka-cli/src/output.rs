@@ -71,6 +71,7 @@ fn human(value: &serde_json::Value, cmd: Option<&str>) -> String {
     match cmd {
         Some("extract") => return extracted(value),
         Some("fetch") => return fetched(value),
+        Some("live_view" | "handoff" | "handoff_wait" | "live_stop") => return live(value),
         _ => {}
     }
     let mut pruned = value.clone();
@@ -102,6 +103,36 @@ fn fetched(value: &serde_json::Value) -> String {
             "[truncated after {} bytes; raise --max-body]\n",
             value["bytesRead"]
         ));
+    }
+    text
+}
+
+fn live(value: &serde_json::Value) -> String {
+    let mut text = String::new();
+    if let Some(url) = value["url"].as_str() {
+        let access = if value["control"] == true {
+            "watch and control"
+        } else {
+            "watch only"
+        };
+        text.push_str(&format!(
+            "Live view ({access}, {} viewers): {url}\n",
+            value["viewers"].as_u64().unwrap_or_default()
+        ));
+    } else if value["stopped"] == true {
+        text.push_str("Live view stopped\n");
+    } else {
+        text.push_str("No live view was running\n");
+    }
+    let handoff = &value["handoff"];
+    if let Some(state) = handoff["state"].as_str() {
+        text.push_str(&format!(
+            "Handoff {state}: {}\n",
+            handoff["reason"].as_str().unwrap_or_default()
+        ));
+    }
+    if let Some(note) = handoff["note"].as_str() {
+        text.push_str(&format!("Note (untrusted): {note}\n"));
     }
     text
 }
@@ -320,6 +351,20 @@ mod tests {
         assert_eq!(
             human(&fetched, Some("fetch")),
             "200 OK https://a.test/api\n{\"id\":1}\n[truncated after 8 bytes; raise --max-body]\n"
+        );
+    }
+
+    #[test]
+    fn a_handoff_prints_its_url_and_state() {
+        let view = json!({"url":"http://127.0.0.1:4/#t","control":true,"viewers":0,"handoff":{"reason":"Enter the SMS code","state":"with_human","requested_at_ms":1}});
+        assert_eq!(
+            human(&view, Some("handoff")),
+            "Live view (watch and control, 0 viewers): http://127.0.0.1:4/#t\nHandoff with_human: Enter the SMS code\n"
+        );
+        let stopped = json!({"stopped":true,"handoff":{"reason":"x","state":"returned","note":"done","requested_at_ms":1}});
+        assert_eq!(
+            human(&stopped, Some("live_stop")),
+            "Live view stopped\nHandoff returned: x\nNote (untrusted): done\n"
         );
     }
 

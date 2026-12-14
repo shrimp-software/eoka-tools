@@ -40,7 +40,7 @@ pub(crate) fn stealth_config(params: LaunchParams) -> Result<StealthConfig, Serv
         c.user_data_dir = params.user_data_dir;
         c.chrome_path = params.executable_path;
         c.runtime_dir = params.runtime_dir;
-        c.sandbox = params.sandbox;
+        c.sandbox = params.sandbox && !eoka_protocol::env::no_sandbox();
         c.geo_align = params.geo_align;
         c.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
         c
