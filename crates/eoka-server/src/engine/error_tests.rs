@@ -130,6 +130,7 @@ fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
     let lost = lost_mid_command(cut);
     let detail = lost.detail();
     assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.code, ErrorCode::Operation);
     assert_eq!(lost.message, detail.message);
     assert!(
         lost.message.contains("CDP transport is closed"),
@@ -137,4 +138,29 @@ fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
         lost.message
     );
     assert_eq!(lost.data.unwrap().result.unwrap()["operation_id"], "op");
+}
+
+#[test]
+fn an_action_cut_off_by_chrome_dying_reports_browser_lost() {
+    let record: eoka_protocol::OperationRecord = serde_json::from_value(serde_json::json!({
+        "id": "op", "runtime_id": "r", "target_id": "t", "action": "navigate",
+        "state": "finished", "outcome": "outcome_unknown", "dispatch_intent": true,
+        "preparation_intent": true, "started_at_ms": 1, "finished_at_ms": 2,
+        "receipt": null, "error_code": "action_failed",
+        "error": {"code": "action_failed", "message": "Transport error: WebSocket connection lost"}
+    }))
+    .unwrap();
+    let Ok(Reply::Action(lost)) = lost_mid_answer(Ok(Reply::Action(record))) else {
+        panic!("an action reply stays an action reply");
+    };
+    let detail = lost.error.unwrap();
+    assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.error_code.as_deref(), Some("browser_lost"));
+    assert!(
+        detail.message.contains("WebSocket connection lost"),
+        "{}",
+        detail.message
+    );
+    let done = Reply::Data(serde_json::json!({"ok": true}));
+    assert!(matches!(lost_mid_answer(Ok(done)), Ok(Reply::Data(_))));
 }

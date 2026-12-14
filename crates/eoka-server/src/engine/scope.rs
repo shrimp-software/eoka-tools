@@ -311,6 +311,12 @@ impl PageScope {
         matches!(request, scoped_request!())
     }
 
+    fn browser_lost(&self) -> bool {
+        self.tab
+            .as_ref()
+            .is_some_and(|tab| tab.page.session().transport().is_closed())
+    }
+
     pub(super) fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
         self.tab.clone().ok_or_else(super::no_tab)
     }
@@ -347,6 +353,9 @@ impl PageScope {
                 Prepared::Nothing => guard.run(cmd, args, Box::pin(self.dispatch(request))).await,
             },
         };
+        if self.browser_lost() {
+            return super::lost_mid_answer(answer);
+        }
         guard.diagnose(cmd, args, policy, answer).await
     }
 
