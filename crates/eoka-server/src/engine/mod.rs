@@ -643,6 +643,13 @@ fn explain_lost_browser(error: ServerError) -> ServerError {
 
 fn lost_mid_command(mut error: ServerError) -> ServerError {
     let detail = lost_detail(error.detail());
+    if error
+        .data
+        .as_ref()
+        .is_none_or(|data| data.receipt.is_none())
+    {
+        error.code = eoka_protocol::sidecar::ErrorCode::for_detail(&detail.code);
+    }
     error.message.clone_from(&detail.message);
     error.data.get_or_insert_with(Default::default).detail = Some(detail);
     error

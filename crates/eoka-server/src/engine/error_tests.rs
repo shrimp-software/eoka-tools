@@ -130,6 +130,7 @@ fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
     let lost = lost_mid_command(cut);
     let detail = lost.detail();
     assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.code, ErrorCode::Operation);
     assert_eq!(lost.message, detail.message);
     assert!(
         lost.message.contains("CDP transport is closed"),
