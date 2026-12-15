@@ -443,16 +443,17 @@ A navigation that committed in time is left to finish loading. `browser.new_page
 with a `url` stops an unanswered load the same way and returns the error.
 `browser.close_tab` cancels the running operations of that page only.
 
-An action on a page behind another tab runs in place. Chrome produces no frames
-for a hidden tab, but a click, hover, drag or scroll into view waits two
-animation frames for its target to settle, and pointer movement is delivered
-with a frame. While an action is in flight on a hidden page, the server keeps a
-screenshot request open on a second session of it, which makes Chrome produce
-frames, and ends it with the action. The page is not brought to the front and
-sees no `visibilitychange`, but its animation frames run for the action and
-stop about a second after; a page can observe that. Typed actions, `agent.step`,
-catalog actions, `mouse.move`, `click_shadow` and `captcha.turnstile` all do
-this. A click, hover, drag or scroll that times out in preparation on a page
+Each page opened with `browser.new_page` has its own window, so it is never
+behind another. A page can still be hidden by a tab it opened in its own
+window (a link with `target=_blank`, `window.open`). A click, hover, drag or
+scroll into view on such a page waits for its target to settle over two
+animation frames, which a hidden tab never renders, so the action brings the
+page to the front, as a person would; the page sees `visibilitychange` and the
+tab it opened goes behind. Typed actions, `agent.step`, catalog actions,
+`mouse.move`, `click_shadow` and `captcha.turnstile` all do this. While an
+action is in flight on a hidden page, the server also keeps a screenshot
+request open on a second session of it, which makes Chrome produce frames, and
+ends it with the action. A click, hover, drag or scroll that times out in preparation on a page
 that ran no animation frame says so, and whether the tab was hidden.
 
 ### Agent operations
