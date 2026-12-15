@@ -10,6 +10,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+const EXPIRE_AFTER_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+const FORGET_AFTER_MS: u64 = 90 * 24 * 60 * 60 * 1000;
+
 pub struct Store {
     pub(crate) connection: Mutex<Connection>,
     pub runtime: String,
@@ -140,7 +143,7 @@ impl Store {
         runtime_lock.lock_exclusive()?;
         recover_abandoned(&mut connection, path)?;
         remove_dead_runtime_locks(path, &runtime)?;
-        let cutoff = timestamp().saturating_sub(30 * 24 * 60 * 60 * 1000);
+        let cutoff = timestamp().saturating_sub(EXPIRE_AFTER_MS);
         let rows: Vec<(String, String)> = connection
             .prepare("SELECT id,record FROM operations WHERE finished < ? AND state != 'expired'")?
             .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -155,6 +158,10 @@ impl Store {
                 params![serde_json::to_string(&record)?, id],
             )?;
         }
+        connection.execute(
+            "DELETE FROM operations WHERE state='expired' AND finished < ?",
+            [timestamp().saturating_sub(FORGET_AFTER_MS)],
+        )?;
         #[cfg(unix)]
         File::open(path)?.sync_all()?;
         Ok(Arc::new(Self {

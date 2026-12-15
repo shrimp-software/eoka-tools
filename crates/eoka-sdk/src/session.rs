@@ -162,23 +162,110 @@ pub fn open_daemon_log(session: &str) -> io::Result<(File, PathBuf)> {
 }
 
 pub struct DaemonLock {
-    _file: File,
+    file: File,
+    #[cfg(unix)]
+    path: PathBuf,
+}
+
+impl DaemonLock {
+    pub fn release(self, session: &str) {
+        let _ = std::fs::remove_file(log_path(session));
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.path);
+        drop(self.file);
+    }
 }
 
 pub fn acquire_daemon_lock(session: &str) -> io::Result<DaemonLock> {
     ensure_runtime_dir()?;
-    let file = private_file_options()
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(lock_path(session))?;
-    match file.try_lock() {
-        Ok(()) => Ok(DaemonLock { _file: file }),
-        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("Session {session} already has a running daemon"),
-        )),
-        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    lock_at(&lock_path(session)).and_then(|lock| {
+        lock.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Session {session} already has a running daemon"),
+            )
+        })
+    })
+}
+
+fn lock_at(path: &Path) -> io::Result<Option<DaemonLock>> {
+    loop {
+        let file = private_file_options()
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) if still_named(&file, path)? => {
+                return Ok(Some(DaemonLock {
+                    file,
+                    #[cfg(unix)]
+                    path: path.to_path_buf(),
+                }))
+            }
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn still_named(file: &File, path: &Path) -> io::Result<bool> {
+    let held = file.metadata()?;
+    Ok(std::fs::symlink_metadata(path)
+        .is_ok_and(|named| named.dev() == held.dev() && named.ino() == held.ino()))
+}
+
+#[cfg(windows)]
+fn still_named(_file: &File, _path: &Path) -> io::Result<bool> {
+    Ok(true)
+}
+
+const STALE_SESSION_FILES: std::time::Duration = std::time::Duration::from_hours(24);
+
+pub fn remove_stale_sessions() {
+    if ensure_runtime_dir().is_ok() {
+        remove_stale_sessions_in(&runtime_dir(), STALE_SESSION_FILES);
+    }
+}
+
+fn remove_stale_sessions_in(directory: &Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    let locks: Vec<PathBuf> = entries
+        .filter_map(std::result::Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "lock")
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("eoka-"))
+        })
+        .collect();
+    for lock in locks {
+        let files = ["log", "sock", "pid"].map(|extension| lock.with_extension(extension));
+        let untouched = std::iter::once(&lock).chain(&files).all(|path| {
+            std::fs::symlink_metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .map_or(true, |modified| {
+                    modified.elapsed().is_ok_and(|elapsed| elapsed > age)
+                })
+        });
+        if !untouched {
+            continue;
+        }
+        if let Ok(Some(held)) = lock_at(&lock) {
+            for path in &files {
+                let _ = std::fs::remove_file(path);
+            }
+            #[cfg(unix)]
+            let _ = std::fs::remove_file(&held.path);
+            drop(held);
+        }
     }
 }
 
@@ -307,5 +394,74 @@ mod lock_tests {
         drop(first);
         drop(acquire_daemon_lock(&session).unwrap());
         std::fs::remove_file(lock_path(&session)).unwrap();
+    }
+
+    #[test]
+    fn releasing_a_session_removes_its_lock_and_log() {
+        let session = format!("release-test-{}", uuid::Uuid::new_v4());
+        let lock = acquire_daemon_lock(&session).unwrap();
+        drop(open_daemon_log(&session).unwrap());
+        lock.release(&session);
+        assert!(!log_path(&session).exists());
+        #[cfg(unix)]
+        assert!(!lock_path(&session).exists());
+    }
+
+    #[test]
+    fn stale_sessions_lose_their_files_unless_a_daemon_holds_them() {
+        let directory =
+            std::env::temp_dir().join(format!("eoka-stale-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let held = lock_at(&directory.join("eoka-live.lock")).unwrap().unwrap();
+        std::fs::write(directory.join("eoka-live.log"), "running").unwrap();
+        drop(lock_at(&directory.join("eoka-gone.lock")).unwrap().unwrap());
+        std::fs::write(directory.join("eoka-gone.log"), "crashed").unwrap();
+        std::fs::write(directory.join("eoka-gone.pid"), "1").unwrap();
+        std::fs::write(directory.join("notes.log"), "unrelated").unwrap();
+
+        remove_stale_sessions_in(&directory, std::time::Duration::from_hours(1));
+        assert!(
+            directory.join("eoka-gone.log").exists(),
+            "recent crash logs stay"
+        );
+
+        remove_stale_sessions_in(&directory, std::time::Duration::ZERO);
+        let mut left: Vec<String> = std::fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        #[cfg(unix)]
+        assert_eq!(left, ["eoka-live.lock", "eoka-live.log", "notes.log"]);
+        #[cfg(windows)]
+        assert_eq!(
+            left,
+            [
+                "eoka-gone.lock",
+                "eoka-live.lock",
+                "eoka-live.log",
+                "notes.log"
+            ]
+        );
+        drop(held);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_lock_whose_file_was_replaced_is_not_held() {
+        let directory =
+            std::env::temp_dir().join(format!("eoka-replaced-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("eoka-x.lock");
+        let first = lock_at(&path).unwrap().unwrap();
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&path).unwrap();
+            let second = lock_at(&path).unwrap().unwrap();
+            assert!(lock_at(&path).unwrap().is_none());
+            drop(second);
+        }
+        drop(first);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

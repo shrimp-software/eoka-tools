@@ -121,6 +121,39 @@ pub(super) async fn screenshot(
     .await
 }
 
+const SCREENSHOT_PREFIX: &str = "eoka-screenshot-";
+const OLD_SCREENSHOT: std::time::Duration = std::time::Duration::from_hours(24);
+
+fn default_screenshot_path(extension: &str) -> std::path::PathBuf {
+    let directory = std::env::temp_dir();
+    remove_old_screenshots(&directory, OLD_SCREENSHOT);
+    directory.join(format!(
+        "{SCREENSHOT_PREFIX}{}.{extension}",
+        uuid::Uuid::new_v4()
+    ))
+}
+
+fn remove_old_screenshots(directory: &std::path::Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(SCREENSHOT_PREFIX));
+        let old = entry.metadata().is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata
+                    .modified()
+                    .is_ok_and(|modified| modified.elapsed().is_ok_and(|elapsed| elapsed > age))
+        });
+        if ours && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 pub(super) async fn publish_screenshot(
     args: &ScreenshotArgs,
     capture: impl Future<Output = Result<Vec<u8>, ServerError>>,
@@ -128,14 +161,10 @@ pub(super) async fn publish_screenshot(
     if args.inline {
         return inline_screenshot(&capture.await?);
     }
-    let output = match args.output.as_deref() {
-        Some(path) => std::path::absolute(path)
-            .map_err(|error| ServerError::invalid_params(error.to_string()))?,
-        None => std::env::temp_dir().join(format!(
-            "eoka-screenshot-{}.{}",
-            uuid::Uuid::new_v4(),
-            args.extension()
-        )),
+    let output = if let Some(path) = args.output.as_deref() {
+        std::path::absolute(path).map_err(|error| ServerError::invalid_params(error.to_string()))?
+    } else {
+        default_screenshot_path(args.extension())
     };
     let mut staging = StagedArtifact::prepare(&output.to_string_lossy())
         .await
@@ -397,6 +426,23 @@ fn navigated(error: &eoka::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_day_old_default_screenshots_are_removed() {
+        let directory =
+            std::env::temp_dir().join(format!("eoka-shots-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let shot = directory.join(format!("{SCREENSHOT_PREFIX}a.png"));
+        let mine = directory.join("mine.png");
+        std::fs::write(&shot, b"png").unwrap();
+        std::fs::write(&mine, b"png").unwrap();
+        remove_old_screenshots(&directory, std::time::Duration::from_hours(1));
+        assert!(shot.exists());
+        remove_old_screenshots(&directory, std::time::Duration::ZERO);
+        assert!(!shot.exists());
+        assert!(mine.exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn a_wait_takes_one_known_condition() {

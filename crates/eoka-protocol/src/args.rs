@@ -108,7 +108,7 @@ pub struct ScreenshotArgs {
             short,
             long,
             value_parser = path_string(),
-            help = "Image path; .jpg or .webp picks that format when --format is not given [default: eoka-screenshot-<ms>.png in the temp dir]"
+            help = "Image path; .jpg or .webp picks that format when --format is not given [default: eoka-screenshot-<id>.png in the temp dir, removed after a day]"
         )
     )]
     pub output: Option<String>,

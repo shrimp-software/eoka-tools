@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -136,3 +137,27 @@ def test_release_checksums_are_embedded_for_every_asset(tmp_path: Path, monkeypa
     sums.write_text(lines[0] + "\n")
     with pytest.raises(SystemExit):
         module.main()
+
+
+def test_servers_unused_for_a_week_are_removed(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Release(monkeypatch, b"server bytes")
+    suffix = _server.asset_suffix()
+    directory = cache / "eoka"
+    directory.mkdir()
+    week_ago = time.time() - 8 * 24 * 60 * 60
+
+    def cached(name: str, used: float) -> Path:
+        binary = directory / name
+        for path in (binary, binary.with_name(binary.name + ".sha256")):
+            path.write_bytes(b"x")
+            os.utime(path, (used, used))
+        return binary
+
+    stale = cached(f"eoka-server-0.1.0-{suffix}", week_ago)
+    recent = cached(f"eoka-server-0.2.0-{suffix}", time.time())
+    other = cached("eoka-server-0.1.0-other-platform", week_ago)
+    _server.ensure_server_binary()
+    assert not stale.exists()
+    assert not stale.with_name(stale.name + ".sha256").exists()
+    assert recent.exists()
+    assert other.exists()

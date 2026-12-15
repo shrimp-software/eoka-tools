@@ -11,9 +11,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
-const serverReleaseVersion = "0.63.0"
+const serverReleaseVersion = "0.63.1"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
@@ -95,6 +96,8 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 	dest := filepath.Join(cacheDir, "eoka", "eoka-server-"+serverReleaseVersion+"-"+suffix)
 
 	if cachedBinaryVerified(dest) {
+		markUsed(dest)
+		pruneUnusedServers(filepath.Dir(dest), suffix, dest)
 		return dest, nil
 	}
 
@@ -127,7 +130,42 @@ func ensureServerBinary(ctx context.Context) (string, error) {
 	if err := os.WriteFile(dest+".sha256", []byte(gotSum+"\n"), 0o600); err != nil {
 		return "", launchError(err, "recording the downloaded binary's checksum")
 	}
+	pruneUnusedServers(filepath.Dir(dest), suffix, dest)
 	return dest, nil
+}
+
+const unusedServerAge = 7 * 24 * time.Hour
+
+func markUsed(dest string) {
+	now := time.Now()
+	_ = os.Chtimes(dest+".sha256", now, now)
+}
+
+func pruneUnusedServers(dir, suffix, keep string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "eoka-server-") || !strings.HasSuffix(name, "-"+suffix) {
+			continue
+		}
+		binary := filepath.Join(dir, name)
+		if binary == keep {
+			continue
+		}
+		used, err := os.Stat(binary + ".sha256")
+		if err != nil {
+			used, err = os.Stat(binary)
+		}
+		if err != nil || time.Since(used.ModTime()) < unusedServerAge {
+			continue
+		}
+		if os.Remove(binary) == nil {
+			_ = os.Remove(binary + ".sha256")
+		}
+	}
 }
 
 func cachedBinaryVerified(dest string) bool {

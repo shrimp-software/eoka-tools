@@ -24,7 +24,7 @@ try {
 }
 ```
 
-The first launch downloads a pinned Chrome for Testing build (about 200 MB) into a per-user cache. Later launches reuse it.
+The first launch downloads a pinned Chrome for Testing build (about 200 MB) into a per-user cache. Later launches reuse it, and installing a newer pinned build removes builds installed more than a week earlier.
 
 A browser that is never closed keeps Chrome and your Node.js process running. On Node.js 24, `await using browser = await Browser.launch();` closes it when the enclosing block ends, including when it throws.
 

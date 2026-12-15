@@ -201,7 +201,7 @@ The SDK finds eoka-server in this order:
 1. `server_path=` on `launch` or `connect`,
 2. the `EOKA_SERVER_BIN` environment variable,
 3. `eoka-server` on `PATH`, which must report this package's version,
-4. a download of the matching release from GitHub, verified against the SHA-256 checksum embedded in the published package (or the release's `SHA256SUMS` for a build from source) and cached in the user cache directory (`~/.cache/eoka`, `~/Library/Caches/eoka` or `%LOCALAPPDATA%\eoka`). Pass `auto_download=False` to refuse downloads.
+4. a download of the matching release from GitHub, verified against the SHA-256 checksum embedded in the published package (or the release's `SHA256SUMS` for a build from source) and cached in the user cache directory (`~/.cache/eoka`, `~/Library/Caches/eoka` or `%LOCALAPPDATA%\eoka`); cached versions no launch has used for a week are removed. Pass `auto_download=False` to refuse downloads.
 
 The SDK and eoka-server versions are pinned together, like the Node and Go SDKs. Server output is logged to the `eoka.server` logger at `DEBUG`, and the last lines are attached to launch failures.
 

@@ -54,7 +54,8 @@ fn maintenance_period(idle_timeout: Duration) -> Duration {
 }
 
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
-    let _session_lock = session::acquire_daemon_lock(session_name)?;
+    let session_lock = session::acquire_daemon_lock(session_name)?;
+    session::remove_stale_sessions();
 
     let sock_path = session::trusted_socket_path(session_name)?;
     let pid_path = session::pid_path(session_name);
@@ -198,6 +199,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let _ = std::fs::remove_file(&sock_path);
     let _ = std::fs::remove_file(&pid_path);
     eprintln!("[eoka] daemon stopped");
+    session_lock.release(session_name);
     Ok(())
 }
 

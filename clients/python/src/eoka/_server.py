@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from collections import deque
 from enum import Enum
@@ -24,6 +25,7 @@ from ._version import __version__
 RELEASE_BASE_URL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 MAX_ASSET_BYTES = 512 * 1024 * 1024
 STDERR_TAIL_LINES = 40
+UNUSED_SERVER_SECONDS = 7 * 24 * 60 * 60
 
 log = logging.getLogger("eoka.server")
 
@@ -113,6 +115,8 @@ def ensure_server_binary(base_url: str = RELEASE_BASE_URL) -> str:
     recorded = record.read_text().strip() if record.exists() else None
     expected = want or recorded
     if expected and _verified(destination, expected):
+        _mark_used(record)
+        _prune_unused_servers(destination, suffix)
         return str(destination)
     release = f"{base_url}/v{__version__}"
     if want is None:
@@ -136,7 +140,30 @@ def ensure_server_binary(base_url: str = RELEASE_BASE_URL) -> str:
         os.chmod(record, 0o600)
     except OSError as error:
         raise launch_error(f"installing the downloaded eoka-server in {destination.parent} failed: {error}") from error
+    _prune_unused_servers(destination, suffix)
     return str(destination)
+
+
+def _mark_used(record: Path) -> None:
+    try:
+        os.utime(record)
+    except OSError:
+        pass
+
+
+def _prune_unused_servers(keep: Path, suffix: str) -> None:
+    cutoff = time.time() - UNUSED_SERVER_SECONDS
+    for binary in keep.parent.glob(f"eoka-server-*-{suffix}"):
+        if binary == keep:
+            continue
+        record = binary.with_name(binary.name + ".sha256")
+        try:
+            used = (record if record.exists() else binary).stat().st_mtime
+            if used < cutoff:
+                binary.unlink()
+                record.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 class ServerProcess:

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestReleaseAssetURLUsesCurrentServerRelease(t *testing.T) {
@@ -290,5 +291,45 @@ func TestLaunchTakesChromeFromEnvironment(t *testing.T) {
 	explicit.chromeFromEnvironment()
 	if params, err := explicit.launchParams(); err != nil || params["executablePath"] != explicitPath {
 		t.Fatalf("WithExecutablePath must win over EOKA_CHROME_PATH: %#v %v", params, err)
+	}
+}
+
+func TestEnsureServerBinaryRemovesServersUnusedForAWeek(t *testing.T) {
+	suffix, err := assetSuffixFor(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("no prebuilt eoka-server binary for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	srv, _ := newFakeReleaseServer(t, "eoka-server-"+suffix, "#!/bin/sh\n")
+	withFakeReleaseServer(t, srv)
+	cache := t.TempDir()
+	withCacheDir(t, cache)
+	dir := filepath.Join(cache, "eoka")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	write := func(name string, used time.Time) string {
+		path := filepath.Join(dir, name)
+		for _, file := range []string{path, path + ".sha256"} {
+			if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(file, used, used); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return path
+	}
+	stale := write("eoka-server-0.1.0-"+suffix, old)
+	recent := write("eoka-server-0.2.0-"+suffix, time.Now())
+	other := write("eoka-server-0.1.0-other-platform", old)
+
+	if _, err := ensureServerBinary(context.Background()); err != nil {
+		t.Fatalf("ensureServerBinary: %v", err)
+	}
+	for path, kept := range map[string]bool{stale: false, stale + ".sha256": false, recent: true, other: true} {
+		if _, err := os.Stat(path); (err == nil) != kept {
+			t.Fatalf("%s kept=%v, want %v", path, err == nil, kept)
+		}
 	}
 }

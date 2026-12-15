@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -217,6 +217,24 @@ test('orphaned ownerless lock directory is immediately reusable', { skip: !suppo
   const lock = path.join(f.cacheDir, '.locks', key);
   await mkdir(lock, { recursive: true });
   assert.equal((await f.install({ browserCacheDir: f.cacheDir })).source, 'download');
+});
+
+test('a new build removes builds installed over a week ago and stages a killed install left', { skip: !supported }, async t => {
+  const f = await fixture(t);
+  const key = `chrome-${f.release.platform}-${buildId}-${f.release.pin.sha256}`;
+  const old = path.join(f.cacheDir, `chrome-${f.release.platform}-1.0.0.0-old`);
+  const recent = path.join(f.cacheDir, `chrome-${f.release.platform}-2.0.0.0-recent`);
+  const otherPlatform = path.join(f.cacheDir, 'chrome-mac-1.0.0.0-old');
+  const abandoned = path.join(f.cacheDir, '.staging', `${key}-killed`);
+  for (const directory of [old, recent, otherPlatform, abandoned]) await mkdir(path.join(directory, 'chrome'), { recursive: true });
+  await mkdir(path.join(f.cacheDir, '.locks', path.basename(old)), { recursive: true });
+  const weekAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+  for (const directory of [old, otherPlatform]) await utimes(directory, weekAgo, weekAgo);
+  assert.equal((await f.install({ browserCacheDir: f.cacheDir })).source, 'download');
+  const left = (await readdir(f.cacheDir)).filter(name => !name.startsWith('.')).sort();
+  assert.deepEqual(left, ['chrome-mac-1.0.0.0-old', path.basename(recent), key].sort());
+  assert.deepEqual(await readdir(path.join(f.cacheDir, '.locks')), [key]);
+  await assertNoOwnedInstallState(f.cacheDir);
 });
 
 test('progress callback failure cancels real writer before cleanup', { skip: !supported }, async t => {
