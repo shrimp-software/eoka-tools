@@ -168,10 +168,20 @@ async fn a_capture_stuck_on_a_hidden_tab_is_finished_by_the_next_server_capture(
         .new_page("data:text/html,<h1>behind</h1>")
         .await
         .unwrap();
-    let front = browser
-        .new_page("data:text/html,<h1>front</h1>")
+    behind
+        .eval("document.body.insertAdjacentHTML('beforeend', '<a id=front target=_blank href=about:blank>front</a>')")
+        .discard()
         .await
         .unwrap();
+    behind.locator("#front").click().await.unwrap();
+    let opened = browser
+        .tabs()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|tab| tab.id != *behind.target_id())
+        .unwrap();
+    let front = browser.attach_page(&opened.id).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     if let Err(stuck) = behind.screenshot().await {
         assert!(
