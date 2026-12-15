@@ -385,7 +385,12 @@ fn timed_out(answer: &Answer) -> bool {
         .unwrap_or_default();
     matches!(
         detail.code.as_str(),
-        "operation_pending" | "action_timeout" | "timeout" | "dialog_open" | "navigation_pending"
+        "operation_pending"
+            | "action_timeout"
+            | "timeout"
+            | "unresponsive"
+            | "dialog_open"
+            | "navigation_pending"
     ) || observation.contains("timeout")
         || observation.contains("dialog_open")
         || [

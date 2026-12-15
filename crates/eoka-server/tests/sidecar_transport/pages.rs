@@ -284,15 +284,15 @@ fn a_tab_behind_another_is_captured_promptly_and_stays_behind() {
     let (root, state, scratch) = directories();
     let mut server = Sidecar::start(&state, &scratch);
     launch(&mut server, &root.path().join("profile"));
-    let mut open = |id: u64| {
-        let response = server.request(
-            id,
-            "browser.new_page",
-            json!({"url":"data:text/html,<title>t</title><h1>hello</h1>"}),
-        );
-        response["result"]["pageId"].as_str().unwrap().to_owned()
-    };
-    let (behind, front) = (open(3), open(4));
+    let behind = server.request(
+        3,
+        "browser.new_page",
+        json!({"url":"data:text/html,<title>t</title><h1>hello</h1>"}),
+    )["result"]["pageId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let front = open_over(&mut server, &behind, "about:blank");
     for (id, page) in [(5, &behind), (6, &front)] {
         let watched = server.request(
             id,

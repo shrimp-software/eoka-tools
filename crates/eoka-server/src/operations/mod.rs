@@ -42,6 +42,7 @@ struct ActiveOperation {
 }
 
 const POLL_FIRST: Duration = Duration::from_millis(25);
+const DIALOG_NOTICE: Duration = Duration::from_secs(1);
 const POLL_MAX: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -344,6 +345,11 @@ impl OperationManager {
                 },
                 result = act(&page, action, options, execution.exploratory) => Some(result),
             };
+            if matches!(&result, Some(Err(error)) if error.code() == eoka::ErrorCode::DialogOpen) {
+                dialog = tokio::time::timeout(DIALOG_NOTICE, manager.dialog_opened(&page))
+                    .await
+                    .ok();
+            }
             let unpainted = match &result {
                 Some(Err(error)) if awaited_frames(kind, error) => frames_stalled(&page).await,
                 _ => None,
@@ -358,11 +364,13 @@ impl OperationManager {
             }
             let interruption = dialog
                 .map(|dialog| interruption(&dialog, kind, &id, dispatched.load(Ordering::Acquire)));
-            let diagnostic = result
-                .as_ref()
-                .and_then(|result| result.as_ref().err())
-                .map(|error| diagnostic(error, &sensitive, &id))
-                .map(|detail| without_frames(detail, kind, unpainted));
+            let diagnostic = interruption.clone().or_else(|| {
+                result
+                    .as_ref()
+                    .and_then(|result| result.as_ref().err())
+                    .map(|error| diagnostic(error, &sensitive, &id))
+                    .map(|detail| without_frames(detail, kind, unpainted))
+            });
             if let Some(Ok(receipt)) = &result {
                 if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {
                     manager
