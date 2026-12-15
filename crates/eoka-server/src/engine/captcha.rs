@@ -126,8 +126,8 @@ impl DatadomeRun {
             max_attempts: args.max_attempts,
             ..Default::default()
         };
-        let normal = page.human();
-        let horizontal = page.human().with_speed(eoka::HumanSpeed::Slow);
+        let normal = eoka::stealth::Human::new(&page);
+        let horizontal = eoka::stealth::Human::new(&page).with_speed(eoka::HumanSpeed::Slow);
         let remaining = Duration::from_millis(args.timeout_ms).saturating_sub(started.elapsed());
         let result = tokio::time::timeout(remaining, async {
             let _: Value = page

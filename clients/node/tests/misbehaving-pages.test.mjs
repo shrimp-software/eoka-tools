@@ -320,7 +320,7 @@ describe('K15: capturing a tab that is not in front', { skip: skipRealBrowser, c
   });
 });
 
-describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, concurrency: true }, () => {
+describe('K16: acting on one page while another page was opened after it', { skip: skipRealBrowser, concurrency: true }, () => {
   const pointerDocument = `<!doctype html><title>fixture</title>
 <input id="n">
 <button id="b" onclick="document.getElementById('s').textContent='Saved'">Go</button>
@@ -373,7 +373,7 @@ describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, c
 
   function untouched(result) {
     const [behind, front] = resolution(result.visibility);
-    assert.deepEqual({ behind, front }, { behind: { state: 'hidden', changes: 0 }, front: { state: 'visible', changes: 0 } });
+    assert.deepEqual({ behind, front }, { behind: { state: 'visible', changes: 0 }, front: { state: 'visible', changes: 0 } });
   }
 
   const rows = [
@@ -382,9 +382,9 @@ describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, c
       scenario: 'click',
       check: ({ behind }) => assert.equal(resolution(behind).outcome, 'verified_complete'),
     },
-    { title: 'that click leaves the tab hidden, the front tab visible and fires no visibilitychange', scenario: 'click', check: untouched },
+    { title: 'that click leaves both pages visible (each newPage has its own window) and fires no visibilitychange', scenario: 'click', check: untouched },
     { title: 'a hover on a tab that has been behind for 3 s resolves within 3 s', scenario: 'hover', check: ({ behind }) => resolution(behind) },
-    { title: 'that hover leaves the tab hidden, the front tab visible and fires no visibilitychange', scenario: 'hover', check: untouched },
+    { title: 'that hover leaves both pages visible and fires no visibilitychange', scenario: 'hover', check: untouched },
     {
       title: 'a click on the front tab still resolves within 3 s',
       scenario: 'front',
@@ -398,7 +398,7 @@ describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, c
         resolution(front);
       },
     },
-    { title: 'those two clicks leave the tab behind hidden, the front tab visible and fire no visibilitychange', scenario: 'together', check: untouched },
+    { title: 'those two clicks leave both pages visible and fire no visibilitychange', scenario: 'together', check: untouched },
     {
       title: 'pinned: fill on a tab that has been behind for 3 s resolves and the field holds the text',
       scenario: 'fill',
@@ -407,7 +407,7 @@ describe('K16: acting on a tab that is not in front', { skip: skipRealBrowser, c
         assert.equal(resolution(value), 'hello');
       },
     },
-    { title: 'that fill leaves the tab hidden, the front tab visible and fires no visibilitychange', scenario: 'fill', check: untouched },
+    { title: 'that fill leaves both pages visible and fires no visibilitychange', scenario: 'fill', check: untouched },
   ];
 
   before(async () => {

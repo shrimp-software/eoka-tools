@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use eoka::{Browser, Page};
+use eoka::Page;
 use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -81,32 +81,40 @@ impl Refresh {
 
     pub async fn clear(
         &mut self,
-        browser: &Browser,
+        tabs: crate::browser_fetch::Tabs<'_>,
         url: &str,
         method: &str,
         vendor: ChallengeVendor,
-        before: Option<String>,
-    ) -> eoka::Result<Clearance> {
+    ) -> Result<Clearance, String> {
         let started = Instant::now();
         *self.turn += 1;
-        let target = landing(url, method);
-        let page = browser.new_page(&target).await?;
-        let cleared =
-            tokio::time::timeout(REFRESH_TIMEOUT, pass(&page, vendor, before.as_deref())).await;
+        let opened = match tabs.context {
+            Some(context) => context.new_page("about:blank").await,
+            None => tabs.browser.new_page("about:blank").await,
+        };
+        let page = opened.map_err(|error| error.to_string())?;
+        let cleared = tokio::time::timeout(REFRESH_TIMEOUT, async {
+            let before = site_cookie(&page, url, vendor).await;
+            page.goto(landing(url, method))
+                .await
+                .map_err(|error| error.to_string())?;
+            pass(&page, vendor, before.as_deref()).await
+        })
+        .await;
         let expires = match &cleared {
             Ok(Ok(())) => expiry(&page, vendor).await,
             _ => None,
         };
-        if let Err(error) = browser.close_tab(page.target_id()).await {
+        if let Err(error) = tabs.browser.close_tab(page.target_id()).await {
             tracing::debug!(%error, "clearance tab did not close");
         }
         match cleared {
             Ok(result) => result?,
             Err(_) => {
-                return Err(eoka::Error::timeout(format!(
+                return Err(format!(
                     "the challenge did not clear within {}s",
                     REFRESH_TIMEOUT.as_secs()
-                )))
+                ))
             }
         }
         Ok(Clearance {
@@ -127,7 +135,7 @@ fn landing(url: &str, method: &str) -> String {
     )
 }
 
-async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> eoka::Result<()> {
+async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> Result<(), String> {
     match vendor {
         ChallengeVendor::Cloudflare => cloudflare(page, before).await?,
         ChallengeVendor::Datadome => {
@@ -143,10 +151,13 @@ async fn pass(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> eok
     Ok(())
 }
 
-async fn cloudflare(page: &Page, before: Option<&str>) -> eoka::Result<()> {
+async fn cloudflare(page: &Page, before: Option<&str>) -> Result<(), String> {
     let deadline = Instant::now() + REFRESH_TIMEOUT;
     while !fresh(page, ChallengeVendor::Cloudflare, before).await {
-        if let Some(Err(error)) = crate::cloudflare::click_checkbox(page, deadline).await? {
+        let clicked = crate::cloudflare::click_checkbox(page, deadline)
+            .await
+            .map_err(|error| error.to_string())?;
+        if let Some(Err(error)) = clicked {
             tracing::debug!(%error, "Turnstile click failed");
         }
         tokio::time::sleep(SETTLE).await;
@@ -173,13 +184,27 @@ async fn fresh(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> bo
         .is_some_and(|value| Some(value.as_str()) != before)
 }
 
-pub async fn cookie(page: &Page, vendor: ChallengeVendor) -> Option<String> {
+async fn cookie(page: &Page, vendor: ChallengeVendor) -> Option<String> {
     let name = cookie_name(vendor);
     page.cookies()
         .await
         .ok()?
         .into_iter()
         .find(|cookie| cookie.name == name)
+        .map(|cookie| cookie.value)
+}
+
+async fn site_cookie(page: &Page, url: &str, vendor: ChallengeVendor) -> Option<String> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
+    let name = cookie_name(vendor);
+    page.all_cookies()
+        .await
+        .ok()?
+        .into_iter()
+        .find(|cookie| {
+            let domain = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
+            cookie.name == name && (host == domain || host.ends_with(&format!(".{domain}")))
+        })
         .map(|cookie| cookie.value)
 }
 
@@ -207,20 +232,17 @@ async fn akamai(page: &Page) {
 }
 
 #[cfg(feature = "datadome")]
-async fn datadome(page: &Page) -> eoka::Result<()> {
-    use eoka_solvers::datadome::{DataDomeSolver, SolveError, SolveOutcome};
+async fn datadome(page: &Page) -> Result<(), String> {
+    use eoka_solvers::datadome::{DataDomeSolver, SolveOutcome};
     match DataDomeSolver::new().solve(page).await {
         Ok(SolveOutcome::ChallengeCleared | SolveOutcome::NotPresent) => Ok(()),
-        Ok(outcome) => Err(eoka::Error::timeout(format!(
-            "DataDome answered {outcome:?}"
-        ))),
-        Err(SolveError::Browser(error)) => Err(error),
-        Err(error) => Err(eoka::Error::timeout(error.to_string())),
+        Ok(outcome) => Err(format!("DataDome answered {outcome:?}")),
+        Err(error) => Err(error.to_string()),
     }
 }
 
 #[cfg(not(feature = "datadome"))]
-async fn datadome(_page: &Page) -> eoka::Result<()> {
+async fn datadome(_page: &Page) -> Result<(), String> {
     Ok(())
 }
 

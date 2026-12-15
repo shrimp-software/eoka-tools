@@ -21,7 +21,7 @@ datadome = ["eoka-solvers/datadome"]
 
 [dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
-eoka = "=0.26.0"
+eoka = "=0.27.2"
 eoka-protocol = { workspace = true, features = ["runner-config"] }
 url = "2"
 percent-encoding = "2"
@@ -50,6 +50,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 toml = "1.1"
 
 [dev-dependencies]
+eoka = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 reqwest = { version = "0.13", features = ["json"] }
 futures-util = { version = "0.3", features = ["sink"] }

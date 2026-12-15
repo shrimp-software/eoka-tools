@@ -35,6 +35,6 @@ pub mod url_policy;
 pub mod warm;
 
 pub use eoka;
-pub use eoka::{Browser, Error, StealthConfig};
+pub use eoka::{Browser, BrowserConfig, Error};
 pub use spa::{RouterType, SpaRouterInfo};
 pub use target::{LivePattern, Target};

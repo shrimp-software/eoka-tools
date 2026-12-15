@@ -56,9 +56,9 @@ test('text and human conveniences send the same actions as the Go SDK and keep o
   assert.deepEqual(calls.map(call => call.params.action), [
     { kind: 'click', target: { query: { kind: 'text', text: 'Sign in' } } },
     { kind: 'click', target: { query: { kind: 'text', text: 'Sign in', exact: true } } },
-    { kind: 'click', target: { query: { kind: 'css', selector: '#button' } }, human: true },
-    { kind: 'click', target: role, human: true },
-    { kind: 'click', target: { query: { kind: 'text', text: 'Next', exact: false } }, human: true },
+    { kind: 'click', target: { query: { kind: 'css', selector: '#button' } }, pace: 'human' },
+    { kind: 'click', target: role, pace: 'human' },
+    { kind: 'click', target: { query: { kind: 'text', text: 'Next', exact: false } }, pace: 'human' },
     { kind: 'fill', target: { query: { kind: 'css', selector: '#name' } }, value: 'Ada', input_mode: 'human' },
     { kind: 'fill', target: role, value: 'Lovelace', input_mode: 'human' },
   ]);
@@ -138,13 +138,13 @@ test('history, upload, focus, scroll and double click are verified actions with 
   const receipt = await page.doubleClick(css('#row'), { expect: { kind: 'visible', target: '#editor' } });
   assert.equal(receipt.outcome, 'verified_complete');
   assert.deepEqual(calls.map(call => call.params.action), [
-    { kind: 'back' },
-    { kind: 'forward' },
-    { kind: 'reload' },
+    { kind: 'history', delta: -1 },
+    { kind: 'history', delta: 1 },
+    { kind: 'history', delta: 0 },
     { kind: 'upload', target: { query: { kind: 'label', text: 'Avatar' } }, files: ['/tmp/a.png'] },
     { kind: 'focus', target: { query: { kind: 'css', selector: '#q' } } },
     { kind: 'scroll_into_view', target: { query: { kind: 'role', role: 'contentinfo' } } },
-    { kind: 'click', target: { query: { kind: 'css', selector: '#row' } }, double: true },
+    { kind: 'click', target: { query: { kind: 'css', selector: '#row' } }, count: 'double' },
   ]);
   assert.deepEqual(calls[6].params.options.expect, { kind: 'visible', target: { query: { kind: 'css', selector: '#editor' } } });
 });

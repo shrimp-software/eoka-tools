@@ -102,8 +102,12 @@ class Code(StrEnum):
     and change the request instead of retrying it unchanged.
     """
     CDP_ERROR = "cdp_error"
-    """Reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix
-    the script or wait for the page state the message names, then retry.
+    """Reported in class Cdp. Chrome rejected the command. Wait for the page state the
+    message names, then retry.
+    """
+    JAVASCRIPT_ERROR = "javascript_error"
+    """Reported in class Cdp. The page's JavaScript threw. Fix the script or wait for
+    the page state the message names, then retry.
     """
     INVALID_PAGE = "invalid_page"
     """Reported in class InvalidPage. The page ID is unknown or its tab is closed. List
@@ -744,7 +748,8 @@ _HINTS: dict[Code, str] = {
     Code.ELEMENT_NOT_VISIBLE: "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
     Code.TIMEOUT: "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
     Code.RETRY_EXHAUSTED: "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
-    Code.CDP_ERROR: "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+    Code.CDP_ERROR: "Chrome rejected the command. Wait for the page state the message names, then retry.",
+    Code.JAVASCRIPT_ERROR: "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.",
     Code.INVALID_PAGE: "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
     Code.INVALID_PARAMS: "Fix the parameter the message names; the same request fails again unchanged.",
     Code.UNKNOWN_METHOD: "Use a method the server lists in its hello reply or tool manifest.",
@@ -907,6 +912,7 @@ _CLASSES: dict[Code, ErrorClass] = {
     Code.TIMEOUT: ErrorClass.TIMEOUT,
     Code.RETRY_EXHAUSTED: ErrorClass.RETRY_EXHAUSTED,
     Code.CDP_ERROR: ErrorClass.CDP,
+    Code.JAVASCRIPT_ERROR: ErrorClass.CDP,
     Code.INVALID_PAGE: ErrorClass.INVALID_PAGE,
     Code.INVALID_PARAMS: ErrorClass.INVALID_PARAMS,
     Code.UNKNOWN_METHOD: ErrorClass.UNKNOWN_METHOD,
@@ -1069,6 +1075,7 @@ _RETRYABLE: dict[Code, bool | None] = {
     Code.TIMEOUT: True,
     Code.RETRY_EXHAUSTED: False,
     Code.CDP_ERROR: True,
+    Code.JAVASCRIPT_ERROR: True,
     Code.INVALID_PAGE: False,
     Code.INVALID_PARAMS: False,
     Code.UNKNOWN_METHOD: False,

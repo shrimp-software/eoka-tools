@@ -1,0 +1,108 @@
+name: eoka port
+
+# Ports a new eoka release without anyone stepping in: once crates.io has an
+# eoka newer than the one main pins, this opens (or refreshes) the port PR
+# from `eoka-next` (or main, when no port branch exists), pins the release,
+# bumps eoka-tools (minor for a new eoka minor, else patch), merges it once
+# CI OK passes, and deletes `eoka-next`. Publish then releases eoka-tools.
+# eoka's merge queue already built and tested `eoka-next` against eoka main.
+# A merge conflict between `eoka-next` and main stops here for a person.
+on:
+  repository_dispatch:
+    types: [eoka-published]
+  schedule:
+    - cron: "41 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eoka-port
+  cancel-in-progress: false
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      - name: Find an eoka release main does not pin
+        id: state
+        run: |
+          set -euo pipefail
+          published=$(curl -sSf -A "eoka-port (github.com/${GITHUB_REPOSITORY})" \
+            https://crates.io/api/v1/crates/eoka | jq -r .crate.max_version)
+          pinned=$(sed -n 's/^eoka = "\(.*\)"/\1/p' Cargo.toml)
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          if [ "$published" = "$pinned" ]; then
+            echo "main already pins eoka $pinned"
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.state.outputs.pending != 'true'
+        uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+
+      - name: Open or refresh the port PR
+        if: steps.state.outputs.pending != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          EOKA: ${{ steps.state.outputs.published }}
+          PINNED: ${{ steps.state.outputs.pinned }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse -q --verify origin/eoka-next >/dev/null; then
+            from=eoka-next
+            git checkout -B eoka-port origin/eoka-next
+            if ! git merge --no-edit origin/main; then
+              git diff --name-only --diff-filter=U
+              echo "::error::eoka-next conflicts with main; merge main into eoka-next by hand, then rerun"
+              exit 1
+            fi
+          else
+            from=main
+            git checkout -B eoka-port origin/main
+          fi
+          sed -i "s/^eoka = \".*\"/eoka = \"$EOKA\"/" Cargo.toml
+          sed -i "s/^eoka = \"=.*\"/eoka = \"=$EOKA\"/" crates/eoka-server/Cargo.toml
+          cargo update -p eoka --precise "$EOKA"
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          main_version=$(git show origin/main:Cargo.toml | sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p')
+          IFS=. read -r major minor patch <<< "$main_version"
+          if [ "${EOKA%.*}" = "${PINNED%.*}" ]; then
+            next="$major.$minor.$((patch + 1))"
+          else
+            next="$major.$((minor + 1)).0"
+          fi
+          echo "eoka $PINNED -> $EOKA from $from; eoka-tools $main_version -> $next (branch had $version)"
+          node scripts/bump-release.mjs "$next"
+          cargo update --workspace
+          cargo check --workspace --all-features --locked
+          git commit -qam "eoka $EOKA; release $next" -m "Port of eoka $EOKA from $from."
+          git push -f origin eoka-port
+          title="eoka $EOKA; release $next"
+          body="Pins eoka $EOKA (from $PINNED) and releases eoka-tools $next. Built from \`$from\`, which eoka's merge queue tested against eoka main. Merges itself once CI OK passes; Publish then releases $next."
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:eoka-port&state=open" --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title" -f body="$body" >/dev/null
+          else
+            gh pr create --head eoka-port --base main --title "$title" --body "$body"
+          fi
+          # Same as auto-release: the PR is the token owner's own, so wait
+          # for the required check and merge with the owner's review bypass.
+          until gh pr view eoka-port --json statusCheckRollup \
+            --jq '.statusCheckRollup[].name' | grep -qx 'CI OK'; do
+            sleep 30
+          done
+          gh pr checks eoka-port --required --watch --fail-fast --interval 30
+          gh pr merge eoka-port --squash --admin
+          if [ "$from" = eoka-next ]; then
+            git push origin --delete eoka-next
+          fi

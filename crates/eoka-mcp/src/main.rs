@@ -19,6 +19,12 @@ fn usage() -> String {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if let Some(directory) = eoka_server::engine::shared_chrome::host_directory_argument() {
+        return eoka_server::engine::shared_chrome::run_host(&directory).await;
+    }
+    if let Ok(program) = std::env::current_exe() {
+        eoka_server::engine::shared_chrome::host_from(program);
+    }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
         [] => eoka_mcp::run_server().await,

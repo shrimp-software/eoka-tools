@@ -1,8 +1,8 @@
-use std::future::Future;
+use std::future::{Future, IntoFuture as _};
 use std::time::Duration;
 
 use base64::Engine as _;
-use eoka::{MouseButton, Page};
+use eoka::{Expectation, LocatorSpec, MouseButton, Page};
 use eoka_protocol::sidecar::{ErrorCode, ServerError};
 use eoka_protocol::{
     Answer, AttributeValue, CaptchaTurnstileResult, EmulateArgs, Existence, FrameSummary,
@@ -21,21 +21,23 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
             url: page.url().await?,
             title: page.title().await?,
         }),
-        Request::GetText(args) => Ok(Reply::text(page.find(&args.selector).await?.text().await?)),
+        Request::GetText(args) => Ok(Reply::text(
+            page.locator(&args.selector).element().await?.text().await?,
+        )),
         Request::GetAttribute(args) => {
             let value = page
-                .find(&args.selector)
+                .locator(&args.selector)
+                .element()
                 .await?
                 .get_attribute(&args.name)
                 .await?;
             Reply::json(AttributeValue { value })
         }
         Request::Exists(args) => Reply::json(Existence {
-            exists: match page.find(&args.selector).await {
-                Ok(_) => true,
-                Err(error) if error.code() == eoka::ErrorCode::ElementNotFound => false,
-                Err(error) => return Err(error.into()),
-            },
+            exists: page
+                .locator(LocatorSpec::css(&args.selector))
+                .exists()
+                .await?,
         }),
         Request::Frames => {
             let frames: Vec<FrameSummary> = page
@@ -43,48 +45,71 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
                 .await?
                 .into_iter()
                 .map(|frame| FrameSummary {
-                    id: frame.id,
-                    url: frame.url,
-                    name: frame.name,
+                    id: frame.info.id.into(),
+                    url: frame.info.url,
+                    name: frame.info.name,
                 })
                 .collect();
             Reply::json(frames)
         }
         Request::ClickShadow(args) => {
-            let receipt = crate::capture::painting(
+            let spec = match args.frame_id.as_deref() {
+                Some(frame_id) => LocatorSpec::css(&args.selector).in_frame(frame_id),
+                None => LocatorSpec::css(&args.selector),
+            };
+            let locator = page.locator(spec);
+            crate::capture::painting(
                 page,
-                page.click_shadow_with_timeout(
-                    args.frame_id.as_deref(),
-                    &args.selector,
-                    Duration::from_millis(args.timeout_ms),
-                ),
+                locator
+                    .click()
+                    .timeout(Duration::from_millis(args.timeout_ms.max(1)))
+                    .into_future(),
             )
             .await?;
+            let (x, y) = match locator.all().await?.first() {
+                Some(element) => element
+                    .bounding_box()
+                    .await?
+                    .map_or((0.0, 0.0), |bounds| bounds.center()),
+                None => (0.0, 0.0),
+            };
+            let frame_id = match args.frame_id {
+                Some(frame_id) => frame_id,
+                None => page
+                    .frames()
+                    .await?
+                    .into_iter()
+                    .next()
+                    .map(|frame| frame.info.id.into_string())
+                    .unwrap_or_default(),
+            };
             Reply::json(ShadowClick {
-                frame_id: receipt.frame_id,
-                selector: receipt.selector,
-                x: receipt.x,
-                y: receipt.y,
+                frame_id,
+                selector: args.selector,
+                x,
+                y,
             })
         }
         Request::MouseDown(args) => {
-            page.mouse_down(args.x, args.y, button(args.button)).await?;
+            page.mouse()
+                .down(args.x, args.y, button(args.button))
+                .await?;
             Ok(Reply::text("Mouse button held"))
         }
         Request::MouseMove(args) => {
-            crate::capture::painting(page, page.mouse_move(args.x, args.y)).await?;
+            crate::capture::painting(page, page.mouse().move_to(args.x, args.y)).await?;
             Ok(Reply::text("Mouse moved"))
         }
         Request::MouseUp(args) => {
-            page.mouse_up(args.x, args.y, button(args.button)).await?;
+            page.mouse().up(args.x, args.y, button(args.button)).await?;
             Ok(Reply::text("Mouse button released"))
         }
         Request::KeyDown(args) => {
-            page.key_down(&args.key).await?;
+            page.keyboard().down(&args.key).await?;
             Ok(Reply::text(format!("Held {}", args.key)))
         }
         Request::KeyUp(args) => {
-            page.key_up(&args.key).await?;
+            page.keyboard().up(&args.key).await?;
             Ok(Reply::text(format!("Released {}", args.key)))
         }
         Request::ReleaseAllInputs => {
@@ -194,12 +219,15 @@ fn inline_screenshot(bytes: &[u8]) -> Result<ScreenshotResult, ServerError> {
 
 pub(super) async fn viewport(page: &Page, args: &EmulateArgs) -> Answer {
     if args.reset {
-        page.reset_viewport().await?;
+        page.set_viewport(None).await?;
         disable_touch(page).await;
         return Ok(Reply::text("Device emulation cleared"));
     }
     eoka_protocol::sidecar::validate_viewport(args.width, args.height, args.dpr)?;
-    page.set_viewport(args.width, args.height, args.dpr).await?;
+    page.set_viewport(Some(
+        eoka::Viewport::new(args.width, args.height).scaled(args.dpr),
+    ))
+    .await?;
     disable_touch(page).await;
     Reply::json(Viewport {
         width: args.width,
@@ -280,7 +308,9 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
     let timeout = args.timeout.unwrap_or(10_000);
     let timeout_duration = Duration::from_millis(timeout);
     if let Some(expect) = args.expect.as_ref() {
-        page.wait_for_expectation(expect, timeout_duration).await?;
+        page.wait_until(expect.clone())
+            .timeout(timeout_duration)
+            .await?;
         return Ok(Reply::text("Readiness condition satisfied"));
     }
     if let Some(text) = args.text.as_deref() {
@@ -288,25 +318,25 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
             timeout,
             || format!("Element with text '{text}' not found within {timeout}ms"),
             || request_new_document(page),
-            |left| page.wait_for_text(text, left),
+            |left| {
+                page.wait_until(Expectation::visible(LocatorSpec::text(text)))
+                    .timeout(left)
+                    .into_future()
+            },
         )
         .await?;
         return Ok(Reply::text(format!("Text \"{text}\" appeared")));
     }
     if let Some(url) = args.url.as_deref() {
-        page.wait_for_url_contains(url, timeout_duration).await?;
+        page.wait_until(Expectation::url_contains(url))
+            .timeout(timeout_duration)
+            .await?;
         return Ok(Reply::text(format!("URL matched \"{url}\"")));
     }
     if let Some(selector) = args.selector.as_deref() {
         let outcome = match args.state.unwrap_or_default() {
             WaitSelectorState::Attached => {
-                across_navigations(
-                    timeout,
-                    || format!("Element '{selector}' not found within {timeout}ms"),
-                    || request_new_document(page),
-                    |left| page.wait_for(selector, left),
-                )
-                .await?;
+                attached(page, selector, timeout).await?;
                 "attached"
             }
             WaitSelectorState::Visible => {
@@ -314,7 +344,11 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
                     timeout,
                     || format!("Element '{selector}' not visible within {timeout}ms"),
                     || request_new_document(page),
-                    |left| page.wait_for_visible(selector, left),
+                    |left| {
+                        page.wait_until(Expectation::visible(LocatorSpec::css(selector)))
+                            .timeout(left)
+                            .into_future()
+                    },
                 )
                 .await?;
                 "visible"
@@ -324,7 +358,11 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
                     timeout,
                     || format!("Element '{selector}' still visible after {timeout}ms"),
                     || request_new_document(page),
-                    |left| page.wait_for_hidden(selector, left),
+                    |left| {
+                        page.wait_until(Expectation::hidden(LocatorSpec::css(selector)))
+                            .timeout(left)
+                            .into_future()
+                    },
                 )
                 .await?;
                 "hidden"
@@ -333,10 +371,10 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         return Ok(Reply::text(format!("\"{selector}\" is {outcome}")));
     }
     if args.network_idle.is_some() || args.load.is_some() {
-        page.wait_for_network_idle(
-            Duration::from_millis(args.network_idle.unwrap_or(500)),
-            timeout_duration,
-        )
+        page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
+            args.network_idle.unwrap_or(500),
+        )))
+        .timeout(timeout_duration)
         .await?;
         return Ok(Reply::text("Network idle"));
     }
@@ -346,13 +384,36 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
 }
 
 const NAVIGATION_RETRY: Duration = Duration::from_millis(100);
+const ATTACHED_POLL: Duration = Duration::from_millis(50);
+
+async fn attached(page: &Page, selector: &str, timeout: u64) -> Result<(), ServerError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout);
+    loop {
+        match page.locator(LocatorSpec::css(selector)).exists().await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) if navigated(&error) => request_new_document(page).await,
+            Err(error) => return Err(error.into()),
+        }
+        if tokio::time::Instant::now() + ATTACHED_POLL >= deadline {
+            return Err(timed_out(format!(
+                "Element '{selector}' not found within {timeout}ms"
+            )));
+        }
+        tokio::time::sleep(ATTACHED_POLL).await;
+    }
+}
+
+fn timed_out(message: String) -> ServerError {
+    ServerError::coded(eoka_protocol::DetailCode::Timeout, message)
+}
 
 async fn across_navigations<T, Fut, Recovered>(
     timeout: u64,
     missed: impl FnOnce() -> String,
     recover: impl Fn() -> Recovered,
     wait: impl Fn(Duration) -> Fut,
-) -> eoka::Result<T>
+) -> Result<T, ServerError>
 where
     Fut: Future<Output = eoka::Result<T>>,
     Recovered: Future<Output = ()>,
@@ -361,7 +422,7 @@ where
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
-            return Err(eoka::Error::timeout(missed()));
+            return Err(timed_out(missed()));
         }
         match wait(left).await {
             Err(error) if navigated(&error) => {
@@ -369,9 +430,9 @@ where
                 recover().await;
             }
             Err(error) if error.receipt().is_none() && error.code() == eoka::ErrorCode::Timeout => {
-                return Err(eoka::Error::timeout(missed()))
+                return Err(timed_out(missed()))
             }
-            result => return result,
+            result => return result.map_err(ServerError::from),
         }
     }
 }
@@ -443,7 +504,7 @@ mod tests {
     #[tokio::test]
     async fn a_dom_wait_retries_a_poll_the_navigation_raced_until_its_deadline() {
         let raced = || {
-            eoka::Error::cdp(
+            eoka::testing::cdp_error(
                 "DOM.requestNode",
                 -32000,
                 "Cannot find context with specified id",
@@ -483,8 +544,8 @@ mod tests {
         .unwrap_err();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(
-            error.code() == eoka::ErrorCode::Timeout
-                && error.message() == "Element 'h1' not found within 300ms",
+            error.detail().code == "timeout"
+                && error.message == "Element 'h1' not found within 300ms",
             "{error}"
         );
 
@@ -492,11 +553,23 @@ mod tests {
             5000,
             || "missed".into(),
             || async {},
-            |_| async { Err::<(), _>(eoka::Error::cdp_msg("SyntaxError: bad selector")) },
+            |_| async {
+                Err::<(), _>(eoka::testing::error(
+                    eoka::ErrorCode::CdpError,
+                    "SyntaxError: bad selector",
+                ))
+            },
         )
         .await
         .unwrap_err();
-        assert!(error.cdp_context().is_some(), "{error}");
-        assert!(!navigated(&eoka::Error::element_not_found("h1")));
+        assert_eq!(
+            error.code,
+            eoka_protocol::sidecar::ErrorCode::Cdp,
+            "{error}"
+        );
+        assert!(!navigated(&eoka::testing::error(
+            eoka::ErrorCode::ElementNotFound,
+            "h1"
+        )));
     }
 }

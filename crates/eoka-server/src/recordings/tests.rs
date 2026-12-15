@@ -471,22 +471,23 @@ async fn cancellation_and_publication_are_linearized_without_success_named_parti
 }
 
 struct FakeSource {
-    chunks: Mutex<std::collections::VecDeque<Result<eoka::RecordingChunk, RecordingError>>>,
+    chunks: Mutex<std::collections::VecDeque<Result<eoka::RecordingChunk, eoka::Error>>>,
     close_fails: bool,
 }
 
 impl RecordingSource for FakeSource {
-    async fn stop(&self) -> Result<(), RecordingError> {
+    async fn stop(&self) -> Result<(), eoka::Error> {
         Ok(())
     }
-    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, RecordingError> {
+    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, eoka::Error> {
         self.chunks.lock().unwrap().pop_front().unwrap()
     }
-    async fn close(&self) -> Result<(), RecordingError> {
+    async fn close(&self) -> Result<(), eoka::Error> {
         if self.close_fails {
-            Err(RecordingError::Core(eoka::Error::cdp_msg(
+            Err(eoka::testing::error(
+                eoka::ErrorCode::CdpError,
                 "IO.close failed",
-            )))
+            ))
         } else {
             Ok(())
         }
@@ -499,15 +500,15 @@ struct ClosingSource {
 }
 
 impl RecordingSource for ClosingSource {
-    async fn stop(&self) -> Result<(), RecordingError> {
+    async fn stop(&self) -> Result<(), eoka::Error> {
         self.source.stop().await
     }
 
-    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, RecordingError> {
+    async fn read_chunk(&self) -> Result<eoka::RecordingChunk, eoka::Error> {
         self.source.read_chunk().await
     }
 
-    async fn close(&self) -> Result<(), RecordingError> {
+    async fn close(&self) -> Result<(), eoka::Error> {
         self.entered.notify_one();
         std::future::pending().await
     }
@@ -533,10 +534,7 @@ async fn cancellation_during_finalization_retains_unpublished_partial() {
     let source = ClosingSource {
         source: FakeSource {
             chunks: Mutex::new(std::collections::VecDeque::from([Ok(
-                eoka::RecordingChunk {
-                    data: mp4::REPAIRABLE_MP4.to_vec(),
-                    eof: true,
-                },
+                eoka::RecordingChunk::new(mp4::REPAIRABLE_MP4.to_vec(), true),
             )])),
             close_fails: false,
         },
@@ -588,14 +586,14 @@ async fn valid_and_repairable_eof_payloads_finalize_before_publication() {
             .unwrap();
         let source = FakeSource {
             chunks: Mutex::new(std::collections::VecDeque::from([
-                Ok(eoka::RecordingChunk {
-                    data: data[..data.len() - 16].to_vec(),
-                    eof: false,
-                }),
-                Ok(eoka::RecordingChunk {
-                    data: data[data.len() - 16..].to_vec(),
-                    eof: true,
-                }),
+                Ok(eoka::RecordingChunk::new(
+                    data[..data.len() - 16].to_vec(),
+                    false,
+                )),
+                Ok(eoka::RecordingChunk::new(
+                    data[data.len() - 16..].to_vec(),
+                    true,
+                )),
             ])),
             close_fails: false,
         };
@@ -632,10 +630,7 @@ async fn invalid_native_containers_fail_without_sealing_or_publication() {
             .unwrap();
         let source = FakeSource {
             chunks: Mutex::new(std::collections::VecDeque::from([Ok(
-                eoka::RecordingChunk {
-                    data: data.to_vec(),
-                    eof: true,
-                },
+                eoka::RecordingChunk::new(data.to_vec(), true),
             )])),
             close_fails: false,
         };
@@ -670,14 +665,15 @@ async fn stream_and_close_faults_preserve_stage_without_success_named_output() {
             .await
             .unwrap();
         let mut chunks = std::collections::VecDeque::new();
-        chunks.push_back(Ok(eoka::RecordingChunk {
-            data: b"partial".to_vec(),
-            eof: close_fails,
-        }));
+        chunks.push_back(Ok(eoka::RecordingChunk::new(
+            b"partial".to_vec(),
+            close_fails,
+        )));
         if !close_fails {
-            chunks.push_back(Err(RecordingError::Core(eoka::Error::cdp_msg(
+            chunks.push_back(Err(eoka::testing::error(
+                eoka::ErrorCode::CdpError,
                 "IO.read disconnected",
-            ))));
+            )));
         }
         let source = FakeSource {
             chunks: Mutex::new(chunks),
@@ -711,10 +707,7 @@ async fn oversized_native_chunks_are_rejected_before_writing() {
         .unwrap();
     let source = FakeSource {
         chunks: Mutex::new(std::collections::VecDeque::from([Ok(
-            eoka::RecordingChunk {
-                data: vec![0; 65_537],
-                eof: true,
-            },
+            eoka::RecordingChunk::new(vec![0; 65_537], true),
         )])),
         close_fails: false,
     };

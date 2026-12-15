@@ -100,7 +100,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
     else {
         return Replayable {
             fallback: Vec::new(),
-            locator: spec(LocatorQuery::BackendNode { id: backend }, None),
+            locator: spec(LocatorQuery::BackendNode { id: backend.into() }, None),
             unstable: Some(format!(
                 "{target} is not a control in the page's accessibility tree, so its role and name are unknown"
             )),
@@ -128,7 +128,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
         let query = LocatorQuery::Role {
             role,
             name: None,
-            exact: false,
+            matching: eoka::TextMatch::Contains,
         };
         return Replayable {
             locator: spec(query, ambiguous.then_some(position)),
@@ -149,7 +149,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
     let query = LocatorQuery::Role {
         role,
         name: Some(name),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     };
     Replayable::live(spec(query, (peers.len() > 1).then_some(position)))
 }

@@ -240,7 +240,7 @@ impl ScreenshotArgs {
         Ok(())
     }
 
-    pub fn options(&self) -> eoka::ScreenshotOptions {
+    pub fn options(&self) -> crate::sidecar::ScreenshotSettings {
         crate::sidecar::screenshot_options(
             self.effective_format(),
             self.quality,
@@ -396,11 +396,11 @@ pub struct ClickArgs {
         feature = "clap",
         arg(
             long,
-            help = "Move along a curved path, aim inside the target and press with a person's timing (slower); scrolls an off-screen target with the mouse wheel"
+            help = "Move along a curved path, aim inside the target and press with a person's timing; the default with stealth, so this asks for it without stealth"
         )
     )]
     #[schemars(
-        description = "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Slower (about half a second more); use on sites that score mouse behaviour."
+        description = "Move and press like a person: a curved pointer path, an aim point inside the target and human press timing, with wheel scrolling to an off-screen target. Already the default in a stealth session; asks for it without stealth."
     )]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub human: bool,
@@ -444,16 +444,15 @@ pub struct FillArgs {
     pub value: String,
     #[cfg_attr(feature = "clap", arg(
             long,
-            default_value = "sequential",
             value_parser = input_mode(),
-            help = "sequential enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second)"
+            help = "human (the default with stealth) clicks the field and types at a person's pace, about 4 characters a second; sequential enters one character at a time at machine speed (the default without stealth); bulk inserts the value at once"
         )
     )]
     #[schemars(
-        description = "How text is entered: sequential (default) enters one character at a time at machine speed; bulk inserts the value at once; human clicks the field and types at a person's pace (about 4 characters a second, slower), for sites that score typing."
+        description = "How text is entered. human (the default in a stealth session) clicks the field and types at a person's pace, about 4 characters a second, speeding up only when long text would miss the deadline; sequential enters one character at a time at machine speed (the default without stealth); bulk inserts the value at once. Bot checks such as Amazon's flag machine-speed typing."
     )]
-    #[serde(default)]
-    pub input_mode: crate::InputMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_mode: Option<crate::InputMode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
@@ -591,7 +590,10 @@ pub struct FrameEvalArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct FetchArgs {
-    #[cfg_attr(feature = "clap", arg(help = "URL to fetch from the page's context"))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(help = "URL to fetch through the browser, from the current page unless --from is set")
+    )]
     pub url: String,
     #[cfg_attr(
         feature = "clap",
@@ -628,6 +630,18 @@ pub struct FetchArgs {
         range(max = 16777216)
     )]
     pub max_body: Option<usize>,
+    #[cfg_attr(
+        feature = "clap",
+        arg(
+            long,
+            value_name = "PAGE_URL",
+            help = "Send as if from this page, in a hidden tab at its origin that loads nothing"
+        )
+    )]
+    #[schemars(
+        description = "Page URL to send from: the request goes out from a hidden document at that origin with it as Referer, using the session's cookies. Without it the current page sends it, or the URL's own origin when no web page is open."
+    )]
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]

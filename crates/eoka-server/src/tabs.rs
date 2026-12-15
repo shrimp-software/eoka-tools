@@ -34,11 +34,7 @@ impl Tab {
     }
 
     pub async fn apply_headers(&self, headers: HashMap<String, String>) -> eoka::Result<()> {
-        if headers.is_empty() {
-            self.page.clear_extra_headers().await
-        } else {
-            self.page.set_extra_headers(headers).await
-        }
+        self.page.set_extra_headers(headers).await
     }
 
     pub fn console_injected(&self) -> bool {

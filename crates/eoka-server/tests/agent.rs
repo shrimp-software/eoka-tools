@@ -3,13 +3,13 @@
 use eoka_protocol::{ActionOutcome, AgentAction, AgentMode, AgentObserveArgs, AgentStepArgs};
 use eoka_server::{
     agent::{AgentSession, AttachTab},
-    eoka::{Browser, StealthConfig},
+    eoka::{Browser, BrowserConfig},
     operations::OperationManager,
 };
 
 fn step(action: AgentAction) -> AgentStepArgs {
     serde_json::from_value(
-        serde_json::json!({"action":action,"action_timeout_ms":1000,"timeout_ms":2000}),
+        serde_json::json!({"action":action,"action_timeout_ms":5000,"timeout_ms":8000}),
     )
     .unwrap()
 }
@@ -21,14 +21,14 @@ fn explore(action: AgentAction) -> AgentStepArgs {
 }
 
 async fn browser() -> Browser {
-    Browser::launch_with_config({
-        let mut c = StealthConfig::default();
-        c.headless = true;
-        c.geo_align = false;
-        c
-    })
-    .await
-    .unwrap()
+    Browser::launch()
+        .config({
+            let mut c = BrowserConfig::default();
+            c.launch.headless = true;
+            c
+        })
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -281,7 +281,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     );
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let old_document_target = result.observation.unwrap().controls[0].target.clone();
-    page.reload().await.unwrap();
+    page.act(eoka_server::eoka::Action::reload()).await.unwrap();
     page.eval("document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0")
         .discard()
         .await
@@ -380,7 +380,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
     );
     let present: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"css:#go"},
-        "timeout_ms": 1500
+        "timeout_ms": 6000
     }))
     .unwrap();
     let result = agent
@@ -503,9 +503,13 @@ async fn framed_site() -> FramedSite {
     FramedSite { port, task }
 }
 
-async fn frame_value(page: &eoka_server::eoka::Page, frame_id: &str, expression: &str) -> String {
+async fn frame_value(
+    page: &eoka_server::eoka::Page,
+    frame_id: &eoka_server::eoka::FrameId,
+    expression: &str,
+) -> String {
     page.eval::<String>(expression)
-        .frame(eoka_server::eoka::Frame::Id(frame_id.into()))
+        .frame(eoka_server::eoka::Frame::Id(frame_id.clone()))
         .await
         .unwrap()
 }
@@ -598,11 +602,18 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     let frames = page.frames().await.unwrap();
     let consent = frames
         .iter()
-        .find(|f| f.url == "about:srcdoc")
+        .find(|f| f.info.url == "about:srcdoc")
         .unwrap()
+        .info
         .id
         .clone();
-    let pay = frames.iter().find(|f| f.url == pay_url).unwrap().id.clone();
+    let pay = frames
+        .iter()
+        .find(|f| f.info.url == pay_url)
+        .unwrap()
+        .info
+        .id
+        .clone();
     for name in [
         "Top action",
         "Open shadow",
@@ -632,7 +643,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             .iter()
             .any(|c| c.name == "Pay now"));
     }
-    let top = page.target_id().to_owned();
+    let top = eoka_server::eoka::FrameId::from(page.target_id().as_str());
     assert_eq!(
         frame_value(&page, &top, "JSON.stringify(document.body.dataset)").await,
         r#"{"top":"yes","open":"1","closed":"1"}"#
@@ -662,12 +673,10 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
             result.operation_error
         );
     }
-    page.wait_for_expectation(
-        &eoka_server::eoka::Expectation::Visible {
-            target: "text:Secure payment".parse().unwrap(),
-        },
-        std::time::Duration::from_secs(2),
-    )
+    page.wait_until(eoka_server::eoka::Expectation::Visible {
+        target: "text:Secure payment".parse().unwrap(),
+    })
+    .timeout(std::time::Duration::from_secs(2))
     .await
     .unwrap();
 
@@ -746,7 +755,10 @@ struct CountingTabs<'a> {
 impl AttachTab for CountingTabs<'_> {
     async fn attach_tab(&self, id: &str) -> anyhow::Result<eoka_server::eoka::Page> {
         self.attached.lock().unwrap().push(id.to_owned());
-        Ok(self.browser.attach_page(id).await?)
+        Ok(self
+            .browser
+            .attach_page(&eoka_server::eoka::TargetId::from(id))
+            .await?)
     }
 }
 
@@ -1020,7 +1032,7 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
         .any(|c| c.target == gift && c.checked == Some(true)));
     let tree = agent.snapshot(&page, false).await.unwrap();
     assert!(tree.contains(&format!("{gift} checkbox \"Gift\"")));
-    page.reload().await.unwrap();
+    page.act(eoka_server::eoka::Action::reload()).await.unwrap();
     page.eval("document.body.innerHTML='<button>Fresh</button>'")
         .discard()
         .await

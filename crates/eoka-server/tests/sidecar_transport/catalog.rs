@@ -695,10 +695,16 @@ fn hand_written_sidecar_methods_match_the_lock() {
                 unexplained.push(format!("{method}: {error}"));
             }
         }
-        let answer = reply.get("result").map_or_else(
+        let mut answer = reply.get("result").map_or_else(
             || json!({"error": reply["error"]}),
             |result| json!({"result": result}),
         );
+        if let Some(tabs) = answer
+            .pointer_mut("/result/tabs")
+            .and_then(Value::as_array_mut)
+        {
+            tabs.sort_by_key(|tab| tab["url"].to_string());
+        }
         let row = json!({
             "method": method,
             "params": masked(&params, &page, &root_path, &origin),

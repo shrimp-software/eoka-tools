@@ -387,6 +387,25 @@ fn kept_apis_round_trip_and_merge() {
     );
 }
 
+#[test]
+fn page_tokens_come_from_meta_and_input_tags() {
+    let html = r#"<html><head><META property="og:x" content='a'><meta name="csrf-token" content="t&amp;k&#x21;"/></head>
+<body><form><input type=hidden name=_token value=abc123><input name="q"></form></body></html>"#;
+    let meta = |name: &str| ApiTokenSource::Meta(name.to_owned());
+    let input = |name: &str| ApiTokenSource::Input(name.to_owned());
+    assert_eq!(
+        super::page_token(html, &meta("csrf-token")).as_deref(),
+        Some("t&k!")
+    );
+    assert_eq!(super::page_token(html, &meta("og:x")).as_deref(), Some("a"));
+    assert_eq!(
+        super::page_token(html, &input("_token")).as_deref(),
+        Some("abc123")
+    );
+    assert_eq!(super::page_token(html, &input("q")).as_deref(), Some(""));
+    assert_eq!(super::page_token(html, &meta("missing")), None);
+}
+
 fn exported() -> eoka_protocol::ApiSpec {
     let mut exchanges = shop();
     for (operation, body) in [("SearchProducts", r#"{"q":"lamp"}"#), ("Cart", "{}")] {

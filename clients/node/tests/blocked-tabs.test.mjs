@@ -11,7 +11,7 @@ const fixtureDocument = `<!doctype html><title>fixture</title>
 <button id="danger" onclick="report();alert('are you sure?');document.getElementById('s').textContent='Deleted'">Delete</button>
 <p id="s"></p>
 <script>function report(){const request=new XMLHttpRequest();request.open('POST','/hit'+location.search,false);request.send()}</script>`;
-const openAlertFromTimer = "()=>{setTimeout(()=>alert('are you sure?'),0)}";
+const openAlertFromTimer = "()=>{setTimeout(()=>alert('are you sure?'),100)}";
 const navigateToHangFromTimer = "()=>{setTimeout(()=>{location.href='/hang'},0)}";
 const deleted = { kind: 'text', target: { query: { kind: 'css', selector: '#s' } }, value: 'Deleted' };
 const hint = /dialogAccept|dialogDismiss/;
@@ -19,7 +19,7 @@ const hint = /dialogAccept|dialogDismiss/;
 async function tabWithDialog(browser, url) {
   const page = await browser.newPage(url);
   await page.execute(openAlertFromTimer);
-  await delay(300);
+  await delay(400);
   return page;
 }
 

@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.63.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.63.0).
+   [`v0.64.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.64.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -163,7 +163,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 | `Timeout(d)` | The action's budget (default 30s; a sooner `ctx` deadline shortens it). `d <= 0` fails with `CodeInvalidParams`. |
 | `MissingTarget(d)` | How long a target that matches nothing may stay missing (default 5s). `d <= 0` fails with `CodeInvalidParams`. |
 | `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. On any other action it fails with `CodeInvalidParams`. |
-| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
+| `WithInputMode(m)` | `InputHuman` (the default with stealth), `InputSequential` (the default without), or `InputBulk` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
 | `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
 | `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
 | `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |

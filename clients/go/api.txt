@@ -102,8 +102,9 @@ func Expect(expectation *Expectation) ActionOption
 
 func Human() ActionOption
     Human makes clicks and hovers follow a human pointer path and makes Fill
-    and Type use InputHuman, unless WithInputMode says otherwise. On any other
-    action it fails with CodeInvalidParams before anything is sent.
+    and Type use InputHuman, unless WithInputMode says otherwise. A stealth
+    session already does both by default. On any other action it fails with
+    CodeInvalidParams before anything is sent.
 
 func InCurrentOrNewTab() ActionOption
     InCurrentOrNewTab verifies the expectation in this tab or a tab the action
@@ -565,8 +566,11 @@ const (
 	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
 	CodeRetryExhausted Code = "retry_exhausted"
 
-	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome rejected the command. Wait for the page state the message names, then retry.
 	CodeCDPError Code = "cdp_error"
+
+	// CodeJavascriptError is the "javascript_error" reason, reported in class Cdp. The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.
+	CodeJavascriptError Code = "javascript_error"
 
 	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
 	CodeInvalidPage Code = "invalid_page"
@@ -1332,6 +1336,10 @@ func ExpectFocused(target Locator) *Expectation
 func ExpectHidden(target Locator) *Expectation
     ExpectHidden holds when target is hidden or absent.
 
+func ExpectNetworkIdle(idleMs uint64) *Expectation
+    ExpectNetworkIdle waits until the top document has loaded and no fetch or
+    XHR request has been active for idleMs milliseconds.
+
 func ExpectSelected(target Locator, values ...string) *Expectation
     ExpectSelected holds when exactly values are selected in target.
 
@@ -1435,7 +1443,8 @@ type Fill struct {
 	Target Locator
 	// Value replaces the element's current value.
 	Value string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
     Fill replaces the value of an input, textarea or editable element.
@@ -1523,11 +1532,11 @@ type InputMode string
     InputMode chooses how Fill and Type enter text.
 
 const (
-	// InputSequential types character by character, checking the field between characters. It is the default.
+	// InputSequential types character by character at machine speed, checking the field between characters. It is the default without stealth.
 	InputSequential InputMode = "sequential"
 	// InputBulk inserts the whole value at once.
 	InputBulk InputMode = "bulk"
-	// InputHuman sends trusted key events at irregular, human intervals.
+	// InputHuman clicks the field and types at a person's irregular pace. It is the default with stealth.
 	InputHuman InputMode = "human"
 )
 type LaunchOption interface {
@@ -2616,7 +2625,8 @@ type Type struct {
 	Target Locator
 	// Text is typed after the current value.
 	Text string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
     Type types Text into the focused editable Target without clearing it first.
@@ -3221,8 +3231,8 @@ type ClickInput struct {
 	Expect *eoka.Expectation `json:"expect,omitempty"`
 	// Human is move and press like a person: a curved pointer path, an aim point
 	// inside the target and human press timing, with wheel scrolling to an
-	// off-screen target. Slower (about half a second more); use on sites that
-	// score mouse behaviour.
+	// off-screen target. Already the default in a stealth session; asks for it
+	// without stealth.
 	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
@@ -3894,6 +3904,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
@@ -3913,10 +3927,12 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is how text is entered: sequential (default) enters one character
-	// at a time at machine speed; bulk inserts the value at once; human clicks the
-	// field and types at a person's pace (about 4 characters a second, slower),
-	// for sites that score typing.
+	// InputMode is how text is entered. human (the default in a stealth session)
+	// clicks the field and types at a person's pace, about 4 characters a second,
+	// speeding up only when long text would miss the deadline; sequential enters
+	// one character at a time at machine speed (the default without stealth); bulk
+	// inserts the value at once. Bot checks such as Amazon's flag machine-speed
+	// typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.

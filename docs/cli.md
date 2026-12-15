@@ -60,6 +60,17 @@ npx skills add https://github.com/shrimp-software/eoka-tools/tree/main/crates/eo
 
 Either way, `eoka update` keeps the installed copies current afterwards.
 
+## Sessions share one Chrome
+
+Sessions (`--session`, and `eoka-mcp` servers) launched with the same Chrome
+settings run as separate browser contexts in one shared Chrome, so ten
+sessions use about half the memory of ten browsers. Each context keeps its own
+cookies, storage, proxy and identity. A small `eoka --chrome-host` process owns
+that Chrome (state under `EOKA_STATE_DIR/chrome/`) and exits 30 s after its
+last session closes. `--persist` and `--from-profile` sessions keep a Chrome of
+their own. If Chrome dies, every session sharing it gets `browser_lost` and the
+next `open` starts a new one.
+
 ## Blocked and busy sessions
 
 No CLI command blocks indefinitely. A tab with an open JavaScript dialog, or one
@@ -320,8 +331,8 @@ non-JSON answers are left out and counted in `warnings`.
 - `returns` is a JSON Schema inferred from the responses.
 
 Compiling again under the same name adds or replaces endpoints. `api call NAME
-ENDPOINT KEY=VALUE...` types each value by its param, sends the request from a
-tab already on the site (or opens the API's page in a new tab), and prints
+ENDPOINT KEY=VALUE...` types each value by its param, sends the request as the
+API's page would (like `fetch --from`, without loading that page), and prints
 `status`, `data` and `next`. On a 401, 403 or 419 it loads the page once to
 refresh cookies and tokens and sends the call again (`refreshed: true`); if
 that is refused too it fails with `api_refused`. `api list [--url URL]` needs
@@ -374,8 +385,8 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_NO_SANDBOX` | eoka-cli, eoka-mcp, eoka-runner, eoka-server | Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server, eoka-runner and the SDKs' eoka-server take any value but `0` or `false`) |
 | `EOKA_NO_JS` | eoka-cli | Start with JavaScript blocked by default (`--no-js`) |
 | `EOKA_AUTO_SOLVE_CLOUDFLARE` | eoka-cli, eoka-mcp | Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`) |
-| `EOKA_PROXY` | eoka-cli, eoka-mcp | Proxy URL for a launched browser (`--proxy`) |
-| `EOKA_PROXY_FILE` | eoka-cli, eoka-mcp | File of proxy URLs; each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY` |
+| `EOKA_PROXY` | eoka-cli, eoka-mcp | Proxy for a launched browser (`--proxy`): a URL or `host:port:user:pass`, optionally followed by its two-letter country, which sets the browser's timezone, languages and geolocation |
+| `EOKA_PROXY_FILE` | eoka-cli, eoka-mcp | File of proxies, one per line in `--proxy` form (country optional); each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY` |
 | `EOKA_IDLE_TIMEOUT` | eoka-cli | Milliseconds a session daemon with no clients stays up (default 1800000) |
 | `EOKA_QUEUE_WAIT_MS` | eoka-cli | Milliseconds a command waits for a busy session before `daemon_busy` (default 5000; read when the daemon starts) |
 | `EOKA_REPLY_TIMEOUT_MS` | eoka-sdk | Reply deadline in milliseconds for daemon commands without their own timeout (CLI and Rust SDK) |

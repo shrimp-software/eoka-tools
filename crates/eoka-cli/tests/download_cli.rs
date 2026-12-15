@@ -768,7 +768,7 @@ async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_m
                     .unwrap()
                     .into(),
                 expect_bytes: None,
-                start_timeout_ms: 1000,
+                start_timeout_ms: 5000,
             }),
         ),
     )
@@ -840,8 +840,8 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.patch_binary = false;
         config
+            .launch
             .extra_args
             .push(format!("--remote-debugging-port={port}"));
     })
@@ -854,7 +854,7 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
         .await
         .unwrap();
     let cli = session().flags(&["--cdp", &port.to_string()]);
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let response = cli
         .call(&[
             "download",

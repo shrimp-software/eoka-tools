@@ -54,7 +54,15 @@ fn parse_arguments() -> Cli {
 
 #[tokio::main]
 async fn main() {
+    if let Some(directory) = eoka_server::engine::shared_chrome::host_directory_argument() {
+        if let Err(error) = eoka_server::engine::shared_chrome::run_host(&directory).await {
+            eprintln!("[eoka] shared Chrome: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Ok(program) = std::env::current_exe() {
+        eoka_server::engine::shared_chrome::host_from(program.clone());
         eoka_sdk::serve_daemons_from(program);
     }
     let cli = parse_arguments();

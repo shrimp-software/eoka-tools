@@ -109,7 +109,7 @@ input.on('line', line => {
             preparation_may_have_executed: false,
             started_at_ms: 1,
             target_id: 'created-tab',
-            verification: outcome === 'verified_complete' ? 'URL matched' : null,
+            verification: outcome === 'verified_complete' ? 'url' : null,
           },
         };
         log({ event: 'verified', outcome });

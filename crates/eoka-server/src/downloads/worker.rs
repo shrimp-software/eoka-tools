@@ -7,6 +7,7 @@ use eoka::{DownloadEvent, DownloadWatch, NativeDownloadState, Page};
 use eoka_protocol::{ActionStatus, DownloadState, ErrorDetail};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, OwnedSemaphorePermit};
@@ -68,14 +69,11 @@ pub(super) enum Trigger {
 impl Trigger {
     async fn run(&self, page: &Page, job: &DownloadJob, timeout: Duration) -> eoka::Result<()> {
         let action = match self {
-            Self::Click { selector } => eoka::Action::Click {
-                target: selector.clone(),
-                human: false,
-                double: false,
-            },
+            Self::Click { selector } => eoka::Action::click(selector.clone()),
             Self::Navigate { url, referrer } => eoka::Action::Navigate {
                 url: url.clone(),
                 referrer: referrer.clone(),
+                headers: std::collections::HashMap::new(),
             },
         };
         let mut options = eoka::ActionOptions::expecting(eoka::Expectation::DownloadStarted);
@@ -86,9 +84,12 @@ impl Trigger {
                 id: journal.id.clone(),
             }));
         }
-        crate::capture::painting(page, page.act(action, options))
-            .await
-            .map(|_| ())
+        crate::capture::painting(
+            page,
+            page.act(action).options(options).strict().into_future(),
+        )
+        .await
+        .map(|_| ())
     }
 }
 
@@ -119,7 +120,10 @@ impl Transfer {
         }
         if result.is_err() {
             if let Some(guid) = &guid {
-                let _ = self.native.cancel(guid).await;
+                let _ = self
+                    .native
+                    .cancel(&eoka::DownloadId::from(guid.as_str()))
+                    .await;
             }
         }
         if let Some(journal) = &self.job.journal {
@@ -211,7 +215,7 @@ impl Transfer {
         guid: &mut Option<String>,
         verification: &mut Option<tokio::task::JoinHandle<Result<(), ErrorDetail>>>,
     ) -> Result<(), ErrorDetail> {
-        let frames: HashSet<String> = self
+        let frames: HashSet<eoka::FrameId> = self
             .page
             .frames()
             .await
@@ -222,7 +226,7 @@ impl Transfer {
                 )
             })?
             .into_iter()
-            .map(|frame| frame.id)
+            .map(|frame| frame.info.id)
             .collect();
         self.action_status = ActionStatus::MayHaveExecuted;
         let trigger = self.trigger.run(&self.page, &self.job, self.start_timeout);
@@ -277,17 +281,18 @@ impl Transfer {
             };
             match event {
                 DownloadEvent::Beginning(begin) => {
-                    if !files::safe_guid(&begin.guid) {
+                    if !files::safe_guid(begin.guid.as_str()) {
                         return Err(failure(
                             "download_invalid_event",
                             "Invalid native download identifier",
                         ));
                     }
                     let matches = frames.contains(&begin.frame_id)
-                        || self
-                            .native
-                            .has_opener_ancestor(&begin.frame_id, self.page.target_id())
-                        || belongs_to_page(&self.page, &begin.frame_id).await;
+                        || self.native.has_opener_ancestor(
+                            &eoka::TargetId::from(begin.frame_id.as_str()),
+                            self.page.target_id(),
+                        )
+                        || belongs_to_page(&self.page, begin.frame_id.as_str()).await;
                     if !matches {
                         self.native.cancel(&begin.guid).await.map_err(|_| {
                             failure(
@@ -302,7 +307,7 @@ impl Transfer {
                         self.job.cancel();
                         return Err(failure("download_multiple_files", "The trigger started multiple downloads; only single-file actions are supported"));
                     }
-                    *guid = Some(begin.guid.clone());
+                    *guid = Some(begin.guid.clone().into_string());
                     let named = self
                         .destination
                         .name_in_directory(&begin.suggested_filename);
@@ -311,7 +316,7 @@ impl Transfer {
                             if let Some(named) = &named {
                                 record.output = named.to_string_lossy().into_owned();
                             }
-                            record.native_guid = Some(begin.guid.clone());
+                            record.native_guid = Some(begin.guid.clone().into_string());
                             record.state = DownloadState::Downloading;
                             record.source_url = Some(redact_url(&begin.url));
                             record.suggested_filename =
@@ -319,7 +324,9 @@ impl Transfer {
                         })
                         .await?;
                 }
-                DownloadEvent::Progress(progress) if guid.as_deref() == Some(&progress.guid) => {
+                DownloadEvent::Progress(progress)
+                    if guid.as_deref() == Some(progress.guid.as_str()) =>
+                {
                     if verification.is_some() {
                         continue;
                     }
@@ -346,7 +353,7 @@ impl Transfer {
                             if let Some(journal) = &self.job.journal {
                                 journal
                                     .completed_event(super::durable::Evidence {
-                                        guid: Some(progress.guid.clone()),
+                                        guid: Some(progress.guid.clone().into_string()),
                                         native_complete: true,
                                         received,
                                         total,
@@ -367,7 +374,7 @@ impl Transfer {
                             let gate = self.job.publication.clone();
                             *verification = Some(tokio::task::spawn_blocking(move || {
                                 destination.publish_durable(
-                                    &progress.guid,
+                                    progress.guid.as_str(),
                                     received,
                                     total,
                                     expected,
@@ -376,10 +383,10 @@ impl Transfer {
                                 )
                             }));
                         }
-                        NativeDownloadState::InProgress | NativeDownloadState::Completed => {}
+                        NativeDownloadState::InProgress | NativeDownloadState::Completed | _ => {}
                     }
                 }
-                DownloadEvent::Progress(_) => {}
+                DownloadEvent::Progress(_) | _ => {}
             }
         }
     }
@@ -400,7 +407,7 @@ async fn belongs_to_page(page: &Page, frame_id: &str) -> bool {
     if page
         .frames()
         .await
-        .is_ok_and(|frames| frames.iter().any(|frame| frame.id == frame_id))
+        .is_ok_and(|frames| frames.iter().any(|frame| frame.info.id == frame_id))
     {
         return true;
     }

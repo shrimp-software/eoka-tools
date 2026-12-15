@@ -101,6 +101,12 @@ func ExpectDocumentReady() *Expectation {
 	return expectation("document_ready", nil)
 }
 
+// ExpectNetworkIdle waits until the top document has loaded and no fetch or
+// XHR request has been active for idleMs milliseconds.
+func ExpectNetworkIdle(idleMs uint64) *Expectation {
+	return expectation("network_idle", map[string]any{"idle_ms": idleMs})
+}
+
 // ExpectDownloadStarted holds when the action started a download.
 func ExpectDownloadStarted() *Expectation {
 	return expectation("download_started", nil)

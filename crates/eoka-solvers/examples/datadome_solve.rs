@@ -16,7 +16,7 @@ use eoka::{Browser, Page};
 use eoka_solvers::datadome::{DataDomeSolver, SolveOutcome};
 use options::Options;
 
-type RunResult = Result<(), Box<dyn std::error::Error>>;
+type RunResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 async fn observe_pass(page: &Page) -> RunResult {
     let auth = profile::auth_frame(page)
@@ -87,13 +87,13 @@ async fn verify_password_stage(page: &Page, options: &Options, identifier: &str)
 
 async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
     page.goto(&options.url).await?;
-    page.wait_for_visible(
+    page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::css(
         options
             .success_selector
             .as_deref()
             .expect("validated proof selector"),
-        std::time::Duration::from_secs(10),
-    )
+    )))
+    .timeout(std::time::Duration::from_secs(10))
     .await?;
     let expected = url::Url::parse(&options.url)?;
     let actual = url::Url::parse(&page.url().await?)?;
@@ -101,7 +101,7 @@ async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
         return Err("proof failed: navigation did not restore the requested page".into());
     }
     if page.frames().await?.iter().any(|f| {
-        url::Url::parse(&f.url).is_ok_and(|u| {
+        url::Url::parse(&f.info.url).is_ok_and(|u| {
             u.host_str().is_some_and(|h| {
                 h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
             })

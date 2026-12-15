@@ -1,6 +1,7 @@
 use super::*;
 use eoka_protocol::{
-    ApiCallArgs, ApiCallResult, ApiCompileArgs, ApiCompileResult, ApiSpec, ApiToken, ApiTokenSource,
+    ApiCallArgs, ApiCallResult, ApiCompileArgs, ApiCompileResult, ApiSpec, ApiToken,
+    ApiTokenSource, FetchArgs, FetchedResponse,
 };
 use serde_json::Map;
 
@@ -25,10 +26,7 @@ fn cache_key(api: &str, source: &ApiTokenSource) -> String {
     format!("{api}\u{0}{source:?}")
 }
 
-fn signed_out(
-    endpoint: &eoka_protocol::ApiEndpoint,
-    response: &eoka::BoundedFetchResponse,
-) -> Option<String> {
+fn signed_out(endpoint: &eoka_protocol::ApiEndpoint, response: &FetchedResponse) -> Option<String> {
     let html = endpoint.returns.is_some()
         && (200..300).contains(&response.status)
         && serde_json::from_str::<serde_json::Value>(&response.body).is_err()
@@ -102,28 +100,33 @@ impl Engine {
             .clone();
         let values = crate::api::values(&endpoint, &args.args)
             .map_err(|message| refused("api_invalid", message))?;
-        let page = self.api_page(&spec).await?;
+        self.ensure_browser().await?;
         let mut refreshed = false;
         loop {
             let tokens = self
-                .api_token_values(&spec, &page, &endpoint.tokens, refreshed)
+                .api_token_values(&spec, &endpoint.tokens, refreshed)
                 .await?;
             let pairs: Vec<(&ApiToken, String)> = endpoint.tokens.iter().zip(tokens).collect();
             let prepared = crate::api::prepare(&spec, &endpoint, &values, &pairs)
                 .map_err(|message| refused("api_invalid", message))?;
-            let mut request = eoka::BoundedFetchRequest::get(prepared.url);
-            request.method = prepared.method;
-            request.headers = prepared.headers.into_iter().collect();
-            request.body = prepared.body;
-            request.max_bytes = eoka::MAX_TEXT_FETCH_BYTES;
-            let response = page.fetch_bounded(&request).await.map_err(|error| {
-                ServerError::from_detail(
-                    eoka_protocol::ErrorDetail::new("fetch_failed", error.to_string())
-                        .retryable(false),
+            let response = self
+                .api_send(
+                    &spec,
+                    FetchArgs {
+                        url: prepared.url,
+                        method: Some(prepared.method),
+                        headers: Some(serde_json::to_value(prepared.headers)?),
+                        body: prepared.body,
+                        redirect: None,
+                        body_only: false,
+                        max_body: Some(eoka::MAX_TEXT_FETCH_BYTES),
+                        from: Some(spec.page.clone()),
+                    },
                 )
-            })?;
+                .await?;
             let signed_out = signed_out(&endpoint, &response);
             if (REFUSED.contains(&response.status) || signed_out.is_some()) && !refreshed {
+                let page = self.api_page(&spec).await?;
                 page.goto(&spec.page).await?;
                 refreshed = true;
                 continue;
@@ -172,14 +175,36 @@ impl Engine {
         }
     }
 
+    async fn api_send(
+        &self,
+        spec: &ApiSpec,
+        args: FetchArgs,
+    ) -> Result<FetchedResponse, ServerError> {
+        crate::url_policy::ensure_url_allowed(&args.url).map_err(|error| {
+            ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
+        })?;
+        let state = self.require_state()?;
+        let context = state.context();
+        let network = crate::browser_fetch::Network {
+            page: None,
+            browser: Some(&state.browser),
+            context: context.as_deref(),
+        };
+        let reply = crate::browser_fetch::fetch(network, args).await?;
+        let failed = || {
+            refused(
+                "api_call_failed",
+                format!("{} answered in a form eoka could not read", spec.site),
+            )
+        };
+        let Reply::Data(data) = reply else {
+            return Err(failed());
+        };
+        serde_json::from_value(data).map_err(|_| failed())
+    }
+
     async fn api_page(&mut self, spec: &ApiSpec) -> Result<eoka::Page, ServerError> {
-        self.ensure_browser().await?;
         let wanted = origin(&spec.page);
-        if let Some(tab) = self.require_state()?.current_tab() {
-            if origin(&tab.page.url().await.unwrap_or_default()) == wanted {
-                return Ok(tab.page.clone());
-            }
-        }
         for page in self.open_pages() {
             if origin(&page.url().await.unwrap_or_default()) == wanted {
                 return Ok(page);
@@ -192,7 +217,6 @@ impl Engine {
     async fn api_token_values(
         &mut self,
         spec: &ApiSpec,
-        page: &eoka::Page,
         tokens: &[ApiToken],
         fresh: bool,
     ) -> Result<Vec<String>, ServerError> {
@@ -211,15 +235,11 @@ impl Engine {
                 ),
             )
         };
-        let cookies: Map<String, serde_json::Value> = if tokens
+        let cookies = if tokens
             .iter()
             .any(|token| matches!(token.from, ApiTokenSource::Cookie(_)))
         {
-            page.cookies()
-                .await?
-                .into_iter()
-                .map(|cookie| (cookie.name, serde_json::Value::String(cookie.value)))
-                .collect()
+            self.api_cookies(spec).await?
         } else {
             Map::new()
         };
@@ -230,30 +250,20 @@ impl Engine {
             .filter(|source| fresh || !self.api_tokens.contains_key(&cache_key(&spec.name, source)))
             .collect();
         if !wanted.is_empty() {
-            let names = |kind: fn(&ApiTokenSource) -> Option<&String>| {
-                wanted
-                    .iter()
-                    .filter_map(|source| kind(source))
-                    .cloned()
-                    .collect::<Vec<_>>()
+            let request = FetchArgs {
+                url: spec.page.clone(),
+                method: None,
+                headers: Some(serde_json::json!({"accept": "text/html"})),
+                body: None,
+                redirect: None,
+                body_only: false,
+                max_body: Some(eoka::MAX_TEXT_FETCH_BYTES),
+                from: Some(spec.page.clone()),
             };
-            let request = serde_json::json!({
-                "page": spec.page,
-                "metas": names(|source| match source { ApiTokenSource::Meta(name) => Some(name), _ => None }),
-                "inputs": names(|source| match source { ApiTokenSource::Input(name) => Some(name), _ => None }),
-            });
-            let found: Map<String, serde_json::Value> = page
-                .eval(&format!("({})({request})", crate::api::PAGE_TOKENS_SCRIPT))
-                .await?;
+            let html = self.api_send(spec, request).await?.body;
             for source in wanted {
-                let label = match source {
-                    ApiTokenSource::Meta(name) => format!("meta:{name}"),
-                    ApiTokenSource::Input(name) => format!("input:{name}"),
-                    _ => continue,
-                };
-                if let Some(value) = found.get(&label).and_then(serde_json::Value::as_str) {
-                    self.api_tokens
-                        .insert(cache_key(&spec.name, source), value.to_owned());
+                if let Some(value) = crate::api::page_token(&html, source) {
+                    self.api_tokens.insert(cache_key(&spec.name, source), value);
                 }
             }
         }
@@ -265,17 +275,48 @@ impl Engine {
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
                 ApiTokenSource::Storage(key) => {
-                    page.eval::<Option<String>>(&format!(
-                        "localStorage.getItem({0}) ?? sessionStorage.getItem({0})",
-                        serde_json::Value::String(key.clone())
-                    ))
-                    .await?
+                    self.api_page(spec)
+                        .await?
+                        .eval::<Option<String>>(&format!(
+                            "localStorage.getItem({0}) ?? sessionStorage.getItem({0})",
+                            serde_json::Value::String(key.clone())
+                        ))
+                        .await?
                 }
                 source => self.api_tokens.get(&cache_key(&spec.name, source)).cloned(),
             };
             values.push(value.ok_or_else(|| missing(token))?);
         }
         Ok(values)
+    }
+
+    async fn api_cookies(
+        &mut self,
+        spec: &ApiSpec,
+    ) -> Result<Map<String, serde_json::Value>, ServerError> {
+        let page = match self.require_state()?.current_tab() {
+            Some(tab) => tab.page.clone(),
+            None => self
+                .require_state_mut()?
+                .ensure_blank_tab()
+                .await?
+                .page
+                .clone(),
+        };
+        let host = url::Url::parse(&spec.site)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        Ok(page
+            .all_cookies()
+            .await?
+            .into_iter()
+            .filter(|cookie| {
+                let domain = cookie.domain.trim_start_matches('.');
+                host == domain || host.ends_with(&format!(".{domain}"))
+            })
+            .map(|cookie| (cookie.name, serde_json::Value::String(cookie.value)))
+            .collect())
     }
 }
 
@@ -299,7 +340,7 @@ mod tests {
     use super::signed_out;
     use serde_json::json;
 
-    fn response(url: &str, body: &str) -> eoka::BoundedFetchResponse {
+    fn response(url: &str, body: &str) -> eoka_protocol::FetchedResponse {
         serde_json::from_value(json!({"url":url,"status":200,"statusText":"OK","type":"basic",
             "redirected":true,"headers":{},"body":body,"truncated":false,"bytesRead":body.len(),"bodyOmitted":null}))
         .unwrap()

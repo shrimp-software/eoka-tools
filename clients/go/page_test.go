@@ -57,10 +57,13 @@ func TestPageNoResultMethods(t *testing.T) {
 		{"action click human", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved, Human())) }},
 		{"action click", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved)) }},
 		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved, Human())) }},
-		{"action fill sequential", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob")) }},
+		{"action fill", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob")) }},
+		{"action fill sequential", func() error {
+			return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputSequential)))
+		}},
 		{"action fill human", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", Human())) }},
 		{"action fill bulk", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputBulk))) }},
-		{"action type sequential", func() error { return discard(page.Type(ctx, CSS("#user"), "bob", expectSaved)) }},
+		{"action type", func() error { return discard(page.Type(ctx, CSS("#user"), "bob", expectSaved)) }},
 		{"wait", func() error { return page.WaitFor(ctx, "#go") }},
 		{"wait", func() error { return page.WaitForVisible(ctx, CSS("#go")) }},
 		{"wait", func() error { return page.WaitUntil(ctx, ExpectText(Text("Ready"), "Ready")) }},

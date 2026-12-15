@@ -122,8 +122,11 @@ fn blocked(blocker: &Blocker, method: &str, stage: Stage) -> ServerError {
 
 fn timed_out(error: &ServerError) -> bool {
     let message = error.message.to_ascii_lowercase();
-    error.code == eoka_protocol::sidecar::ErrorCode::Timeout
-        || message.contains("timed out")
+    matches!(
+        error.code,
+        eoka_protocol::sidecar::ErrorCode::Timeout
+            | eoka_protocol::sidecar::ErrorCode::PageUnresponsive
+    ) || message.contains("timed out")
         || message.contains("deadline")
 }
 

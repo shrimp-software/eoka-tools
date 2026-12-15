@@ -5,11 +5,13 @@ const WORKER_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 impl Engine {
     pub(super) async fn disable_fetch_session(&mut self, session: &CdpSession) {
         let session_id = session.session_id().to_string();
-        session.transport().remove_request_route(&session_id);
+        session
+            .transport()
+            .remove_request_route(&eoka::SessionId::from(&session_id));
         self.settle_fetch_worker().await;
         let _ = session
             .transport()
-            .set_request_interception(&session_id, None)
+            .set_request_interception(&eoka::SessionId::from(&session_id), None)
             .await;
         self.fetch_sessions.remove(&session_id);
         if self.fetch_sessions.is_empty() {
@@ -131,17 +133,19 @@ impl Engine {
         let session_id = session.session_id().to_string();
         if !self.fetch_sessions.contains_key(&session_id) {
             session.transport().install_request_route(
-                &session_id,
+                &eoka::SessionId::from(&session_id),
                 sender.clone(),
                 self.fetch_dropped.clone(),
             )?;
         }
         if let Err(error) = session
             .transport()
-            .set_request_interception(&session_id, Some(patterns.to_vec()))
+            .set_request_interception(&eoka::SessionId::from(&session_id), Some(patterns.to_vec()))
             .await
         {
-            session.transport().remove_request_route(&session_id);
+            session
+                .transport()
+                .remove_request_route(&eoka::SessionId::from(&session_id));
             self.fetch_sessions.remove(&session_id);
             return Err(error.into());
         }
@@ -404,7 +408,7 @@ pub(super) async fn process_fetch_paused_event(
         .get("networkId")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let session_id = event.session_id.clone();
+    let session_id = event.session_id.to_string();
 
     let Some(rule) = context.intercept.matching_rule(&url) else {
         continue_fetch_pause(context, event, dispatch).await;
@@ -431,7 +435,7 @@ pub(super) async fn process_fetch_paused_event(
             let fulfilled = context
                 .transport
                 .send_to_session_with_dispatch::<_, serde_json::Value>(
-                    &session_id,
+                    &eoka::SessionId::from(&session_id),
                     "Fetch.fulfillRequest",
                     &json!({
                         "requestId": request_id,

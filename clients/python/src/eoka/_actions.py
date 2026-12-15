@@ -14,11 +14,11 @@ class InputMode(StrEnum):
     """How ``fill`` and ``type`` enter text."""
 
     SEQUENTIAL = "sequential"
-    """One native input event per character, checking the field between characters. The default."""
+    """One native input event per character at machine speed, checking the field between characters. The default without stealth."""
     BULK = "bulk"
     """The whole value in one native input event."""
     HUMAN = "human"
-    """Trusted key events at irregular, human intervals (about 240 ms a character)."""
+    """Clicks the field, then trusted key events at a person's irregular pace (about 240 ms a character). The default with stealth."""
 
 
 class Destination(StrEnum):
@@ -171,10 +171,13 @@ class Fill:
     value: str
     """The new value."""
     mode: InputMode | None = None
-    """How the text is entered (default ``InputMode.SEQUENTIAL``)."""
+    """How the text is entered; ``None`` is the session's default (``InputMode.HUMAN`` with stealth, ``InputMode.SEQUENTIAL`` without)."""
 
     def _wire(self) -> dict[str, Any]:
-        return {"kind": "fill", "target": _target(self.target), "value": self.value, "input_mode": _mode(self.mode) or str(InputMode.SEQUENTIAL)}
+        wire: dict[str, Any] = {"kind": "fill", "target": _target(self.target), "value": self.value}
+        if self.mode is not None:
+            wire["input_mode"] = _mode(self.mode)
+        return wire
 
     def _agent(self) -> dict[str, Any]:
         wire: dict[str, Any] = {"kind": "fill", "target": _agent_target(self.target), "value": self.value}
@@ -192,14 +195,17 @@ class Type:
     text: str
     """The text to type."""
     mode: InputMode | None = None
-    """How the text is entered (default ``InputMode.SEQUENTIAL``)."""
+    """How the text is entered; ``None`` is the session's default (``InputMode.HUMAN`` with stealth, ``InputMode.SEQUENTIAL`` without)."""
 
     def expecting(self, expect: Expectation) -> Expecting:
         """This typing as an action for ``page.do`` and ``page.perform``, verified by ``expect``."""
         return Expecting(self, expect)
 
     def _wire(self) -> dict[str, Any]:
-        return {"kind": "type", "target": _target(self.target), "text": self.text, "input_mode": _mode(self.mode) or str(InputMode.SEQUENTIAL)}
+        wire: dict[str, Any] = {"kind": "type", "target": _target(self.target), "text": self.text}
+        if self.mode is not None:
+            wire["input_mode"] = _mode(self.mode)
+        return wire
 
     def _agent(self) -> dict[str, Any]:
         wire: dict[str, Any] = {"kind": "type", "target": _agent_target(self.target), "text": self.text}

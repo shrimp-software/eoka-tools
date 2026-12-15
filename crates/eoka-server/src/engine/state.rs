@@ -1,19 +1,23 @@
 use std::sync::Arc;
 
 use crate::tabs::{Tab, Tabs};
-use eoka::{Browser, Page, StealthConfig};
+use eoka::{Browser, BrowserConfig, Page};
+use eoka_protocol::sidecar::ServerError;
+use eoka_protocol::DetailCode;
+
+type Result<T> = std::result::Result<T, ServerError>;
 
 use super::profile::{clone_profile_dir, ClonedProfile};
 use super::proxy_forward::ProxyForwarder;
 
-fn unknown_tab(tab_id: &str) -> eoka::Error {
-    eoka::Error::coded(
-        eoka::ErrorCode::InvalidArgument,
+fn unknown_tab(tab_id: &str) -> ServerError {
+    ServerError::coded(
+        DetailCode::InvalidArgument,
         format!("Tab {tab_id} not found"),
     )
 }
 
-fn tracked_tab_page(tabs: &Tabs, tab_id: &str) -> eoka::Result<Page> {
+fn tracked_tab_page(tabs: &Tabs, tab_id: &str) -> Result<Page> {
     tabs.page(tab_id).ok_or_else(|| unknown_tab(tab_id))
 }
 
@@ -33,6 +37,7 @@ fn reconcile_closed_tab(
 
 pub struct BrowserState {
     pub browser: Arc<Browser>,
+    context: Option<Arc<eoka::BrowserContext>>,
     pub tabs: Tabs,
     pub current_tab_id: Option<String>,
     pub is_live: bool,
@@ -49,22 +54,25 @@ pub struct LaunchFlags {
     pub patch_binary: Option<bool>,
 }
 
+impl crate::agent::ListTabs for BrowserState {
+    async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
+        BrowserState::list_tabs(self).await
+    }
+}
+
 impl crate::agent::AttachTab for BrowserState {
     async fn attach_tab(&self, id: &str) -> anyhow::Result<Page> {
         if let Some(tab) = self.tabs.get(id) {
             return Ok(tab.page.clone());
         }
-        let page = self.browser.attach_page(id).await?;
+        let page = self.browser.attach_page(&eoka::TargetId::from(id)).await?;
         Ok(self.tabs.insert_missing(id, page).page.clone())
     }
 }
 
 impl BrowserState {
     pub fn is_connected(&self) -> bool {
-        self.tabs
-            .pages()
-            .first()
-            .is_none_or(|page| !page.session().transport().is_closed())
+        self.browser.is_connected()
     }
 
     pub async fn launched(
@@ -72,7 +80,7 @@ impl BrowserState {
         copy_profile_from: Option<&std::path::Path>,
         proxy: Option<String>,
         persist_profile_dir: Option<&std::path::Path>,
-    ) -> eoka::Result<Self> {
+    ) -> Result<Self> {
         let LaunchFlags {
             headless,
             no_stealth,
@@ -86,7 +94,9 @@ impl BrowserState {
 
         let proxy = proxy
             .map(|value| {
-                crate::proxy::parse(&value).map_err(|error| eoka::Error::launch(error.to_string()))
+                crate::proxy::parse(&value).map_err(|error| {
+                    ServerError::coded(DetailCode::LaunchFailed, error.to_string())
+                })
             })
             .transpose()?;
 
@@ -96,10 +106,12 @@ impl BrowserState {
                 (Some(username), Some(password)) if proxy.server.starts_with("http://") => {
                     let forwarder = ProxyForwarder::start(&proxy.server, username, password)
                         .await
-                        .map_err(|error| eoka::Error::launch(error.to_string()))?;
-                    let server = forwarder.server().to_owned();
+                        .map_err(|error| {
+                            ServerError::coded(DetailCode::LaunchFailed, error.to_string())
+                        })?;
+                    let located = proxy.located(forwarder.server().to_owned());
                     proxy_forwarder = Some(forwarder);
-                    Some(eoka::Proxy::new(server))
+                    Some(located)
                 }
                 _ => Some(proxy.into()),
             },
@@ -118,7 +130,7 @@ impl BrowserState {
         let mut user_data_dir = persist_profile_dir.map(|dir| dir.to_string_lossy().to_string());
         let mut cloned_profile = None;
         if let Some(src) = copy_profile_from {
-            let clone = clone_profile_dir(src).map_err(eoka::Error::from)?;
+            let clone = clone_profile_dir(src)?;
             user_data_dir = Some(clone.path().to_string_lossy().to_string());
             eprintln!(
                 "[eoka] cloned profile {} → {}",
@@ -129,7 +141,7 @@ impl BrowserState {
         }
 
         if let Some(ref dir) = user_data_dir {
-            std::fs::create_dir_all(dir).map_err(eoka::Error::from)?;
+            std::fs::create_dir_all(dir)?;
             eprintln!("[eoka] durable profile dir {dir}");
         }
 
@@ -142,27 +154,51 @@ impl BrowserState {
             copy_profile_from.is_some()
         );
 
+        let chrome_path = std::env::var_os(eoka_protocol::env::CHROME_PATH)
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from);
+        if user_data_dir.is_none() && super::shared_chrome::enabled() {
+            let mut extra_args = extra_args;
+            if proxy.is_some() {
+                extra_args.push("--webrtc-ip-handling-policy=disable_non_proxied_udp".to_owned());
+            }
+            let flavor = super::shared_chrome::Flavor {
+                headless,
+                stealth: !no_stealth,
+                sandbox,
+                patch_binary,
+                chrome_path,
+                extra_args,
+            };
+            let state = Self::shared(&flavor, proxy, geo_align, cdp_timeout).await?;
+            return Ok(Self {
+                _proxy_forwarder: proxy_forwarder,
+                ..state
+            });
+        }
+
         let config = {
-            let mut c = StealthConfig::default();
-            c.headless = headless;
-            c.patch_binary = patch_binary && !no_stealth;
+            let mut c = BrowserConfig::default();
+            c.launch.headless = headless;
             c.proxy = proxy;
             c.cdp_timeout = cdp_timeout;
-            c.extra_args = extra_args;
-            c.mode = if no_stealth {
-                eoka::Mode::Plain
-            } else {
-                eoka::Mode::Stealth
-            };
-            c.user_data_dir = user_data_dir;
-            c.geo_align = geo_align && !no_stealth;
-            c.sandbox = sandbox;
-            c.chrome_path = std::env::var(eoka_protocol::env::CHROME_PATH)
-                .ok()
-                .filter(|path| !path.is_empty());
+            c.launch.extra_args = extra_args;
+            c.launch.patch_binary = patch_binary && !no_stealth;
+            if no_stealth {
+                c.mode = eoka::Mode::Plain;
+            } else if let Some(stealth) = c.stealth_mut() {
+                if geo_align {
+                    stealth.timezone = eoka::Timezone::GeoAligned;
+                }
+            }
+            if let Some(dir) = user_data_dir {
+                c.launch.profile = eoka::Profile::durable(dir);
+            }
+            c.launch.sandbox = sandbox;
+            c.launch.chrome_path = chrome_path;
             c
         };
-        let browser = Browser::launch_with_config(config).await?;
+        let browser = Browser::launch().config(config).await?;
         Ok(Self {
             _proxy_forwarder: proxy_forwarder,
             _cloned_profile: cloned_profile,
@@ -170,7 +206,95 @@ impl BrowserState {
         })
     }
 
-    pub async fn connected(ws_url: &str) -> eoka::Result<Self> {
+    async fn shared(
+        flavor: &super::shared_chrome::Flavor,
+        proxy: Option<eoka::Proxy>,
+        geo_align: bool,
+        cdp_timeout: std::time::Duration,
+    ) -> Result<Self> {
+        let stealth = flavor.stealth.then(|| {
+            let mut stealth = eoka::Stealth::default();
+            if geo_align && proxy.is_none() {
+                stealth.timezone = eoka::Timezone::GeoAligned;
+            }
+            stealth
+        });
+        let shared = super::shared_chrome::connect(flavor, stealth, cdp_timeout).await?;
+        let context = match proxy {
+            None => shared.browser.new_context().await?,
+            Some(proxy) => {
+                let located = shared
+                    .browser
+                    .new_context()
+                    .proxy(proxy.clone())
+                    .lookup_geo(geo_align)
+                    .await;
+                match located {
+                    Err(error) if error.code() == eoka::ErrorCode::ProxyUnavailable => {
+                        eprintln!(
+                            "[eoka] geo alignment failed, keeping the default timezone: {error}"
+                        );
+                        shared
+                            .browser
+                            .new_context()
+                            .proxy(proxy)
+                            .lookup_geo(false)
+                            .await?
+                    }
+                    context => context?,
+                }
+            }
+        };
+        drop(shared.lock);
+        eprintln!(
+            "[eoka] session runs in shared Chrome context {}",
+            context.id()
+        );
+        Ok(Self {
+            context: Some(Arc::new(context)),
+            ..Self::new(Arc::new(shared.browser), Tabs::default())
+        })
+    }
+
+    pub fn context(&self) -> Option<Arc<eoka::BrowserContext>> {
+        self.context.clone()
+    }
+
+    pub async fn new_blank_page(&self) -> eoka::Result<Page> {
+        self.open_page(None).await
+    }
+
+    async fn open_page(&self, url: Option<&str>) -> eoka::Result<Page> {
+        match (&self.context, url) {
+            (Some(context), Some(url)) => context.new_page(url).await,
+            (Some(context), None) => context.new_blank_page().await,
+            (None, Some(url)) => self.browser.new_page(url).await,
+            (None, None) => self.browser.new_blank_page().await,
+        }
+    }
+
+    pub async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
+        match &self.context {
+            Some(context) => context.tabs().await,
+            None => self.browser.tabs().await,
+        }
+    }
+
+    pub fn can_download(&self) -> bool {
+        self.context.is_some() || self.browser.owns_process()
+    }
+
+    pub async fn watch_downloads(
+        &self,
+        directory: &std::path::Path,
+    ) -> eoka::Result<eoka::DownloadWatch> {
+        match &self.context {
+            Some(context) => context.watch_downloads(directory).await,
+            None => self.browser.watch_downloads(directory).await,
+        }
+    }
+
+    pub async fn connected(ws_url: &str) -> Result<Self> {
         eprintln!("[eoka] connecting to {ws_url}");
         let browser = Browser::connect(ws_url).await?;
         Ok(Self {
@@ -189,6 +313,7 @@ impl BrowserState {
     fn new(browser: Arc<Browser>, tabs: Tabs) -> Self {
         Self {
             browser,
+            context: None,
             tabs,
             current_tab_id: None,
             is_live: false,
@@ -198,44 +323,46 @@ impl BrowserState {
         }
     }
 
-    pub async fn ensure_tab(&mut self, url: &str) -> eoka::Result<Arc<Tab>> {
+    pub async fn ensure_tab(&mut self, url: &str) -> Result<Arc<Tab>> {
         if let Some(existing_id) = self.current_tab_id.clone() {
             if let Some(tab) = self.tabs.get(&existing_id) {
                 tab.page.goto(url).await?;
             }
-            return self
-                .tabs
-                .get(&existing_id)
-                .ok_or_else(|| eoka::Error::cdp_msg("Current tab disappeared"));
+            return self.tabs.get(&existing_id).ok_or_else(|| {
+                ServerError::coded(DetailCode::Internal, "Current tab disappeared")
+            });
         }
 
-        let page = self.browser.new_page(url).await?;
+        let page = self.open_page(Some(url)).await?;
         Ok(self.track_current(page))
     }
 
     fn track(&mut self, page: Page) -> Arc<Tab> {
-        let id = page.target_id().to_owned();
+        let id = page.target_id().to_string();
         self.tabs.insert(id, page)
     }
 
     fn track_current(&mut self, page: Page) -> Arc<Tab> {
         let tab = self.track(page);
-        self.current_tab_id = Some(tab.page.target_id().to_owned());
+        self.current_tab_id = Some(tab.page.target_id().to_string());
         tab
     }
 
-    async fn ensure_tracked(&mut self, tab_id: &str) -> eoka::Result<()> {
+    async fn ensure_tracked(&mut self, tab_id: &str) -> Result<()> {
         if !self.tabs.contains(tab_id) {
             if !self
                 .browser
                 .tabs()
                 .await?
                 .iter()
-                .any(|tab| tab.id == tab_id)
+                .any(|tab| tab.id.as_str() == tab_id)
             {
                 return Err(unknown_tab(tab_id));
             }
-            let page = self.browser.attach_page(tab_id).await?;
+            let page = self
+                .browser
+                .attach_page(&eoka::TargetId::from(tab_id))
+                .await?;
             self.track(page);
         }
         Ok(())
@@ -247,62 +374,67 @@ impl BrowserState {
             .and_then(|id| self.tabs.get(id))
     }
 
-    pub async fn ensure_blank_tab(&mut self) -> eoka::Result<Arc<Tab>> {
-        let page = self.browser.new_blank_page().await?;
+    pub async fn ensure_blank_tab(&mut self) -> Result<Arc<Tab>> {
+        let page = self.open_page(None).await?;
         Ok(self.track_current(page))
     }
 
-    pub async fn new_tab(&mut self, url: Option<&str>) -> eoka::Result<(String, Arc<Tab>)> {
-        let page = match url {
-            Some(u) => self.browser.new_page(u).await?,
-            None => self.browser.new_blank_page().await?,
-        };
+    pub async fn new_tab(&mut self, url: Option<&str>) -> Result<(String, Arc<Tab>)> {
+        let page = self.open_page(url).await?;
         let tab = self.track(page);
-        let tab_id = tab.page.target_id().to_owned();
-        self.browser.activate_tab(&tab_id).await?;
+        let tab_id = tab.page.target_id().to_string();
+        self.browser.activate_tab(tab.page.target_id()).await?;
         self.current_tab_id = Some(tab_id.clone());
         Ok((tab_id, tab))
     }
 
-    pub async fn switch_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
+    pub async fn switch_tab(&mut self, tab_id: &str) -> Result<()> {
         self.ensure_tracked(tab_id).await?;
-        self.browser.activate_tab(tab_id).await?;
+        self.browser
+            .activate_tab(&eoka::TargetId::from(tab_id))
+            .await?;
         self.current_tab_id = Some(tab_id.to_string());
         Ok(())
     }
 
-    pub async fn attach_existing_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
+    pub async fn attach_existing_tab(&mut self, tab_id: &str) -> Result<()> {
         self.ensure_tracked(tab_id).await?;
         self.current_tab_id = Some(tab_id.to_string());
         Ok(())
     }
 
-    pub async fn close_tab(&mut self, tab_id: &str) -> eoka::Result<()> {
+    pub async fn close_tab(&mut self, tab_id: &str) -> Result<()> {
         let page = tracked_tab_page(&self.tabs, tab_id)?;
         if self.tabs.len() <= 1 {
-            return Err(eoka::Error::coded(
-                eoka::ErrorCode::InvalidArgument,
+            return Err(ServerError::coded(
+                DetailCode::InvalidArgument,
                 "Cannot close the last tab; open another tab first, or close the session",
             ));
         }
         let release_result =
             tokio::time::timeout(std::time::Duration::from_secs(2), page.release_all_inputs())
                 .await
-                .unwrap_or(Ok(()));
-        self.browser.close_tab(tab_id).await?;
+                .unwrap_or(Ok(()))
+                .map_err(ServerError::from);
+        self.browser
+            .close_tab(&eoka::TargetId::from(tab_id))
+            .await?;
         self.tabs.remove(tab_id);
         let tabs = &self.tabs;
         if let Some(next_tab_id) =
             reconcile_closed_tab(&mut self.current_tab_id, tab_id, || tabs.any_id())
         {
-            self.browser.activate_tab(&next_tab_id).await?;
+            self.browser
+                .activate_tab(&eoka::TargetId::from(&next_tab_id))
+                .await?;
         }
         release_result
     }
 
-    pub async fn close(self) -> eoka::Result<()> {
+    pub async fn close(self) -> Result<()> {
         let BrowserState {
             browser,
+            context,
             tabs,
             adopted,
             ..
@@ -315,19 +447,28 @@ impl BrowserState {
             match released {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => {
-                    release_error.get_or_insert(error);
+                    release_error.get_or_insert(error.into());
                 }
                 Err(_) if adopted => {
-                    release_error.get_or_insert(eoka::Error::timeout(
+                    release_error.get_or_insert(ServerError::coded(
+                        DetailCode::Timeout,
                         "Held input was not released within 2 s",
                     ));
                 }
                 Err(_) => {}
             }
         }
+        if let Some(context) = context {
+            Arc::try_unwrap(context)
+                .map_err(|_| {
+                    ServerError::coded(DetailCode::Internal, "Browser context is still in use")
+                })?
+                .close()
+                .await?;
+        }
         if !adopted {
             Arc::try_unwrap(browser)
-                .map_err(|_| eoka::Error::cdp_msg("Browser is still in use"))?
+                .map_err(|_| ServerError::coded(DetailCode::Internal, "Browser is still in use"))?
                 .close()
                 .await?;
         }
@@ -356,7 +497,7 @@ mod tests {
     #[test]
     fn close_tab_reconciles_state_before_returning_cleanup_error() {
         let mut current_tab_id = Some("closed".to_string());
-        let cleanup_result: Result<(), &str> = Err("release failed");
+        let cleanup_result: std::result::Result<(), &str> = Err("release failed");
 
         let next_tab_id =
             reconcile_closed_tab(&mut current_tab_id, "closed", || Some("next".to_string()));

@@ -58,9 +58,11 @@ impl NetworkRecorder {
                 method,
                 params,
                 session_id,
+                ..
             } = &*event;
             let Some(session_id) = session_id
-                .as_deref()
+                .as_ref()
+                .map(eoka::SessionId::as_str)
                 .filter(|_| method.starts_with("Network."))
             else {
                 continue;
@@ -83,7 +85,7 @@ impl NetworkRecorder {
                     let _permit = permits.acquire_owned().await;
                     let body = match transport
                         .send_to_session::<_, ResponseBody>(
-                            &session_id,
+                            &eoka::SessionId::from(session_id.as_str()),
                             "Network.getResponseBody",
                             &json!({ "requestId": request_id }),
                         )
@@ -500,6 +502,7 @@ fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArg
         redirect: None,
         body_only: args.body_only,
         max_body: args.max_body,
+        from: None,
     })
 }
 
