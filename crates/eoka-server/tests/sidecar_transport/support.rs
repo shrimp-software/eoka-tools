@@ -696,7 +696,7 @@ pub(crate) fn shows(selector: &str, value: &str) -> Value {
     json!({"kind":"text","target":css(selector),"value":value})
 }
 
-pub(crate) const OPEN_FRONT: &str = "(url)=>{const status=document.createElement('output');status.id='front-status';const link=document.createElement('a');link.id='front-link';link.target='_blank';link.href=url;link.textContent='front';link.onclick=()=>{status.textContent='opened'};document.body.append(link,status)}";
+pub(crate) const OPEN_FRONT: &str = "(url)=>{document.getElementById('front-link')?.remove();document.getElementById('front-status')?.remove();const status=document.createElement('output');status.id='front-status';const link=document.createElement('a');link.id='front-link';link.target='_blank';link.href=url;link.textContent='front';link.onclick=()=>{status.textContent='opened'};document.body.append(link,status)}";
 
 pub(crate) fn tab_ids(tabs: &Value) -> Vec<String> {
     tabs["tabs"]
@@ -743,32 +743,36 @@ pub(crate) fn open_over(server: &mut Sidecar, behind: &str, url: &str) -> String
     panic!("the link opened no tab");
 }
 
-pub(crate) fn behind_and_front(tabs: &mut Blocked, path: &str) -> (String, String) {
-    let behind = tabs.page_at(path);
+pub(crate) fn popup(tabs: &mut Blocked, opener: &str, path: &str) -> String {
     let url = format!("{}{path}", tabs.origin);
     tabs.ok(
         "exec",
-        json!({"pageId":behind,"function":true,"code":format!("()=>({OPEN_FRONT})({})", json!(url))}),
+        json!({"pageId":opener,"function":true,"code":format!("()=>({OPEN_FRONT})({})", json!(url))}),
     );
     let before = tab_ids(&tabs.ok("browser.tabs", json!({})));
     let (record, _) = tabs.act(
-        &behind,
+        opener,
         json!({"kind":"click","target":css("#front-link")}),
         Some(shows("#front-status", "opened")),
         8000,
     );
     assert_eq!(record["outcome"], "verified_complete", "{record}");
     let deadline = Instant::now() + Duration::from_secs(5);
-    let front = loop {
+    loop {
         let opened = tab_ids(&tabs.ok("browser.tabs", json!({})))
             .into_iter()
             .find(|id| !before.contains(id));
-        if let Some(front) = opened {
-            break front;
+        if let Some(opened) = opened {
+            return opened;
         }
         assert!(Instant::now() < deadline, "the link opened no tab");
         std::thread::sleep(Duration::from_millis(100));
-    };
+    }
+}
+
+pub(crate) fn behind_and_front(tabs: &mut Blocked, path: &str) -> (String, String) {
+    let behind = tabs.page_at(path);
+    let front = popup(tabs, &behind, path);
     std::thread::sleep(Duration::from_secs(3));
     for page in [&behind, &front] {
         tabs.ok(
@@ -779,11 +783,6 @@ pub(crate) fn behind_and_front(tabs: &mut Blocked, path: &str) -> (String, Strin
     assert_eq!(tabs.seen(&behind)["now"], "hidden");
     assert_eq!(tabs.seen(&front)["now"], "visible");
     (behind, front)
-}
-
-pub(crate) fn assert_stayed_behind(tabs: &mut Blocked, behind: &str, front: &str) {
-    assert_eq!(tabs.seen(behind), json!({"now":"hidden","changes":[]}));
-    assert_eq!(tabs.seen(front), json!({"now":"visible","changes":[]}));
 }
 
 pub(crate) fn masked(value: &Value, page: &str, root: &str, origin: &str) -> Value {
