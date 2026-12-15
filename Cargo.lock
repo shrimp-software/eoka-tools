@@ -632,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "eoka"
-version = "0.27.1"
+version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb783b4704713f031a784521a11ae0b7f9f5489de6e1c140043edfa77b73122f"
+checksum = "163646ccd8efc891d8e84e8094cf8da3dc7661d4e06933b227931c740a71ff0c"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
