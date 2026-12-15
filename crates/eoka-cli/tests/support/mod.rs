@@ -36,14 +36,14 @@ impl Session {
             directory: tempfile::tempdir().unwrap(),
             binary: env!("CARGO_BIN_EXE_eoka").into(),
             flags: Vec::new(),
-            env: Vec::new(),
+            // A test killed mid-run never reaches Drop; its daemon then
+            // exits after a minute instead of the default half hour.
+            env: vec![(eoka_protocol::env::IDLE_TIMEOUT, "60000".to_string())],
         }
     }
 
     pub fn agent(prefix: &str) -> Self {
-        Self::new(prefix)
-            .flags(&["--agent", "--json"])
-            .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
+        Self::new(prefix).flags(&["--agent", "--json"])
     }
 
     pub fn binary(mut self, binary: OsString) -> Self {
