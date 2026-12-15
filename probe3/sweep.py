@@ -79,7 +79,7 @@ def make(config, url):
     if "@" in config:
         base, exp = config.split("@", 1)
         key, value = exp.split("=", 1)
-        env = {{"SKIP": "EOKA_EXP_SKIP", "DROP": "EOKA_EXP_DROP_ARGS"}[key]: value}
+        env = {{"SKIP": "EOKA_EXP_SKIP", "DROP": "EOKA_EXP_DROP_ARGS", "EV": "EOKA_EXP_DROP_EVASIONS"}[key]: value}
         return Eoka(url, base == "eoka-headless", env=env)
     if config == "raw-headed":
         return Raw(url, False)
