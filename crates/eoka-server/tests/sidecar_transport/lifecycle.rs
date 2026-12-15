@@ -1,6 +1,8 @@
 use crate::support::*;
 use std::future::IntoFuture;
 
+const SPOOF: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.1 Safari/537.36";
+
 #[test]
 #[ignore = "requires Chrome"]
 fn turnstile_solve_and_auto_solve_watcher_stop_with_the_browser() {
@@ -435,14 +437,15 @@ fn explicit_executable_runtime_and_viewport_have_real_metadata_and_capture_pixel
         "browser.launch",
         json!({
             "headless":true,"executablePath":executable,"runtimeDir":runtime,
-            "userDataDir":profile,"sandbox":false,"userAgent":"sidecar-test-spoof",
+            "userDataDir":profile,"sandbox":false,"userAgent":SPOOF,
             "viewportWidth":640,"viewportHeight":360,"deviceScaleFactor":2.0,
         }),
     );
     assert_eq!(launched["result"]["ownership"], "owned", "{launched}");
     let version = launched["result"]["browserVersion"].as_str().unwrap();
     assert!(version.contains("Chrome/"), "{launched}");
-    assert_ne!(version, "sidecar-test-spoof");
+    assert_ne!(version, SPOOF);
+    assert!(!version.contains("Chrome/150.0.0.1"), "{launched}");
     assert!(std::fs::read_dir(&runtime).unwrap().next().is_some());
     let response = server.request(2, "browser.new_page", json!({}));
     let page = response["result"]["pageId"].as_str().unwrap().to_owned();
