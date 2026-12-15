@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::{
     ErrorDetail, OperationStatus, Request, Response, ScriptSaveArgs, ScriptStep, ScriptStepKind,
     SCRIPT_MAX_STEPS,
@@ -22,12 +22,12 @@ fn css(selector: &str) -> LocatorSpec {
 fn label(text: &str) -> LocatorSpec {
     LocatorSpec::new(LocatorQuery::Label {
         text: text.into(),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     })
 }
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec::new(LocatorQuery::BackendNode { id })
+    LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
 }
 
 fn expect(value: Value) -> ActionOptions {
@@ -70,26 +70,19 @@ fn through_view(command: &str, id: i64) -> Origin {
 }
 
 fn navigate(url: &str) -> Action {
-    Action::Navigate {
-        url: url.into(),
-        referrer: None,
-    }
+    Action::navigate(url)
 }
 
 fn fill(target: LocatorSpec, value: &str) -> Action {
     Action::Fill {
         target,
         value: value.into(),
-        input_mode: InputMode::Sequential,
+        input_mode: None,
     }
 }
 
 fn click(target: LocatorSpec) -> Action {
-    Action::Click {
-        target,
-        human: false,
-        double: false,
-    }
+    Action::click(target)
 }
 
 #[expect(
@@ -133,9 +126,9 @@ fn login_trace() -> Vec<ScriptStep> {
     recorder.record("op", 
         Some(&Origin::new("step")),
         &Action::Type {
-            target: label("Email"),
+            target: Some(label("Email")),
             text: "ada@example.com".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
     );
@@ -149,9 +142,10 @@ fn login_trace() -> Vec<ScriptStep> {
     recorder.record(
         "op",
         Some(&Origin::new("select")),
-        &Action::SelectOption {
+        &Action::Select {
             target: label("Plan"),
-            value: "pro".into(),
+            values: vec!["pro".into()],
+            by: eoka::OptionMatch::ValueOrLabel,
         },
         &defaults,
         &[],
@@ -180,15 +174,16 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     recorder.record(
         "op",
         Some(&Origin::new("back")),
-        &Action::Back,
+        &Action::back(),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
         "op",
         None,
-        &Action::NavigateWithHeaders {
+        &Action::Navigate {
             url: "https://shop.test/".into(),
+            referrer: None,
             headers: [("authorization".into(), "secret".into())].into(),
         },
         &ActionOptions::default(),
@@ -212,7 +207,10 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     );
     assert_eq!(options["expect"]["value"], "Saved");
     assert!(options.get("timeout_ms").is_none());
-    assert_eq!(perform(&steps[2]).0["kind"], "back");
+    assert_eq!(
+        *perform(&steps[2]).0,
+        json!({"kind": "history", "delta": -1})
+    );
     assert!(steps.iter().all(|step| step.unstable.is_none()));
     assert_eq!(recorder.clear(), 3);
     assert!(recorder.steps().is_empty());
@@ -345,7 +343,7 @@ fn typed_values_become_params_and_passwords_are_never_written() {
     assert_eq!(saved.url, "https://shop.test/login");
     assert!(saved.yaml.contains("${email}"));
     assert!(saved.yaml.contains("${password}"));
-    assert!(saved.yaml.contains("value: pro"), "{}", saved.yaml);
+    assert!(saved.yaml.contains("- pro"), "{}", saved.yaml);
     assert!(saved.yaml.contains("role: textbox"), "{}", saved.yaml);
 
     let mut recorder = Recorder::default();
@@ -621,7 +619,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
     assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
     assert_eq!(
         data["remaining"],
-        json!([{"index": 6, "action": "select_option", "locator": "label:Plan"}])
+        json!([{"index": 6, "action": "select", "locator": "label:Plan"}])
     );
     assert_eq!(data["observation"]["controls"][0]["name"], "Email");
     let next = data["next"].as_str().unwrap();
@@ -1434,7 +1432,7 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
         found,
         [LocatorQuery::Label {
             text: "Email".into(),
-            exact: false
+            matching: eoka::TextMatch::Contains
         }]
     );
 }
@@ -1453,7 +1451,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
     let mut target = super::Replayable::live(LocatorSpec::new(LocatorQuery::Role {
         role: "button".into(),
         name: Some("Sign in".into()),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     }));
     target.fallback = vec![css("#signin"), LocatorSpec::text("Sign in")];
     recorder.record(

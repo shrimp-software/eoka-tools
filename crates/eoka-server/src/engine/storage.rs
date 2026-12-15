@@ -65,7 +65,7 @@ pub(super) async fn restore_state_and_maybe_reload(
     let restored = restore_state(&tab.page, saved).await?;
 
     if reload_after_restore {
-        tab.page.reload().await?;
+        tab.page.act(eoka::Action::reload()).await?;
         let _ = wait_for_stable(&tab.page).await;
     }
 
@@ -265,18 +265,19 @@ impl super::scope::PageScope {
             ));
         }
 
-        let cookie = eoka::SessionCookie {
-            name: name.to_string(),
-            value: value.to_string(),
-            domain,
-            path: path.to_string(),
-            secure: false,
-            http_only: false,
-            same_site: None,
-            expires: None,
-            ..Default::default()
+        let cookie = {
+            let mut built = eoka::SessionCookie::default();
+            built.name = name.to_string();
+            built.value = value.to_string();
+            built.domain = domain;
+            built.path = path.to_string();
+            built.secure = false;
+            built.http_only = false;
+            built.same_site = None;
+            built.expires = None;
+            built
         };
-        tab.page.set_cookies_bulk(vec![cookie]).await?;
+        tab.page.set_cookies([cookie]).await?;
         Ok(Reply::text(format!("Set cookie: {name}={value}")))
     }
 

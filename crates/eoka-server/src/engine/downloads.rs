@@ -18,7 +18,7 @@ impl Engine {
             .state
             .as_ref()
             .ok_or_else(|| unavailable("Open the intended page first".into()))?;
-        if !state.browser.owns_process() {
+        if !state.can_download() {
             return Err(rejected(failure(
                 "download_unsupported",
                 "Only Eoka-owned Chrome supports downloads",
@@ -42,10 +42,6 @@ impl Engine {
             ),
             None => None,
         };
-        start_response(
-            self.downloads
-                .start(&state.browser, page, args, selector)
-                .await,
-        )
+        start_response(self.downloads.start(state, page, args, selector).await)
     }
 }

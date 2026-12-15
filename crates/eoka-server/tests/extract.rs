@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
 use eoka_protocol::{ExtractArgs, ReadArgs};
-use eoka_server::eoka::{Browser, StealthConfig};
+use eoka_server::eoka::{Browser, BrowserConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct Site {
@@ -71,20 +71,20 @@ async fn site() -> Site {
 }
 
 async fn browser() -> Browser {
-    Browser::launch_with_config({
-        let mut config = StealthConfig::default();
-        config.headless = true;
-        config.geo_align = false;
-        config
-    })
-    .await
-    .unwrap()
+    Browser::launch()
+        .config({
+            let mut config = BrowserConfig::default();
+            config.launch.headless = true;
+            config
+        })
+        .await
+        .unwrap()
 }
 
 async fn settled(page: &eoka_server::eoka::Page) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            let frames = page.frame_sessions().await.unwrap();
+            let frames = page.frames().await.unwrap();
             if frames.len() >= 3 && frames.iter().all(|frame| frame.info.url != "about:blank") {
                 break;
             }

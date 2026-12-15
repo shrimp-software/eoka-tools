@@ -257,7 +257,7 @@ fn clearing_a_dialog_and_closing_the_tab_overtake_a_request_stuck_on_that_page()
 }
 
 #[test]
-#[ignore = "requires Chrome; waits for the 15 second read limit"]
+#[ignore = "requires Chrome; waits for eoka to give up on the page"]
 fn a_page_whose_main_thread_is_busy_is_reported_as_unresponsive() {
     let mut blocked = Blocked::current();
     let other = blocked.page();
@@ -282,7 +282,7 @@ fn a_page_whose_main_thread_is_busy_is_reported_as_unresponsive() {
         "{reply}"
     );
     assert!(elapsed < Duration::from_secs(18), "{elapsed:?}");
-    assert!(elapsed >= Duration::from_secs(14), "{elapsed:?}");
+    assert!(elapsed >= Duration::from_secs(9), "{elapsed:?}");
     blocked.title(&other, UNAFFECTED);
     let (closed, _) = blocked.call("browser.close_tab", json!({"pageId":page}));
     assert!(closed.get("result").is_some(), "{closed}");

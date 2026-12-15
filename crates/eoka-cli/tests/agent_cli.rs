@@ -208,7 +208,7 @@ fn headed_session_is_reused_and_failed_actions_are_not_successful() {
 #[test]
 #[ignore = "requires Chrome; CLI agent regression"]
 fn agent_view_and_step_print_compact_text_unless_json_is_asked() {
-    let session = Session::new("compact").env(eoka_protocol::env::IDLE_TIMEOUT, 60000);
+    let session = Session::new("compact");
     session.run_text(&["--headless", "open", "about:blank"]);
     session.run_text(&[
         "exec",

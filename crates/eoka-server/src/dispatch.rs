@@ -142,7 +142,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let result = agent
-                .observe(&browser, &page, args.args)
+                .observe(browser.as_ref(), &page, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
             encode(result)
@@ -153,7 +153,7 @@ async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, S
             let page = state.page(&args.page_id)?;
             let agent = state.agent.clone();
             let mut result = agent
-                .step(&browser, state, &page, &state.operations, args.args)
+                .step(browser.as_ref(), state, &page, &state.operations, args.args)
                 .await
                 .map_err(|error| agent_error(error, method.name(), &page))?;
             drop(browser);

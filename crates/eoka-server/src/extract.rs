@@ -138,10 +138,10 @@ impl World {
         };
         let mut pairs = Vec::new();
         let root = &document["root"];
-        let start = if self.frame.parent_id.is_none() || self.frame.is_out_of_process() {
+        let start = if self.frame.info.parent_id.is_none() || self.frame.is_out_of_process() {
             Some(root)
         } else {
-            find_frame_document(root, &self.frame.info.id)
+            find_frame_document(root, self.frame.info.id.as_str())
         };
         if let Some(start) = start {
             collect_closed(start, &mut pairs);
@@ -209,7 +209,7 @@ async fn owners(world: &World, children: &[FrameSession]) -> (Vec<String>, Vec<S
             continue;
         };
         if let Some(object) = world.object(backend).await {
-            ids.push(child.info.id.clone());
+            ids.push(child.info.id.to_string());
             objects.push(object);
         }
     }
@@ -262,7 +262,7 @@ async fn gather<T>(
 fn children_of(sessions: &[FrameSession], id: &str) -> Vec<FrameSession> {
     sessions
         .iter()
-        .filter(|frame| frame.parent_id.as_deref() == Some(id))
+        .filter(|frame| frame.info.parent_id.as_ref().map(eoka::FrameId::as_str) == Some(id))
         .cloned()
         .collect()
 }
@@ -287,15 +287,15 @@ pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> 
             "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
         ));
     }
-    let sessions = page.frame_sessions().await?;
+    let sessions = page.frames().await?;
     let reads = gather(
         sessions
             .iter()
             .map(|frame| {
-                let top = frame.parent_id.is_none();
+                let top = frame.info.parent_id.is_none();
                 tokio::spawn(read_frame(
                     frame.clone(),
-                    children_of(&sessions, &frame.info.id),
+                    children_of(&sessions, frame.info.id.as_str()),
                     args.clone(),
                     top,
                 ))
@@ -308,17 +308,17 @@ pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> 
     for (frame, result) in sessions.iter().zip(reads) {
         match result {
             Ok(read) => {
-                order.push(frame.info.id.clone());
-                by_id.insert(frame.info.id.clone(), read);
+                order.push(frame.info.id.to_string());
+                by_id.insert(frame.info.id.to_string(), read);
             }
-            Err(error) if frame.parent_id.is_none() => return Err(error),
+            Err(error) if frame.info.parent_id.is_none() => return Err(error),
             Err(_) => {}
         }
     }
     let main = sessions
         .iter()
-        .find(|frame| frame.parent_id.is_none())
-        .map(|frame| frame.info.id.clone())
+        .find(|frame| frame.info.parent_id.is_none())
+        .map(|frame| frame.info.id.to_string())
         .ok_or_else(|| ServerError::coded(DetailCode::CdpError, "the page has no main frame"))?;
     let (url, title, mut truncated) = by_id
         .get(&main)
@@ -456,7 +456,7 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
     if args.max_groups == 0 {
         return Err(ServerError::invalid_params("max_groups must be at least 1"));
     }
-    let sessions = page.frame_sessions().await?;
+    let sessions = page.frames().await?;
     let results = gather(
         sessions
             .iter()
@@ -480,7 +480,7 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
     for (frame, extracted) in sessions.iter().zip(results) {
         let extracted = match extracted {
             Ok(extracted) => extracted,
-            Err(error) if frame.parent_id.is_none() => return Err(error),
+            Err(error) if frame.info.parent_id.is_none() => return Err(error),
             Err(_) => continue,
         };
         if extracted.invalid_selector {
@@ -498,7 +498,7 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
         result.truncated |= extracted.truncated || extracted.state.truncated;
         let merged = state::merge(extracted.groups, extracted.state, args.selector.is_some());
         for mut pair in merged.groups {
-            if frame.parent_id.is_some() {
+            if frame.info.parent_id.is_some() {
                 pair.shown.frame = Some(frame.info.url.clone());
                 pair.full.frame = Some(frame.info.url.clone());
             }

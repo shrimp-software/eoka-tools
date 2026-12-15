@@ -27,7 +27,12 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
   "cdp_error": {
     "class": "Cdp",
     "retryable": true,
-    "hint": "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry."
+    "hint": "Chrome rejected the command. Wait for the page state the message names, then retry."
+  },
+  "javascript_error": {
+    "class": "Cdp",
+    "retryable": true,
+    "hint": "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry."
   },
   "invalid_page": {
     "class": "InvalidPage",

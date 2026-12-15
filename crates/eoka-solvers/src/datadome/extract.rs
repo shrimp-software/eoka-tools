@@ -112,10 +112,10 @@ const EXTRACT_JS: &str = r#"(() => {
   return { imgs, handle, canvas_count: document.querySelectorAll('canvas').length, tainted_count, oversized_count };
 })()"#;
 
-pub async fn extract(page: &Page, frame_id: &str) -> Result<Option<ExtractedPuzzle>> {
+pub async fn extract(page: &Page, frame_id: &eoka::FrameId) -> Result<Option<ExtractedPuzzle>> {
     let payload: ExtractPayload = page
         .eval(EXTRACT_JS)
-        .frame(eoka::Frame::Id(frame_id.into()))
+        .frame(eoka::Frame::Id(frame_id.clone()))
         .await?;
     tracing::debug!(
         images = payload.imgs.len(),
@@ -152,7 +152,10 @@ pub async fn extract(page: &Page, frame_id: &str) -> Result<Option<ExtractedPuzz
     };
     for image in [bg, piece] {
         let quad = page
-            .frame_element_content_quad(frame_id, "img", image.index)
+            .locator("img")
+            .in_frame(frame_id.clone())
+            .nth(image.index)
+            .content_quad()
             .await?;
         if !positive_axis_aligned_quad(&quad) {
             return Err(SolveError::Puzzle("unsupported image placement".into()));

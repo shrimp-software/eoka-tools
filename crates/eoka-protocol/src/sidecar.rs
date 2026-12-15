@@ -420,7 +420,7 @@ impl From<eoka::Error> for ServerError {
         let message = message
             .strip_prefix(&format!("{}: ", error.code()))
             .map_or_else(|| message.clone(), str::to_owned);
-        if let eoka::Detail::Action { receipt, cause } = error.detail() {
+        if let eoka::Detail::Action { receipt, cause, .. } = error.detail() {
             return Self::new(ErrorCode::Action, message).with_data(ErrorData {
                 detail: Some(crate::ErrorDetail::new(error.code(), cause.to_string()).explained()),
                 receipt: Some(eoka::ActionReceipt::clone(receipt)),

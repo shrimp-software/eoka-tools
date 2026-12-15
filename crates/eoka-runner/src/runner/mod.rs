@@ -53,14 +53,16 @@ impl Runner {
             warn!("No display found (DISPLAY and WAYLAND_DISPLAY are unset); running headless");
         }
         let stealth = {
-            let mut c = eoka::StealthConfig::default();
-            c.headless = headless;
+            let mut c = eoka::BrowserConfig::default();
+            c.launch.headless = headless;
             c.cdp_timeout = std::time::Duration::from_secs(if proxy.is_some() { 90 } else { 30 });
             c.proxy = proxy.clone().map(Into::into);
-            c.user_agent = config.user_agent.clone();
-            c.viewport_width = config.viewport.as_ref().map_or(1280, |v| v.width);
-            c.viewport_height = config.viewport.as_ref().map_or(720, |v| v.height);
-            c.sandbox = !eoka_protocol::env::no_sandbox();
+            if let Some(stealth) = c.stealth_mut() {
+                stealth.user_agent = config.user_agent.clone();
+            }
+            c.viewport.width = config.viewport.as_ref().map_or(1280, |v| v.width);
+            c.viewport.height = config.viewport.as_ref().map_or(720, |v| v.height);
+            c.launch.sandbox = !eoka_protocol::env::no_sandbox();
             c
         };
 
@@ -69,7 +71,7 @@ impl Runner {
             headless,
             proxy.is_some()
         );
-        let browser = Browser::launch_with_config(stealth).await?;
+        let browser = Browser::launch().config(stealth).await?;
         let page = browser.new_page("about:blank").await?;
 
         Ok(Self {
@@ -180,10 +182,7 @@ impl Runner {
         info!("Navigating to: {}", config.target.url);
         let navigate = eoka_protocol::ActionPerformArgs {
             operation_id: uuid::Uuid::new_v4().to_string(),
-            action: eoka::Action::Navigate {
-                url: config.target.url.clone(),
-                referrer: None,
-            },
+            action: eoka::Action::navigate(config.target.url.clone()),
             options: Default::default(),
             exploratory: false,
         };

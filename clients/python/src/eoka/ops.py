@@ -430,9 +430,12 @@ class ErrorDetail(TypedDict):
 
 
 class ActionReceipt(TypedDict):
-    """Evidence about an action, deliberately excluding input values and page text."""
+    """Evidence about an action, deliberately excluding input values and page text.
+    Times serialize as Unix milliseconds (`started_at_ms`, `finished_at_ms`) and the
+    duration as `elapsed_ms`.
+    """
 
-    action: str
+    action: Literal["click", "double_click", "hover", "fill", "type", "select", "upload", "press_key", "submit", "focus", "scroll_into_view", "drag", "navigate", "reload", "history", "back", "forward"]
     """Action kind, without submitted values."""
     already_satisfied: bool
     """Whether the intrinsic result required no mutation."""
@@ -440,30 +443,30 @@ class ActionReceipt(TypedDict):
     """Whether input release is continuing after return."""
     destination_target_id: NotRequired[str | None]
     """Page that satisfied the completion expectation, if known."""
+    dialog: NotRequired[Literal["alert", "confirm", "prompt", "beforeunload"] | None]
+    """The kind of JavaScript dialog the action opened and left open, if any (read it
+    with [`Page::dialog`](crate::Page::dialog)).
+    """
     dispatch: Literal["not_sent", "may_have_been_sent", "acknowledged"]
     """Evidence about primary command dispatch."""
     download_guid: NotRequired[str | None]
     """Native GUID observed for a download expectation."""
-    effect: NotRequired[str | None]
-    """What a click without an expectation visibly did in a short window after
-    dispatch: `navigation`, `new_tab`, `download`, `form_submit`,
-    `same_document_navigation`, `value_change`, `dom_change` or `none`. A hint for
-    exploration, never proof of completion; absent otherwise.
-    """
+    effect: NotRequired[Literal["none", "dom_change", "value_change", "same_document_navigation", "navigation", "form_submit", "download", "new_tab"] | None]
+    """What a click without an expectation visibly did; absent otherwise."""
     elapsed_ms: int
-    """Elapsed wall-clock time in milliseconds."""
+    """Elapsed wall-clock time."""
     finished_at_ms: int
-    """Unix time when this receipt was produced, in milliseconds."""
+    """When this receipt was produced."""
     outcome: Literal["not_dispatched", "outcome_unknown", "verified_complete"]
     """Conservative classification of the result."""
     preparation_may_have_executed: bool
     """Whether focus, scrolling, or other preparatory input may have run."""
     started_at_ms: int
-    """Unix time at admission, in milliseconds."""
+    """When the action was admitted."""
     target_id: str
     """Chrome target identifier."""
-    verification: NotRequired[str | None]
-    """Kind of completion evidence observed, without sensitive values."""
+    verification: NotRequired[Literal["document_ready", "download_started", "already_satisfied", "all", "enabled", "focused", "hovered", "inViewport", "url", "visible", "hidden", "text", "value", "checked", "selected", "files", "network_idle"] | None]
+    """What proved completion; `Some` exactly when `outcome` is `VerifiedComplete`."""
 
 
 class ActionResult(TypedDict):
@@ -1778,8 +1781,8 @@ class Operations:
                 after the action has already run.
             human: Move and press like a person: a curved pointer path, an aim point inside
                 the target and human press timing, with wheel scrolling to an off-screen
-                target. Slower (about half a second more); use on sites that score mouse
-                behaviour.
+                target. Already the default in a stealth session; asks for it without
+                stealth.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -2058,13 +2061,17 @@ class Operations:
         """
         return cast("str", await self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    async def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -2073,7 +2080,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", await self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     async def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.
@@ -2086,10 +2093,12 @@ class Operations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: How text is entered: sequential (default) enters one character at a time
-                at machine speed; bulk inserts the value at once; human clicks the field
-                and types at a person's pace (about 4 characters a second, slower), for
-                sites that score typing.
+            input_mode: How text is entered. human (the default in a stealth session) clicks the
+                field and types at a person's pace, about 4 characters a second,
+                speeding up only when long text would miss the deadline; sequential
+                enters one character at a time at machine speed (the default without
+                stealth); bulk inserts the value at once. Bot checks such as Amazon's
+                flag machine-speed typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.
@@ -2995,8 +3004,8 @@ class SyncOperations:
                 after the action has already run.
             human: Move and press like a person: a curved pointer path, an aim point inside
                 the target and human press timing, with wheel scrolling to an off-screen
-                target. Slower (about half a second more); use on sites that score mouse
-                behaviour.
+                target. Already the default in a stealth session; asks for it without
+                stealth.
             intercept_nav: The "intercept_nav" parameter; None leaves it to the server default.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
@@ -3275,13 +3284,17 @@ class SyncOperations:
         """
         return cast("str", self._page.invoke("fake_camera", _params({"file": file, "loop_video": loop_video}), timeout=call_timeout))
 
-    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
+    def fetch(self, *, url: str, body: str | None = None, body_only: bool | None = None, from_: str | None = None, headers: Any = None, max_body: int | None = None, method: str | None = None, redirect: str | None = None, call_timeout: float | None = None) -> str | FetchedResponse:
         """Calls the catalog operation "fetch" on the page.
 
         Args:
             url: The "url" parameter.
             body: The "body" parameter; None leaves it to the server default.
             body_only: The "body_only" parameter; None leaves it to the server default.
+            from_: Page URL to send from: the request goes out from a hidden document at
+                that origin with it as Referer, using the session's cookies. Without it
+                the current page sends it, or the URL's own origin when no web page is
+                open.
             headers: The "headers" parameter; None leaves it to the server default.
             max_body: Raw text byte limit: default 8192, maximum 16777216; zero inspects
                 headers only.
@@ -3290,7 +3303,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
+        return cast("str | FetchedResponse", self._page.invoke("fetch", _params({"url": url, "body": body, "body_only": body_only, "from": from_, "headers": headers, "max_body": max_body, "method": method, "redirect": redirect}), timeout=call_timeout))
 
     def fill(self, *, target: str, value: str, expect: Expectation | None = None, input_mode: Literal["sequential", "bulk", "human"] | None = None, operation_id: str | None = None, timeout_ms: int | None = None, call_timeout: float | None = None) -> ActionResult:
         """Calls the catalog operation "fill" on the page.
@@ -3303,10 +3316,12 @@ class SyncOperations:
             expect: A condition that is false now and true after the action, for example
                 {"kind":"url","value":"/submit","contains":true}. A wrong guess fails
                 after the action has already run.
-            input_mode: How text is entered: sequential (default) enters one character at a time
-                at machine speed; bulk inserts the value at once; human clicks the field
-                and types at a person's pace (about 4 characters a second, slower), for
-                sites that score typing.
+            input_mode: How text is entered. human (the default in a stealth session) clicks the
+                field and types at a person's pace, about 4 characters a second,
+                speeding up only when long text would miss the deadline; sequential
+                enters one character at a time at machine speed (the default without
+                stealth); bulk inserts the value at once. Bot checks such as Amazon's
+                flag machine-speed typing.
             operation_id: Optional UUID. Generated when omitted and returned as id. Send your own
                 to retry safely after a lost response.
             timeout_ms: The "timeout_ms" parameter; None leaves it to the server default.

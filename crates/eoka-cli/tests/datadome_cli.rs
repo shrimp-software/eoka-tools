@@ -187,7 +187,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
@@ -207,7 +207,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
         .await
         .unwrap();
     let cli = session("frame-eval", Some(port));
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let pid = std::fs::read_to_string(cli.pid_path()).unwrap();
     let count = browser.tabs().await.unwrap().len();
     let targets: Value = page
@@ -266,7 +266,7 @@ async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
             .await,
         true
     );
-    let other_id = format!("id:{}", other.frames().await.unwrap()[0].id);
+    let other_id = format!("id:{}", other.frames().await.unwrap()[0].info.id);
     for invalid in [
         "0",
         "#missing",
@@ -557,7 +557,7 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
@@ -576,12 +576,12 @@ async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() 
         .await
         .unwrap();
     let cli = session("borrowed", Some(port));
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let data = cli
         .ok(&["captcha", "datadome", "--timeout-ms", "20000"])
         .await;
     assert_eq!(data["outcome"], "challenge_cleared");
-    assert_eq!(data["tab_id"], page.target_id());
+    assert_eq!(data["tab_id"], page.target_id().as_str());
     assert_eq!(
         other
             .eval::<String>("window.untouched")

@@ -13,7 +13,7 @@ pub async fn capture(page: &Page) -> Option<PageContext> {
         tokio::time::timeout(Duration::from_secs(2), frames(page)),
     );
     let mut context: PageContext = context.ok()??;
-    context.tab_id = page.target_id().to_owned();
+    context.tab_id = page.target_id().to_string();
     if let Ok((frames, more)) = frames {
         context.truncated |= more;
         context.frames = frames;
@@ -22,12 +22,12 @@ pub async fn capture(page: &Page) -> Option<PageContext> {
 }
 
 async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
-    let Ok(sessions) = page.frame_sessions().await else {
+    let Ok(sessions) = page.frames().await else {
         return (Vec::new(), false);
     };
     let reads: Vec<_> = sessions
         .into_iter()
-        .filter(|frame| frame.parent_id.is_some())
+        .filter(|frame| frame.info.parent_id.is_some())
         .map(|frame| tokio::spawn(frame_context(frame)))
         .collect();
     let mut contexts = Vec::new();
@@ -52,8 +52,10 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
 }
 
 async fn top_context(page: &Page) -> Option<PageContext> {
-    let sessions = page.frame_sessions().await.ok()?;
-    let top = sessions.iter().find(|frame| frame.parent_id.is_none())?;
+    let sessions = page.frames().await.ok()?;
+    let top = sessions
+        .iter()
+        .find(|frame| frame.info.parent_id.is_none())?;
     serde_json::from_value(isolated_eval(top).await?).ok()
 }
 

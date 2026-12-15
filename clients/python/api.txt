@@ -139,6 +139,7 @@ eoka.class Code(StrEnum)
   TIMEOUT = 'timeout'
   RETRY_EXHAUSTED = 'retry_exhausted'
   CDP_ERROR = 'cdp_error'
+  JAVASCRIPT_ERROR = 'javascript_error'
   INVALID_PAGE = 'invalid_page'
   INVALID_PARAMS = 'invalid_params'
   UNKNOWN_METHOD = 'unknown_method'
@@ -812,20 +813,21 @@ eoka.sync.def connect(ws_endpoint: 'str', *, auto_solve_cloudflare: 'bool | Auto
 eoka.sync.def launch(*, headless: 'bool' = True, executable_path: 'str | os.PathLike[str] | None' = None, user_data_dir: 'str | os.PathLike[str] | None' = None, runtime_dir: 'str | os.PathLike[str] | None' = None, sandbox: 'bool' = True, proxy: 'str | None' = None, user_agent: 'str | None' = None, timezone: 'str | None' = None, viewport: 'tuple[int, int] | None' = None, device_scale_factor: 'float | None' = None, extra_args: 'Sequence[str]' = (), auto_solve_cloudflare: 'bool | AutoSolveCloudflare' = False, server_path: 'str | os.PathLike[str] | None' = None, auto_download: 'bool' = True, default_timeout: 'float | None' = 120.0) -> 'Browser'
 
 eoka.ops.class ActionReceipt
-  action: str
+  action: Literal['click', 'double_click', 'hover', 'fill', 'type', 'select', 'upload', 'press_key', 'submit', 'focus', 'scroll_into_view', 'drag', 'navigate', 'reload', 'history', 'back', 'forward']
   already_satisfied: bool
   cleanup_pending: bool
   destination_target_id: str | None
+  dialog: Literal['alert', 'confirm', 'prompt', 'beforeunload'] | None
   dispatch: Literal['not_sent', 'may_have_been_sent', 'acknowledged']
   download_guid: str | None
-  effect: str | None
+  effect: Literal['none', 'dom_change', 'value_change', 'same_document_navigation', 'navigation', 'form_submit', 'download', 'new_tab'] | None
   elapsed_ms: int
   finished_at_ms: int
   outcome: Literal['not_dispatched', 'outcome_unknown', 'verified_complete']
   preparation_may_have_executed: bool
   started_at_ms: int
   target_id: str
-  verification: str | None
+  verification: Literal['document_ready', 'download_started', 'already_satisfied', 'all', 'enabled', 'focused', 'hovered', 'inViewport', 'url', 'visible', 'hidden', 'text', 'value', 'checked', 'selected', 'files', 'network_idle'] | None
 eoka.ops.class ActionResult
   action: str
   dispatch_intent: bool
@@ -1284,7 +1286,7 @@ eoka.ops.class Operations
   async def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
   async def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
   async def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
-  async def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  async def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, from_: 'str | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
   async def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   async def find(self, *, text: 'str', call_timeout: 'float | None' = None) -> 'str'
   async def forward(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
@@ -1510,7 +1512,7 @@ eoka.ops.class SyncOperations
   def exists(self, *, selector: 'str', call_timeout: 'float | None' = None) -> 'Existence'
   def extract(self, *, full: 'bool | None' = None, images: 'bool | None' = None, max_groups: 'int | None' = None, max_rows: 'int | None' = None, schema: 'Any' = None, selector: 'str | None' = None, call_timeout: 'float | None' = None) -> 'PageExtract'
   def fake_camera(self, *, file: 'str', loop_video: 'bool | None' = None, call_timeout: 'float | None' = None) -> 'str'
-  def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
+  def fetch(self, *, url: 'str', body: 'str | None' = None, body_only: 'bool | None' = None, from_: 'str | None' = None, headers: 'Any' = None, max_body: 'int | None' = None, method: 'str | None' = None, redirect: 'str | None' = None, call_timeout: 'float | None' = None) -> 'str | FetchedResponse'
   def fill(self, *, target: 'str', value: 'str', expect: 'Expectation | None' = None, input_mode: "Literal['sequential', 'bulk', 'human'] | None" = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'
   def find(self, *, text: 'str', call_timeout: 'float | None' = None) -> 'str'
   def forward(self, *, expect: 'Expectation | None' = None, operation_id: 'str | None' = None, timeout_ms: 'int | None' = None, call_timeout: 'float | None' = None) -> 'ActionResult'

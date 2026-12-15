@@ -350,9 +350,9 @@ class Page:
     ) -> Receipt:
         """Replaces the value of an input, textarea or editable element and checks the value took.
 
-        ``mode`` picks how text is entered (default ``InputMode.SEQUENTIAL``); ``human=True``
-        is ``mode=InputMode.HUMAN``, which averages about 240 ms a character, so raise
-        ``timeout`` for long text.
+        ``mode`` picks how text is entered (default: ``InputMode.HUMAN`` with stealth,
+        ``InputMode.SEQUENTIAL`` without); ``human=True`` is ``mode=InputMode.HUMAN``.
+        Human typing averages about 240 ms a character, so raise ``timeout`` for long text.
         """
         return self._runner.run(
             self._inner.fill(

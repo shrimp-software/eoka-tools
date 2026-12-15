@@ -133,11 +133,12 @@ func TestActionInputModesMatchTheirMethods(t *testing.T) {
 			Action map[string]any `json:"action"`
 		}
 		_ = json.Unmarshal(params, &request)
-		modes <- request.Action["input_mode"].(string)
+		mode, _ := request.Action["input_mode"].(string)
+		modes <- mode
 		return verifiedRecord(operationIDOf(params), "P1"), nil
 	})
 	ctx := callContext(t)
-	want := []string{"sequential", "human", "sequential", "sequential", "sequential", "bulk"}
+	want := []string{"", "human", "", "", "", "bulk"}
 	calls := []func() error{
 		func() error { return discard(page.Fill(ctx, CSS("#a"), "v")) },
 		func() error { return discard(page.Fill(ctx, CSS("#a"), "v", Human())) },

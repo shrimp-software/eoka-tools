@@ -24,7 +24,7 @@ async fn nested_local_slider_and_block_notice() {
     ] {
         let fixture = Fixture::start(blocked, simple, reblock).await;
         let browser = Browser::launch_with(|c| {
-            c.extra_args.extend([
+            c.launch.extra_args.extend([
                 "--host-resolver-rules=MAP * 127.0.0.1".into(),
                 "--no-proxy-server".into(),
                 "--disable-features=AutomationControlled".into(),
@@ -40,7 +40,7 @@ async fn nested_local_slider_and_block_notice() {
                 .await
                 .unwrap()
                 .iter()
-                .any(|f| f.url.contains("/captcha/"))
+                .any(|f| f.info.url.contains("/captcha/"))
             {
                 break;
             }
@@ -71,7 +71,7 @@ async fn nested_local_slider_and_block_notice() {
                     assert!((drag.dx - 222.0).abs() < 1.0);
                     let page = &page;
                     async move {
-                        page.human()
+                        eoka::stealth::Human::new(page)
                             .with_speed(eoka::HumanSpeed::Slow)
                             .drag_horizontal_by(drag.x, drag.y, drag.dx)
                             .await
@@ -102,7 +102,7 @@ async fn nested_local_slider_and_block_notice() {
 async fn adversarial_fixture(mode: &str) {
     let fixture = Fixture::scenario(mode).await;
     let browser = Browser::launch_with(|c| {
-        c.extra_args.extend([
+        c.launch.extra_args.extend([
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
             "--disable-features=AutomationControlled".into(),
@@ -118,7 +118,7 @@ async fn adversarial_fixture(mode: &str) {
             .await
             .unwrap()
             .iter()
-            .any(|f| f.url.contains("/captcha/"))
+            .any(|f| f.info.url.contains("/captcha/"))
         {
             break;
         }
@@ -171,7 +171,7 @@ async fn adversarial_fixture(mode: &str) {
             .await
             .unwrap()
             .iter()
-            .all(|f| !f.url.contains("/captcha/")));
+            .all(|f| !f.info.url.contains("/captcha/")));
         assert!(page
             .cookies()
             .await

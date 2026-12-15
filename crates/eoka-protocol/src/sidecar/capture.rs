@@ -47,26 +47,46 @@ pub fn parse_clip(value: &str) -> Result<ScreenshotClip, String> {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ScreenshotSettings {
+    pub format: eoka::ScreenshotFormat,
+    pub quality: Option<u8>,
+    pub extent: eoka::ScreenshotExtent,
+}
+
+impl ScreenshotSettings {
+    pub fn apply<'a>(&self, shot: eoka::Screenshot<'a>) -> eoka::Screenshot<'a> {
+        let shot = shot.format(self.format).extent(self.extent);
+        match self.quality {
+            Some(quality) => shot.quality(quality),
+            None => shot,
+        }
+    }
+}
+
 pub fn screenshot_options(
     format: Option<ScreenshotFormat>,
     quality: Option<u8>,
     clip: Option<&ScreenshotClip>,
     full_page: Option<bool>,
-) -> eoka::ScreenshotOptions {
-    eoka::ScreenshotOptions {
+) -> ScreenshotSettings {
+    ScreenshotSettings {
         format: match format.unwrap_or(ScreenshotFormat::Png) {
             ScreenshotFormat::Png => eoka::ScreenshotFormat::Png,
             ScreenshotFormat::Jpeg => eoka::ScreenshotFormat::Jpeg,
             ScreenshotFormat::Webp => eoka::ScreenshotFormat::Webp,
         },
         quality,
-        clip: clip.map(|clip| eoka::ScreenshotClip {
-            x: clip.x,
-            y: clip.y,
-            width: clip.width,
-            height: clip.height,
-        }),
-        full_page: full_page.unwrap_or(false),
+        extent: match (clip, full_page.unwrap_or(false)) {
+            (Some(clip), _) => eoka::ScreenshotExtent::Clip(eoka::ScreenshotClip {
+                x: clip.x,
+                y: clip.y,
+                width: clip.width,
+                height: clip.height,
+            }),
+            (None, true) => eoka::ScreenshotExtent::FullPage,
+            (None, false) => eoka::ScreenshotExtent::Viewport,
+        },
     }
 }
 

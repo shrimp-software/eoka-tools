@@ -488,11 +488,11 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
     }
 }
 
-fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
+fn proxy_from_env() -> anyhow::Result<Option<String>> {
     let proxy = std::env::var(eoka_protocol::env::PROXY).ok();
     let proxy_file = std::env::var_os(eoka_protocol::env::PROXY_FILE).map(std::path::PathBuf::from);
     eoka_protocol::launch_spec::resolve_proxy_spec(proxy.as_deref(), proxy_file.as_deref())
-        .map_err(eoka_server::eoka::Error::launch)
+        .map_err(anyhow::Error::msg)
 }
 
 fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_spec::LaunchSpec {

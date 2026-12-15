@@ -1,13 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
-use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::ScriptSaveArgs;
 use eoka_runner::{Config, Params};
 use eoka_server::engine::blockers::Remedies;
 use eoka_server::script::{replayable, save, Control, Origin, Recorder};
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec::new(LocatorQuery::BackendNode { id })
+    LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
 }
 
 fn expecting(expect: serde_json::Value) -> ActionOptions {
@@ -39,10 +39,7 @@ fn recorded() -> Recorder {
     recorder.record(
         "op",
         Some(&Origin::new("open")),
-        &Action::Navigate {
-            url: "https://shop.test/login".into(),
-            referrer: None,
-        },
+        &Action::navigate("https://shop.test/login"),
         &defaults,
         &[],
     );
@@ -54,7 +51,7 @@ fn recorded() -> Recorder {
             &Action::Fill {
                 target: backend(id),
                 value: value.into(),
-                input_mode: InputMode::Sequential,
+                input_mode: None,
             },
             &defaults,
             &[],
@@ -67,12 +64,12 @@ fn recorded() -> Recorder {
         "op",
         Some(&Origin::new("step")),
         &Action::Type {
-            target: LocatorSpec::new(LocatorQuery::Label {
+            target: Some(LocatorSpec::new(LocatorQuery::Label {
                 text: "Email".into(),
-                exact: false,
-            }),
+                matching: eoka::TextMatch::Contains,
+            })),
             text: "ada@example.com".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &typed,
         &[],
@@ -80,11 +77,7 @@ fn recorded() -> Recorder {
     recorder.record(
         "op",
         Some(&through_view("click", 14)),
-        &Action::Click {
-            target: backend(14),
-            human: false,
-            double: false,
-        },
+        &Action::click(backend(14)),
         &expecting(serde_json::json!({"kind": "url", "value": "/account", "contains": true})),
         &[],
     );
@@ -120,7 +113,9 @@ fn a_saved_script_is_an_eoka_runner_config_with_required_params() {
         .actions
         .iter()
         .find_map(|action| match action {
-            eoka_runner::Action::Perform(perform) if perform.request.action.kind() == "type" => {
+            eoka_runner::Action::Perform(perform)
+                if perform.request.action.kind() == eoka::ActionKind::Type =>
+            {
                 Some(perform.request.clone())
             }
             _ => None,
@@ -169,17 +164,14 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
     });
     let mut target = LocatorSpec::new(LocatorQuery::Label {
         text: "Card number".into(),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     });
     target.frame_id = Some("F".into());
     let mut recorder = Recorder::default();
     recorder.record(
         "op",
         None,
-        &Action::Navigate {
-            url: "https://shop.test/checkout".into(),
-            referrer: None,
-        },
+        &Action::navigate("https://shop.test/checkout"),
         &ActionOptions::default(),
         &[],
     );
@@ -189,7 +181,7 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
         &Action::Fill {
             target,
             value: "4242".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &ActionOptions::default(),
         &frames,
@@ -210,7 +202,14 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
         Some("https://pay.test/card")
     );
     assert_eq!(
-        perform.request.action.target().unwrap().frame_id.as_deref(),
+        perform
+            .request
+            .action
+            .target()
+            .unwrap()
+            .frame_id
+            .as_ref()
+            .map(eoka::FrameId::as_str),
         Some("@frame")
     );
 }

@@ -85,13 +85,19 @@ pub fn live_locator(target: &str) -> Result<LocatorSpec> {
         Target::Live(LivePattern::Id(id)) => LocatorQuery::Css {
             selector: format!("[id={}]", serde_json::to_string(&id)?),
         },
-        Target::Live(LivePattern::Text(text)) => LocatorQuery::Text { text, exact: false },
+        Target::Live(LivePattern::Text(text)) => LocatorQuery::Text {
+            text,
+            matching: eoka::TextMatch::Contains,
+        },
         Target::Live(LivePattern::Placeholder(text)) => LocatorQuery::Placeholder { text },
-        Target::Live(LivePattern::Label(text)) => LocatorQuery::Label { text, exact: false },
+        Target::Live(LivePattern::Label(text)) => LocatorQuery::Label {
+            text,
+            matching: eoka::TextMatch::Contains,
+        },
         Target::Live(LivePattern::Role { role, name }) => LocatorQuery::Role {
             role,
             name,
-            exact: false,
+            matching: eoka::TextMatch::Contains,
         },
         _ => {
             return Err(anyhow!(
@@ -130,32 +136,35 @@ pub fn action(cmd: &str, args: &Value, target: Option<LocatorSpec>) -> Result<Ac
     Ok(match cmd {
         "click" | "dblclick" => Action::Click {
             target: required()?,
-            human: args["human"].as_bool().unwrap_or(false),
-            double: cmd == "dblclick",
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
+            count: if cmd == "dblclick" {
+                eoka::ClickCount::Double
+            } else {
+                eoka::ClickCount::Single
+            },
         },
         "fill" => Action::Fill {
             target: required()?,
             value: string("value").or_else(|_| string("text"))?,
             input_mode: serde_json::from_value(
-                args.get("input_mode")
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!("sequential")),
+                args.get("input_mode").cloned().unwrap_or_default(),
             )?,
         },
-        "select" => Action::SelectOption {
+        "select" => Action::Select {
             target: required()?,
-            value: string("value")?,
+            values: vec![string("value")?],
+            by: eoka::OptionMatch::ValueOrLabel,
         },
         "hover" => Action::Hover {
             target: required()?,
-            human: args["human"].as_bool().unwrap_or(false),
+            pace: crate::agent::pace(args["human"].as_bool().unwrap_or(false)),
         },
         "key" => Action::PressKey {
             key: string("key")?,
         },
-        "back" => Action::Back,
-        "forward" => Action::Forward,
-        "reload" => Action::Reload,
+        "back" => Action::back(),
+        "forward" => Action::forward(),
+        "reload" => Action::reload(),
         "history_go" => Action::History {
             delta: args["delta"]
                 .as_i64()

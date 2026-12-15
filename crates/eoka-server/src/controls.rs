@@ -155,11 +155,11 @@ impl std::fmt::Debug for Controls {
 }
 
 pub async fn capture(page: &Page) -> Result<Controls> {
-    let frames = page.frame_sessions().await?;
+    let frames = page.frames().await?;
     let mut frame_errors = Vec::new();
     let (main, children): (Vec<_>, Vec<_>) = frames
         .into_iter()
-        .partition(|frame| frame.parent_id.is_none());
+        .partition(|frame| frame.info.parent_id.is_none());
     let main = main
         .into_iter()
         .next()
@@ -187,7 +187,7 @@ pub async fn capture(page: &Page) -> Result<Controls> {
         {
             Ok((source, raw)) => {
                 let reference = FrameRef {
-                    id: source.frame.info.id.clone(),
+                    id: source.frame.info.id.to_string(),
                     url: source.frame.info.url.clone(),
                 };
                 append(&mut nodes, &mut sources, source, raw, Some(reference));
@@ -462,7 +462,7 @@ impl Controls {
             .iter()
             .zip(&by_source)
             .map(|(source, refs)| async move {
-                let depth = usize::from(source.frame.parent_id.is_some());
+                let depth = usize::from(source.frame.info.parent_id.is_some());
                 let text = source
                     .call(
                         "function (refs, all, depth) { return this.snapshot(refs, all, depth); }",
@@ -480,10 +480,10 @@ impl Controls {
         {
             let text = match text {
                 Ok(text) => text,
-                Err(error) if source.frame.parent_id.is_none() => return Err(error),
+                Err(error) if source.frame.info.parent_id.is_none() => return Err(error),
                 Err(_) => continue,
             };
-            if source.frame.parent_id.is_some() {
+            if source.frame.info.parent_id.is_some() {
                 tree.push_str(&format!(
                     "frame {}\n",
                     serde_json::to_string(&source.frame.info.url)?
@@ -497,7 +497,7 @@ impl Controls {
 
     pub async fn position_of(&self, frame_id: Option<&str>, backend: i64) -> Result<Option<usize>> {
         let Some(source) = self.sources.iter().position(|source| {
-            frame_id.map_or(source.frame.parent_id.is_none(), |id| {
+            frame_id.map_or(source.frame.info.parent_id.is_none(), |id| {
                 source.frame.info.id == id
             })
         }) else {

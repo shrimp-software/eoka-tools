@@ -106,27 +106,29 @@ pub async fn execute_with_context(
         }
         Action::Wait(a) => {
             debug!("wait: {}ms", a.ms);
-            page.wait(Duration::from_millis(a.ms)).await;
+            tokio::time::sleep(Duration::from_millis(a.ms)).await;
         }
         Action::WaitForNetworkIdle(a) => {
             debug!(
                 "wait_for_network_idle: idle={}ms, timeout={}ms",
                 a.idle_ms, a.timeout_ms
             );
-            page.wait_for_network_idle(
-                Duration::from_millis(a.idle_ms),
-                Duration::from_millis(a.timeout_ms),
-            )
+            page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
+                a.idle_ms,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
             .await?;
         }
         Action::WaitForText(a) => {
             debug!("wait_for_text: '{}'", a.text);
-            page.wait_for_text(&a.text, Duration::from_millis(a.timeout_ms))
+            page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::text(&a.text)))
+                .timeout(Duration::from_millis(a.timeout_ms))
                 .await?;
         }
         Action::WaitForUrl(a) => {
             debug!("wait_for_url: contains '{}'", a.contains);
-            page.wait_for_url_contains(&a.contains, Duration::from_millis(a.timeout_ms))
+            page.wait_until(eoka::Expectation::url_contains(&a.contains))
+                .timeout(Duration::from_millis(a.timeout_ms))
                 .await?;
         }
         Action::WaitForEmail(a) => {
@@ -141,8 +143,12 @@ pub async fn execute_with_context(
         }
         Action::SetCookie(a) => {
             debug!("set_cookie: {}={}", a.name, a.value);
-            page.set_cookie(&a.name, &a.value, a.domain.as_deref(), a.path.as_deref())
-                .await?;
+            let mut cookie =
+                eoka::SessionCookie::new(&a.name, &a.value, a.domain.clone().unwrap_or_default());
+            if let Some(path) = &a.path {
+                cookie.path.clone_from(path);
+            }
+            page.set_cookies([cookie]).await?;
         }
         Action::DeleteCookie(a) => {
             debug!("delete_cookie: {}", a.name);
@@ -187,18 +193,23 @@ pub async fn execute_with_context(
         }
         Action::WaitFor(a) => {
             debug!("wait_for: {}", a.selector);
-            page.wait_for(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            wait_attached(page, &a.selector, Duration::from_millis(a.timeout_ms)).await?;
         }
         Action::WaitForVisible(a) => {
             debug!("wait_for_visible: {}", a.selector);
-            page.wait_for_visible(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            page.wait_until(eoka::Expectation::visible(eoka::LocatorSpec::css(
+                &a.selector,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
+            .await?;
         }
         Action::WaitForHidden(a) => {
             debug!("wait_for_hidden: {}", a.selector);
-            page.wait_for_hidden(&a.selector, Duration::from_millis(a.timeout_ms))
-                .await?;
+            page.wait_until(eoka::Expectation::hidden(eoka::LocatorSpec::css(
+                &a.selector,
+            )))
+            .timeout(Duration::from_millis(a.timeout_ms))
+            .await?;
         }
         Action::IfTextExists(a) => {
             let text = page.text().await?;
@@ -212,7 +223,7 @@ pub async fn execute_with_context(
             execute_all(page, actions, ctx).await?;
         }
         Action::IfSelectorExists(a) => {
-            let exists = match page.find(&a.selector).await {
+            let exists = match page.locator(&a.selector).element().await {
                 Ok(_) => true,
                 Err(error) if error.code() == eoka::ErrorCode::ElementNotFound => false,
                 Err(error) => return Err(error.into()),
@@ -296,7 +307,7 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
                 "filling the code from the email ({} chars)",
                 code.chars().count()
             );
-            page.fill(&fill.selector, &code).await?;
+            page.locator(&fill.selector).fill(&code).await?;
         }
         None => {
             info!(
@@ -375,6 +386,25 @@ async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result
         .discard()
         .await?;
     Ok(())
+}
+
+async fn wait_attached(page: &Page, selector: &str, timeout: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if page
+            .locator(eoka::LocatorSpec::css(selector))
+            .exists()
+            .await?
+        {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Error::Timeout(format!(
+                "Element '{selector}' not found within {timeout:?}"
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[cfg(test)]

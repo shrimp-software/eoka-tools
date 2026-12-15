@@ -1,6 +1,8 @@
+use std::future::IntoFuture as _;
 use std::time::{Duration, Instant};
 
 use eoka::Page;
+use eoka_protocol::sidecar::ServerError;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -35,7 +37,10 @@ pub struct TurnstileReceipt {
     pub elapsed: Duration,
 }
 
-pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<TurnstileReceipt> {
+pub async fn solve_turnstile(
+    page: &Page,
+    timeout: Duration,
+) -> Result<TurnstileReceipt, ServerError> {
     let started = Instant::now();
     let deadline = started + timeout;
     let mut clicks = 0;
@@ -56,10 +61,13 @@ pub async fn solve_turnstile(page: &Page, timeout: Duration) -> eoka::Result<Tur
             let cause = last_error.map_or_else(Default::default, |error| {
                 format!("; last click failed: {error}")
             });
-            return Err(eoka::Error::timeout(format!(
-                "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
-                timeout.as_millis()
-            )));
+            return Err(ServerError::coded(
+                eoka_protocol::DetailCode::Timeout,
+                format!(
+                    "Turnstile challenge did not resolve within {}ms after {clicks} clicks{cause}",
+                    timeout.as_millis()
+                ),
+            ));
         }
         tokio::time::sleep(RETRY_INTERVAL).await;
     }
@@ -73,16 +81,16 @@ pub async fn click_checkbox(
         .frames()
         .await?
         .into_iter()
-        .find(|frame| frame.url.contains(CHALLENGE_FRAME));
+        .find(|frame| frame.info.url.contains(CHALLENGE_FRAME));
     let Some(frame) = frame else {
         return Ok(None);
     };
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let click = page.click_shadow_with_timeout(
-        Some(&frame.id),
-        CHECKBOX,
-        remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)),
-    );
+    let click = page
+        .locator(eoka::LocatorSpec::css(CHECKBOX).in_frame(&frame.info.id))
+        .click()
+        .timeout(remaining.min(CLICK_TIMEOUT).max(Duration::from_millis(1)))
+        .into_future();
     Ok(Some(crate::capture::painting(page, click).await.map(drop)))
 }
 

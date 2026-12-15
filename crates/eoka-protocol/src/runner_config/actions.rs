@@ -453,14 +453,14 @@ pub struct FillAction {
     pub target: Target,
     pub value: String,
     #[serde(default)]
-    pub input_mode: eoka::InputMode,
+    pub input_mode: Option<eoka::InputMode>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TypeAction {
     #[serde(default)]
-    pub input_mode: eoka::InputMode,
+    pub input_mode: Option<eoka::InputMode>,
     #[serde(flatten)]
     pub operation: crate::ActionSettings,
     #[serde(flatten)]

@@ -64,9 +64,11 @@ impl Attached {
     async fn send(&self, method: &str, params: Value) -> Result<Value, String> {
         match tokio::time::timeout(
             COMMAND_TIMEOUT,
-            self.focus
-                .transport
-                .send_to_session::<_, Value>(&self.session_id, method, &params),
+            self.focus.transport.send_to_session::<_, Value>(
+                &eoka::SessionId::from(self.session_id.as_str()),
+                method,
+                &params,
+            ),
         )
         .await
         {
@@ -124,7 +126,10 @@ impl Attached {
 
     async fn event(&mut self, event: &CdpEvent, shared: &Shared) -> bool {
         match event.method.as_str() {
-            "Page.screencastFrame" if event.session_id.as_deref() == Some(&self.session_id) => {
+            "Page.screencastFrame"
+                if event.session_id.as_ref().map(eoka::SessionId::as_str)
+                    == Some(self.session_id.as_str()) =>
+            {
                 let params = &event.params;
                 let _ = self
                     .send(

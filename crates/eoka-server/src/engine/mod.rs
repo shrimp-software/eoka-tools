@@ -22,7 +22,8 @@ mod proxy_forward;
 mod scope;
 mod script;
 mod script_policy;
-mod state;
+pub mod shared_chrome;
+pub(crate) mod state;
 mod storage;
 mod tabs;
 mod target;
@@ -321,9 +322,9 @@ impl Engine {
         };
 
         if state.is_live && state.current_tab_id.is_none() {
-            if let Ok(tabs) = state.browser.tabs().await {
+            if let Ok(tabs) = state.list_tabs().await {
                 if let Some(t) = tabs.into_iter().find(|t| !t.url.starts_with("devtools://")) {
-                    let _ = state.attach_existing_tab(&t.id).await;
+                    let _ = state.attach_existing_tab(t.id.as_str()).await;
                 }
             }
         }
@@ -698,7 +699,7 @@ fn no_browser() -> ServerError {
     )
 }
 
-fn no_tab() -> ServerError {
+pub(crate) fn no_tab() -> ServerError {
     ServerError::coded(
         eoka_protocol::DetailCode::NoActiveTab,
         "No tab open. Use 'open' first.",

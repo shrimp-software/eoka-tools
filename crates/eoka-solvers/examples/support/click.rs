@@ -4,7 +4,9 @@ mod tests;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use eoka::{Error, Page, Result};
+use eoka::Page;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 use serde_json::{json, Value};
 
 static NEXT_GUARD: AtomicU64 = AtomicU64::new(0);
@@ -44,24 +46,27 @@ const SELECT_TARGET: &str = r"(() => {
 
 pub async fn click_visible(
     page: &Page,
-    frame_id: Option<&str>,
+    frame_id: Option<&eoka::FrameId>,
     selector: &str,
     text: Option<&str>,
 ) -> Result<()> {
-    let unavailable = || Error::element_not_visible(selector);
+    let unavailable = || -> Box<dyn std::error::Error + Send + Sync> {
+        format!("Element not visible: {selector}").into()
+    };
     if selector.len() > 4096 {
         return Err(unavailable());
     }
-    let root: Value;
     let frame_id = if let Some(id) = frame_id {
-        id
+        id.clone()
     } else {
-        root = page.session().send("Page.getFrameTree", &json!({})).await?;
+        let root: Value = page.session().send("Page.getFrameTree", &json!({})).await?;
         root["frameTree"]["frame"]["id"]
             .as_str()
             .ok_or_else(unavailable)?
+            .into()
     };
-    let frame = || eoka::Frame::Id(frame_id.into());
+    let frame_id = &frame_id;
+    let frame = || eoka::Frame::Id(frame_id.clone());
     let key = format!(
         "__eoka_click_guard_{}",
         NEXT_GUARD.fetch_add(1, Ordering::Relaxed)
@@ -72,15 +77,15 @@ pub async fn click_visible(
     let [x, y] = point.ok_or_else(unavailable)?;
     let guard = format!("globalThis[{}]", serde_json::to_string(&key)?);
     let result = async {
-        let position = page.frame_point_for_input(frame_id,x,y).await?;
-        page.mouse_move(position.0,position.1).await?;
+        let position = page.frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Input).await?;
+        page.mouse().move_to(position.0,position.1).await?;
         page.eval::<bool>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))").await?;
-        if page.frame_point_for_input(frame_id,x,y).await? != position {
+        if page.frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Input).await? != position {
             return Err(unavailable());
         }
         let ready: bool = page.eval(&format!("Boolean({guard}?.check())")).frame(frame()).await?;
         if !ready { return Err(unavailable()); }
-        page.click_at(position.0,position.1).await
+        Ok(page.mouse().click(position.0,position.1).await?)
     }.await;
     if result.is_err() {
         let _ = page

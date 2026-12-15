@@ -125,8 +125,11 @@ const (
 	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
 	CodeRetryExhausted Code = "retry_exhausted"
 
-	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome rejected the command. Wait for the page state the message names, then retry.
 	CodeCDPError Code = "cdp_error"
+
+	// CodeJavascriptError is the "javascript_error" reason, reported in class Cdp. The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.
+	CodeJavascriptError Code = "javascript_error"
 
 	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
 	CodeInvalidPage Code = "invalid_page"
@@ -581,7 +584,8 @@ var codeHints = map[Code]string{
 	CodeElementNotVisible:               "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
 	CodeTimeout:                         "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
 	CodeRetryExhausted:                  "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
-	CodeCDPError:                        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+	CodeCDPError:                        "Chrome rejected the command. Wait for the page state the message names, then retry.",
+	CodeJavascriptError:                 "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.",
 	CodeInvalidPage:                     "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
 	CodeInvalidParams:                   "Fix the parameter the message names; the same request fails again unchanged.",
 	CodeUnknownMethod:                   "Use a method the server lists in its hello reply or tool manifest.",
@@ -739,6 +743,7 @@ var codeClasses = map[Code]ErrorClass{
 	CodeTimeout:                         ClassTimeout,
 	CodeRetryExhausted:                  ClassRetryExhausted,
 	CodeCDPError:                        ClassCDP,
+	CodeJavascriptError:                 ClassCDP,
 	CodeInvalidPage:                     ClassInvalidPage,
 	CodeInvalidParams:                   ClassInvalidParams,
 	CodeUnknownMethod:                   ClassUnknownMethod,

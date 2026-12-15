@@ -216,8 +216,8 @@ pub struct Clearance {
     pub expires: Option<f64>,
 }
 
-impl From<eoka::BoundedFetchResponse> for FetchedResponse {
-    fn from(response: eoka::BoundedFetchResponse) -> Self {
+impl From<eoka::FetchResponse> for FetchedResponse {
+    fn from(response: eoka::FetchResponse) -> Self {
         Self {
             url: response.url,
             status: response.status,

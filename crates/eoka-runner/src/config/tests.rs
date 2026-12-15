@@ -62,7 +62,7 @@ fn every_action_parses_with_its_fields_and_defaults() {
         ("click", &["Some(\"Submit\")", "human: false"]),
         ("try_click", &["Some(\".optional\")"]),
         ("try_click_any", &["[\"Accept\", \"OK\"]"]),
-        ("fill", &["\"a@example.com\"", "Sequential"]),
+        ("fill", &["\"a@example.com\"", "input_mode: None"]),
         ("fill", &["Human"]),
         ("type", &["Some(\"Search\")", "\"query\""]),
         ("clear", &["Some(\"#input\")"]),

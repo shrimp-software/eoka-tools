@@ -28,7 +28,7 @@ const waitRequest: ProtocolRequest<"operations.wait"> = {
 const actionRequest: ProtocolRequest<"actions.perform"> = {
   id: 4,
   method: "actions.perform",
-  params: { pageId: "page-1", operation_id: "operation-2", action: { kind: "reload" } },
+  params: { pageId: "page-1", operation_id: "operation-2", action: { kind: "history", delta: 0 } },
 };
 const operationArray: MethodResults["operations.list"] = [];
 const evaluationObject: MethodResults["eval"] = { answer: 42 };

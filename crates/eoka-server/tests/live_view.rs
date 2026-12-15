@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use eoka_protocol::{HandoffArgs, HandoffState, HandoffWaitArgs};
-use eoka_server::eoka::{Browser, StealthConfig};
+use eoka_server::eoka::{Browser, BrowserConfig};
 use eoka_server::live::Live;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -57,14 +57,14 @@ async fn send(socket: &mut Socket, message: Value) {
 #[tokio::test]
 #[ignore = "requires Chrome; live view streaming, trusted input and handoff"]
 async fn a_person_watches_types_and_hands_back_through_the_live_view() {
-    let browser = Browser::launch_with_config({
-        let mut config = StealthConfig::default();
-        config.headless = true;
-        config.geo_align = false;
-        config
-    })
-    .await
-    .unwrap();
+    let browser = Browser::launch()
+        .config({
+            let mut config = BrowserConfig::default();
+            config.launch.headless = true;
+            config
+        })
+        .await
+        .unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<input id=code style=\"position:fixed;left:0;top:0;width:200px;height:40px\">';window.__events=[];for(const t of ['mousedown','keydown','input'])document.addEventListener(t,e=>window.__events.push(t+':'+e.isTrusted),true)")
         .discard()
@@ -162,14 +162,14 @@ async fn a_person_watches_types_and_hands_back_through_the_live_view() {
 #[tokio::test]
 #[ignore = "requires Chrome; stopping cancels a handoff a caller is waiting on"]
 async fn stopping_the_live_view_cancels_an_open_handoff() {
-    let browser = Browser::launch_with_config({
-        let mut config = StealthConfig::default();
-        config.headless = true;
-        config.geo_align = false;
-        config
-    })
-    .await
-    .unwrap();
+    let browser = Browser::launch()
+        .config({
+            let mut config = BrowserConfig::default();
+            config.launch.headless = true;
+            config
+        })
+        .await
+        .unwrap();
     let page = browser.new_blank_page().await.unwrap();
     let live = Live::default();
     live.handoff(

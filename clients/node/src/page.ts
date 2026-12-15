@@ -58,12 +58,12 @@ export type ExpectingOptions = PerformOptions & {
   expect: Expectation;
 };
 /** An action that `do` and `perform` send only with an `expect`: click, type, press_key, submit, drag and insert_text. */
-export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' | 'insert_text' }>;
+export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' }>;
 /** An action that proves itself (fill reads the value back, navigate waits for the document), so `expect` is optional. */
 export type SelfVerifyingAction = Exclude<Action, ExpectingAction>;
 /** Options for `fill`: action options plus the text input mode. */
 export type InputOptions = PerformOptions & {
-  /** `"sequential"` (default) types character by character, `"bulk"` inserts at once, `"human"` types with human timing. */
+  /** `"human"` clicks the field and types at a person's pace (the default with stealth), `"sequential"` types character by character at machine speed (the default without), `"bulk"` inserts at once. */
   inputMode?: InputMode;
 };
 
@@ -563,7 +563,7 @@ export class Page implements InvokeClient {
   }
 
   private async start(action: Action, options: PerformOptions, id: string, timeoutMs: number | undefined, missingTargetMs: number | undefined, localMs: number | undefined): Promise<Operation> {
-    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag' || action.kind === 'insert_text') && options.expect == null) {
+    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag') && options.expect == null) {
       throw new OperationError('expectation_required', 'This action requires an expect option before dispatch.', id, undefined, { requestState: 'not_sent' });
     }
     try {
@@ -645,7 +645,7 @@ export class Page implements InvokeClient {
 
   /** Replaces the value of an input, textarea or editable element and checks the value took. */
   async fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'fill', target: locator(target), value, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
   /** Selects options by their `value` attribute (several for a multiple select), or one option by its visible text when no option has that value, and checks the selection. */
@@ -669,25 +669,25 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
-  /** Clicks along a human pointer path with human timing. */
+  /** Clicks along a human pointer path with human timing, as a stealth session's `click` already does. */
   async humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
-    return this.verified({ kind: 'click', target: locator(target), human: true }, options);
+    return this.verified({ kind: 'click', target: locator(target), pace: 'human' }, options);
   }
 
   /** Clicks the element whose text matches, along a human pointer path. */
   async humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
-    return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
+    return this.verified({ kind: 'click', target: textLocator(text, exact), pace: 'human' }, performOptions);
   }
 
-  /** Fills with human key rhythm (`inputMode: "human"`). Allow about 240 ms a character. */
+  /** Fills with human key rhythm (`inputMode: "human"`), as a stealth session's `fill` already does. About 240 ms a character. */
   async humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, inputMode: 'human' }, options);
   }
 
   /** Types text into the target without clearing it first. `expect` is required. */
   async type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
-    return this.verified({ kind: 'type', target: locator(target), text, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'type', target: locator(target), text, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
   /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */
@@ -707,7 +707,7 @@ export class Page implements InvokeClient {
 
   /** Double-clicks the target. `expect` is required. */
   async doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
-    return this.verified({ kind: 'click', target: locator(target), double: true }, options);
+    return this.verified({ kind: 'click', target: locator(target), count: 'double' }, options);
   }
 
   /** Sets the files of a file input and checks them. */
@@ -727,17 +727,17 @@ export class Page implements InvokeClient {
 
   /** Goes back one history entry and waits for the document. */
   async back(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'back' }, options);
+    return this.verified({ kind: 'history', delta: -1 }, options);
   }
 
   /** Goes forward one history entry and waits for the document. */
   async forward(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'forward' }, options);
+    return this.verified({ kind: 'history', delta: 1 }, options);
   }
 
   /** Reloads the page and waits for the new document. */
   async reload(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'reload' }, options);
+    return this.verified({ kind: 'history', delta: 0 }, options);
   }
 
   /** Presses a mouse button at viewport coordinates. Low-level and unverified; pair with `mouseUp`. */

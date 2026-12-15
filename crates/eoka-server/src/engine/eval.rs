@@ -118,7 +118,10 @@ async fn format_runtime_eval_result(
 
 fn runtime_eval_remote(result: &Value) -> Result<&Value, ServerError> {
     if let Some(exception) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
-        return Err(eoka::Error::javascript_exception(exception).into());
+        return Err(ServerError::coded(
+            eoka_protocol::DetailCode::JavaScriptError,
+            format_runtime_exception(exception),
+        ));
     }
     result
         .get("result")
@@ -137,9 +140,20 @@ fn runtime_eval_string_value(result: &Value) -> Result<String, ServerError> {
         .ok_or_else(|| ServerError::internal("Runtime.evaluate did not return a string"))
 }
 
-#[cfg(test)]
+/// CDP `exceptionDetails` as eoka words page exceptions: the exception's
+/// description (else the text) and its one-based position, never the source.
 fn format_runtime_exception(exception: &Value) -> String {
-    eoka::Error::javascript_exception(exception).to_string()
+    let description = exception["exception"]["description"]
+        .as_str()
+        .or_else(|| exception["text"].as_str())
+        .unwrap_or("JavaScript exception details unavailable");
+    let description: String = description.chars().take(8192).collect();
+    let position = |key: &str| exception[key].as_i64().unwrap_or(0).saturating_add(1);
+    format!(
+        "JavaScript error: {description} at {}:{}",
+        position("lineNumber"),
+        position("columnNumber")
+    )
 }
 
 async fn format_runtime_remote_object(
@@ -360,7 +374,7 @@ impl super::scope::PageScope {
             Some("") => return Err(ServerError::invalid_params("Missing frame ID after id:")),
             Some(id) => eoka::Frame::Id(id.into()),
             None if is_frame_id(frame) => eoka::Frame::Id(frame.into()),
-            None => eoka::Frame::Selector(frame.into()),
+            None => eoka::Frame::Element(eoka::LocatorSpec::css(frame)),
         };
         let value: Value = page.eval(&code).frame(frame).await?;
         Ok(Reply::text(serde_json::to_string(&value)?))
@@ -404,7 +418,7 @@ mod tests {
             "columnNumber": 2
         }));
 
-        assert_eq!(err, "CDP error: JavaScript error: Uncaught at 2:3");
+        assert_eq!(err, "JavaScript error: Uncaught at 2:3");
     }
 
     #[test]
@@ -423,7 +437,7 @@ mod tests {
             .map(format_runtime_exception)
             .unwrap();
 
-        assert_eq!(err, "CDP error: JavaScript error: Uncaught at 2:3");
+        assert_eq!(err, "JavaScript error: Uncaught at 2:3");
     }
 
     #[test]
