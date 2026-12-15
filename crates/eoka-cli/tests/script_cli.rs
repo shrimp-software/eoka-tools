@@ -192,7 +192,6 @@ fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
 
     let agent = Session::new("script-kept-agent")
         .flags(&["--agent"])
-        .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
         .env(eoka_protocol::env::STATE_DIR, session.state_dir().display());
     let opened = agent.run_text(&["--headless", "open", &login]);
     assert!(
