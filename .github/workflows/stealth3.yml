@@ -3,6 +3,7 @@ name: Stealth probe 3 (temporary)
 on:
   push:
     branches: [claude/project-thread-8sh8k8]
+    paths: [probe3/run-sites, probe3/sites.json, probe3/detectors.json, probe3/eoka-ref, probe3/configs, probe3/sweep.py]
 
 permissions:
   contents: read

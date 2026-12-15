@@ -1,0 +1,390 @@
+[
+ {
+  "id": "indeed",
+  "vendor": "cloudflare",
+  "steps": [
+   {
+    "open": "https://www.indeed.com/"
+   },
+   {
+    "turnstile": true
+   },
+   {
+    "fill": "input#text-input-what",
+    "text": "rust developer",
+    "enter": true,
+    "expect_url": "/jobs"
+   },
+   {
+    "click": "a.jcs-JobTitle, h2.jobTitle a",
+    "expect_url": "jk="
+   }
+  ]
+ },
+ {
+  "id": "udemy",
+  "vendor": "cloudflare",
+  "steps": [
+   {
+    "open": "https://www.udemy.com/"
+   },
+   {
+    "turnstile": true
+   },
+   {
+    "fill": "input[name=q]",
+    "text": "rust",
+    "enter": true,
+    "expect_url": "/courses/search"
+   },
+   {
+    "click": "h3 a[href*='/course/']",
+    "expect_url": "/course/"
+   }
+  ]
+ },
+ {
+  "id": "etsy",
+  "vendor": "datadome",
+  "steps": [
+   {
+    "open": "https://www.etsy.com/"
+   },
+   {
+    "fill": "input[name=search_query]",
+    "text": "ceramic mug",
+    "enter": true,
+    "expect_url": "/search"
+   },
+   {
+    "click": "a[href*='/listing/']",
+    "expect_url": "/listing/"
+   }
+  ]
+ },
+ {
+  "id": "tripadvisor",
+  "vendor": "datadome",
+  "steps": [
+   {
+    "open": "https://www.tripadvisor.com/Hotels-g60763-New_York_City_New_York-Hotels.html"
+   },
+   {
+    "click": "a[href*='/Hotel_Review-']",
+    "expect_url": "Hotel_Review"
+   }
+  ]
+ },
+ {
+  "id": "footlocker",
+  "vendor": "datadome",
+  "steps": [
+   {
+    "open": "https://www.footlocker.com/category/mens/shoes.html"
+   },
+   {
+    "click": "a.ProductCard-link",
+    "expect_url": "/product/"
+   }
+  ]
+ },
+ {
+  "id": "nike",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.nike.com/w/mens-shoes-nik1zy7ok"
+   },
+   {
+    "click": "a.product-card__link-overlay, a[href*='/t/']",
+    "expect_url": "/t/"
+   }
+  ]
+ },
+ {
+  "id": "lowes",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.lowes.com/"
+   },
+   {
+    "fill": "input[type=search], input#search-query",
+    "text": "cordless drill",
+    "enter": true,
+    "expect_url": "/search"
+   },
+   {
+    "click": "a[href*='/pd/']",
+    "expect_url": "/pd/"
+   }
+  ]
+ },
+ {
+  "id": "homedepot",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.homedepot.com/"
+   },
+   {
+    "fill": "input#typeahead-search-field-input, input[type=search]",
+    "text": "cordless drill",
+    "enter": true,
+    "expect_url": "rill"
+   },
+   {
+    "click": "a[href*='/p/']",
+    "expect_url": "/p/"
+   }
+  ]
+ },
+ {
+  "id": "walmart",
+  "vendor": "perimeterx",
+  "steps": [
+   {
+    "open": "https://www.walmart.com/"
+   },
+   {
+    "fill": "input[type=search], input[name=q]",
+    "text": "headphones",
+    "enter": true,
+    "expect_url": "/search"
+   },
+   {
+    "click": "a[href*='/ip/']",
+    "expect_url": "/ip/"
+   }
+  ]
+ },
+ {
+  "id": "wayfair",
+  "vendor": "perimeterx",
+  "steps": [
+   {
+    "open": "https://www.wayfair.com/keyword.php?keyword=desk"
+   },
+   {
+    "click": "a[href*='/pdp/']",
+    "expect_url": "/pdp/"
+   }
+  ]
+ },
+ {
+  "id": "amazon",
+  "vendor": "amazon",
+  "steps": [
+   {
+    "open": "https://www.amazon.com/"
+   },
+   {
+    "continue": "form[action*='validateCaptcha'] button, form[action*='validateCaptcha'] input[type=submit]"
+   },
+   {
+    "fill": "input#twotabsearchtextbox",
+    "text": "usb c cable",
+    "enter": true,
+    "expect_url": "/s?"
+   },
+   {
+    "click": "a[href*='/dp/']",
+    "expect_url": "/dp/"
+   }
+  ]
+ },
+ {
+  "id": "rei",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.rei.com/"
+   },
+   {
+    "fill": "input#search-input, input[name=q], input[type=search]",
+    "text": "tent",
+    "enter": true,
+    "expect_url": "/search"
+   },
+   {
+    "click": "a[href*='/product/']",
+    "expect_url": "/product/"
+   }
+  ]
+ },
+ {
+  "id": "google",
+  "vendor": "google",
+  "steps": [
+   {
+    "open": "https://www.google.com/"
+   },
+   {
+    "fill": "textarea[name=q], input[name=q]",
+    "text": "rust async runtime",
+    "enter": true,
+    "expect_url": "/search"
+   },
+   {
+    "click": "a#pnnext",
+    "expect_url": "start=10"
+   }
+  ],
+  "short_pages": true
+ },
+ {
+  "id": "bestbuy",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.bestbuy.com/?intl=nosplash"
+   },
+   {
+    "fill": "input#gh-search-input, input[type=search]",
+    "text": "headphones",
+    "enter": true,
+    "expect_url": "searchpage"
+   },
+   {
+    "click": "a[href*='/product/'], a[href*='/site/'][href*='.p?']",
+    "expect_url": "/product/"
+   }
+  ]
+ },
+ {
+  "id": "target",
+  "vendor": "shape",
+  "steps": [
+   {
+    "open": "https://www.target.com/"
+   },
+   {
+    "fill": "input#search, input[type=search]",
+    "text": "headphones",
+    "enter": true,
+    "expect_url": "/s"
+   },
+   {
+    "click": "a[href*='/p/']",
+    "expect_url": "/p/"
+   }
+  ]
+ },
+ {
+  "id": "zillow",
+  "vendor": "perimeterx",
+  "steps": [
+   {
+    "open": "https://www.zillow.com/"
+   },
+   {
+    "fill": "input[type=text][role=combobox], input#search-box-input, input[type=text]",
+    "text": "Seattle, WA",
+    "enter": true,
+    "expect_url": "seattle"
+   },
+   {
+    "click": "a[href*='/homedetails/']",
+    "expect_url": "/homedetails/"
+   }
+  ]
+ },
+ {
+  "id": "ebay",
+  "vendor": "ebay",
+  "steps": [
+   {
+    "open": "https://www.ebay.com/"
+   },
+   {
+    "fill": "input#gh-ac, input[name=_nkw]",
+    "text": "headphones",
+    "enter": true,
+    "expect_url": "/sch/"
+   },
+   {
+    "click": "a[href*='/itm/']",
+    "expect_url": "/itm/"
+   }
+  ]
+ },
+ {
+  "id": "costco",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.costco.com/"
+   },
+   {
+    "fill": "input#search-field, input[type=search], input[name=keyword]",
+    "text": "tv",
+    "enter": true,
+    "expect_url": "tv"
+   },
+   {
+    "click": "a[href*='.product.']",
+    "expect_url": ".product."
+   }
+  ]
+ },
+ {
+  "id": "linkedin",
+  "vendor": "linkedin",
+  "steps": [
+   {
+    "open": "https://www.linkedin.com/jobs/search/?keywords=rust"
+   },
+   {
+    "click": "a.base-card__full-link, a[href*='/jobs/view/']",
+    "expect_url": "/jobs/view/"
+   }
+  ]
+ },
+ {
+  "id": "ticketmaster",
+  "vendor": "ticketmaster",
+  "steps": [
+   {
+    "open": "https://www.ticketmaster.com/"
+   },
+   {
+    "fill": "input[type=search], input[name=q], input#searchFormInput-input",
+    "text": "taylor swift",
+    "enter": true,
+    "expect_url": "search"
+   }
+  ]
+ },
+ {
+  "id": "booking",
+  "vendor": "booking",
+  "steps": [
+   {
+    "open": "https://www.booking.com/searchresults.html?ss=Paris"
+   },
+   {
+    "click": "a[data-testid=title-link], a[href*='/hotel/']",
+    "expect_url": "/hotel/"
+   }
+  ]
+ },
+ {
+  "id": "kohls",
+  "vendor": "akamai",
+  "steps": [
+   {
+    "open": "https://www.kohls.com/"
+   },
+   {
+    "fill": "input#search, input[type=search], input[name=search]",
+    "text": "shoes",
+    "enter": true,
+    "expect_url": "search"
+   },
+   {
+    "click": "a[href*='/product/prd-']",
+    "expect_url": "/product/"
+   }
+  ]
+ }
+]
