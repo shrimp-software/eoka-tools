@@ -62,4 +62,4 @@ jobs:
           ONLY: ${{ vars.PROBE_ONLY || '' }}
         run: |
           configs="$(cat probe3/configs 2>/dev/null || echo raw-headed,eoka-headless,eoka-headed,raw-headless,eoka-plain)"
-          xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 probe3/sweep.py "$PWD/bin/eoka" "$PWD/bin" probe3/sites.json ${{ matrix.shard }} 8 2 "$configs"
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 probe3/sweep.py "$PWD/bin/eoka" "$PWD/bin" "probe3/$(cat probe3/run-sites 2>/dev/null || echo sites.json)" ${{ matrix.shard }} 8 2 "$configs"

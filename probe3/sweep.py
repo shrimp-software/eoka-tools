@@ -88,15 +88,15 @@ def make(config, url):
 
 
 def settle(driver, site, seconds=25):
-    deadline = time.monotonic() + seconds
+    deadline = time.monotonic() + max(seconds, site.get("settle_s", 0) + 10)
     result, snap = {"verdict": "error", "reason": "no snapshot"}, None
     while True:
         time.sleep(3)
         got = driver.snapshot()
         if got and "error" not in got:
             snap = got
-            result = classify.classify_protected(snap, site)
-        if result["verdict"] == "pass" or time.monotonic() > deadline:
+            result = classify.classify(snap, site)
+        if classify.settled(result, site) or time.monotonic() > deadline:
             return result, snap or got or {}
 
 
@@ -115,8 +115,8 @@ for rep in range(REPEAT):
                 result, snap = settle(driver, site)
             finally:
                 driver.close()
-            row = {"site": site["id"], "vendor": site["vendor"], "config": config, "rep": rep,
-                   "verdict": result["verdict"], "reason": result.get("reason", ""),
+            row = {"site": site["id"], "vendor": site.get("vendor") or site.get("detector"), "config": config, "rep": rep,
+                   "verdict": result["verdict"], "reason": result.get("reason", ""), "score": result.get("score"),
                    "status": snap.get("status"), "title": (snap.get("title") or "")[:80],
                    "url": (snap.get("url") or "")[:120], "chars": snap.get("text_length"),
                    "excerpt": (snap.get("text") or snap.get("error") or "")[:160].replace("\n", " "),

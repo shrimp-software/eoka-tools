@@ -1,0 +1,35 @@
+[
+ {
+  "id": "sannysoft",
+  "url": "https://bot.sannysoft.com/",
+  "detector": "sannysoft"
+ },
+ {
+  "id": "creepjs",
+  "url": "https://abrahamjuliot.github.io/creepjs/",
+  "detector": "creepjs",
+  "settle_s": 25
+ },
+ {
+  "id": "rebrowser",
+  "url": "https://bot-detector.rebrowser.net/",
+  "detector": "rebrowser"
+ },
+ {
+  "id": "deviceandbrowserinfo",
+  "url": "https://deviceandbrowserinfo.com/are_you_a_bot",
+  "detector": "deviceandbrowserinfo"
+ },
+ {
+  "id": "browserscan",
+  "url": "https://www.browserscan.net/bot-detection",
+  "detector": "browserscan",
+  "settle_s": 20
+ },
+ {
+  "id": "fingerprint-bot",
+  "url": "https://fingerprint.com/products/bot-detection/",
+  "detector": "fingerprint",
+  "settle_s": 20
+ }
+]
