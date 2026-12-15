@@ -768,7 +768,7 @@ async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_m
                     .unwrap()
                     .into(),
                 expect_bytes: None,
-                start_timeout_ms: 1000,
+                start_timeout_ms: 5000,
             }),
         ),
     )

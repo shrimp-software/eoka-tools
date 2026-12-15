@@ -43,6 +43,7 @@ struct ActiveOperation {
 
 const POLL_FIRST: Duration = Duration::from_millis(25);
 const DIALOG_NOTICE: Duration = Duration::from_secs(1);
+const DIALOG_POLL: Duration = Duration::from_millis(50);
 const POLL_MAX: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -336,6 +337,8 @@ impl OperationManager {
             };
             let frames = crate::capture::Frames::hold(&page);
             let mut dialog = None;
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms);
+            let halts = manager.inner.halts_on_dialog.load(Ordering::Acquire);
             let result = tokio::select! {
                 biased;
                 _ = canceled.changed() => None,
@@ -345,7 +348,22 @@ impl OperationManager {
                 },
                 result = act(&page, action, options, execution.exploratory) => Some(result),
             };
-            if matches!(&result, Some(Err(error)) if error.code() == eoka::ErrorCode::DialogOpen) {
+            let result = match result {
+                Some(Err(error)) if !halts && error.code() == eoka::ErrorCode::DialogOpen => Some(
+                    answered(
+                        &page,
+                        error,
+                        recorded.1.expect.as_ref(),
+                        deadline,
+                        &mut canceled,
+                    )
+                    .await,
+                ),
+                result => result,
+            };
+            if halts
+                && matches!(&result, Some(Err(error)) if error.code() == eoka::ErrorCode::DialogOpen)
+            {
                 dialog = tokio::time::timeout(DIALOG_NOTICE, manager.dialog_opened(&page))
                     .await
                     .ok();
@@ -596,6 +614,46 @@ async fn act(
     } else {
         call.strict().await
     }
+}
+
+async fn answered(
+    page: &Page,
+    error: Error,
+    expect: Option<&eoka::Expectation>,
+    deadline: tokio::time::Instant,
+    canceled: &mut watch::Receiver<bool>,
+) -> eoka::Result<ActionReceipt> {
+    let eoka::Detail::Action { receipt, .. } = error.detail() else {
+        return Err(error);
+    };
+    let (Some(expect), false) = (expect, receipt.dispatch == DispatchState::NotSent) else {
+        return Err(error);
+    };
+    let mut receipt = ActionReceipt::clone(receipt);
+    let answer = async {
+        while page.dialog().is_some() {
+            tokio::time::sleep(DIALOG_POLL).await;
+        }
+        page.wait_until(expect.clone())
+            .timeout(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await
+    };
+    let held = tokio::select! {
+        biased;
+        _ = canceled.changed() => return Err(error),
+        held = tokio::time::timeout_at(deadline, answer) => held,
+    };
+    if !matches!(held, Ok(Ok(()))) {
+        return Err(error);
+    }
+    receipt.outcome = ActionOutcome::VerifiedComplete;
+    receipt.verification = serde_json::from_value(expect.kind().into()).ok();
+    receipt.finished_at = std::time::SystemTime::now();
+    receipt.elapsed = receipt
+        .finished_at
+        .duration_since(receipt.started_at)
+        .unwrap_or(receipt.elapsed);
+    Ok(receipt)
 }
 
 #[cfg(test)]

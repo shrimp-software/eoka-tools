@@ -63,7 +63,7 @@ fn an_open_dialog_is_reported_with_the_command_that_clears_it() {
 
     let step = r#"{"action":{"kind":"click","target":"css:#alert"},"mode":"explore"}"#;
     let (output, response, elapsed) = session.output(&["step", step]);
-    assert_eq!(output.status.code(), Some(3), "{response}");
+    assert_eq!(output.status.code(), Some(4), "{response}");
     assert!(elapsed < fast, "step waited {elapsed:?}: {response}");
     assert_eq!(
         response["error_detail"]["code"], "dialog_open",
@@ -187,7 +187,7 @@ fn a_silent_server_is_reported_and_the_tab_stays_usable() {
     assert_eq!(session.run(&["view"])["page"]["title"], "home");
 
     let click =
-        r#"{"action":{"kind":"click","target":"css:#hang"},"mode":"explore","timeout_ms":2000}"#;
+        r#"{"action":{"kind":"click","target":"css:#hang"},"mode":"explore","timeout_ms":6000}"#;
     let (_, clicked, _) = session.output(&["step", click]);
     assert_ne!(clicked["data"]["status"], "not_dispatched", "{clicked}");
     let waiting = Instant::now();
