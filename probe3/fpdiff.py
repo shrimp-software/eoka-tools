@@ -21,6 +21,7 @@ def raw(headless):
     d = tempfile.mkdtemp(); port = 9444
     args = [CHROME, f"--remote-debugging-port={port}", f"--user-data-dir={d}", "--no-first-run", "--no-default-browser-check"]
     if headless: args.append("--headless")
+    if os.environ.get("EOKA_NO_SANDBOX"): args.append("--no-sandbox")
     p = subprocess.Popen(args + [URL], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(6)
     try:

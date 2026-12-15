@@ -1,0 +1,60 @@
+diff --git a/src/browser/launch.rs b/src/browser/launch.rs
+index f9bfbc1..d39cc35 100644
+--- a/src/browser/launch.rs
++++ b/src/browser/launch.rs
+@@ -286,6 +286,12 @@ pub(super) fn prepare_browser_launch(
+         warn_on_missing_fonts();
+     }
+     let mut args = stealth_args(config, &fingerprint);
++    // EXPERIMENT (temp branch): drop stealth args starting with any prefix in
++    // EOKA_EXP_DROP_ARGS (`|`-separated).
++    if let Ok(drop) = std::env::var("EOKA_EXP_DROP_ARGS") {
++        let prefixes: Vec<&str> = drop.split('|').filter(|p| !p.is_empty()).collect();
++        args.retain(|arg| !prefixes.iter().any(|p| arg.starts_with(p)));
++    }
+     let accept_languages = args::accept_languages(config, &fingerprint);
+     let native_stealth = config.stealth().filter(|_| is_eoka_chromium(&chrome_path));
+     if let Some(stealth) = native_stealth {
+diff --git a/src/cdp/transport.rs b/src/cdp/transport.rs
+index c01c75b..a449819 100644
+--- a/src/cdp/transport.rs
++++ b/src/cdp/transport.rs
+@@ -592,12 +592,32 @@ impl Transport {
+             receiver,
+             method: method.into(),
+         };
+-        let data = serde_json::to_string(&CdpCommand {
+-            id,
+-            method,
+-            params,
+-            session_id: session.map(AsRef::as_ref),
+-        })?;
++        // EXPERIMENT (temp branch, not for merge): EOKA_EXP_SKIP lists CDP
++        // methods to replace with a no-op, to bisect what a site flags.
++        let skipped = std::env::var("EOKA_EXP_SKIP")
++            .unwrap_or_default()
++            .split(',')
++            .any(|m| m == method);
++        let data = if skipped {
++            let (method, params) = if method == "Page.addScriptToEvaluateOnNewDocument" {
++                (method, serde_json::json!({"source": ""}))
++            } else {
++                ("Emulation.clearGeolocationOverride", serde_json::json!({}))
++            };
++            serde_json::to_string(&CdpCommand {
++                id,
++                method,
++                params: &params,
++                session_id: session.map(AsRef::as_ref),
++            })?
++        } else {
++            serde_json::to_string(&CdpCommand {
++                id,
++                method,
++                params,
++                session_id: session.map(AsRef::as_ref),
++            })?
++        };
+         Ok((data, response))
+     }
+ 

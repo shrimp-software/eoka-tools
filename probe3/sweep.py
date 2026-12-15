@@ -11,7 +11,7 @@ import json, os, shutil, subprocess, sys, tempfile, time, urllib.request, uuid
 import websocket
 
 EOKA, LIB, SITES, SHARD, NSHARDS, REPEAT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])
-CONFIGS = (sys.argv[7] if len(sys.argv) > 7 else "raw-headed,eoka-headless,eoka-headed,raw-headless,eoka-plain").split(",")
+CONFIGS = (sys.argv[7] if len(sys.argv) > 7 else "raw-headed,eoka-headless,eoka-headed,raw-headless,eoka-plain").split(";")
 sys.path.insert(0, LIB)
 import classify  # noqa: E402
 
@@ -51,7 +51,8 @@ class Raw:
 
 
 class Eoka:
-    def __init__(self, url, headless, extra=()):
+    def __init__(self, url, headless, extra=(), env=None):
+        self.env = dict(os.environ, **(env or {}))
         self.session = f"sw-{uuid.uuid4().hex[:8]}"
         self.mode = "--headless" if headless else "--headed"
         self.extra = list(extra)
@@ -60,7 +61,7 @@ class Eoka:
     def run(self, *args, timeout=60):
         try:
             done = subprocess.run([EOKA, "--json", "--session", self.session, self.mode, *self.extra, *args],
-                                  text=True, capture_output=True, timeout=timeout)
+                                  text=True, capture_output=True, timeout=timeout, env=self.env)
             return json.loads(done.stdout) if done.stdout.strip() else {"ok": False, "error": done.stderr[-200:]}
         except Exception as error:
             return {"ok": False, "error": str(error)[:200]}
@@ -70,10 +71,16 @@ class Eoka:
         return reply.get("data") if reply.get("ok") else {"error": json.dumps(reply)[:200]}
 
     def close(self):
-        subprocess.run([EOKA, "--session", self.session, "kill"], capture_output=True, timeout=30)
+        subprocess.run([EOKA, "--session", self.session, "kill"], capture_output=True, timeout=30, env=self.env)
 
 
 def make(config, url):
+    # "eoka-headless@SKIP=A,B" sets EOKA_EXP_SKIP; "@DROP=--x|--y" sets EOKA_EXP_DROP_ARGS.
+    if "@" in config:
+        base, exp = config.split("@", 1)
+        key, value = exp.split("=", 1)
+        env = {{"SKIP": "EOKA_EXP_SKIP", "DROP": "EOKA_EXP_DROP_ARGS"}[key]: value}
+        return Eoka(url, base == "eoka-headless", env=env)
     if config == "raw-headed":
         return Raw(url, False)
     if config == "raw-headless":
