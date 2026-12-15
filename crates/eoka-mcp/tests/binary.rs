@@ -173,7 +173,7 @@ fn the_default_folder_is_created_under_downloads() {
     assert!(home.path().join("Downloads").join("eoka").is_dir());
 }
 
-/// Like [`session`], but each call starts after the previous one answered.
+#[cfg(unix)]
 #[expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -230,7 +230,7 @@ fn sequential_session(
     replies
 }
 
-/// Every file under `directory`.
+#[cfg(unix)]
 fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
