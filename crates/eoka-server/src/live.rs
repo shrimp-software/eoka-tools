@@ -114,7 +114,7 @@ impl Running {
     fn follow(&self, page: &eoka::Page) {
         let focus = Focus {
             transport: page.session().transport().clone(),
-            target_id: page.target_id().to_owned(),
+            target_id: page.target_id().to_string(),
         };
         self.focus.send_if_modified(|current| {
             let same = current.as_ref().is_some_and(|current| {

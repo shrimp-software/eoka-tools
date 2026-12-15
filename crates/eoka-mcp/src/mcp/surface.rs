@@ -397,6 +397,10 @@ async fn every_mcp_tool_answers() {
         ),
         ("scroll", json!({"target": "css:#b"})),
         ("scroll", json!({"target": "down"})),
+        (
+            "scroll",
+            json!({"target": "css:#missing", "timeout_ms": 300}),
+        ),
         ("mouse_move", json!({"x": 5, "y": 5})),
         ("mouse_down", json!({"x": 5, "y": 5, "button": "left"})),
         ("mouse_up", json!({"x": 5, "y": 5, "button": "left"})),
@@ -416,11 +420,16 @@ async fn every_mcp_tool_answers() {
         ("get_text", json!({"selector": "#h"})),
         ("get_text", json!({"selector": "#absent"})),
         ("exists", json!({"selector": "#h"})),
+        ("exists", json!({"selector": "a["})),
         ("navigate", json!({"url": format!("{origin}/")})),
         ("agent_observe", json!({"max_controls": 3})),
         (
             "agent_step",
             json!({"action": {"kind": "hover", "target": "css:#b"}}),
+        ),
+        (
+            "agent_step",
+            json!({"action": {"kind": "click", "target": "css:#b"}, "mode": "explore"}),
         ),
         ("click", json!({"target": "css:#b"})),
         ("fill", json!({"target": "css:#i", "text": "Ada"})),
@@ -467,6 +476,8 @@ async fn every_mcp_tool_answers() {
         ("script_show", json!({})),
         ("script_save", json!({"name": "sweep"})),
         ("script_list", json!({})),
+        ("api_list", json!({})),
+        ("api_call", json!({"name": "sweep", "endpoint": "items"})),
         (
             "script_run",
             json!({"yaml": format!("name: sweep\nparams:\n  name: {{required: true}}\ntarget:\n  url: {origin}/\nactions:\n- perform:\n    action:\n      kind: fill\n      target: {{query: {{kind: css, selector: '#i'}}}}\n      value: ${{name}}\n"), "params": {"name": "Grace"}}),
@@ -513,6 +524,8 @@ async fn every_mcp_tool_answers() {
         ("page_info", json!({})),
         ("close_tab", json!({"tab_id": "$new"})),
         ("close_tab", json!({"tab_id": "missing"})),
+        ("switch_tab", json!({"tab_id": "missing"})),
+        ("close_tab", json!({"tab_id": "$first"})),
         ("download_list", json!({})),
         (
             "download_start",
@@ -635,6 +648,9 @@ async fn every_mcp_tool_answers() {
 
 const UNDECODED_ENGINE_RESULTS: &[&str] = &[
     "session_hello",
+    "api_compile",
+    "api_call",
+    "api_export",
     "back",
     "forward",
     "history_go",
@@ -711,17 +727,13 @@ async fn an_operation_started_by_the_engine_can_be_cancelled_from_mcp() {
     options.expect = Some(Expectation::Text {
         target: LocatorSpec::css("#never"),
         value: "never".into(),
-        contains: false,
+        matching: eoka_protocol::TextMatch::Exact,
     });
     engine_operations
         .submit(
             page,
             id.clone(),
-            Action::Click {
-                target: LocatorSpec::css("#b"),
-                human: false,
-                double: false,
-            },
+            Action::click(LocatorSpec::css("#b")),
             options,
         )
         .await

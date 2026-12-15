@@ -2,6 +2,7 @@ use super::*;
 
 impl Engine {
     pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Answer {
+        let args = &self.resolve_open_url(args.clone()).await;
         let mut plan = scope::OpenPlan::new(args)?;
         self.ensure_browser().await?;
         plan.script_enabled = self.open_script(&plan.url);
@@ -35,6 +36,35 @@ impl Engine {
         let record = self.scope_of(Some(tab)).open(plan).await?;
         self.sync_current_target_features().await?;
         Ok(Reply::Action(record))
+    }
+
+    pub(super) async fn resolve_open_url(&self, mut args: OpenArgs) -> OpenArgs {
+        if args.load_state.is_some()
+            || url::Url::parse(&args.url) != Err(url::ParseError::RelativeUrlWithoutBase)
+        {
+            return args;
+        }
+        let Some(tab) = self
+            .state
+            .as_ref()
+            .and_then(state::BrowserState::current_tab)
+        else {
+            return args;
+        };
+        let Some(base) = tab
+            .page
+            .url()
+            .await
+            .ok()
+            .and_then(|base| url::Url::parse(&base).ok())
+            .filter(|base| matches!(base.scheme(), "http" | "https"))
+        else {
+            return args;
+        };
+        if let Ok(joined) = base.join(&args.url) {
+            args.url = joined.into();
+        }
+        args
     }
 
     pub(super) fn open_script(&mut self, url: &str) -> Option<bool> {
@@ -224,6 +254,7 @@ impl super::scope::PageScope {
             let page = tab.page.clone();
             return super::page_ops::viewport(&page, args).await;
         }
+        eoka_protocol::sidecar::validate_viewport(args.width, args.height, args.dpr)?;
         let session = tab.page.session();
         session
             .send::<_, Value>(
@@ -261,9 +292,19 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_find(&self, args: &TextArgs) -> Answer {
+        let needle = args
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if needle.is_empty() {
+            return Err(ServerError::invalid_params(
+                "find needs text to look for; use view to list every control",
+            ));
+        }
         let tab = self.require_tab()?;
         let (_, observation) = self.agent.labels(&tab.page).await?;
-        let needle = args.text.to_lowercase();
         let found = controls_text(observation, |control| {
             control.name.to_lowercase().contains(&needle)
         });
@@ -285,16 +326,23 @@ impl super::scope::PageScope {
             "bottom" => "window.scrollTo(0, document.body.scrollHeight)",
             _ => {
                 let target = self.agent.resolve_target(&tab.page, target_str).await?;
-                let id = uuid::Uuid::new_v4().to_string();
+                let id = args
+                    .operation
+                    .operation_id
+                    .clone()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                let options =
+                    crate::operations::commands::options(&serde_json::to_value(&args.operation)?)?;
+                let budget = options.timeout_ms.saturating_add(5_000);
                 self.operations
                     .submit(
                         tab.page.clone(),
                         id.clone(),
                         eoka::Action::ScrollIntoView { target },
-                        Default::default(),
+                        options,
                     )
                     .await?;
-                return Ok(Reply::Action(self.operations.wait(&id, 30_000).await?));
+                return Ok(Reply::Action(self.operations.wait(&id, budget).await?));
             }
         };
         tab.page.eval(js).no_await().discard().await?;
@@ -303,59 +351,53 @@ impl super::scope::PageScope {
 
     pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Answer {
         let headers: HashMap<String, String> =
-            serde_json::from_str(&args.headers_json).map_err(|_| {
+            serde_json::from_str(&args.headers_json).map_err(|error| {
                 ServerError::coded(
                     eoka_protocol::DetailCode::InvalidInput,
-                    "Invalid headers JSON",
+                    format!("Invalid headers JSON: {error}; pass an object of string values"),
                 )
             })?;
 
         let tab = self.require_tab()?;
-        tab.page.set_extra_headers(headers.clone()).await?;
+        tab.set_extra_headers(headers.clone()).await?;
         Ok(Reply::text(format!("Set {} extra headers", headers.len())))
     }
 
     pub(super) async fn cmd_console(&self, args: &ConsoleArgs) -> Answer {
-        let clear = args.clear;
-        let level = args.level.as_deref();
-
+        let level = args
+            .level
+            .as_deref()
+            .map(|level| match level.to_ascii_lowercase() {
+                warning if warning == "warning" => "warn".to_string(),
+                level => level,
+            });
+        if let Some(other) = level
+            .as_deref()
+            .filter(|level| !["log", "warn", "error", "info", "debug"].contains(level))
+        {
+            return Err(ServerError::invalid_params(format!(
+                "Unknown console level {other:?}; use log, warn, error, info or debug"
+            )));
+        }
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
-
-        let js = match level {
-            Some(l) => format!(
-                "JSON.stringify((__eoka_console || []).filter(e => e.level === {}))",
-                json_str(l)
-            ),
-            None => "JSON.stringify(__eoka_console || [])".into(),
+        let request = match (args.clear, level.as_deref()) {
+            (true, Some(level)) => format!("console-clear-{level}"),
+            (true, None) => "console-clear".to_string(),
+            (false, _) => "console".to_string(),
         };
-        let parsed = eval_json_or_string(&tab.page, &js).await?;
-        if clear {
-            let _: String = tab
-                .page
-                .eval("__eoka_console = []")
-                .no_await()
-                .await
-                .unwrap_or_default();
+        let mut entries = read_console_capture(&tab.page, &request).await?;
+        if let (Some(level), Some(list)) = (level.as_deref(), entries.as_array_mut()) {
+            list.retain(|entry| entry["level"] == level);
         }
-        Ok(Reply::Data(parsed))
+        Ok(Reply::Data(entries))
     }
 
     pub(super) async fn cmd_errors(&self, args: &ClearFlagArgs) -> Answer {
-        let clear = args.clear;
         let tab = self.require_tab()?;
         ensure_console_capture(&tab).await?;
-
-        let parsed = eval_json_or_string(&tab.page, "JSON.stringify(__eoka_errors || [])").await?;
-        if clear {
-            let _: String = tab
-                .page
-                .eval("__eoka_errors = []")
-                .no_await()
-                .await
-                .unwrap_or_default();
-        }
-        Ok(Reply::Data(parsed))
+        let request = if args.clear { "errors-clear" } else { "errors" };
+        Ok(Reply::Data(read_console_capture(&tab.page, request).await?))
     }
 
     pub(super) async fn cmd_spa_info(&self) -> Answer {
@@ -369,9 +411,26 @@ impl super::scope::PageScope {
     }
 
     pub(super) async fn cmd_spa_navigate(&self, args: &PathStringArgs) -> Answer {
-        let path = args.path.as_str();
+        let path = args.path.trim();
+        if path.is_empty() {
+            return Err(ServerError::invalid_params(
+                "spa-navigate needs a path, such as /settings",
+            ));
+        }
         let result = async {
             let tab = self.require_tab()?;
+            let current = tab.page.url().await?;
+            if let Ok(base) = url::Url::parse(&current) {
+                if let Ok(target) = base.join(path) {
+                    if target.origin() != base.origin() {
+                        return Err(ServerError::invalid_params(format!(
+                            "spa-navigate stays on the page's origin {}; use open for {}",
+                            base.origin().ascii_serialization(),
+                            target.origin().ascii_serialization()
+                        )));
+                    }
+                }
+            }
             let info = crate::spa::detect_router(&tab.page).await?;
             crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
             let _ = wait_for_stable(&tab.page).await;

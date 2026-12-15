@@ -25,7 +25,7 @@ import eoka "github.com/shrimp-software/eoka-tools/clients/go"
 ```go
 ctx := context.Background()
 
-b, err := eoka.Launch(ctx, eoka.WithProxy("socks5://user:password@host:1080"))
+b, err := eoka.Launch(ctx)
 if err != nil {
     log.Fatal(err)
 }
@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.52.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.52.0).
+   [`v0.64.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.64.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -163,7 +163,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 | `Timeout(d)` | The action's budget (default 30s; a sooner `ctx` deadline shortens it). `d <= 0` fails with `CodeInvalidParams`. |
 | `MissingTarget(d)` | How long a target that matches nothing may stay missing (default 5s). `d <= 0` fails with `CodeInvalidParams`. |
 | `Human()` | Human pointer paths for clicks and hovers; human key rhythm for `Fill` and `Type`. On any other action it fails with `CodeInvalidParams`. |
-| `WithInputMode(m)` | `InputSequential` (default), `InputBulk` or `InputHuman` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
+| `WithInputMode(m)` | `InputHuman` (the default with stealth), `InputSequential` (the default without), or `InputBulk` for `Fill` and `Type`; on any other action it fails with `CodeInvalidParams`. |
 | `InNewTab()`, `InCurrentOrNewTab()` | Verify the result in a new tab the action opens. |
 | `NoWaitForTarget()` | Fail at once, without input, when the target is missing or not actionable. |
 | `WithOperationID(id)` | Use your own operation ID (for example from `NewOperationID`) so you hold it before anything is sent. |
@@ -171,7 +171,7 @@ Every action method returns `(eoka.Receipt, error)` and takes functional options
 `eoka.ActionOptions{...}` is itself an option, for code that builds options as a value.
 
 The methods are `Goto`, `Click`, `DoubleClick`, `Hover`, `Fill`, `Type`,
-`Select` (exactly one option, by value, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
+`Select` (exactly one option, by value or else visible text, like Node's `select`), `SelectValues` (by value), `Upload`, `PressKey`, `Submit`,
 `Drag`, `Focus`, `ScrollIntoView`, `Back`, `Forward` and `Reload`. Each one builds
 an `eoka.Action` (`Click{Target, Human, Double}`, `Fill{Target, Value, Mode}`,
 `Navigate{URL, Referrer, Headers}`, `History{Delta}`, `SelectText{Target, Text}`
@@ -246,8 +246,8 @@ viewport options remain available.
 | --- | --- |
 | `WithExecutablePath(path)` | Select an absolute Chrome executable path; an invalid explicit executable fails without discovery or fallback. |
 | `WithRuntimeDir(path)` | Use an absolute writable runtime root for private per-browser temporary files. The root remains caller-owned; only the owned unique child is removed. |
-| `WithSandbox(enabled)` | Chrome sandbox policy, `true` by default. Pass `false` only where the environment cannot provide a sandbox (some containers and CI runners). Unsupported sandbox environments fail without retrying unsandboxed. |
-| `WithViewport(width, height)` | CSS viewport dimensions, both positive and at most 2147483647. |
+| `WithSandbox(enabled)` | Chrome sandbox policy, `true` by default. Pass `false` only where the environment cannot provide a sandbox (some containers and CI runners); `EOKA_NO_SANDBOX=1` does the same for every launch. Unsupported sandbox environments fail without retrying unsandboxed. |
+| `WithViewport(width, height)` | CSS viewport dimensions, both positive and at most 10000000. |
 | `WithDeviceScaleFactor(scale)` | Finite positive DPR, effective default 1. It may be set without supplying dimensions. |
 | `WithAutoSolveCloudflare(interval, timeout)` | Have the server watch every tab and solve full-page Cloudflare challenges. Zero durations use 500ms and 30s. Also accepted by `Connect`; requires the `cloudflareAutoSolve` capability. |
 
@@ -331,7 +331,7 @@ error. `WithServerPath`, `WithStderr`, `WithNoAutoDownload`,
 
 `Page.SetViewport(ctx, width, height, scale)` explicitly changes CSS dimensions
 and DPR on either a launched or borrowed page. Width/height must be positive and
-at most 2147483647; scale must be finite and positive. Invalid values are rejected
+at most 10000000; scale must be finite and positive. Invalid values are rejected
 locally before sending a request. Both page viewport methods require advertised
 server support.
 

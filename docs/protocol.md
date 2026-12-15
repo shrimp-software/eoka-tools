@@ -228,7 +228,7 @@ cargo run --quiet --locked -p eoka-protocol --bin export-sidecar-schema
 | `server.hello` | `protocol` | `HelloResult` |
 | `server.shutdown` | none | `Empty` |
 
-Catalog operations (94), each taking its catalog input plus `pageId`: `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `extract`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `live.handoff`, `live.start`, `live.stop`, `live.wait`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.replay`, `network.show`, `network.wait`, `open`, `read`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.list`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
+Catalog operations (98), each taking its catalog input plus `pageId`: `api.call`, `api.compile`, `api.export`, `api.list`, `back`, `captcha.datadome`, `captcha.detect`, `captcha.inject`, `captcha.turnstile`, `clear_cookies`, `click`, `click_shadow`, `clone_from`, `console`, `content`, `cookies`, `delete_cookie`, `dialog.accept`, `dialog.dismiss`, `double_click`, `download.cancel`, `download.get`, `download.list`, `download.start`, `download.wait`, `dump_storage`, `emulate`, `errors`, `eval`, `exec`, `exists`, `extract`, `fake_camera`, `fetch`, `fill`, `find`, `forward`, `frame_eval`, `frames`, `get_attribute`, `get_text`, `headers`, `hover`, `info`, `intercept.add`, `intercept.list`, `intercept.log`, `intercept.remove`, `js.allow`, `js.block`, `js.list`, `js.mode`, `js.remove`, `key`, `key.down`, `key.up`, `live.handoff`, `live.start`, `live.stop`, `live.wait`, `load_state`, `mouse.down`, `mouse.move`, `mouse.up`, `network.clear`, `network.export`, `network.log`, `network.record.start`, `network.record.status`, `network.record.stop`, `network.replay`, `network.show`, `network.wait`, `open`, `read`, `release_all_inputs`, `reload`, `save_state`, `screenshot`, `script.clear`, `script.list`, `script.run`, `script.save`, `script.show`, `scroll`, `select`, `set_cookie`, `set_storage`, `snapshot`, `spa.info`, `spa.navigate`, `storage`, `text`, `wait`, `wasm.find`, `wasm.info`, `wasm.read`, `wasm.write`.
 <!-- /generated:methods -->
 
 The sections below describe behavior the schemas can't express.
@@ -338,17 +338,21 @@ never cleanup targets.
 - Evaluation: `eval` returns the JSON value (a top-level undefined is null)
   and `exec` discards it. With `function: true`, `code` is
   function source called once with the JSON `arguments`; otherwise it is an
-  expression, function or statement body, as in the CLI. `raw: true` with
+  expression, function or statements, as in the CLI. Statements answer the
+  value of the last one, as in a console, unless they use top-level `await` or
+  `return`; then they are a function body and answer what they return. `raw: true` with
   `json: true` returns a raw expression's strict JSON value; `raw` alone returns
   the CLI's text rendering; `function` conflicts with `raw`, and `json` requires
   `raw`. Script failures keep the `Cdp` code and `data.cdp`.
   These primitives produce no action receipt.
-- Fetch: `fetch` runs in the page with its credentials. It streams the body
+- Fetch: `fetch` runs in the page with its credentials, or with `from` (or
+  when the page is not a web page) in a hidden tab at that origin. It streams the body
   under a byte budget, cancels at the limit, skips binary MIME bodies and treats
   a zero budget as headers-only. `bytesRead` counts retained raw bytes, not
   encoded output; incomplete trailing UTF-8 is omitted. Reaching the limit
   before EOF sets `truncated`, even if the body ends there. `file:` URLs are
-  refused unless `EOKA_ALLOW_FILE_URLS=1`.
+  refused unless `EOKA_ALLOW_FILE_URLS=1`. A bot challenge response is cleared
+  once in a temporary tab and retried (see [downloads.md](downloads.md)).
 - State: `page.capture_state` and `page.restore_state` carry cookies, storage,
   URL and user-agent state. Treat this data as private authentication material.
 - Screenshots: viewport DPR is the only render-scale control, and full-page
@@ -439,16 +443,17 @@ A navigation that committed in time is left to finish loading. `browser.new_page
 with a `url` stops an unanswered load the same way and returns the error.
 `browser.close_tab` cancels the running operations of that page only.
 
-An action on a page behind another tab runs in place. Chrome produces no frames
-for a hidden tab, but a click, hover, drag or scroll into view waits two
-animation frames for its target to settle, and pointer movement is delivered
-with a frame. While an action is in flight on a hidden page, the server keeps a
-screenshot request open on a second session of it, which makes Chrome produce
-frames, and ends it with the action. The page is not brought to the front and
-sees no `visibilitychange`, but its animation frames run for the action and
-stop about a second after; a page can observe that. Typed actions, `agent.step`,
-catalog actions, `mouse.move`, `click_shadow` and `captcha.turnstile` all do
-this. A click, hover, drag or scroll that times out in preparation on a page
+Each page opened with `browser.new_page` has its own window, so it is never
+behind another. A page can still be hidden by a tab it opened in its own
+window (a link with `target=_blank`, `window.open`). A click, hover, drag or
+scroll into view on such a page waits for its target to settle over two
+animation frames, which a hidden tab never renders, so the action brings the
+page to the front, as a person would; the page sees `visibilitychange` and the
+tab it opened goes behind. Typed actions, `agent.step`, catalog actions,
+`mouse.move`, `click_shadow` and `captcha.turnstile` all do this. While an
+action is in flight on a hidden page, the server also keeps a screenshot
+request open on a second session of it, which makes Chrome produce frames, and
+ends it with the action. A click, hover, drag or scroll that times out in preparation on a page
 that ran no animation frame says so, and whether the tab was hidden.
 
 ### Agent operations

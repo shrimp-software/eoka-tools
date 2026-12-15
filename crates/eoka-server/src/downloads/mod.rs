@@ -2,7 +2,8 @@ pub(crate) mod durable;
 mod files;
 mod worker;
 
-use eoka::{Browser, Page};
+use crate::engine::state::BrowserState;
+use eoka::Page;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
     ActionStatus, Answer, DownloadRecord, DownloadStartArgs, DownloadState, ErrorContext,
@@ -362,7 +363,7 @@ impl DownloadManager {
 
     pub async fn start(
         &self,
-        browser: &Browser,
+        browser: &BrowserState,
         source: &Page,
         args: DownloadStartArgs,
         selector: Option<eoka::LocatorSpec>,
@@ -372,7 +373,7 @@ impl DownloadManager {
         }
         args.validate()
             .map_err(|message| failure("invalid_input", message))?;
-        if !browser.owns_process() {
+        if !browser.can_download() {
             return Err(failure(
                 "download_unsupported",
                 "Only Eoka-owned Chrome supports downloads",
@@ -434,7 +435,14 @@ impl DownloadManager {
         let (_, created) = store
             .admit(operation, canonical_request(&args)?)
             .await
-            .map_err(|error| failure("download_admission_failed", error.to_string()))?;
+            .map_err(|error| {
+                let code = if error.is::<crate::operations::store::OperationIdConflict>() {
+                    "operation_id_conflict"
+                } else {
+                    "download_admission_failed"
+                };
+                failure(code, error.to_string())
+            })?;
         if !created {
             self.restore().await?;
             return self.get(&id).map(|job| job.snapshot());
@@ -590,7 +598,7 @@ pub async fn resolve_click(
             )
         })?;
         let state = page
-            .locator_spec(locator.clone())
+            .locator(locator.clone())
             .state()
             .await
             .map_err(|error| {

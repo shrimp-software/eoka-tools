@@ -64,8 +64,9 @@ PR handoff.
 ## eoka releases
 
 Changes that need unreleased breaking eoka go on the `eoka-next` branch
-(merge, don't rebase), not `main`. At eoka's weekly release it becomes the
-port PR. See eoka's
+(merge, don't rebase), not `main`. When eoka publishes, the `eoka port`
+workflow turns it into the port PR, merges it and releases; keep it merged
+with `main` so that merge stays clean. See eoka's
 [RELEASING.md](https://github.com/shrimp-software/eoka/blob/main/RELEASING.md).
 
 ## Self-hosted runners

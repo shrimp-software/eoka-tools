@@ -18,13 +18,22 @@ fn usage() -> String {
     )
 }
 
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+}
+
 fn main() -> anyhow::Result<()> {
+    if let Some(directory) = eoka_server::engine::shared_chrome::host_directory_argument() {
+        return runtime()?.block_on(eoka_server::engine::shared_chrome::run_host(&directory));
+    }
+    if let Ok(program) = std::env::current_exe() {
+        eoka_server::engine::shared_chrome::host_from(program);
+    }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
-        [] => tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?
-            .block_on(eoka_mcp::run_server()),
+        [] => runtime()?.block_on(eoka_mcp::run_server()),
         [command, rest @ ..] if command == "home" => {
             if rest.iter().any(|flag| flag == "--help" || flag == "-h") {
                 print!("{}", eoka_mcp::home::USAGE);

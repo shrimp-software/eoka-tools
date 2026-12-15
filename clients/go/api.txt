@@ -68,14 +68,14 @@ func NotSent(err error) bool
     been sent; for actions, OperationError.Uncertain says more.
 
 func ParseLocator(line string) (Locator, error)
-    ParseLocator reads the one-line form used by the CLI, scripts and
-    AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:"
-    or "id:" followed by the value, where "role:button:Save" names the role
-    and accessible name. "text=", "label=" and "role=" are the exact forms
-    ("role=button:Save" matches the whole name), so ParseLocator reads back
-    what Locator.String writes. A line without a known prefix fails with
-    CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-    so write "css:#save".
+    ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+    "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
+    where "role:button:Save" names the role and accessible name. "text=",
+    "label=" and "role=" are the exact forms ("role=button:Save" matches
+    the whole name), so ParseLocator reads back what Locator.String writes.
+    A line without a known prefix fails with CodeInvalidParams, as it does
+    in the eoka CLI: "#save" could be CSS or text, so write "css:#save".
+    An AgentControl.Target such as "@e3" is not a locator; pass it to AgentStep.
 
 
 TYPES
@@ -102,8 +102,9 @@ func Expect(expectation *Expectation) ActionOption
 
 func Human() ActionOption
     Human makes clicks and hovers follow a human pointer path and makes Fill
-    and Type use InputHuman, unless WithInputMode says otherwise. On any other
-    action it fails with CodeInvalidParams before anything is sent.
+    and Type use InputHuman, unless WithInputMode says otherwise. A stealth
+    session already does both by default. On any other action it fails with
+    CodeInvalidParams before anything is sent.
 
 func InCurrentOrNewTab() ActionOption
     InCurrentOrNewTab verifies the expectation in this tab or a tab the action
@@ -199,7 +200,8 @@ type AgentControl struct {
 	Invalid bool `json:"invalid"`
 	// ValidationMessage is the browser's validation message, when invalid.
 	ValidationMessage *string `json:"validation_message"`
-	// Target is the control's ID for AgentStep, valid for this observation.
+	// Target is the control's ref (@eN) for AgentStep, or CSS(Target) in any page
+	// action, until the page navigates.
 	Target string `json:"target"`
 	// Role is the control's ARIA role.
 	Role string `json:"role"`
@@ -211,6 +213,11 @@ type AgentControl struct {
 	Checked *bool `json:"checked"`
 	// Expanded is the expanded state of a disclosure control.
 	Expanded *bool `json:"expanded"`
+	// Value is the current value of a text field, select or slider, when
+	// it has one. A password shows one bullet per character.
+	Value *string `json:"value,omitempty"`
+	// Options are the option labels of a native select, in order.
+	Options []string `json:"options,omitempty"`
 	// Frame names the frame the control is in, when not the main frame.
 	Frame *string `json:"frame,omitempty"`
 }
@@ -559,8 +566,11 @@ const (
 	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
 	CodeRetryExhausted Code = "retry_exhausted"
 
-	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome rejected the command. Wait for the page state the message names, then retry.
 	CodeCDPError Code = "cdp_error"
+
+	// CodeJavascriptError is the "javascript_error" reason, reported in class Cdp. The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.
+	CodeJavascriptError Code = "javascript_error"
 
 	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
 	CodeInvalidPage Code = "invalid_page"
@@ -748,7 +758,7 @@ const (
 	// CodePatching is the "patching" reason, reported in class Internal. Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
 	CodePatching Code = "patching"
 
-	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
+	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
 	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
@@ -823,6 +833,9 @@ const (
 	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
 	CodeOperationError Code = "operation_error"
 
+	// CodeOperationIDConflict is the "operation_id_conflict" reason, reported in class InvalidParams. This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.
+	CodeOperationIDConflict Code = "operation_id_conflict"
+
 	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
 	CodeInvalidAction Code = "invalid_action"
 
@@ -864,6 +877,9 @@ const (
 
 	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
 	CodeFetchBodyTruncated Code = "fetch_body_truncated"
+
+	// CodeChallengeUnresolved is the "challenge_unresolved" reason, reported in class Operation. A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.
+	CodeChallengeUnresolved Code = "challenge_unresolved"
 
 	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
 	CodeFileStart Code = "file_start"
@@ -1320,6 +1336,10 @@ func ExpectFocused(target Locator) *Expectation
 func ExpectHidden(target Locator) *Expectation
     ExpectHidden holds when target is hidden or absent.
 
+func ExpectNetworkIdle(idleMs uint64) *Expectation
+    ExpectNetworkIdle waits until the top document has loaded and no fetch or
+    XHR request has been active for idleMs milliseconds.
+
 func ExpectSelected(target Locator, values ...string) *Expectation
     ExpectSelected holds when exactly values are selected in target.
 
@@ -1371,11 +1391,13 @@ type ExtractOptions struct {
     groups of up to 50 rows from the main content.
 
 type ExtractedGroup struct {
-	// Kind is "table" or "list".
+	// Kind is "table", "list", or "state" for records from the page's embedded
+	// data (Next.js, Nuxt, Apollo or Redux state).
 	Kind string `json:"kind"`
 	// Name is the table caption, label or nearest heading, if any.
 	Name string `json:"name,omitempty"`
-	// Selector is a CSS selector for the group, to narrow the next Extract.
+	// Selector is a CSS selector for the group, to narrow the next Extract;
+	// empty for state records that match no list on the page.
 	Selector string `json:"selector"`
 	// Frame is the iframe URL when the group is inside an iframe.
 	Frame string `json:"frame,omitempty"`
@@ -1421,7 +1443,8 @@ type Fill struct {
 	Target Locator
 	// Value replaces the element's current value.
 	Value string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
     Fill replaces the value of an input, textarea or editable element.
@@ -1509,11 +1532,11 @@ type InputMode string
     InputMode chooses how Fill and Type enter text.
 
 const (
-	// InputSequential types character by character, checking the field between characters. It is the default.
+	// InputSequential types character by character at machine speed, checking the field between characters. It is the default without stealth.
 	InputSequential InputMode = "sequential"
 	// InputBulk inserts the whole value at once.
 	InputBulk InputMode = "bulk"
-	// InputHuman sends trusted key events at irregular, human intervals.
+	// InputHuman clicks the field and types at a person's irregular pace. It is the default with stealth.
 	InputHuman InputMode = "human"
 )
 type LaunchOption interface {
@@ -1962,8 +1985,8 @@ func (p *Page) ScrollIntoView(ctx context.Context, target Locator, options ...Ac
     ScrollIntoView scrolls target into the viewport.
 
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error)
-    Select chooses one option of a select element by its value attribute,
-    like the Node SDK's select. To match a visible label, Do a SelectText.
+    Select chooses one option of a select element by its value attribute, or by
+    its visible text when no option has that value, like the Node SDK's select.
 
 func (p *Page) SelectValues(ctx context.Context, target Locator, values []string, options ...ActionOption) (Receipt, error)
     SelectValues chooses options of a multiple select by value.
@@ -2056,7 +2079,8 @@ type PageExtract struct {
 	// Fields are labelled values from definition lists and two-column
 	// key/value tables.
 	Fields map[string]string `json:"fields,omitempty"`
-	// Structured holds the page's JSON-LD entries, navigation types left out.
+	// Structured holds the page's JSON-LD entries, navigation types left out,
+	// and the main record of its embedded data.
 	Structured []json.RawMessage `json:"structured,omitempty"`
 	// Data is the filled Schema, when one was given.
 	Data json.RawMessage `json:"data,omitempty"`
@@ -2601,7 +2625,8 @@ type Type struct {
 	Target Locator
 	// Text is typed after the current value.
 	Text string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
     Type types Text into the focused editable Target without clearing it first.
@@ -2645,6 +2670,18 @@ outcome.
 CONSTANTS
 
 const (
+	// MethodAPICall is the catalog method "api.call", for eoka.Page.Invoke.
+	MethodAPICall = "api.call"
+
+	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
+	MethodAPICompile = "api.compile"
+
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
+	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
+	MethodAPIList = "api.list"
+
 	// MethodBack is the catalog method "back", for eoka.Page.Invoke.
 	MethodBack = "back"
 
@@ -2936,6 +2973,150 @@ func Methods() []string
 
 TYPES
 
+type APICallInput struct {
+	// Args is param values, for example {"q":"lamp","page":2}. Params left out use
+	// their default.
+	Args json.RawMessage `json:"args,omitempty"`
+	// Endpoint is endpoint name, as api_list shows it.
+	Endpoint string `json:"endpoint"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+    APICallInput is part of the api.call operation's input.
+
+type APICallResult struct {
+	// Data is the response body: JSON when it parses, text otherwise.
+	Data json.RawMessage `json:"data"`
+	// Next is args for the next page, when the endpoint pages and there is one.
+	// Pass them to api_call as args.
+	Next json.RawMessage `json:"next,omitempty"`
+	// Refreshed is the first attempt was refused, so the page was loaded to
+	// refresh cookies and tokens before this one.
+	Refreshed bool `json:"refreshed,omitempty"`
+	// Status is the "status" field.
+	Status uint64 `json:"status"`
+}
+    APICallResult is part of an operation's result.
+
+type APICompileInput struct {
+	// Name is name to keep the API under, such as the site's name. Endpoints of a
+	// later compile with the same name are added to it.
+	Name string `json:"name"`
+}
+    APICompileInput is part of the api.compile operation's input.
+
+type APICompileResult struct {
+	// Kept is library name; pass it to api_call as name.
+	Kept string `json:"kept"`
+	// Spec is a site's JSON API as api_compile wrote it from captured traffic: the
+	// endpoints the page called, their params, where their tokens come from and
+	// how they page.
+	Spec APISpec `json:"spec"`
+	// Warnings is requests left out, and values compile could not trace.
+	Warnings []string `json:"warnings"`
+}
+    APICompileResult is part of an operation's result.
+
+type APIEndpoint struct {
+	// Body is how body params are encoded.
+	Body *string `json:"body,omitempty"`
+	// Headers is headers the page sent with the same value every time.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Method is the "method" field.
+	Method string `json:"method"`
+	// Pagination is the "pagination" field; absent when the server omits it.
+	Pagination *APIPagination `json:"pagination,omitempty"`
+	// Params is the "params" field; absent when the server omits it.
+	Params map[string]APIParam `json:"params,omitempty"`
+	// Path is path on the site; {name} marks a path param.
+	Path string `json:"path"`
+	// Returns is jSON Schema of the response, inferred from the captured
+	// responses.
+	Returns json.RawMessage `json:"returns,omitempty"`
+	// Tokens is values read fresh on every call, such as CSRF tokens.
+	Tokens []APIToken `json:"tokens,omitempty"`
+}
+    APIEndpoint is part of an operation's result.
+
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
+}
+    APIExport is part of an operation's result.
+
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+    APIExportInput is part of the api.export operation's input.
+
+type APIList struct {
+	// Apis is the "apis" field.
+	Apis []APISpec `json:"apis"`
+}
+    APIList is part of an operation's result.
+
+type APIListInput struct {
+	// URL is only APIs of this URL's site.
+	URL *string `json:"url,omitempty"`
+}
+    APIListInput is part of the api.list operation's input.
+
+type APIPagination struct {
+	// Kind is the "kind" field.
+	Kind string `json:"kind"`
+	// Next is jSON pointer to the next cursor in a response, or to the list an
+	// offset counts.
+	Next *string `json:"next,omitempty"`
+	// Param is the param that selects the page.
+	Param string `json:"param"`
+}
+    APIPagination is part of an operation's result.
+
+type APIParam struct {
+	// Default is value sent when the call leaves the param out.
+	Default json.RawMessage `json:"default,omitempty"`
+	// Example is value the page sent, for a param without a default.
+	Example json.RawMessage `json:"example,omitempty"`
+	// In is the "in" field.
+	In string `json:"in"`
+	// Required is the "required" field; absent when the server omits it.
+	Required bool `json:"required,omitempty"`
+	// Type is the "type" field.
+	Type string `json:"type"`
+}
+    APIParam is part of an operation's result.
+
+type APISpec struct {
+	// Endpoints is endpoints by tool name.
+	Endpoints map[string]APIEndpoint `json:"endpoints"`
+	// Name is the name the API was kept under.
+	Name string `json:"name"`
+	// Page is page the traffic was captured on. Calls are sent from a tab on the
+	// site; when tokens or cookies go stale this page is loaded once to refresh
+	// them.
+	Page string `json:"page"`
+	// Site is origin every endpoint path is relative to.
+	Site string `json:"site"`
+}
+    APISpec is a site's JSON API as api_compile wrote it from captured traffic:
+    the endpoints the page called, their params, where their tokens come from
+    and how they page.
+
+type APIToken struct {
+	// From is the "from" field.
+	From json.RawMessage `json:"from"`
+	// In is the "in" field.
+	In string `json:"in"`
+	// Name is the "name" field.
+	Name string `json:"name"`
+	// Prefix is text sent before the value, such as `Bearer `.
+	Prefix string `json:"prefix,omitempty"`
+}
+    APIToken is part of an operation's result.
+
 type AttributeValue struct {
 	// Value is the "value" field; absent when the server omits it.
 	Value *string `json:"value,omitempty"`
@@ -3048,6 +3229,11 @@ type ClickInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Human is move and press like a person: a curved pointer path, an aim point
+	// inside the target and human press timing, with wheel scrolling to an
+	// off-screen target. Already the default in a stealth session; asks for it
+	// without stealth.
+	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
 	InterceptNav *string `json:"intercept_nav,omitempty"`
@@ -3080,6 +3266,18 @@ type Client struct {
 
 func New(page *eoka.Page) Client
     New returns a Client for page.
+
+func (c Client) APICall(ctx context.Context, input APICallInput) (APICallResult, error)
+    APICall calls the catalog operation "api.call" on the page.
+
+func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompileResult, error)
+    APICompile calls the catalog operation "api.compile" on the page.
+
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error)
+    APIExport calls the catalog operation "api.export" on the page.
+
+func (c Client) APIList(ctx context.Context, input APIListInput) (APIList, error)
+    APIList calls the catalog operation "api.list" on the page.
 
 func (c Client) Back(ctx context.Context, input BackInput) (eoka.OperationRecord, error)
     Back calls the catalog operation "back" on the page.
@@ -3706,6 +3904,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
@@ -3725,7 +3927,12 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is text event delivery, independent of pointer pacing.
+	// InputMode is how text is entered. human (the default in a stealth session)
+	// clicks the field and types at a person's pace, about 4 characters a second,
+	// speeding up only when long text would miss the deadline; sequential enters
+	// one character at a time at machine speed (the default without stealth); bulk
+	// inserts the value at once. Bot checks such as Amazon's flag machine-speed
+	// typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
@@ -3967,8 +4174,9 @@ type LiveHandoffInput struct {
     LiveHandoffInput is part of the live.handoff operation's input.
 
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
     LiveStartInput is part of the live.start operation's input.
@@ -4144,13 +4352,14 @@ type NetworkLogFilters struct {
     NetworkLogFilters is part of an operation's result.
 
 type NetworkLogInput struct {
-	// Compact is the "compact" field; leave it unset for the server default.
+	// Compact is only id, method, status and URL per request.
 	Compact *bool `json:"compact,omitempty"`
 	// Limit is the "limit" field; leave it unset for the server default.
 	Limit *uint64 `json:"limit,omitempty"`
 	// Method is the "method" field; leave it unset for the server default.
 	Method *string `json:"method,omitempty"`
-	// Pattern is the "pattern" field; leave it unset for the server default.
+	// Pattern is part of the URL such as /api/, or a glob such as */api/*. A word
+	// with no / or * matches only that host, such as crates.io.
 	Pattern *string `json:"pattern,omitempty"`
 	// Since is the "since" field; leave it unset for the server default.
 	Since *uint64 `json:"since,omitempty"`

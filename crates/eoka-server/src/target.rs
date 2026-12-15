@@ -43,6 +43,17 @@ impl Target {
 }
 
 impl LivePattern {
+    pub fn is_blank(&self) -> bool {
+        match self {
+            LivePattern::Text(v)
+            | LivePattern::Placeholder(v)
+            | LivePattern::Label(v)
+            | LivePattern::Css(v)
+            | LivePattern::Id(v) => v.trim().is_empty(),
+            LivePattern::Role { role, .. } => role.is_empty(),
+        }
+    }
+
     pub fn parse(s: &str) -> Self {
         if let Some(v) = s.strip_prefix("text:") {
             return LivePattern::Text(v.into());
@@ -88,6 +99,25 @@ mod tests {
         assert!(matches!(Target::parse("index:38"), Target::Index(38)));
         assert!(matches!(Target::parse("index: 38"), Target::Index(38)));
         assert!(matches!(Target::parse("idx:38"), Target::Index(38)));
+    }
+
+    #[test]
+    fn blank_targets_are_recognised() {
+        for blank in [
+            "",
+            "  ",
+            "text:",
+            "text: ",
+            "css:",
+            "label:",
+            "placeholder:",
+            "id:",
+            "role:",
+        ] {
+            assert!(LivePattern::parse(blank.trim()).is_blank(), "{blank:?}");
+        }
+        assert!(!LivePattern::parse("text:Go").is_blank());
+        assert!(!LivePattern::parse("role:button").is_blank());
     }
 
     #[test]

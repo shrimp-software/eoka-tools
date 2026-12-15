@@ -158,7 +158,7 @@ function operationEvidence(record: OperationRecord, expectedId?: string): void {
       throw new ProtocolError('Operation record contradicts its receipt');
     }
   }
-  if (record.outcome === 'verified_complete' && (record.state !== 'finished' || !record.receipt || record.finished_at_ms == null)) {
+  if (record.outcome === 'verified_complete' && (record.state !== 'finished' || (!record.receipt && record.action !== 'download') || record.finished_at_ms == null)) {
     throw new ProtocolError('Verified operation is missing terminal receipt evidence');
   }
   if (record.state === 'running' && (record.receipt != null || record.finished_at_ms != null)) {

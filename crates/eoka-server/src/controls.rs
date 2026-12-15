@@ -20,6 +20,7 @@ const CHECKED: u32 = 64;
 const UNCHECKED: u32 = 128;
 const EXPANDED: u32 = 256;
 const COLLAPSED: u32 = 512;
+const IN_SELECT: u32 = 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Control {
@@ -35,16 +36,26 @@ pub struct Control {
     pub required: bool,
     pub invalid: bool,
     pub validation_message: Option<String>,
+    pub value: Option<String>,
+    pub options: Vec<String>,
+    pub in_select: bool,
     source: usize,
     index: usize,
 }
 
 #[derive(Deserialize)]
-struct Raw(String, String, u32, #[serde(default)] Option<String>);
+struct Raw(
+    String,
+    String,
+    u32,
+    #[serde(default)] Option<String>,
+    #[serde(default)] Option<String>,
+    #[serde(default)] Option<Vec<String>>,
+);
 
 impl Control {
     fn from_raw(raw: Raw, frame: Option<FrameRef>, source: usize, index: usize) -> Self {
-        let Raw(role, name, flags, message) = raw;
+        let Raw(role, name, flags, message, value, options) = raw;
         let has = |flag: u32| flags & flag != 0;
         let either = |yes: u32, no: u32| {
             if has(yes) {
@@ -70,6 +81,13 @@ impl Control {
             validation_message: message
                 .map(|message| message.chars().take(200).collect())
                 .filter(|message: &String| !message.is_empty()),
+            value: value.map(|value| value.chars().take(200).collect()),
+            options: options
+                .unwrap_or_default()
+                .into_iter()
+                .map(|option| option.chars().take(80).collect())
+                .collect(),
+            in_select: has(IN_SELECT),
             source,
             index,
         }
@@ -84,6 +102,8 @@ impl Control {
                 role.into(),
                 name.into(),
                 if editable { EDITABLE } else { 0 },
+                None,
+                None,
                 None,
             ),
             None,
@@ -135,11 +155,11 @@ impl std::fmt::Debug for Controls {
 }
 
 pub async fn capture(page: &Page) -> Result<Controls> {
-    let frames = page.frame_sessions().await?;
+    let frames = page.frames().await?;
     let mut frame_errors = Vec::new();
     let (main, children): (Vec<_>, Vec<_>) = frames
         .into_iter()
-        .partition(|frame| frame.parent_id.is_none());
+        .partition(|frame| frame.info.parent_id.is_none());
     let main = main
         .into_iter()
         .next()
@@ -167,7 +187,7 @@ pub async fn capture(page: &Page) -> Result<Controls> {
         {
             Ok((source, raw)) => {
                 let reference = FrameRef {
-                    id: source.frame.info.id.clone(),
+                    id: source.frame.info.id.to_string(),
                     url: source.frame.info.url.clone(),
                 };
                 append(&mut nodes, &mut sources, source, raw, Some(reference));
@@ -442,7 +462,7 @@ impl Controls {
             .iter()
             .zip(&by_source)
             .map(|(source, refs)| async move {
-                let depth = usize::from(source.frame.parent_id.is_some());
+                let depth = usize::from(source.frame.info.parent_id.is_some());
                 let text = source
                     .call(
                         "function (refs, all, depth) { return this.snapshot(refs, all, depth); }",
@@ -460,10 +480,10 @@ impl Controls {
         {
             let text = match text {
                 Ok(text) => text,
-                Err(error) if source.frame.parent_id.is_none() => return Err(error),
+                Err(error) if source.frame.info.parent_id.is_none() => return Err(error),
                 Err(_) => continue,
             };
-            if source.frame.parent_id.is_some() {
+            if source.frame.info.parent_id.is_some() {
                 tree.push_str(&format!(
                     "frame {}\n",
                     serde_json::to_string(&source.frame.info.url)?
@@ -477,7 +497,7 @@ impl Controls {
 
     pub async fn position_of(&self, frame_id: Option<&str>, backend: i64) -> Result<Option<usize>> {
         let Some(source) = self.sources.iter().position(|source| {
-            frame_id.map_or(source.frame.parent_id.is_none(), |id| {
+            frame_id.map_or(source.frame.info.parent_id.is_none(), |id| {
                 source.frame.info.id == id
             })
         }) else {

@@ -177,8 +177,8 @@ func (p *Page) Type(ctx context.Context, target Locator, text string, expect *Ex
 	return p.Do(ctx, Type{Target: target, Text: text}.Expecting(expect), options...)
 }
 
-// Select chooses one option of a select element by its value attribute, like
-// the Node SDK's select. To match a visible label, Do a SelectText.
+// Select chooses one option of a select element by its value attribute, or by
+// its visible text when no option has that value, like the Node SDK's select.
 func (p *Page) Select(ctx context.Context, target Locator, value string, options ...ActionOption) (Receipt, error) {
 	return p.Do(ctx, Select{Target: target, Values: []string{value}}, options...)
 }
@@ -756,11 +756,13 @@ type ExtractOptions struct {
 
 // ExtractedGroup is one table or repeated list, from Page.Extract.
 type ExtractedGroup struct {
-	// Kind is "table" or "list".
+	// Kind is "table", "list", or "state" for records from the page's embedded
+	// data (Next.js, Nuxt, Apollo or Redux state).
 	Kind string `json:"kind"`
 	// Name is the table caption, label or nearest heading, if any.
 	Name string `json:"name,omitempty"`
-	// Selector is a CSS selector for the group, to narrow the next Extract.
+	// Selector is a CSS selector for the group, to narrow the next Extract;
+	// empty for state records that match no list on the page.
 	Selector string `json:"selector"`
 	// Frame is the iframe URL when the group is inside an iframe.
 	Frame string `json:"frame,omitempty"`
@@ -783,7 +785,8 @@ type PageExtract struct {
 	// Fields are labelled values from definition lists and two-column
 	// key/value tables.
 	Fields map[string]string `json:"fields,omitempty"`
-	// Structured holds the page's JSON-LD entries, navigation types left out.
+	// Structured holds the page's JSON-LD entries, navigation types left out,
+	// and the main record of its embedded data.
 	Structured []json.RawMessage `json:"structured,omitempty"`
 	// Data is the filled Schema, when one was given.
 	Data json.RawMessage `json:"data,omitempty"`

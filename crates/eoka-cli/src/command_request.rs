@@ -1,8 +1,8 @@
 mod network;
 
 use crate::cli::{
-    CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction, TabAction,
-    WasmAction,
+    ApiAction, CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction,
+    TabAction, WasmAction,
 };
 use eoka_protocol::{
     ActionCommandArgs, ActionSettings, MouseButton, MouseButtonArgs, Request, ScriptArgs,
@@ -11,7 +11,7 @@ use network::network_action_to_request;
 
 const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
 expect is one of: {"kind":"url","value":"/done","contains":true}, {"kind":"visible","target":"css:#id"}, {"kind":"text","target":"css:#id","value":"Saved"}, {"kind":"value","target":"css:#id","value":"x"}.
-fill and select verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
+fill, select and clicks on checkboxes and radios verify themselves and need no expect. To act without verifying, leave expect out and add "mode":"explore"."#;
 
 static JSON_ERRORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -75,7 +75,15 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
         Request::DblClick(args) | Request::Hover(args) => args.operation = settings,
         Request::Fill(args) => args.operation = settings,
         Request::Open(args) => args.operation = settings,
-        Request::Wait(args) => args.expect = settings.expect,
+        Request::Wait(args) => {
+            if settings.operation_id.is_some() {
+                usage_error("wait does not take --operation-id");
+            }
+            args.expect = settings.expect;
+            if args.timeout.is_none() {
+                args.timeout = settings.timeout_ms;
+            }
+        }
         Request::Select(args) => args.operation = settings,
         Request::Key(args) => args.operation = settings,
         Request::Back(_) | Request::Forward(_) | Request::Reload => {
@@ -93,7 +101,10 @@ pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -
         {
             usage_error(format!(
                 "{} does not take --expect, --operation-id or --action-timeout-ms",
-                request.cmd()
+                eoka_protocol::operation_by_cmd(request.cmd()).map_or_else(
+                    || request.cmd().to_owned(),
+                    eoka_protocol::OperationSpec::cli_command,
+                )
             ))
         }
         _ => {}
@@ -246,6 +257,20 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
         },
 
         Command::Network { action } => network_action_to_request(action),
+        Command::Api { action } => match action {
+            ApiAction::Compile(args) => Request::ApiCompile(args),
+            ApiAction::Call {
+                name,
+                endpoint,
+                args,
+            } => Request::ApiCall(eoka_protocol::ApiCallArgs {
+                name,
+                endpoint,
+                args: api_args(&args),
+            }),
+            ApiAction::List(args) => Request::ApiList(args),
+            ApiAction::Export(args) => Request::ApiExport(args),
+        },
         Command::Js { action } => match action {
             JsAction::Mode(args) => Request::JsMode(args),
             JsAction::Allow(args) => Request::JsAllow(args),
@@ -285,3 +310,16 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
 
 #[cfg(test)]
 mod tests;
+
+fn api_args(pairs: &[String]) -> serde_json::Map<String, serde_json::Value> {
+    pairs
+        .iter()
+        .map(|pair| match pair.split_once('=') {
+            Some((name, value)) if !name.trim().is_empty() => (
+                name.trim().to_owned(),
+                serde_json::Value::String(value.to_owned()),
+            ),
+            _ => usage_error(format!("`{pair}` is not NAME=VALUE")),
+        })
+        .collect()
+}

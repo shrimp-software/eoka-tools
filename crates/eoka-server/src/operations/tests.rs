@@ -156,7 +156,7 @@ fn fuses_with_a_word(message: &str) -> bool {
 
 #[test]
 fn redaction_never_rewrites_the_inside_of_a_word() {
-    let prose = "timeout: Action deadline exceeded during preparation: target not found";
+    let prose = "Action deadline exceeded during preparation: target not found";
     for value in ["x", "e", "ex", "ded", "prep", "o", " ", ": ", "t n"] {
         let message = redact(prose, &sensitive(value));
         assert!(message.contains("exceeded"), "{value:?}: {message}");
@@ -213,17 +213,20 @@ fn redaction_still_removes_an_echoed_value() {
 }
 
 fn deadline(context: &str) -> Error {
-    Error::action(
+    eoka::testing::action_error(
         eoka::ErrorCode::ActionTimeout,
         receipt(DispatchState::NotSent),
-        Error::timeout(format!("Action deadline exceeded during {context}")),
+        eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            format!("Action deadline exceeded during {context}"),
+        ),
     )
 }
 
 #[test]
 fn a_stored_diagnostic_keeps_its_wording_for_every_single_character_value() {
     let id = "6e8b0670-a457-4ce1-8d21-f1e4cf8c8e9b";
-    let expected = "timeout: Action deadline exceeded during preparation: target not found";
+    let expected = "Action deadline exceeded during preparation: target not found";
     let error = deadline("preparation: target not found");
     for value in ('a'..='z')
         .chain('A'..='Z')
@@ -252,13 +255,13 @@ fn the_failure_phase_is_read_before_the_value_is_removed() {
         ("verification", "verification"),
     ] {
         let stored = diagnostic(&deadline(context), &sensitive(context), id);
-        assert_eq!(
-            stored.message,
-            "timeout: Action deadline exceeded during [redacted]"
-        );
+        assert_eq!(stored.message, "Action deadline exceeded during [redacted]");
         assert_eq!(stored.context.unwrap().phase.as_deref(), Some(phase));
     }
-    let echoed = Error::cdp_msg("JavaScript error: rejected hunter2 during verification");
+    let echoed = eoka::testing::error(
+        eoka::ErrorCode::CdpError,
+        "JavaScript error: rejected hunter2 during verification",
+    );
     let stored = diagnostic(&echoed, &sensitive("hunter2"), id);
     assert_eq!(stored.code, "action_failed");
     assert!(!stored.message.contains("hunter2"), "{}", stored.message);
@@ -284,17 +287,20 @@ fn redaction_leaves_a_value_embedded_in_a_longer_word_alone() {
 }
 
 fn receipt(dispatch: DispatchState) -> ActionReceipt {
-    let mut receipt = ActionReceipt::new("navigate", "target");
+    let mut receipt = eoka::testing::receipt(eoka::ActionKind::Navigate, "target");
     receipt.outcome = ActionOutcome::OutcomeUnknown;
     receipt.dispatch = dispatch;
     receipt
 }
 
 fn failed(dispatch: DispatchState) -> Option<eoka::Result<ActionReceipt>> {
-    Some(Err(Error::action(
+    Some(Err(eoka::testing::action_error(
         eoka::ErrorCode::ActionTimeout,
         receipt(dispatch),
-        Error::timeout("Action deadline exceeded during preparation"),
+        eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            "Action deadline exceeded during preparation",
+        ),
     )))
 }
 
@@ -317,7 +323,10 @@ fn only_a_navigation_whose_command_never_returned_is_abandoned() {
         true
     ));
     assert!(!navigation_unanswered(
-        Some(&Err(Error::timeout("unrelated"))),
+        Some(&Err(eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            "unrelated"
+        ))),
         true
     ));
     assert!(navigation_unanswered(None, true));
@@ -328,27 +337,21 @@ fn only_a_navigation_whose_command_never_returned_is_abandoned() {
 fn navigation_actions_are_the_only_ones_that_can_be_abandoned() {
     let target = eoka::LocatorSpec::css("#field");
     for action in [
+        Action::navigate("https://example.test/"),
         Action::Navigate {
             url: "https://example.test/".into(),
             referrer: None,
-        },
-        Action::NavigateWithHeaders {
-            url: "https://example.test/".into(),
             headers: Default::default(),
         },
-        Action::Reload,
-        Action::Back,
-        Action::Forward,
+        Action::reload(),
+        Action::back(),
+        Action::forward(),
         Action::History { delta: -2 },
     ] {
         assert!(navigates(&action), "{}", action.kind());
     }
     for action in [
-        Action::Click {
-            target: target.clone(),
-            human: false,
-            double: false,
-        },
+        Action::click(target.clone()),
         Action::Fill {
             target,
             value: "value".into(),
@@ -461,16 +464,19 @@ async fn an_interrupted_operation_keeps_a_receipt_of_what_was_dispatched() {
     stored.preparation_intent = true;
     stored.dispatch_intent = true;
     stored.outcome = ActionOutcome::OutcomeUnknown;
-    let receipt = interrupted_receipt(&stored);
+    let receipt = interrupted_receipt(&stored).unwrap();
     assert_eq!(receipt.dispatch, DispatchState::MayHaveBeenSent);
     assert!(matches!(receipt.outcome, ActionOutcome::OutcomeUnknown));
     assert_eq!(receipt.target_id, stored.target_id);
-    assert_eq!(receipt.action, stored.action);
+    assert_eq!(receipt.action.as_str(), stored.action);
     assert_eq!(
-        (receipt.started_at_ms, receipt.finished_at_ms),
-        (1_000, 1_480)
+        (receipt.started_at, receipt.finished_at),
+        (
+            std::time::UNIX_EPOCH + Duration::from_millis(1_000),
+            std::time::UNIX_EPOCH + Duration::from_millis(1_480)
+        )
     );
-    assert_eq!(receipt.elapsed_ms, 480);
+    assert_eq!(receipt.elapsed, Duration::from_millis(480));
     assert!(receipt.preparation_may_have_executed);
     assert!(receipt.cleanup_pending);
     assert!(receipt.verification.is_none());
@@ -478,7 +484,7 @@ async fn an_interrupted_operation_keeps_a_receipt_of_what_was_dispatched() {
     stored.dispatch_intent = false;
     stored.preparation_intent = false;
     stored.outcome = ActionOutcome::NotDispatched;
-    let receipt = interrupted_receipt(&stored);
+    let receipt = interrupted_receipt(&stored).unwrap();
     assert_eq!(receipt.dispatch, DispatchState::NotSent);
     assert!(matches!(receipt.outcome, ActionOutcome::NotDispatched));
     assert!(!receipt.preparation_may_have_executed);
@@ -517,7 +523,7 @@ fn only_a_frame_waiting_action_that_timed_out_preparing_is_checked_for_frames() 
     }
     assert!(!awaited_frames(
         "click",
-        &Error::element_not_found("Action target")
+        &eoka::testing::error(eoka::ErrorCode::ElementNotFound, "Action target")
     ));
 }
 
@@ -531,7 +537,7 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     let hidden = without_frames(stored.clone(), "double_click", Some(Unpainted::Hidden));
     assert_eq!(
         hidden.message,
-        "timeout: Action deadline exceeded during preparation: the tab is hidden \
+        "Action deadline exceeded during preparation: the tab is hidden \
          (document.visibilityState is hidden) and ran no animation frame, and a double click \
          waits one animation frame to confirm its target has stopped moving"
     );
@@ -684,4 +690,26 @@ async fn an_operation_another_runtime_owns_resolves_by_polling() {
         serde_json::to_value(&returned).unwrap(),
         serde_json::to_value(&persisted).unwrap()
     );
+}
+
+#[tokio::test]
+async fn lock_files_of_finished_runtimes_do_not_pile_up() {
+    let directory = tempfile::tempdir().unwrap();
+    let locks = || {
+        std::fs::read_dir(directory.path())
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("runtime-")
+            })
+            .count()
+    };
+    for _ in 0..3 {
+        drop(Store::open(directory.path().into()).await.unwrap());
+    }
+    let live = Store::open(directory.path().into()).await.unwrap();
+    assert_eq!(locks(), 1);
+    let other = Store::open(directory.path().into()).await.unwrap();
+    assert_eq!(locks(), 2, "a live runtime's lock was removed");
+    drop((live, other));
 }

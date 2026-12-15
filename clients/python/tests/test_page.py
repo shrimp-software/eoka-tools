@@ -34,7 +34,7 @@ async def test_do_sends_one_action_and_returns_the_verified_receipt(fake: Fake) 
         assert receipt.elapsed == 0.05
     params = fake.requests("actions.perform")[0]["params"]
     assert params["pageId"] == "P1"
-    assert params["action"] == {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "a@b.c", "input_mode": "sequential"}
+    assert params["action"] == {"kind": "fill", "target": {"query": {"kind": "label", "text": "Email"}}, "value": "a@b.c"}
     assert params["options"] == {"timeout_ms": 5000}
     assert len(params["operation_id"]) == 36
 
@@ -192,3 +192,11 @@ async def test_operation_ids_must_be_uuids(fake: Fake) -> None:
     assert caught.value.not_sent
     assert caught.value.operation_id == "order-42"
     assert "actions.perform" not in fake.methods()
+
+
+def test_a_failure_names_the_url_it_was_given_without_query() -> None:
+    from eoka._page import _subject
+
+    assert _subject({"kind": "navigate", "url": "https://a.example/x?token=1#f"}) == "navigate 'https://a.example/x'"
+    assert _subject({"kind": "navigate", "url": "/page2.html?q=1"}) == "navigate '/page2.html'"
+    assert _subject({"kind": "navigate", "url": "about:blank"}) == "navigate 'about:blank'"

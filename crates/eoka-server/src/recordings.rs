@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eoka::{NativeRecording, NativeRecordingOptions, Page, RecordingError};
+use eoka::{NativeRecording, NativeRecordingOptions, Page};
 use eoka_protocol::sidecar::{
     ArtifactContainer, ErrorCode, Method, RecordingFailure, RecordingFailureStage,
     RecordingIdParams, RecordingRecord, RecordingStartParams, RecordingState, ServerError,
@@ -353,9 +353,29 @@ impl RecordingManager {
                 .failure
                 .as_ref()
                 .expect("failed recording has failure evidence");
-            return Err(entry.error(failure.code, failure.message.clone()));
+            let mut message = failure.message.clone();
+            if failure.code == ErrorCode::RecordingAlreadyActive {
+                if let Some(active) = self.active_on(&entry.params) {
+                    message.push_str(&format!(
+                        ": recording {active}; stop it with that ID before starting another"
+                    ));
+                }
+            }
+            return Err(entry.error(failure.code, message));
         }
         Ok(record)
+    }
+
+    fn active_on(&self, params: &RecordingStartParams) -> Option<String> {
+        lock(&self.history)
+            .entries
+            .values()
+            .find(|other| {
+                other.params.recording_id != params.recording_id
+                    && other.params.page_id == params.page_id
+                    && !terminal(lock(&other.state).record.state)
+            })
+            .map(|other| other.params.recording_id.clone())
     }
 
     pub async fn get(&self, id: &str) -> Result<RecordingRecord, ServerError> {
@@ -504,19 +524,19 @@ pub async fn control(
 
 fn native_failure(
     stage: RecordingFailureStage,
-    error: RecordingError,
+    error: eoka::Error,
     partial: Option<String>,
 ) -> RecordingFailure {
-    let code = match &error {
-        RecordingError::Unsupported(_) => ErrorCode::RecordingUnsupported,
-        RecordingError::AlreadyActive => ErrorCode::RecordingAlreadyActive,
-        RecordingError::InvalidOptions(_) => ErrorCode::InvalidParams,
-        RecordingError::InvalidState(_) | RecordingError::Precondition(_) => {
+    let code = match error.code() {
+        eoka::ErrorCode::Unsupported => ErrorCode::RecordingUnsupported,
+        eoka::ErrorCode::Busy => ErrorCode::RecordingAlreadyActive,
+        eoka::ErrorCode::InvalidArgument => ErrorCode::InvalidParams,
+        eoka::ErrorCode::InvalidState | eoka::ErrorCode::PreconditionFailed => {
             ErrorCode::RecordingInvalidState
         }
         _ => ErrorCode::RecordingFailed,
     };
-    let cleanup_uncertain = matches!(error, RecordingError::CleanupUncertain(_)).then_some(true);
+    let cleanup_uncertain = (error.code() == eoka::ErrorCode::CleanupUncertain).then_some(true);
     RecordingFailure {
         stage,
         code,
@@ -671,10 +691,12 @@ async fn run(entry: Arc<Entry>, page: Result<Page, ServerError>) {
         finish_cancel(&entry, None, &mut stage, None).await;
         return;
     }
-    let options = NativeRecordingOptions {
-        max_width: entry.params.max_width,
-        max_height: entry.params.max_height,
-        fps: entry.params.fps.map(f64::from),
+    let options = {
+        let mut built = NativeRecordingOptions::default();
+        built.max_width = entry.params.max_width;
+        built.max_height = entry.params.max_height;
+        built.fps = entry.params.fps.map(f64::from);
+        built
     };
     let started =
         tokio::time::timeout(Duration::from_secs(20), page.start_recording(options)).await;
@@ -778,23 +800,19 @@ fn publish_with(
 }
 
 trait RecordingSource {
-    fn stop(&self) -> impl Future<Output = Result<(), RecordingError>> + Send;
-    fn read_chunk(
-        &self,
-    ) -> impl Future<Output = Result<eoka::RecordingChunk, RecordingError>> + Send;
-    fn close(&self) -> impl Future<Output = Result<(), RecordingError>> + Send;
+    fn stop(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send;
+    fn read_chunk(&self) -> impl Future<Output = Result<eoka::RecordingChunk, eoka::Error>> + Send;
+    fn close(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send;
 }
 
 impl RecordingSource for NativeRecording {
-    fn stop(&self) -> impl Future<Output = Result<(), RecordingError>> + Send {
+    fn stop(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send {
         NativeRecording::stop(self)
     }
-    fn read_chunk(
-        &self,
-    ) -> impl Future<Output = Result<eoka::RecordingChunk, RecordingError>> + Send {
+    fn read_chunk(&self) -> impl Future<Output = Result<eoka::RecordingChunk, eoka::Error>> + Send {
         NativeRecording::read_chunk(self)
     }
-    fn close(&self) -> impl Future<Output = Result<(), RecordingError>> + Send {
+    fn close(&self) -> impl Future<Output = Result<(), eoka::Error>> + Send {
         NativeRecording::close(self)
     }
 }

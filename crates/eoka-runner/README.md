@@ -39,7 +39,7 @@ binary. Pass params with `--param KEY=VALUE` there and `-P KEY=VALUE` here.
 - **Parameterized configs** — `${variable}` substitution for reusable flows
 - **35 action types** — navigation, clicking, input, scrolling, cookies, JS, email, conditionals
 - **Text targeting** — click by visible text, not just CSS selectors
-- **Human-like actions** — `human: true` clicks and `input_mode: human` typing
+- **Human-like input** — clicks and typing move and type like a person (the runner launches in stealth mode); `input_mode: sequential` or `bulk` types at machine speed
 - **Durable actions** — stable operation IDs, explicit completion evidence, no replay of uncertain input
 - **Success conditions** — verify URL or text content after completion
 - **Failure screenshots** — capture state on error for debugging
@@ -82,7 +82,7 @@ params:
     description: "Wait timeout"
 
 browser:
-  headless: false
+  headless: false                       # headed by default; headless when Linux has no display
   proxy: "socks5://user:pass@host:port"  # optional
   user_agent: "Custom UA"               # optional
   viewport:                             # optional
@@ -156,7 +156,7 @@ their target into view), and `fill`/`type` have no `human` (use
 - `try_click_any: { selectors?, texts?, expect }` — Try candidates in order (selectors first) until one completes; stops at the first uncertain result
 
 ### Input
-- `fill: { selector | text, value, input_mode?, expect? }` — Replace the value; `input_mode` is `sequential` (default), `bulk` or `human`
+- `fill: { selector | text, value, input_mode?, expect? }` — Replace the value; `input_mode` is `human` (default), `sequential` or `bulk`
 - `type: { selector | text, value, input_mode?, expect }` — Append text
 - `clear: { selector | text }` — Clear input field
 - `select: { selector | text, value }` — Select dropdown option

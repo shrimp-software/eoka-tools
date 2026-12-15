@@ -1,3 +1,4 @@
+mod api_tools;
 mod blocked;
 #[cfg(test)]
 mod decoded;
@@ -165,13 +166,43 @@ impl EokaServer {
         }
         match operation.reply {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
-                reply::agent(operation.cmd, response)
+                reply::agent(operation.cmd, response, arguments["mode"] == "explore")
+            }
+            OperationReply::Envelope if matches!(operation.cmd, "api_compile" | "api_list") => {
+                reply::apis(response)
             }
             OperationReply::Envelope => reply::envelope(response),
+            _ if operation.cmd == "scroll"
+                && matches!(&response, Ok(reply) if reply.failure().is_some()) =>
+            {
+                reply::envelope(response)
+            }
             OperationReply::Image => reply::image(response, page.as_ref()),
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
+    }
+
+    async fn api_tool(
+        &self,
+        tool: &str,
+        api: api_tools::ApiTool,
+        arguments: Option<JsonObject>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let _turn = match self.take_turn(tool).await {
+            Ok(turn) => turn,
+            Err(busy) => return Ok(busy),
+        };
+        if let Err(error) = self.ensure_browser().await? {
+            return reply::envelope(Err(error));
+        }
+        let request = Operation::ApiCall(eoka_protocol::ApiCallArgs {
+            name: api.api,
+            endpoint: api.endpoint,
+            args: arguments.unwrap_or_default(),
+        });
+        let (response, _) = self.respond(tool, request, OperationNeeds::Browser).await?;
+        reply::envelope(response)
     }
 
     async fn observe(
@@ -200,16 +231,27 @@ impl EokaServer {
         record: eoka_protocol::OperationRecord,
     ) -> Result<CallToolResult, ErrorData> {
         let observed = self.observe(tool).await?;
-        let kept = observed
+        let url = observed
             .as_ref()
             .ok()
             .and_then(|observation| observation.page.as_ref())
-            .map(|page| eoka_server::script::library::list(Some(&page.url)))
+            .map(|page| page.url.clone());
+        let kept = url
+            .as_deref()
+            .map(|url| eoka_server::script::library::list(Some(url)))
+            .unwrap_or_default();
+        let apis = url
+            .as_deref()
+            .map(|url| eoka_server::api::library::list(Some(url)))
             .unwrap_or_default();
         reply::text_ok(format!(
-            "{}{}",
+            "{}{}{}",
             eoka_protocol::opened_text(record, observed),
-            eoka_protocol::kept_scripts_text(&kept, "run: script_run with name and params")
+            eoka_protocol::kept_scripts_text(&kept, "run: script_run with name and params"),
+            eoka_protocol::kept_apis_text(
+                &apis,
+                "call: the tool named <api>_<endpoint> with these params"
+            )
         ))
     }
 
@@ -296,9 +338,6 @@ impl EokaServer {
     async fn ensure_browser(
         &self,
     ) -> Result<Result<(), eoka_protocol::sidecar::ServerError>, ErrorData> {
-        // The engine forgets a browser whose connection closed (and answers
-        // `browser_lost`), so a closed engine is the only relaunch signal; a
-        // slow or hung page on a live connection never costs the other tabs.
         let mut engine = self.engine.lock().await;
         if !engine.is_open() {
             let proxy = match &self.home {
@@ -320,6 +359,14 @@ impl ServerHandler for EokaServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool = request.name.to_string();
+        if routes::route(&tool).is_none() {
+            if let Some(api) = api_tools::find(&tool, |name| self.tool_router.has_route(name)) {
+                return self
+                    .api_tool(&tool, api, request.arguments)
+                    .await
+                    .map(Into::into);
+            }
+        }
         if !self.listing.shows(&tool) {
             return Ok(reply::tool_error(format!(
                 "{tool} is not enabled on this server. The person running it can enable it with {}=core,{tool} (`all` lists every tool).",
@@ -344,6 +391,7 @@ impl ServerHandler for EokaServer {
             }
         }
         self.started(&tool);
+        let peer = context.peer.clone();
         let context = ToolCallContext::new(self, request, context);
         let call = self.tool_router.call(context);
         let result = match &page {
@@ -361,6 +409,11 @@ impl ServerHandler for EokaServer {
             _ => call.await,
         };
         self.finished();
+        if tool == "api_compile"
+            && matches!(&result, Ok(CallToolResponse::Complete(done)) if done.is_error != Some(true))
+        {
+            let _ = peer.notify_tool_list_changed().await;
+        }
         self.explain_blocked(&tool, policy, result).await
     }
 
@@ -377,6 +430,11 @@ impl ServerHandler for EokaServer {
                 .list_all()
                 .into_iter()
                 .filter(|tool| self.listing.shows(&tool.name))
+                .chain(
+                    api_tools::tools(|name| self.tool_router.has_route(name))
+                        .into_iter()
+                        .map(|api| api.tool),
+                )
                 .collect(),
         );
         result.ttl_ms = cache_hints.then_some(0);
@@ -385,7 +443,12 @@ impl ServerHandler for EokaServer {
     }
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .build(),
+        )
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("eoka-tools", env!("CARGO_PKG_VERSION")))
             .with_instructions([
@@ -460,11 +523,11 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
     }
 }
 
-fn proxy_from_env() -> eoka_server::eoka::Result<Option<String>> {
+fn proxy_from_env() -> anyhow::Result<Option<String>> {
     let proxy = std::env::var(eoka_protocol::env::PROXY).ok();
     let proxy_file = std::env::var_os(eoka_protocol::env::PROXY_FILE).map(std::path::PathBuf::from);
     eoka_protocol::launch_spec::resolve_proxy_spec(proxy.as_deref(), proxy_file.as_deref())
-        .map_err(eoka_server::eoka::Error::launch)
+        .map_err(anyhow::Error::msg)
 }
 
 fn launch_spec(
@@ -486,8 +549,7 @@ fn launch_spec(
         geo_align: false,
         auto_solve_cloudflare: std::env::var(eoka_protocol::env::AUTO_SOLVE_CLOUDFLARE)
             .is_ok_and(|value| value == "1" || value == "true"),
-        sandbox: std::env::var(eoka_protocol::env::NO_SANDBOX)
-            .map_or(true, |value| value == "0" || value == "false"),
+        sandbox: !eoka_protocol::env::no_sandbox(),
     }
 }
 

@@ -1,6 +1,6 @@
 pub use eoka::{
     Action, ActionOptions, ActionOutcome, ActionReceipt, Destination, DispatchState, Expectation,
-    InputMode, LocatorQuery, LocatorSpec,
+    InputMode, LocatorQuery, LocatorSpec, TextMatch,
 };
 use serde::{Deserialize, Serialize};
 

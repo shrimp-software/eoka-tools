@@ -1,4 +1,5 @@
 mod agent;
+mod api;
 pub mod blockers;
 mod captcha;
 mod commands;
@@ -21,7 +22,8 @@ mod proxy_forward;
 mod scope;
 mod script;
 mod script_policy;
-mod state;
+pub mod shared_chrome;
+pub(crate) mod state;
 mod storage;
 mod tabs;
 mod target;
@@ -55,7 +57,10 @@ use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply, Request, Response, SessionHello, SessionMode};
 use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
-use persist::{capture_state, ensure_console_capture, restore_cookies, restore_state, SavedState};
+use persist::{
+    capture_state, ensure_console_capture, read_console_capture, restore_cookies, restore_state,
+    SavedState,
+};
 use script_policy::{ScriptPolicyMode, ScriptPolicyState};
 use state::BrowserState;
 use std::sync::Arc;
@@ -108,6 +113,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    api_tokens: HashMap<String, String>,
 }
 
 impl Engine {
@@ -124,8 +130,8 @@ impl Engine {
                 } else {
                     ScriptPolicyMode::AllowAll
                 },
-                js_allow.clone(),
-                js_block.clone(),
+                script_policy::domain_rules(js_allow),
+                script_policy::domain_rules(js_block),
             ),
             LaunchSpec::Connect { .. } | LaunchSpec::Reuse => ScriptPolicyState::default(),
         };
@@ -148,6 +154,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            api_tokens: HashMap::new(),
         }
     }
 
@@ -315,9 +322,9 @@ impl Engine {
         };
 
         if state.is_live && state.current_tab_id.is_none() {
-            if let Ok(tabs) = state.browser.tabs().await {
+            if let Ok(tabs) = state.list_tabs().await {
                 if let Some(t) = tabs.into_iter().find(|t| !t.url.starts_with("devtools://")) {
-                    let _ = state.attach_existing_tab(&t.id).await;
+                    let _ = state.attach_existing_tab(t.id.as_str()).await;
                 }
             }
         }
@@ -398,8 +405,8 @@ impl Engine {
             Err(refusal)
         } else {
             let answer = Box::pin(self.handle_command(request, args)).await;
-            if answer.is_err() && self.forget_lost_browser().await {
-                return answer.map_err(lost_mid_command);
+            if self.forget_lost_browser().await {
+                return lost_mid_answer(answer);
             }
             self.guard().diagnose(cmd, args, policy, answer).await
         };
@@ -446,9 +453,16 @@ impl Engine {
                 .await
                 .unwrap_or_else(|| Err(unknown_command(cmd))),
             Request::ScriptRun(run) => self.script_run(run).await,
+            Request::ApiList(args) => Reply::json(crate::api::library::list(args.url.as_deref())),
+            Request::ApiCompile(args) => self.api_compile(args).await,
+            Request::ApiCall(args) => self.api_call(args).await,
+            Request::ApiExport(args) => Reply::json(eoka_protocol::ApiExport {
+                text: crate::api::export(&args.name, args.format)
+                    .map_err(|message| crate::script::refused("api_invalid", message))?,
+            }),
             Request::LiveStart(args) => {
                 let page = self.require_tab()?.page.clone();
-                Reply::json(self.live.start(&page, Some(args.control)).await?)
+                Reply::json(self.live.start(&page, args.control).await?)
             }
             Request::Handoff(args) => {
                 let page = self.require_tab()?.page.clone();
@@ -575,6 +589,10 @@ impl Engine {
             | Request::OperationCancel(_)
             | Request::ScriptSave(_)
             | Request::ScriptRun(_)
+            | Request::ApiList(_)
+            | Request::ApiCompile(_)
+            | Request::ApiCall(_)
+            | Request::ApiExport(_)
             | Request::LiveStart(_)
             | Request::LiveStop
             | Request::Handoff(_)
@@ -625,15 +643,45 @@ fn explain_lost_browser(error: ServerError) -> ServerError {
 }
 
 fn lost_mid_command(mut error: ServerError) -> ServerError {
-    let context = error.detail().context;
-    let mut detail = eoka_protocol::ErrorDetail::coded(
-        eoka_protocol::DetailCode::BrowserLost,
-        format!("{BROWSER_LOST} The command failed with: {}", error.message),
-    );
-    detail.context = context;
+    let detail = lost_detail(error.detail());
+    if error
+        .data
+        .as_ref()
+        .is_none_or(|data| data.receipt.is_none())
+    {
+        error.code = eoka_protocol::sidecar::ErrorCode::for_detail(&detail.code);
+    }
     error.message.clone_from(&detail.message);
     error.data.get_or_insert_with(Default::default).detail = Some(detail);
     error
+}
+
+fn lost_detail(cause: eoka_protocol::ErrorDetail) -> eoka_protocol::ErrorDetail {
+    let mut detail = eoka_protocol::ErrorDetail::coded(
+        eoka_protocol::DetailCode::BrowserLost,
+        format!("{BROWSER_LOST} The command failed with: {}", cause.message),
+    );
+    detail.context = cause.context;
+    detail
+}
+
+fn lost_mid_answer(answer: Answer) -> Answer {
+    match answer {
+        Err(error) => Err(lost_mid_command(error)),
+        Ok(Reply::Action(mut record)) => {
+            if let Some(cause) = record.error.take() {
+                let detail = lost_detail(cause);
+                record.error_code = Some(detail.code.clone());
+                record.error = Some(detail);
+            }
+            Ok(Reply::Action(record))
+        }
+        Ok(Reply::Agent(mut result)) => {
+            result.operation_error = result.operation_error.map(lost_detail);
+            Ok(Reply::Agent(result))
+        }
+        answer => answer,
+    }
 }
 
 fn missing_browser(lost: bool) -> ServerError {
@@ -651,7 +699,7 @@ fn no_browser() -> ServerError {
     )
 }
 
-fn no_tab() -> ServerError {
+pub(crate) fn no_tab() -> ServerError {
     ServerError::coded(
         eoka_protocol::DetailCode::NoActiveTab,
         "No tab open. Use 'open' first.",

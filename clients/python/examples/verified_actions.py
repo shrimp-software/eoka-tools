@@ -2,13 +2,12 @@
 
 Run with ``python examples/verified_actions.py``. It serves its own page on 127.0.0.1,
 so it needs no network. Set ``EOKA_SERVER_BIN`` or ``EOKA_CHROME_PATH`` to pick the
-binaries; ``EOKA_NO_SANDBOX=1`` runs Chrome without its sandbox (some containers).
+binaries; ``EOKA_NO_SANDBOX=1`` runs Chrome without its sandbox (containers running as root).
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -40,7 +39,7 @@ async def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        async with eoka.launch(sandbox=os.environ.get("EOKA_NO_SANDBOX") != "1") as browser:
+        async with eoka.launch() as browser:
             page = await browser.new_page(site + "/")
 
             await page.fill(label("Email"), "ada@example.com")

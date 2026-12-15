@@ -311,7 +311,7 @@ test('the default deadline never undercuts a requested server-side wait and skip
   const turn = () => new Promise(resolve => setImmediate(resolve));
   watch('explicit wait', transport.invoke('operations.wait', { id: operationId, timeout_ms: 500 }));
   watch('schema default wait', transport.invoke('operations.wait', { id: operationId }));
-  watch('nested action wait', transport.invoke('actions.perform', { pageId: 'page', operation_id: operationId, action: { kind: 'reload' }, options: { timeout_ms: 6_000 } }));
+  watch('nested action wait', transport.invoke('actions.perform', { pageId: 'page', operation_id: operationId, action: { kind: 'history', delta: 0 }, options: { timeout_ms: 6_000 } }));
   watch('page wait', transport.invoke('wait', { pageId: 'page', selector: '#late', timeout: 3_000 }));
   watch('no wait', transport.invoke('info', { pageId: 'page' }));
   let elapsed = 0;
@@ -675,3 +675,12 @@ for (const method of ['server.shutdown', 'browser.close']) {
     clean(transport);
   });
 }
+
+test('operation history keeps a finished download, which has no action receipt', async t => {
+  const transport = await start(t, 'download-history');
+  const [record] = await transport.invoke('operations.list', {});
+  assert.equal(record.action, 'download');
+  assert.equal(record.outcome, 'verified_complete');
+  await transport.close();
+  clean(transport);
+});

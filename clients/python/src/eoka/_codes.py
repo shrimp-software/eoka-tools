@@ -102,8 +102,12 @@ class Code(StrEnum):
     and change the request instead of retrying it unchanged.
     """
     CDP_ERROR = "cdp_error"
-    """Reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix
-    the script or wait for the page state the message names, then retry.
+    """Reported in class Cdp. Chrome rejected the command. Wait for the page state the
+    message names, then retry.
+    """
+    JAVASCRIPT_ERROR = "javascript_error"
+    """Reported in class Cdp. The page's JavaScript threw. Fix the script or wait for
+    the page state the message names, then retry.
     """
     INVALID_PAGE = "invalid_page"
     """Reported in class InvalidPage. The page ID is unknown or its tab is closed. List
@@ -356,8 +360,8 @@ class Code(StrEnum):
     (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
     """
     NO_BROWSER_OPEN = "no_browser_open"
-    """Reported in class Operation. Run eoka open before browser observation or
-    interaction commands.
+    """Reported in class Operation. Open a URL first (open in the CLI, navigate in MCP,
+    a new page in an SDK), then run this command.
     """
     BROWSER_LOST = "browser_lost"
     """Reported in class Operation. Launch a fresh browser: open a URL in the CLI or
@@ -452,6 +456,11 @@ class Code(StrEnum):
     """Reported in class Operation. Inspect the operation record before repeating the
     action.
     """
+    OPERATION_ID_CONFLICT = "operation_id_conflict"
+    """Reported in class InvalidParams. This operation ID already names an action with
+    other arguments; nothing was dispatched. Inspect it, or use a new ID for a new
+    action.
+    """
     INVALID_ACTION = "invalid_action"
     """Reported in class InvalidParams. Fix the action description; nothing was
     dispatched.
@@ -508,6 +517,10 @@ class Code(StrEnum):
     FETCH_BODY_TRUNCATED = "fetch_body_truncated"
     """Reported in class MessageTooLarge. The body exceeded its limit. Raise the limit
     or save the body to a file.
+    """
+    CHALLENGE_UNRESOLVED = "challenge_unresolved"
+    """Reported in class Operation. A bot challenge still answered after a browser tab
+    tried to clear it. Open the URL, clear the challenge there, then retry.
     """
     FILE_START = "file_start"
     """Reported in class FileOutput. The output file could not be created. Choose a
@@ -735,7 +748,8 @@ _HINTS: dict[Code, str] = {
     Code.ELEMENT_NOT_VISIBLE: "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
     Code.TIMEOUT: "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
     Code.RETRY_EXHAUSTED: "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
-    Code.CDP_ERROR: "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+    Code.CDP_ERROR: "Chrome rejected the command. Wait for the page state the message names, then retry.",
+    Code.JAVASCRIPT_ERROR: "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.",
     Code.INVALID_PAGE: "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
     Code.INVALID_PARAMS: "Fix the parameter the message names; the same request fails again unchanged.",
     Code.UNKNOWN_METHOD: "Use a method the server lists in its hello reply or tool manifest.",
@@ -798,7 +812,7 @@ _HINTS: dict[Code, str] = {
     Code.SERIALIZATION: "A value could not be converted to or from JSON. Check the arguments and the page's result.",
     Code.IO: "A file or process operation failed. Check the path and its permissions, then retry.",
     Code.PATCHING: "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
-    Code.NO_BROWSER_OPEN: "Run eoka open before browser observation or interaction commands.",
+    Code.NO_BROWSER_OPEN: "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.",
     Code.BROWSER_LOST: "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
     Code.NO_ACTIVE_TAB: "Open a URL or switch to an existing tab before page commands.",
     Code.SESSION_UNAVAILABLE: "Start the session by opening a URL, then run this command.",
@@ -823,6 +837,7 @@ _HINTS: dict[Code, str] = {
     Code.OUTCOME_UNKNOWN: "Inspect the operation ID and the page before further input; do not repeat the action.",
     Code.OPERATION_TRANSPORT_ERROR: "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.",
     Code.OPERATION_ERROR: "Inspect the operation record before repeating the action.",
+    Code.OPERATION_ID_CONFLICT: "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.",
     Code.INVALID_ACTION: "Fix the action description; nothing was dispatched.",
     Code.RUNTIME_INTERRUPTED: "The runtime restarted while the operation ran. Inspect the page before repeating it.",
     Code.CLEANUP_FAILED: "Cleanup did not finish. Release all held inputs and observe the page before more input.",
@@ -837,6 +852,7 @@ _HINTS: dict[Code, str] = {
     Code.FETCH_FAILED: "The request failed in the page. Check the URL and the page's network access, then retry.",
     Code.FETCH_BINARY_BODY: "The response body is binary. Request it as base64 or save it to a file.",
     Code.FETCH_BODY_TRUNCATED: "The body exceeded its limit. Raise the limit or save the body to a file.",
+    Code.CHALLENGE_UNRESOLVED: "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
     Code.FILE_START: "The output file could not be created. Choose a path in a writable directory where no file exists yet.",
     Code.FILE_STOP: "Writing stopped before the file was complete. Check the partial path and free disk space.",
     Code.FILE_READ: "The source data could not be read. Retry the capture.",
@@ -896,6 +912,7 @@ _CLASSES: dict[Code, ErrorClass] = {
     Code.TIMEOUT: ErrorClass.TIMEOUT,
     Code.RETRY_EXHAUSTED: ErrorClass.RETRY_EXHAUSTED,
     Code.CDP_ERROR: ErrorClass.CDP,
+    Code.JAVASCRIPT_ERROR: ErrorClass.CDP,
     Code.INVALID_PAGE: ErrorClass.INVALID_PAGE,
     Code.INVALID_PARAMS: ErrorClass.INVALID_PARAMS,
     Code.UNKNOWN_METHOD: ErrorClass.UNKNOWN_METHOD,
@@ -983,6 +1000,7 @@ _CLASSES: dict[Code, ErrorClass] = {
     Code.OUTCOME_UNKNOWN: ErrorClass.OPERATION,
     Code.OPERATION_TRANSPORT_ERROR: ErrorClass.OPERATION,
     Code.OPERATION_ERROR: ErrorClass.OPERATION,
+    Code.OPERATION_ID_CONFLICT: ErrorClass.INVALID_PARAMS,
     Code.INVALID_ACTION: ErrorClass.INVALID_PARAMS,
     Code.RUNTIME_INTERRUPTED: ErrorClass.OPERATION,
     Code.CLEANUP_FAILED: ErrorClass.OPERATION,
@@ -997,6 +1015,7 @@ _CLASSES: dict[Code, ErrorClass] = {
     Code.FETCH_FAILED: ErrorClass.OPERATION,
     Code.FETCH_BINARY_BODY: ErrorClass.INVALID_PARAMS,
     Code.FETCH_BODY_TRUNCATED: ErrorClass.MESSAGE_TOO_LARGE,
+    Code.CHALLENGE_UNRESOLVED: ErrorClass.OPERATION,
     Code.FILE_START: ErrorClass.FILE_OUTPUT,
     Code.FILE_STOP: ErrorClass.FILE_OUTPUT,
     Code.FILE_READ: ErrorClass.FILE_OUTPUT,
@@ -1056,6 +1075,7 @@ _RETRYABLE: dict[Code, bool | None] = {
     Code.TIMEOUT: True,
     Code.RETRY_EXHAUSTED: False,
     Code.CDP_ERROR: True,
+    Code.JAVASCRIPT_ERROR: True,
     Code.INVALID_PAGE: False,
     Code.INVALID_PARAMS: False,
     Code.UNKNOWN_METHOD: False,
@@ -1143,6 +1163,7 @@ _RETRYABLE: dict[Code, bool | None] = {
     Code.OUTCOME_UNKNOWN: False,
     Code.OPERATION_TRANSPORT_ERROR: False,
     Code.OPERATION_ERROR: False,
+    Code.OPERATION_ID_CONFLICT: False,
     Code.INVALID_ACTION: False,
     Code.RUNTIME_INTERRUPTED: False,
     Code.CLEANUP_FAILED: False,
@@ -1157,6 +1178,7 @@ _RETRYABLE: dict[Code, bool | None] = {
     Code.FETCH_FAILED: True,
     Code.FETCH_BINARY_BODY: False,
     Code.FETCH_BODY_TRUNCATED: False,
+    Code.CHALLENGE_UNRESOLVED: False,
     Code.FILE_START: False,
     Code.FILE_STOP: False,
     Code.FILE_READ: False,

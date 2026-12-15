@@ -14,7 +14,7 @@ struct SimpleSlider {
 
 pub async fn simple_geometry(
     page: &Page,
-    frame_id: &str,
+    frame_id: &eoka::FrameId,
 ) -> Result<Option<SliderDrag>, SolveError> {
     let geometry: Option<SimpleSlider> = page.eval(r"(() => {
         const widget = document.querySelector('#captcha__frame.simple');
@@ -25,7 +25,7 @@ pub async fn simple_geometry(
         const rect = e => { const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; };
         if (![handles[0], targets[0]].every(e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))) return null;
         return {handle:rect(handles[0]), target:rect(targets[0])};
-    })()").frame(eoka::Frame::Id(frame_id.into())).await?;
+    })()").frame(eoka::Frame::Id(frame_id.clone())).await?;
     let Some(geometry) = geometry else {
         return Ok(None);
     };
@@ -38,8 +38,12 @@ pub async fn simple_geometry(
     {
         return Err(SolveError::Puzzle("invalid simple-slider geometry".into()));
     }
-    let start = page.frame_point_to_viewport(frame_id, x, y).await?;
-    let end = page.frame_point_to_viewport(frame_id, tx, y).await?;
+    let start = page
+        .frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Geometry)
+        .await?;
+    let end = page
+        .frame_point_to_viewport(frame_id, tx, y, eoka::PointCheck::Geometry)
+        .await?;
     tracing::debug!(
         dx = end.0 - start.0,
         "datadome: dragging simple slider to its visible target"
@@ -59,7 +63,7 @@ pub fn drag_distance(puzzle: &ExtractedPuzzle, gap: &GapMatch) -> f64 {
 
 pub async fn image_geometry(
     page: &Page,
-    frame_id: &str,
+    frame_id: &eoka::FrameId,
     puzzle: &ExtractedPuzzle,
     gap: &GapMatch,
 ) -> Result<SliderDrag, SolveError> {
@@ -74,8 +78,12 @@ pub async fn image_geometry(
         .as_ref()
         .ok_or_else(|| SolveError::Puzzle("no unambiguous slider handle found".into()))?;
     let (x, y) = handle.center();
-    let start = page.frame_point_to_viewport(frame_id, x, y).await?;
-    let end = page.frame_point_to_viewport(frame_id, x + dx, y).await?;
+    let start = page
+        .frame_point_to_viewport(frame_id, x, y, eoka::PointCheck::Geometry)
+        .await?;
+    let end = page
+        .frame_point_to_viewport(frame_id, x + dx, y, eoka::PointCheck::Geometry)
+        .await?;
     if (start.1 - end.1).abs() > 0.5 {
         return Err(SolveError::Puzzle("non-horizontal frame mapping".into()));
     }

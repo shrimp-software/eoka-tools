@@ -27,7 +27,12 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
   "cdp_error": {
     "class": "Cdp",
     "retryable": true,
-    "hint": "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry."
+    "hint": "Chrome rejected the command. Wait for the page state the message names, then retry."
+  },
+  "javascript_error": {
+    "class": "Cdp",
+    "retryable": true,
+    "hint": "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry."
   },
   "invalid_page": {
     "class": "InvalidPage",
@@ -342,7 +347,7 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
   "no_browser_open": {
     "class": "Operation",
     "retryable": true,
-    "hint": "Run eoka open before browser observation or interaction commands."
+    "hint": "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command."
   },
   "browser_lost": {
     "class": "Operation",
@@ -464,6 +469,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "retryable": false,
     "hint": "Inspect the operation record before repeating the action."
   },
+  "operation_id_conflict": {
+    "class": "InvalidParams",
+    "retryable": false,
+    "hint": "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action."
+  },
   "invalid_action": {
     "class": "InvalidParams",
     "retryable": false,
@@ -533,6 +543,11 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = {
     "class": "MessageTooLarge",
     "retryable": false,
     "hint": "The body exceeded its limit. Raise the limit or save the body to a file."
+  },
+  "challenge_unresolved": {
+    "class": "Operation",
+    "retryable": false,
+    "hint": "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry."
   },
   "file_start": {
     "class": "FileOutput",

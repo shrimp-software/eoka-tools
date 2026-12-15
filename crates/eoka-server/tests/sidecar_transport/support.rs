@@ -198,6 +198,8 @@ pub(crate) fn fixture_server() -> std::net::SocketAddr {
                 let head = String::from_utf8_lossy(&request[..read]).to_string();
                 let (kind, body) = if head.starts_with("GET /data") {
                     ("text/plain", "ok")
+                } else if head.starts_with("GET /api/items") {
+                    ("application/json", r#"{"items":[{"id":1}],"page":1}"#)
                 } else {
                     ("text/html", PAGE)
                 };
@@ -694,8 +696,83 @@ pub(crate) fn shows(selector: &str, value: &str) -> Value {
     json!({"kind":"text","target":css(selector),"value":value})
 }
 
+pub(crate) const OPEN_FRONT: &str = "(url)=>{document.getElementById('front-link')?.remove();document.getElementById('front-status')?.remove();const status=document.createElement('output');status.id='front-status';const link=document.createElement('a');link.id='front-link';link.target='_blank';link.href=url;link.textContent='front';link.onclick=()=>{status.textContent='opened'};document.body.append(link,status)}";
+
+pub(crate) fn tab_ids(tabs: &Value) -> Vec<String> {
+    tabs["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tab| tab["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+pub(crate) fn open_over(server: &mut Sidecar, behind: &str, url: &str) -> String {
+    let code = format!("()=>({OPEN_FRONT})({})", json!(url));
+    let added = server.request(
+        900,
+        "exec",
+        json!({"pageId":behind,"function":true,"code":code}),
+    );
+    assert!(added.get("result").is_some(), "{added}");
+    let before = tab_ids(&server.request(901, "browser.tabs", json!({}))["result"]);
+    let operation = uuid::Uuid::new_v4().to_string();
+    let admitted = server.request(
+        902,
+        "actions.perform",
+        json!({"pageId":behind,"operation_id":operation,
+            "action":{"kind":"click","target":css("#front-link")},
+            "options":{"expect":shows("#front-status","opened"),"timeout_ms":8000}}),
+    );
+    assert!(admitted.get("result").is_some(), "{admitted}");
+    let record = server.request(
+        903,
+        "operations.wait",
+        json!({"id":operation,"timeout_ms":13_000}),
+    );
+    assert_eq!(record["result"]["outcome"], "verified_complete", "{record}");
+    for id in 904..954 {
+        let opened = tab_ids(&server.request(id, "browser.tabs", json!({}))["result"])
+            .into_iter()
+            .find(|tab| !before.contains(tab));
+        if let Some(front) = opened {
+            return front;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("the link opened no tab");
+}
+
+pub(crate) fn popup(tabs: &mut Blocked, opener: &str, path: &str) -> String {
+    let url = format!("{}{path}", tabs.origin);
+    tabs.ok(
+        "exec",
+        json!({"pageId":opener,"function":true,"code":format!("()=>({OPEN_FRONT})({})", json!(url))}),
+    );
+    let before = tab_ids(&tabs.ok("browser.tabs", json!({})));
+    let (record, _) = tabs.act(
+        opener,
+        json!({"kind":"click","target":css("#front-link")}),
+        Some(shows("#front-status", "opened")),
+        8000,
+    );
+    assert_eq!(record["outcome"], "verified_complete", "{record}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let opened = tab_ids(&tabs.ok("browser.tabs", json!({})))
+            .into_iter()
+            .find(|id| !before.contains(id));
+        if let Some(opened) = opened {
+            return opened;
+        }
+        assert!(Instant::now() < deadline, "the link opened no tab");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 pub(crate) fn behind_and_front(tabs: &mut Blocked, path: &str) -> (String, String) {
-    let (behind, front) = (tabs.page_at(path), tabs.page_at(path));
+    let behind = tabs.page_at(path);
+    let front = popup(tabs, &behind, path);
     std::thread::sleep(Duration::from_secs(3));
     for page in [&behind, &front] {
         tabs.ok(
@@ -706,11 +783,6 @@ pub(crate) fn behind_and_front(tabs: &mut Blocked, path: &str) -> (String, Strin
     assert_eq!(tabs.seen(&behind)["now"], "hidden");
     assert_eq!(tabs.seen(&front)["now"], "visible");
     (behind, front)
-}
-
-pub(crate) fn assert_stayed_behind(tabs: &mut Blocked, behind: &str, front: &str) {
-    assert_eq!(tabs.seen(behind), json!({"now":"hidden","changes":[]}));
-    assert_eq!(tabs.seen(front), json!({"now":"visible","changes":[]}));
 }
 
 pub(crate) fn masked(value: &Value, page: &str, root: &str, origin: &str) -> Value {

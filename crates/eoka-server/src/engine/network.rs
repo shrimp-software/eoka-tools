@@ -58,9 +58,11 @@ impl NetworkRecorder {
                 method,
                 params,
                 session_id,
+                ..
             } = &*event;
             let Some(session_id) = session_id
-                .as_deref()
+                .as_ref()
+                .map(eoka::SessionId::as_str)
                 .filter(|_| method.starts_with("Network."))
             else {
                 continue;
@@ -83,7 +85,7 @@ impl NetworkRecorder {
                     let _permit = permits.acquire_owned().await;
                     let body = match transport
                         .send_to_session::<_, ResponseBody>(
-                            &session_id,
+                            &eoka::SessionId::from(session_id.as_str()),
                             "Network.getResponseBody",
                             &json!({ "requestId": request_id }),
                         )
@@ -227,6 +229,35 @@ impl NetworkRecorder {
             .map(|entry| replay_args(entry, args))
     }
 
+    pub async fn exchanges(&self) -> Vec<crate::api::Exchange> {
+        self.settle(5000).await;
+        let store = self.store.lock().await;
+        let text = |body: &Option<model::BodyCapture>| {
+            body.as_ref()
+                .filter(|body| body.omitted.is_none())
+                .and_then(|body| String::from_utf8(body.bytes.clone()).ok())
+        };
+        store
+            .entries
+            .values()
+            .filter(|entry| entry.complete)
+            .map(|entry| crate::api::Exchange {
+                method: entry.method.clone(),
+                url: entry.url.clone(),
+                resource_type: entry.resource_type.clone(),
+                request_headers: entry
+                    .request_headers
+                    .iter()
+                    .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                    .collect(),
+                request_body: text(&entry.request_post_data),
+                status: entry.status,
+                response_mime: entry.mime_type.clone(),
+                response_body: text(&entry.response_body),
+            })
+            .collect()
+    }
+
     pub async fn entry_id_for_network(
         &self,
         session_id: Option<&str>,
@@ -360,11 +391,7 @@ impl NetworkRecorder {
             body_pending: store.body_pending,
             body_failed: store.body_failed,
             warnings: Vec::new(),
-            suggested_commands: vec![
-                format!("eoka network log --since {next_since} --compact"),
-                "eoka network show <id> --body".to_string(),
-                "eoka network har /tmp/session.har".to_string(),
-            ],
+            suggested_commands: super::blockers::Remedies::new(None).network_follow_ups(next_since),
         }
     }
 }
@@ -475,6 +502,7 @@ fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArg
         redirect: None,
         body_only: args.body_only,
         max_body: args.max_body,
+        from: None,
     })
 }
 

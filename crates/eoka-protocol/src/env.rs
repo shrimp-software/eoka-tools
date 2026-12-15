@@ -25,11 +25,11 @@ variables! {
     PERSIST = "EOKA_PERSIST", ["eoka-cli"], "Keep a durable Chrome profile for the session across restarts (`--persist`)";
     GEO_ALIGN = "EOKA_GEO_ALIGN", ["eoka-cli"], "Match timezone and language to the exit IP, looked up at ipwho.is (`--geo-align`; off by default)";
     NO_GEO_ALIGN = "EOKA_NO_GEO_ALIGN", ["eoka-cli"], "Kept for older scripts: geo alignment is off unless `--geo-align` is given (`--no-geo-align`)";
-    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`)";
+    NO_SANDBOX = "EOKA_NO_SANDBOX", ["eoka-cli", "eoka-mcp", "eoka-runner", "eoka-server"], "Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server, eoka-runner and the SDKs' eoka-server take any value but `0` or `false`)";
     NO_JS = "EOKA_NO_JS", ["eoka-cli"], "Start with JavaScript blocked by default (`--no-js`)";
     AUTO_SOLVE_CLOUDFLARE = "EOKA_AUTO_SOLVE_CLOUDFLARE", ["eoka-cli", "eoka-mcp"], "Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`)";
-    PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy URL for a launched browser (`--proxy`)";
-    PROXY_FILE = "EOKA_PROXY_FILE", ["eoka-cli", "eoka-mcp"], "File of proxy URLs; each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY`";
+    PROXY = "EOKA_PROXY", ["eoka-cli", "eoka-mcp"], "Proxy for a launched browser (`--proxy`): a URL or `host:port:user:pass`, optionally followed by its two-letter country, which sets the browser's timezone, languages and geolocation";
+    PROXY_FILE = "EOKA_PROXY_FILE", ["eoka-cli", "eoka-mcp"], "File of proxies, one per line in `--proxy` form (country optional); each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY`";
     IDLE_TIMEOUT = "EOKA_IDLE_TIMEOUT", ["eoka-cli"], "Milliseconds a session daemon with no clients stays up (default 1800000)";
     QUEUE_WAIT_MS = "EOKA_QUEUE_WAIT_MS", ["eoka-cli"], "Milliseconds a command waits for a busy session before `daemon_busy` (default 5000; read when the daemon starts)";
     REPLY_TIMEOUT_MS = "EOKA_REPLY_TIMEOUT_MS", ["eoka-sdk"], "Reply deadline in milliseconds for daemon commands without their own timeout (CLI and Rust SDK)";
@@ -45,6 +45,10 @@ variables! {
     CHROME_PATH = "EOKA_CHROME_PATH", ["eoka-server"], "Chrome executable to launch instead of the discovered one";
     CHROME_ARGS = "EOKA_CHROME_ARGS", ["eoka-server"], "Extra Chrome command-line arguments, separated by `:`";
     WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0)";
+}
+
+pub fn no_sandbox() -> bool {
+    std::env::var(NO_SANDBOX).is_ok_and(|value| value != "0" && value != "false")
 }
 
 #[cfg(test)]

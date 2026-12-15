@@ -16,6 +16,19 @@ pub(super) fn ensure_url_allowed(url: &str) -> Result<()> {
         .map_err(|error| Error::Config(error.to_owned()))
 }
 
+pub(crate) fn ensure_mail_allowed() -> Result<()> {
+    mail_allowed(file_policy::roots())
+}
+
+fn mail_allowed(roots: Option<&[std::path::PathBuf]>) -> Result<()> {
+    if roots.is_some() {
+        return Err(Error::Config(
+            "wait_for_email connects to a mail server from eoka itself, outside the browser and its proxy, which an MCP session confined to EOKA_MCP_FILE_ROOTS does not allow; run this script with eoka-runner or the eoka CLI".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn ensure_writable(path: &str) -> Result<()> {
     file_policy::ensure_path_allowed(path, Access::Write).map_err(Error::Config)
 }
@@ -40,5 +53,13 @@ mod tests {
             assert!(ensure_url_allowed("FILE:///etc/passwd").is_err());
         }
         assert!(ensure_url_allowed("https://example.com").is_ok());
+    }
+
+    #[test]
+    fn a_confined_session_cannot_reach_a_mail_server() {
+        let roots = [std::path::PathBuf::from("/tmp")];
+        let refused = mail_allowed(Some(&roots)).unwrap_err().to_string();
+        assert!(refused.contains("wait_for_email"), "{refused}");
+        assert!(mail_allowed(None).is_ok());
     }
 }

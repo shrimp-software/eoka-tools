@@ -103,19 +103,24 @@ pub enum AgentMode {
 pub enum AgentAction {
     Click {
         target: String,
+        #[schemars(
+            description = "Move and press like a person. Already the default in a stealth session; asks for it without stealth."
+        )]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        human: bool,
     },
     Fill {
         target: String,
         #[serde(alias = "text")]
         value: String,
-        #[serde(default)]
-        input_mode: InputMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_mode: Option<InputMode>,
     },
     Type {
         target: String,
         text: String,
-        #[serde(default)]
-        input_mode: InputMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_mode: Option<InputMode>,
     },
     Focus {
         target: String,
@@ -126,6 +131,11 @@ pub enum AgentAction {
     },
     Hover {
         target: String,
+        #[schemars(
+            description = "Move like a person. Already the default in a stealth session; asks for it without stealth."
+        )]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        human: bool,
     },
     ScrollIntoView {
         target: String,
@@ -195,6 +205,10 @@ pub struct AgentControl {
     pub invalid: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
 }

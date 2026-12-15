@@ -12,9 +12,7 @@ use eoka::{
 use eoka_protocol::{OperationListArgs, OperationRecord, OperationState};
 use std::{
     collections::{HashMap, HashSet},
-    future::Future,
     path::PathBuf,
-    pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -45,6 +43,8 @@ struct ActiveOperation {
 }
 
 const POLL_FIRST: Duration = Duration::from_millis(25);
+const DIALOG_NOTICE: Duration = Duration::from_secs(1);
+const DIALOG_POLL: Duration = Duration::from_millis(50);
 const POLL_MAX: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -59,10 +59,8 @@ pub(crate) struct Intent {
     pub id: String,
 }
 impl DispatchObserver for Intent {
-    fn before_dispatch(
-        &self,
-        preparation: bool,
-    ) -> Pin<Box<dyn Future<Output = eoka::Result<()>> + Send + '_>> {
+    fn before_dispatch(&self, phase: eoka::DispatchPhase) -> eoka::ObserverFuture<'_> {
+        let preparation = phase == eoka::DispatchPhase::Preparation;
         Box::pin(async move {
             self.store
                 .update(self.id.clone(), move |record| {
@@ -89,10 +87,7 @@ impl DispatchObserver for Intent {
                     }
                 })
                 .map_err(|error| {
-                    Error::transport_io(
-                        "Could not durably record dispatch intent",
-                        std::io::Error::other(error),
-                    )
+                    format!("Could not durably record dispatch intent: {error}").into()
                 })
         })
     }
@@ -103,12 +98,10 @@ struct TrackedIntent {
     dispatched: Arc<AtomicBool>,
 }
 impl DispatchObserver for TrackedIntent {
-    fn before_dispatch(
-        &self,
-        preparation: bool,
-    ) -> Pin<Box<dyn Future<Output = eoka::Result<()>> + Send + '_>> {
+    fn before_dispatch(&self, phase: eoka::DispatchPhase) -> eoka::ObserverFuture<'_> {
+        let preparation = phase == eoka::DispatchPhase::Preparation;
         Box::pin(async move {
-            self.intent.before_dispatch(preparation).await?;
+            self.intent.before_dispatch(phase).await?;
             if !preparation {
                 self.dispatched.store(true, Ordering::Release);
             }
@@ -157,7 +150,7 @@ impl OperationManager {
         } else {
             self.script().record_unverified(
                 operation_id,
-                page.target_id(),
+                page.target_id().as_str(),
                 origin,
                 action,
                 options,
@@ -170,7 +163,7 @@ impl OperationManager {
     }
 
     async fn settle_unverified_step(&self, page: &Page) {
-        if !self.script().awaits_url(page.target_id()) {
+        if !self.script().awaits_url(page.target_id().as_str()) {
             return;
         }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
@@ -204,18 +197,18 @@ impl OperationManager {
     }
 
     async fn release_interrupted_input(&self, page: &Page) {
-        if !self.note_interrupted(page.target_id(), false) {
+        if !self.note_interrupted(page.target_id().as_str(), false) {
             return;
         }
         if matches!(blockers::current(page), Some(Blocker::Dialog(_))) {
-            self.note_interrupted(page.target_id(), true);
+            self.note_interrupted(page.target_id().as_str(), true);
             return;
         }
         let released =
             tokio::time::timeout(INTERRUPTED_INPUT_RELEASE, page.release_all_inputs()).await;
         if !matches!(released, Ok(Ok(()))) {
             tracing::warn!(
-                target_id = page.target_id(),
+                target_id = %page.target_id(),
                 "Could not release input left by an action a dialog interrupted"
             );
         }
@@ -299,7 +292,7 @@ impl OperationManager {
             id: id.clone(),
             runtime_id: store.runtime.clone(),
             target_id: page.target_id().into(),
-            action: action.kind().into(),
+            action: action.kind().as_str().into(),
             state: OperationState::Running,
             outcome: ActionOutcome::NotDispatched,
             dispatch_intent: false,
@@ -320,7 +313,7 @@ impl OperationManager {
         blockers::watch(&page);
         self.release_interrupted_input(&page).await;
         let mut canceled = self
-            .register(&id, page.target_id())
+            .register(&id, page.target_id().as_str())
             .map_err(commands::uncertain)?;
         let dispatched = Arc::new(AtomicBool::new(false));
         options.observer = Some(Arc::new(TrackedIntent {
@@ -337,7 +330,7 @@ impl OperationManager {
             manager.settle_unverified_step(&page).await;
             let sensitive = action_values(&action);
             let navigation = navigates(&action);
-            let kind = action.kind();
+            let kind = action.kind().as_str();
             let addressed = if crate::script::framed(&action, &options, origin.as_ref()) {
                 recorded_frames(&page).await
             } else {
@@ -345,6 +338,8 @@ impl OperationManager {
             };
             let frames = crate::capture::Frames::hold(&page);
             let mut dialog = None;
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms);
+            let halts = manager.inner.halts_on_dialog.load(Ordering::Acquire);
             let result = tokio::select! {
                 biased;
                 _ = canceled.changed() => None,
@@ -352,18 +347,35 @@ impl OperationManager {
                     dialog = Some(opened);
                     None
                 },
-                result = async {
-                    if execution.exploratory { page.explore(action, options).await }
-                    else { page.act(action, options).await }
-                } => Some(result),
+                result = act(&page, action, options, execution.exploratory) => Some(result),
             };
+            let result = match result {
+                Some(Err(error)) if !halts && error.code() == eoka::ErrorCode::DialogOpen => Some(
+                    answered(
+                        &page,
+                        error,
+                        recorded.1.expect.as_ref(),
+                        deadline,
+                        &mut canceled,
+                    )
+                    .await,
+                ),
+                result => result,
+            };
+            if halts
+                && matches!(&result, Some(Err(error)) if error.code() == eoka::ErrorCode::DialogOpen)
+            {
+                dialog = tokio::time::timeout(DIALOG_NOTICE, manager.dialog_opened(&page))
+                    .await
+                    .ok();
+            }
             let unpainted = match &result {
                 Some(Err(error)) if awaited_frames(kind, error) => frames_stalled(&page).await,
                 _ => None,
             };
             drop(frames);
             if dialog.is_some() {
-                manager.note_interrupted(page.target_id(), true);
+                manager.note_interrupted(page.target_id().as_str(), true);
             } else if navigation
                 && navigation_unanswered(result.as_ref(), dispatched.load(Ordering::Acquire))
             {
@@ -371,11 +383,13 @@ impl OperationManager {
             }
             let interruption = dialog
                 .map(|dialog| interruption(&dialog, kind, &id, dispatched.load(Ordering::Acquire)));
-            let diagnostic = result
-                .as_ref()
-                .and_then(|result| result.as_ref().err())
-                .map(|error| diagnostic(error, &sensitive, &id))
-                .map(|detail| without_frames(detail, kind, unpainted));
+            let diagnostic = interruption.clone().or_else(|| {
+                result
+                    .as_ref()
+                    .and_then(|result| result.as_ref().err())
+                    .map(|error| diagnostic(error, &sensitive, &id))
+                    .map(|detail| without_frames(detail, kind, unpainted))
+            });
             if let Some(Ok(receipt)) = &result {
                 if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {
                     manager
@@ -415,7 +429,7 @@ impl OperationManager {
                             } else {
                                 ActionOutcome::NotDispatched
                             };
-                            record.receipt = Some(interrupted_receipt(record));
+                            record.receipt = interrupted_receipt(record);
                             record.error_code =
                                 interruption.as_ref().map(|detail| detail.code.clone());
                             record.error = interruption;
@@ -584,13 +598,72 @@ impl OperationManager {
     }
 }
 
+async fn act(
+    page: &Page,
+    mut action: Action,
+    options: ActionOptions,
+    exploratory: bool,
+) -> eoka::Result<eoka::ActionReceipt> {
+    if let Action::Select { values, by, .. } = &mut action {
+        if values.len() == 1 && *by == eoka::OptionMatch::Value {
+            *by = eoka::OptionMatch::ValueOrLabel;
+        }
+    }
+    let call = page.act(action).options(options);
+    if exploratory {
+        call.await
+    } else {
+        call.strict().await
+    }
+}
+
+async fn answered(
+    page: &Page,
+    error: Error,
+    expect: Option<&eoka::Expectation>,
+    deadline: tokio::time::Instant,
+    canceled: &mut watch::Receiver<bool>,
+) -> eoka::Result<ActionReceipt> {
+    let eoka::Detail::Action { receipt, .. } = error.detail() else {
+        return Err(error);
+    };
+    let (Some(expect), false) = (expect, receipt.dispatch == DispatchState::NotSent) else {
+        return Err(error);
+    };
+    let mut receipt = ActionReceipt::clone(receipt);
+    let answer = async {
+        while page.dialog().is_some() {
+            tokio::time::sleep(DIALOG_POLL).await;
+        }
+        page.wait_until(expect.clone())
+            .timeout(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await
+    };
+    let held = tokio::select! {
+        biased;
+        _ = canceled.changed() => return Err(error),
+        held = tokio::time::timeout_at(deadline, answer) => held,
+    };
+    if !matches!(held, Ok(Ok(()))) {
+        return Err(error);
+    }
+    receipt.outcome = ActionOutcome::VerifiedComplete;
+    receipt.verification = serde_json::from_value(expect.kind().into()).ok();
+    receipt.finished_at = std::time::SystemTime::now();
+    receipt.elapsed = receipt
+        .finished_at
+        .duration_since(receipt.started_at)
+        .unwrap_or(receipt.elapsed);
+    Ok(receipt)
+}
+
 #[cfg(test)]
 mod tests;
 
 fn action_values(action: &Action) -> Vec<String> {
     match action {
         Action::Fill { value, .. } => vec![value.clone()],
-        Action::Type { text, .. } | Action::InsertText { text } => vec![text.clone()],
+        Action::Type { text, .. } => vec![text.clone()],
         _ => Vec::new(),
     }
 }
@@ -620,7 +693,10 @@ fn diagnostic(
     };
     let description = source.to_string();
     let phase = failure_phase(&description);
-    let message = redact(&description, sensitive);
+    let plain = description
+        .strip_prefix(&format!("{}: ", source.code()))
+        .unwrap_or(&description);
+    let message = redact(plain, sensitive);
     eoka_protocol::ErrorDetail::new(code, message.chars().take(8192).collect::<String>())
         .retryable(false)
         .context(eoka_protocol::ErrorContext {
@@ -669,9 +745,9 @@ async fn recorded_frames(page: &Page) -> Vec<eoka_protocol::FrameSummary> {
         Ok(Ok(frames)) => frames
             .into_iter()
             .map(|frame| eoka_protocol::FrameSummary {
-                id: frame.id,
-                url: frame.url,
-                name: frame.name,
+                id: frame.info.id.into(),
+                url: frame.info.url,
+                name: frame.info.name,
             })
             .collect(),
         _ => Vec::new(),
@@ -780,21 +856,34 @@ fn interruption(
     })
 }
 
-fn interrupted_receipt(record: &OperationRecord) -> ActionReceipt {
+/// The receipt of an operation this runtime did not finish, rebuilt from its
+/// durable record. eoka produces receipts itself, so this goes through the
+/// receipt's wire form.
+fn interrupted_receipt(record: &OperationRecord) -> Option<ActionReceipt> {
     let finished_at_ms = record.finished_at_ms.unwrap_or_else(timestamp);
-    let mut receipt = ActionReceipt::new(record.action.clone(), record.target_id.clone());
-    receipt.started_at_ms = record.started_at_ms;
-    receipt.finished_at_ms = finished_at_ms;
-    receipt.outcome = record.outcome;
-    receipt.dispatch = if record.dispatch_intent {
+    let dispatch = if record.dispatch_intent {
         DispatchState::MayHaveBeenSent
     } else {
         DispatchState::NotSent
     };
-    receipt.preparation_may_have_executed = record.preparation_intent || record.dispatch_intent;
-    receipt.elapsed_ms = finished_at_ms.saturating_sub(record.started_at_ms);
-    receipt.cleanup_pending = record.dispatch_intent;
-    receipt
+    serde_json::from_value(serde_json::json!({
+        "destination_target_id": null,
+        "started_at_ms": record.started_at_ms,
+        "finished_at_ms": finished_at_ms,
+        "download_guid": null,
+        "action": record.action,
+        "target_id": record.target_id,
+        "outcome": record.outcome,
+        "dispatch": dispatch,
+        "preparation_may_have_executed": record.preparation_intent || record.dispatch_intent,
+        "verification": null,
+        "elapsed_ms": finished_at_ms.saturating_sub(record.started_at_ms),
+        "already_satisfied": false,
+        "cleanup_pending": record.dispatch_intent,
+        "effect": null,
+    }))
+    .inspect_err(|error| tracing::error!(%error, "Could not rebuild an interrupted receipt"))
+    .ok()
 }
 
 const REDACTED: &str = "[redacted]";
@@ -854,15 +943,7 @@ pub(crate) fn redact(message: &str, sensitive: &[String]) -> String {
 }
 
 fn navigates(action: &Action) -> bool {
-    matches!(
-        action,
-        Action::Navigate { .. }
-            | Action::NavigateWithHeaders { .. }
-            | Action::Reload
-            | Action::Back
-            | Action::Forward
-            | Action::History { .. }
-    )
+    matches!(action, Action::Navigate { .. } | Action::History { .. })
 }
 
 fn navigation_unanswered(result: Option<&eoka::Result<ActionReceipt>>, dispatched: bool) -> bool {
@@ -887,11 +968,11 @@ pub(crate) async fn abandon_navigation(page: &Page) {
     match stopped {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => {
-            tracing::warn!(target_id = page.target_id(), %error, "Could not stop an unanswered navigation");
+            tracing::warn!(target_id = %page.target_id(), %error, "Could not stop an unanswered navigation");
         }
         Err(_) => {
             tracing::warn!(
-                target_id = page.target_id(),
+                target_id = %page.target_id(),
                 "Stopping an unanswered navigation exceeded its deadline"
             );
         }

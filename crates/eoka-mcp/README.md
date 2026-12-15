@@ -66,8 +66,8 @@ record.
 Navigations and actions that succeeded are recorded as the agent works,
 including clicks sent without `expect`, with the answer to any dialog
 (`accept_dialog`/`dismiss_dialog`) a step waited on. `script_save` returns them as
-eoka-runner YAML (typed text becomes required params unless `inline_values` is
-set); a click without `expect` is saved with the URL it led to, or as an
+eoka-runner YAML (typed text, URL passwords and token-like URL query values
+become required params unless `inline_values` is set); a click without `expect` is saved with the URL it led to, or as an
 `exploratory` step when the URL stayed the same, and listed in `warnings`.
 With a `name` and `keep: true` it also keeps the script in a local library:
 `navigate` then lists the kept scripts for that site, and `script_list` lists
@@ -75,6 +75,16 @@ them all. `script_run` replays YAML, or a kept script by `name`, with new
 `params`, ending with an observation of the page it reached, or stopping at the
 first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
+
+Every endpoint of an API kept with `api_compile` is listed as a tool of its
+own, named `<api>_<endpoint>` (such as `shop_search`), with the endpoint's
+params as its typed input. It calls the site's JSON API from the browser with
+its cookies and fresh tokens, without rendering, and returns the response and
+`next`, the args for the next page. `navigate` lists the kept APIs for the site.
+`api_call` and `api_list` are in the standard set; `api_compile` is opt-in with
+`network_record_start`, which must run before the task it compiles, and
+`api_export` (OpenAPI or TypeScript text) is opt-in. The tool
+list changes when an API is compiled.
 
 When the agent is stuck on something only a person can do (MFA, a login, a
 captcha), `handoff` returns a local live-view URL for the agent to give the
@@ -125,8 +135,12 @@ files, recordings, HAR exports, interception files) and `upload` actions accept
 only paths under `~/Downloads/eoka`, which is created on start. Anything else,
 including a symlink that leads out, fails with `invalid_input` and names the allowed folders. Set
 `EOKA_MCP_FILE_ROOTS` to other folders, separated like `PATH`, or to `*` to lift
-the limit. `script_run` scripts follow the same rule, and they can't open `file:`
-URLs unless `EOKA_ALLOW_FILE_URLS=1`. The server only runs the tools it lists, so a tool
+the limit. Each folder must belong to you and not be writable by everyone, or the
+server refuses to start: paths are checked when a tool is called, so someone else
+who could write there could swap in a symlink after the check. `script_run` scripts follow the same rule, and they can't open `file:`
+URLs unless `EOKA_ALLOW_FILE_URLS=1` or use `wait_for_email`, which would
+connect to a mail server from the MCP server itself, outside the browser and its
+proxy (`*` lifts that too). The server only runs the tools it lists, so a tool
 left out of `EOKA_MCP_TOOLS` can't be called either.
 
 ## Action defaults

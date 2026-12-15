@@ -1,9 +1,11 @@
 pub mod agent;
 pub mod annotate;
+pub mod api;
 pub mod artifacts;
 pub mod browser_fetch;
 pub mod captcha;
 pub mod capture;
+pub mod clearance;
 pub mod cloudflare;
 pub mod controls;
 pub mod dispatch;
@@ -33,6 +35,6 @@ pub mod url_policy;
 pub mod warm;
 
 pub use eoka;
-pub use eoka::{Browser, Error, StealthConfig};
+pub use eoka::{Browser, BrowserConfig, Error};
 pub use spa::{RouterType, SpaRouterInfo};
 pub use target::{LivePattern, Target};

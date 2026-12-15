@@ -1,6 +1,8 @@
 use crate::support::*;
 use std::future::IntoFuture;
 
+const SPOOF: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.1 Safari/537.36";
+
 #[test]
 #[ignore = "requires Chrome"]
 fn turnstile_solve_and_auto_solve_watcher_stop_with_the_browser() {
@@ -67,10 +69,7 @@ fn waits_are_independent_pending_ceiling_is_enforced_and_shutdown_cancels_all() 
     #[cfg(target_os = "linux")]
     let pid = browser_pid(&profile);
     let operation = uuid::Uuid::new_v4().to_string();
-    let action = eoka_server::eoka::Action::Navigate {
-        url: "about:blank".into(),
-        referrer: None,
-    };
+    let action = eoka_server::eoka::Action::navigate("about:blank");
     let record = server.request(
         3,
         "actions.perform",
@@ -154,10 +153,7 @@ fn fresh_operation_controls_preserve_queued_admission_order() {
     let mut server = Sidecar::start(&state, &scratch);
     let page = launch(&mut server, &root.path().join("profile"));
     let operation = uuid::Uuid::new_v4().to_string();
-    let action = eoka_server::eoka::Action::Navigate {
-        url: "about:blank".into(),
-        referrer: None,
-    };
+    let action = eoka_server::eoka::Action::navigate("about:blank");
     server.send(json!({
         "id":3,"method":"wait",
         "params":{"pageId":page,"text":"never present","timeout":2_000}
@@ -201,15 +197,11 @@ fn eof_during_dispatched_action_preserves_durable_unknown_outcome_and_closes_chr
     assert!(response.get("result").is_some(), "{response}");
     let operation = uuid::Uuid::new_v4().to_string();
     let target = eoka_server::eoka::LocatorSpec::css("#button");
-    let action = eoka_server::eoka::Action::Click {
-        target: target.clone(),
-        human: false,
-        double: false,
-    };
+    let action = eoka_server::eoka::Action::click(target.clone());
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),
-        contains: false,
+        matching: eoka::TextMatch::Exact,
     };
     let response = server.request(4, "actions.perform", json!({"pageId":page,"operation_id":operation,"action":action,"options":{"expect":expect,"timeout_ms":600_000}}));
     assert_eq!(response["result"]["id"], operation);
@@ -445,14 +437,15 @@ fn explicit_executable_runtime_and_viewport_have_real_metadata_and_capture_pixel
         "browser.launch",
         json!({
             "headless":true,"executablePath":executable,"runtimeDir":runtime,
-            "userDataDir":profile,"sandbox":false,"userAgent":"sidecar-test-spoof",
+            "userDataDir":profile,"sandbox":false,"userAgent":SPOOF,
             "viewportWidth":640,"viewportHeight":360,"deviceScaleFactor":2.0,
         }),
     );
     assert_eq!(launched["result"]["ownership"], "owned", "{launched}");
     let version = launched["result"]["browserVersion"].as_str().unwrap();
     assert!(version.contains("Chrome/"), "{launched}");
-    assert_ne!(version, "sidecar-test-spoof");
+    assert_ne!(version, SPOOF);
+    assert!(!version.contains("Chrome/150.0.0.1"), "{launched}");
     assert!(std::fs::read_dir(&runtime).unwrap().next().is_some());
     let response = server.request(2, "browser.new_page", json!({}));
     let page = response["result"]["pageId"].as_str().unwrap().to_owned();
@@ -537,22 +530,25 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
     std::fs::create_dir(&profile).unwrap();
     std::fs::write(profile.join("caller-sentinel"), b"keep").unwrap();
     let owner = runtime
-        .block_on(eoka_server::eoka::Browser::launch_with(|config| {
-            config.patch_binary = false;
-            config.mode = eoka_server::eoka::Mode::Plain;
-            config.user_data_dir = Some(profile.to_string_lossy().into_owned());
-            config
-                .extra_args
-                .push(format!("--remote-debugging-port={port}"));
-        }))
+        .block_on(
+            eoka_server::eoka::Browser::launch_with(|config| {
+                config.mode = eoka_server::eoka::Mode::Plain;
+                config.launch.profile = eoka_server::eoka::Profile::durable(&profile);
+                config
+                    .launch
+                    .extra_args
+                    .push(format!("--remote-debugging-port={port}"));
+            })
+            .into_future(),
+        )
         .unwrap();
     let version = runtime.block_on(owner.version()).unwrap();
     let original = runtime
         .block_on(owner.new_page("data:text/html,<title>external tab</title>"))
         .unwrap();
-    let original_id = original.target_id().to_owned();
+    let original_id = original.target_id().to_string();
     runtime
-        .block_on(original.set_viewport(640, 360, 2.0))
+        .block_on(original.set_viewport(Some(eoka::Viewport::new(640, 360).scaled(2.0))))
         .unwrap();
     runtime.block_on(original.eval("globalThis.sidecarHeld=false;document.addEventListener('keydown',()=>globalThis.sidecarHeld=true);document.addEventListener('keyup',()=>globalThis.sidecarHeld=false)").discard().into_future()).unwrap();
     let endpoint: Value = runtime.block_on(async {
@@ -597,7 +593,7 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
             let later = runtime
                 .block_on(owner.new_page("data:text/html,<title>later tab</title>"))
                 .unwrap();
-            let later_id = later.target_id();
+            let later_id = later.target_id().as_str();
             let tabs = borrower.request(4, "browser.tabs", json!({}));
             assert!(tabs["result"]["tabs"]
                 .as_array()
@@ -608,7 +604,9 @@ fn connected_external_browser_keeps_tabs_profile_and_releases_held_input() {
                 borrower.request(5, "info", json!({"pageId":later_id}))["result"]["title"],
                 "later tab"
             );
-            runtime.block_on(owner.close_tab(later_id)).unwrap();
+            runtime
+                .block_on(owner.close_tab(later.target_id()))
+                .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while borrower.request(6, "browser.tabs", json!({}))["result"]["tabs"]
                 .as_array()

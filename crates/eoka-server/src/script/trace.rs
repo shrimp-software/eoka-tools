@@ -109,12 +109,27 @@ fn flag_unstable(value: &Value, reasons: &mut Vec<String>) {
     }
 }
 
+fn retarget(value: &mut Value, from: &Value, to: &Value) {
+    if from.is_null() {
+        return;
+    }
+    if value == from {
+        *value = to.clone();
+        return;
+    }
+    match value {
+        Value::Object(map) => map.values_mut().for_each(|child| retarget(child, from, to)),
+        Value::Array(items) => items.iter_mut().for_each(|item| retarget(item, from, to)),
+        _ => {}
+    }
+}
+
 pub fn framed(action: &Action, options: &ActionOptions, origin: Option<&Origin>) -> bool {
     let mut ids = Vec::new();
     script_frame_ids(&serde_json::to_value(action).unwrap_or_default(), &mut ids);
     script_frame_ids(&options_value(options), &mut ids);
     if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
-        ids.extend(target.locator.frame_id.clone());
+        ids.extend(target.locator.frame_id.as_ref().map(ToString::to_string));
     }
     !ids.is_empty()
 }
@@ -165,7 +180,7 @@ fn address(
 }
 
 pub fn recordable(action: &Action) -> bool {
-    !matches!(action, Action::NavigateWithHeaders { .. })
+    !matches!(action, Action::Navigate { headers, .. } if !headers.is_empty())
 }
 
 impl Recorder {
@@ -269,7 +284,7 @@ impl Recorder {
         }
         options["expect"] = serde_json::to_value(Expectation::Url {
             value: reached.to_owned(),
-            contains: true,
+            matching: eoka::TextMatch::Contains,
         })
         .unwrap_or_default();
         self.awaiting = None;
@@ -287,23 +302,30 @@ impl Recorder {
         if !recordable(action) {
             return false;
         }
-        let command =
-            origin.map_or_else(|| action.kind().to_owned(), |origin| origin.command.clone());
+        let command = origin.map_or_else(
+            || action.kind().as_str().to_owned(),
+            |origin| origin.command.clone(),
+        );
         let kind = match action {
             Action::Navigate {
                 url,
                 referrer: None,
-            } if options.expect.is_none() => ScriptStepKind::Goto { url: url.clone() },
+                headers,
+            } if headers.is_empty() && options.expect.is_none() => {
+                ScriptStepKind::Goto { url: url.clone() }
+            }
             _ => {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();
                 let mut fallback = Value::Array(Vec::new());
+                let mut options = options_value(options);
                 if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
-                    action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
+                    let replayable = serde_json::to_value(&target.locator).unwrap_or_default();
+                    retarget(&mut options, &action["target"], &replayable);
+                    action["target"] = replayable;
                     reasons.extend(target.unstable.clone());
                     fallback = serde_json::to_value(&target.fallback).unwrap_or(fallback);
                 }
-                let mut options = options_value(options);
                 let frame = address(
                     &mut action,
                     &mut options,

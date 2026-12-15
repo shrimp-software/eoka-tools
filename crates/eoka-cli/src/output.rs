@@ -1,9 +1,32 @@
 use eoka_protocol::Response;
 
+const PAGE_VALUES: &[&str] = &[
+    "eval",
+    "frame_eval",
+    "get_attribute",
+    "storage",
+    "dump_storage",
+];
+
+fn page_value(response: &Response) -> bool {
+    response_cmd(response).is_some_and(|cmd| PAGE_VALUES.contains(&cmd))
+}
+
 pub fn print_response(response: &Response, json_mode: bool) {
     if json_mode {
         let mut value = serde_json::to_value(response).unwrap_or_default();
-        prune_nulls(&mut value);
+        if page_value(response) {
+            let data = value
+                .get_mut("data")
+                .map(serde_json::Value::take)
+                .or_else(|| response.ok.then_some(serde_json::Value::Null));
+            prune_nulls(&mut value);
+            if let (Some(data), Some(envelope)) = (data, value.as_object_mut()) {
+                envelope.insert("data".into(), data);
+            }
+        } else {
+            prune_nulls(&mut value);
+        }
         println!("{value}");
         return;
     }
@@ -13,25 +36,39 @@ pub fn print_response(response: &Response, json_mode: bool) {
         return;
     }
 
+    if response.data.is_none() && page_value(response) {
+        println!("null");
+    }
     if let Some(ref data) = response.data {
         match data {
             serde_json::Value::String(s) => println!("{s}"),
+            other if page_value(response) => println!(
+                "{}",
+                serde_json::to_string_pretty(other).unwrap_or_default()
+            ),
             serde_json::Value::Object(obj) if obj.get("text").is_some() => {
                 if let Some(text) = obj.get("text").and_then(|value| value.as_str()) {
                     println!("{text}");
                 }
             }
-            other => print!("{}", human(other)),
+            other => print!("{}", human(other, response_cmd(response))),
         }
     }
 }
 
-fn human(value: &serde_json::Value) -> String {
+fn response_cmd(response: &Response) -> Option<&str> {
+    response.meta.as_ref().and_then(|meta| meta.cmd.as_deref())
+}
+
+fn human(value: &serde_json::Value, cmd: Option<&str>) -> String {
     if value.get("outcome").is_some() && value.get("action").is_some() {
         return operation(value);
     }
-    if value.get("url").is_some() && value.get("truncated").is_some() {
-        return extracted(value);
+    match cmd {
+        Some("extract") => return extracted(value),
+        Some("fetch") => return fetched(value),
+        Some("live_view" | "handoff" | "handoff_wait" | "live_stop") => return live(value),
+        _ => {}
     }
     let mut pruned = value.clone();
     prune_nulls(&mut pruned);
@@ -39,6 +76,61 @@ fn human(value: &serde_json::Value) -> String {
         "{}\n",
         serde_json::to_string_pretty(&pruned).unwrap_or_default()
     )
+}
+
+fn fetched(value: &serde_json::Value) -> String {
+    let mut text = format!(
+        "{} {} {}\n",
+        value["status"],
+        value["statusText"].as_str().unwrap_or_default(),
+        value["url"].as_str().unwrap_or_default()
+    );
+    if let Some(reason) = value["bodyOmitted"].as_str() {
+        text.push_str(&format!("[body omitted: {reason}]\n"));
+        return text;
+    }
+    let body = value["body"].as_str().unwrap_or_default();
+    text.push_str(body);
+    if !body.is_empty() && !body.ends_with('\n') {
+        text.push('\n');
+    }
+    if value["truncated"] == true {
+        text.push_str(&format!(
+            "[truncated after {} bytes; raise --max-body]\n",
+            value["bytesRead"]
+        ));
+    }
+    text
+}
+
+fn live(value: &serde_json::Value) -> String {
+    let mut text = String::new();
+    if let Some(url) = value["url"].as_str() {
+        let access = if value["control"] == true {
+            "watch and control"
+        } else {
+            "watch only"
+        };
+        text.push_str(&format!(
+            "Live view ({access}, {} viewers): {url}\n",
+            value["viewers"].as_u64().unwrap_or_default()
+        ));
+    } else if value["stopped"] == true {
+        text.push_str("Live view stopped\n");
+    } else {
+        text.push_str("No live view was running\n");
+    }
+    let handoff = &value["handoff"];
+    if let Some(state) = handoff["state"].as_str() {
+        text.push_str(&format!(
+            "Handoff {state}: {}\n",
+            handoff["reason"].as_str().unwrap_or_default()
+        ));
+    }
+    if let Some(note) = handoff["note"].as_str() {
+        text.push_str(&format!("Note (untrusted): {note}\n"));
+    }
+    text
 }
 
 fn extracted(value: &serde_json::Value) -> String {
@@ -142,10 +234,13 @@ fn format_error(response: &Response) -> String {
     use std::fmt::Write;
     let detail = response.error_detail.as_ref();
     let context = detail.and_then(|detail| detail.context.as_deref());
+    let code = detail.map_or("eoka_error", |d| &d.code);
     let mut text = format!(
-        "Error [{}]: {}\n",
-        detail.map_or("eoka_error", |d| &d.code),
-        response.error.as_deref().unwrap_or("Command failed")
+        "Error [{code}]: {}\n",
+        eoka_protocol::ErrorDetail::without_code(
+            code,
+            response.error.as_deref().unwrap_or("Command failed")
+        )
     );
     if let Some(context) = context {
         if let Some(action) = context.action_status {
@@ -169,7 +264,7 @@ fn format_error(response: &Response) -> String {
         .as_ref()
         .and_then(|meta| meta.session.as_deref())
         .unwrap_or("default");
-    let quote = |value: &str| format!("'{}'", value.replace('\'', "'\"'\"'"));
+    let quote = eoka_protocol::shell_word;
     let operation_id = context
         .and_then(|c| c.operation_id.as_deref())
         .or_else(|| data.and_then(|d| d["operation_id"].as_str()))
@@ -202,6 +297,12 @@ fn format_error(response: &Response) -> String {
             quote(session),
             quote(id)
         );
+    } else if code == "download_busy" {
+        let _ = writeln!(
+            text,
+            "Next: eoka --session {} download list",
+            quote(session)
+        );
     } else if context.is_some_and(|context| context.page.is_some()) {
         let _ = writeln!(text, "Next: eoka --session {} --agent view", quote(session));
     }
@@ -213,17 +314,72 @@ fn format_error(response: &Response) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::human;
+    use super::{format_error, human, page_value};
+    use eoka_protocol::{Response, ResponseMeta};
     use serde_json::json;
+
+    fn from(cmd: &str, data: serde_json::Value) -> Response {
+        Response::ok(data).with_meta(ResponseMeta {
+            cmd: Some(cmd.into()),
+            ..ResponseMeta::default()
+        })
+    }
+
+    #[test]
+    fn page_values_are_printed_whole() {
+        assert!(page_value(&from("eval", json!({"text":"x","n":null}))));
+        assert!(page_value(&from("get_attribute", json!({"value":null}))));
+        assert!(!page_value(&from("info", json!({}))));
+    }
 
     #[test]
     fn a_receipt_prints_as_one_line() {
         let record = json!({"action":"navigate","outcome":"verified_complete","state":"finished","receipt":{"elapsed_ms":51,"effect":null},"error":null});
-        assert_eq!(human(&record), "navigate: verified_complete (51 ms)\n");
+        assert_eq!(
+            human(&record, None),
+            "navigate: verified_complete (51 ms)\n"
+        );
+    }
+
+    #[test]
+    fn a_fetch_prints_its_status_and_body_not_an_empty_extract() {
+        let fetched = json!({"url":"https://a.test/api","status":200,"statusText":"OK","body":"{\"id\":1}","truncated":true,"bytesRead":8,"bodyOmitted":null});
+        assert_eq!(
+            human(&fetched, Some("fetch")),
+            "200 OK https://a.test/api\n{\"id\":1}\n[truncated after 8 bytes; raise --max-body]\n"
+        );
+    }
+
+    #[test]
+    fn a_handoff_prints_its_url_and_state() {
+        let view = json!({"url":"http://127.0.0.1:4/#t","control":true,"viewers":0,"handoff":{"reason":"Enter the SMS code","state":"with_human","requested_at_ms":1}});
+        assert_eq!(
+            human(&view, Some("handoff")),
+            "Live view (watch and control, 0 viewers): http://127.0.0.1:4/#t\nHandoff with_human: Enter the SMS code\n"
+        );
+        let stopped = json!({"stopped":true,"handoff":{"reason":"x","state":"returned","note":"done","requested_at_ms":1}});
+        assert_eq!(
+            human(&stopped, Some("live_stop")),
+            "Live view stopped\nHandoff returned: x\nNote (untrusted): done\n"
+        );
     }
 
     #[test]
     fn other_data_drops_null_fields() {
-        assert_eq!(human(&json!({"a":1,"b":null})), "{\n  \"a\": 1\n}\n");
+        assert_eq!(human(&json!({"a":1,"b":null}), None), "{\n  \"a\": 1\n}\n");
+    }
+
+    #[test]
+    fn a_refused_download_points_at_the_list_not_at_a_job_that_never_started() {
+        let refused = Response::err_detail(
+            eoka_protocol::ErrorDetail::new("download_busy", "A download is already active")
+                .context(eoka_protocol::ErrorContext {
+                    action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
+                    ..Default::default()
+                }),
+        );
+        let text = format_error(&refused);
+        assert!(text.contains("download list"), "{text}");
+        assert!(!text.contains("download status"), "{text}");
     }
 }

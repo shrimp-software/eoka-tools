@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cbxss/eoka": "^0.63.0"
+  }
+}

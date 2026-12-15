@@ -1,4 +1,7 @@
-use crate::eoka::{Page, Result};
+use crate::eoka::Page;
+use eoka_protocol::sidecar::ServerError;
+
+type Result<T> = std::result::Result<T, ServerError>;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -18,9 +21,8 @@ const DETECT_JS: &str = include_str!("../js/spa_detect.js");
 
 pub async fn detect_router(page: &Page) -> Result<SpaRouterInfo> {
     let json: String = page.eval(DETECT_JS).await?;
-    let raw: JsDetectionResult = serde_json::from_str(&json).map_err(|e| {
-        crate::eoka::Error::cdp_msg(format!("Failed to parse router detection: {e}"))
-    })?;
+    let raw: JsDetectionResult = serde_json::from_str(&json)
+        .map_err(|e| ServerError::internal(format!("Failed to parse router detection: {e}")))?;
 
     let router_type = match raw.router_type.as_str() {
         "react-router" => RouterType::ReactRouter,

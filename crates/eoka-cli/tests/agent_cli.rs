@@ -96,6 +96,25 @@ fn popup_step_recovers_without_replaying_after_destination_selection() {
 }
 
 #[test]
+#[ignore = "requires Chrome; click verified in the tab it opened"]
+fn a_click_verified_in_a_new_tab_makes_that_tab_current() {
+    let session = Session::agent("click-new-tab");
+    session.run(&["open", "about:blank"]);
+    session.run(&["exec", "()=>{document.body.innerHTML='<button id=go>Go</button>';go.onclick=()=>{const child=window.open('about:blank');child.document.body.innerHTML='<p id=ready>Ready</p>'}}"]);
+    let response = session.run(&[
+        "--expect",
+        r#"{"kind":"visible","target":"css:#ready"}"#,
+        "click",
+        "css:#go",
+    ]);
+    assert_eq!(response["outcome"], "verified_complete", "{response}");
+    assert_eq!(
+        session.run(&["eval", "()=>document.querySelector('#ready')?.textContent"]),
+        "Ready"
+    );
+}
+
+#[test]
 #[ignore = "requires Chrome; shared JSON result validation"]
 fn cli_rejects_lossy_function_results() {
     let session = Session::agent("json-cli");
@@ -189,7 +208,7 @@ fn headed_session_is_reused_and_failed_actions_are_not_successful() {
 #[test]
 #[ignore = "requires Chrome; CLI agent regression"]
 fn agent_view_and_step_print_compact_text_unless_json_is_asked() {
-    let session = Session::new("compact").env(eoka_protocol::env::IDLE_TIMEOUT, 60000);
+    let session = Session::new("compact");
     session.run_text(&["--headless", "open", "about:blank"]);
     session.run_text(&[
         "exec",
@@ -218,4 +237,67 @@ fn agent_view_and_step_print_compact_text_unless_json_is_asked() {
         json["data"]["controls"][0],
         json!({"target":"@e1","role":"checkbox","name":"Gift","checked":false})
     );
+}
+
+#[test]
+#[ignore = "requires Chrome; references stay unique across browser restarts"]
+fn a_reference_from_before_a_restart_never_reaches_a_new_element() {
+    let session = Session::agent("restart-refs");
+    session.run(&["open", "data:text/html,<button>Alpha</button>"]);
+    let before = session.run(&["view"])["controls"][0]["target"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    session.run(&["close"]);
+    session.run(&[
+        "open",
+        "data:text/html,<button onclick=\"document.title='deleted'\">Delete account</button>",
+    ]);
+    let after = session.run(&["view"])["controls"][0]["target"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(before, after, "the restarted browser reissued {before}");
+    let request = json!({"mode":"explore","action":{"kind":"click","target":before}}).to_string();
+    let (_, response, _) = session.output(&["step", &request]);
+    assert!(
+        response.to_string().contains("stale_reference"),
+        "{response}"
+    );
+    assert_ne!(session.run(&["eval", "()=>document.title"]), "deleted");
+}
+
+#[test]
+#[ignore = "requires Chrome; a reused operation ID reports operation_id_conflict"]
+fn reusing_an_operation_id_with_other_arguments_is_a_conflict() {
+    let session = Session::agent("id-conflict");
+    session.run(&[
+        "open",
+        "data:text/html,<button onclick=\"document.title='a'\">A</button><button onclick=\"document.title='b'\">B</button>",
+    ]);
+    let id = uuid::Uuid::new_v4().to_string();
+    let expect =
+        |title: &str| json!({"kind":"text","target":"css:title","value":title}).to_string();
+    session.run(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("a"),
+        "click",
+        "text:A",
+    ]);
+    let (_, response, _) = session.output(&[
+        "--operation-id",
+        &id,
+        "--expect",
+        &expect("b"),
+        "click",
+        "text:B",
+    ]);
+    assert_eq!(
+        response["error_detail"]["code"], "operation_id_conflict",
+        "{response}"
+    );
+    assert_eq!(response["data"]["status"], "not_dispatched", "{response}");
+    assert_eq!(session.run(&["eval", "()=>document.title"]), "a");
 }

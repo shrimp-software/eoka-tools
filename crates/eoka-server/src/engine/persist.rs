@@ -49,27 +49,29 @@ impl From<eoka::SessionCookie> for SavedCookie {
 
 impl SavedCookie {
     fn to_session_cookie(&self) -> eoka::SessionCookie {
-        eoka::SessionCookie {
-            name: self.name.clone(),
-            value: self.value.clone(),
-            domain: self.domain.clone(),
-            path: self.path.clone(),
-            secure: self.secure,
-            http_only: self.http_only,
-            same_site: self.same_site.clone(),
-            expires: if self.expires > 0.0 {
+        {
+            let mut built = eoka::SessionCookie::default();
+            built.name = self.name.clone();
+            built.value = self.value.clone();
+            built.domain = self.domain.clone();
+            built.path = self.path.clone();
+            built.secure = self.secure;
+            built.http_only = self.http_only;
+            built.same_site = self.same_site.clone();
+            built.expires = if self.expires > 0.0 {
                 Some(self.expires)
             } else {
                 None
-            },
-            partition_key: self.partition_key.clone(),
+            };
+            built.partition_key = self.partition_key.clone();
+            built
         }
     }
 }
 
 pub async fn capture_state(page: &Page) -> eoka::Result<SavedState> {
     let cookies: Vec<SavedCookie> = page
-        .cookies()
+        .all_cookies()
         .await?
         .into_iter()
         .map(SavedCookie::from)
@@ -127,7 +129,7 @@ pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()
         .map(SavedCookie::to_session_cookie)
         .collect();
     if !set_cookies.is_empty() {
-        page.set_cookies_bulk(set_cookies).await?;
+        page.set_cookies(set_cookies).await?;
     }
     Ok(())
 }
@@ -162,19 +164,58 @@ pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::
 
 const CONSOLE_CAPTURE_JS: &str = include_str!("js/console_capture.js");
 
+fn console_channel() -> &'static str {
+    static CHANNEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CHANNEL.get_or_init(|| format!("x{}", uuid::Uuid::new_v4().simple()))
+}
+
+fn console_capture_script() -> String {
+    CONSOLE_CAPTURE_JS.replace("__EOKA_CHANNEL__", console_channel())
+}
+
 pub async fn ensure_console_capture(tab: &Tab) -> eoka::Result<()> {
     if tab.console_injected() {
         return Ok(());
     }
-    super::target::add_init_script(&tab.page, CONSOLE_CAPTURE_JS).await?;
-    let _: String = tab
-        .page
-        .eval(CONSOLE_CAPTURE_JS)
-        .no_await()
-        .await
-        .unwrap_or_default();
+    let script = console_capture_script();
+    super::target::add_init_script(&tab.page, &script).await?;
+    let _: Option<serde_json::Value> = tab.page.eval(&script).no_await().await.ok();
     tab.mark_console_injected();
     Ok(())
+}
+
+pub async fn read_console_capture(page: &Page, request: &str) -> eoka::Result<serde_json::Value> {
+    let channel = serde_json::to_string(console_channel())?;
+    let answer = serde_json::to_string(&format!("{}-answer", console_channel()))?;
+    let request = serde_json::to_string(request)?;
+    let expression = format!(
+        "(()=>{{let out=null;const take=e=>{{out=e.detail}};document.addEventListener({answer},take);document.dispatchEvent(new CustomEvent({channel},{{detail:{request}}}));document.removeEventListener({answer},take);return out}})()"
+    );
+    let sessions = page.frames().await?;
+    let Some(top) = sessions.iter().find(|frame| frame.info.parent_id.is_none()) else {
+        return Ok(serde_json::json!([]));
+    };
+    let session = top.session();
+    let world: serde_json::Value = session
+        .send(
+            "Page.createIsolatedWorld",
+            &serde_json::json!({"frameId": top.info.id, "worldName": "eoka-console"}),
+        )
+        .await?;
+    let reply: serde_json::Value = session
+        .send(
+            "Runtime.evaluate",
+            &serde_json::json!({
+                "expression": expression,
+                "contextId": world["executionContextId"],
+                "returnByValue": true,
+            }),
+        )
+        .await?;
+    Ok(reply["result"]["value"]
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_else(|| serde_json::json!([])))
 }
 
 #[cfg(test)]
@@ -184,16 +225,17 @@ mod tests {
     use std::collections::HashMap;
 
     fn cookie(name: &str, value: &str, domain: &str) -> eoka::SessionCookie {
-        eoka::SessionCookie {
-            name: name.into(),
-            value: value.into(),
-            domain: domain.into(),
-            path: "/".into(),
-            secure: false,
-            http_only: false,
-            same_site: None,
-            expires: None,
-            ..Default::default()
+        {
+            let mut built = eoka::SessionCookie::default();
+            built.name = name.into();
+            built.value = value.into();
+            built.domain = domain.into();
+            built.path = "/".into();
+            built.secure = false;
+            built.http_only = false;
+            built.same_site = None;
+            built.expires = None;
+            built
         }
     }
 
@@ -201,13 +243,12 @@ mod tests {
     #[ignore = "requires Chrome"]
     async fn restore_replaces_covered_cookies_and_keeps_other_sites() {
         let browser = eoka::Browser::launch_with(|config| {
-            config.patch_binary = false;
-            config.chrome_path = std::env::var("EOKA_TEST_CHROME_PATH").ok();
+            config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
         })
         .await
         .unwrap();
         let page = browser.new_blank_page().await.unwrap();
-        page.set_cookies_bulk(vec![
+        page.set_cookies(vec![
             cookie("session", "current", "app.test"),
             cookie("added_later", "1", "app.test"),
             cookie("other_account", "1", "auth.app.test"),
@@ -263,11 +304,11 @@ mod tests {
             .await
             .unwrap();
         let isolated = browser
-            .attach_page(target["targetId"].as_str().unwrap())
+            .attach_page(&eoka::TargetId::from(target["targetId"].as_str().unwrap()))
             .await
             .unwrap();
         isolated
-            .set_cookies_bulk(vec![cookie("session", "isolated", "app.test")])
+            .set_cookies(vec![cookie("session", "isolated", "app.test")])
             .await
             .unwrap();
         restore_cookies(&isolated, &state).await.unwrap();
@@ -311,14 +352,16 @@ mod tests {
 
     #[test]
     fn saved_cookie_keeps_chips_partition_key() {
-        let partitioned = eoka::SessionCookie {
-            secure: true,
-            same_site: Some("None".into()),
-            partition_key: Some(eoka::CookiePartitionKey {
-                top_level_site: "https://top.test".into(),
-                has_cross_site_ancestor: true,
-            }),
-            ..cookie("chips", "1", "embed.test")
+        let partitioned = {
+            let mut built = cookie("chips", "1", "embed.test");
+            built.secure = true;
+            built.same_site = Some("None".into());
+            built.partition_key = Some({
+                let mut built = eoka::CookiePartitionKey::new("https://top.test");
+                built.has_cross_site_ancestor = true;
+                built
+            });
+            built
         };
         let saved = SavedCookie::from(partitioned);
         let json = serde_json::to_value(&saved).unwrap();
@@ -330,9 +373,10 @@ mod tests {
         let restored = loaded.to_session_cookie();
         assert_eq!(
             restored.partition_key,
-            Some(eoka::CookiePartitionKey {
-                top_level_site: "https://top.test".into(),
-                has_cross_site_ancestor: true,
+            Some({
+                let mut built = eoka::CookiePartitionKey::new("https://top.test");
+                built.has_cross_site_ancestor = true;
+                built
             })
         );
 

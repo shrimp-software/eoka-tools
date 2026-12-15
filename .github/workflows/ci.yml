@@ -58,7 +58,7 @@ jobs:
             # The clients' generated catalog access comes from eoka-protocol, so a
             # catalog change must rerun the generated-file check in the Node job.
             echo "node=$(area '^(clients/node/|crates/eoka-protocol/|mise\.toml$)')"
-            echo "python=$(area '^(clients/python/|clients/node/scripts/|clients/node/src/generated/schema-bundle\.json$|scripts/sdk-api-gate\.mjs$)')"
+            echo "python=$(area '^(examples/|clients/python/|clients/node/scripts/|clients/node/src/generated/schema-bundle\.json$|scripts/sdk-api-gate\.mjs$)')"
           } | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -288,11 +288,11 @@ jobs:
       - name: Build native client, SDK and test archive
         run: |
           set -euo pipefail
-          cargo build --locked -p eoka-server -p eoka-cli
+          cargo build --locked -p eoka-server -p eoka-cli -p eoka-mcp
           cargo nextest archive --workspace --all-features --locked --archive-file nextest.tar.zst
           mise exec -- npm --prefix clients/node ci --ignore-scripts --omit=optional
           mise run node-build
-          tar --zstd -cf browser-build.tar.zst nextest.tar.zst target/debug/eoka-server target/debug/eoka clients/node/dist
+          tar --zstd -cf browser-build.tar.zst nextest.tar.zst target/debug/eoka-server target/debug/eoka target/debug/eoka-mcp clients/node/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: browser-build
@@ -366,6 +366,14 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -q pytest==9.2.0 -e clients/python
           xvfb-run -a python -m pytest -q clients/python/tests/test_real_browser.py
+      - name: Example agents against local fixtures
+        if: matrix.suite == 'clients'
+        env:
+          EOKA_SERVER_BIN: ${{ github.workspace }}/target/debug/eoka-server
+        run: PATH="$PWD/target/debug:$PATH" xvfb-run -a sh examples/test.sh
+      - name: Nothing left running
+        if: success() || failure()
+        run: .github/scripts/leftover-processes.sh
       - name: Upload test report
         if: always() && matrix.suite != 'clients'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

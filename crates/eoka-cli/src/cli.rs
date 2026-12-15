@@ -12,7 +12,11 @@ const DEADLINES: &str = "Deadlines:\n  Every command returns within a bounded ti
     after_long_help = DEADLINES
 )]
 pub struct Cli {
-    #[arg(long, global = true, help = "Expected action result as typed JSON")]
+    #[arg(
+        long,
+        global = true,
+        help = r#"Expected action result as typed JSON, such as '{"kind":"url","value":"/done","contains":true}'"#
+    )]
     pub expect: Option<String>,
     #[arg(long, global = true, help = "Stable UUID for a consequential action")]
     pub operation_id: Option<String>,
@@ -133,7 +137,7 @@ pub struct Cli {
         value_name = "URL",
         env = eoka_protocol::env::PROXY,
         conflicts_with = "proxy_file",
-        help = "Proxy URL for launched browser"
+        help = "Proxy for launched browser: URL or host:port:user:pass, optionally followed by a two-letter country (\"http://h:8080 DE\") that sets timezone, languages and geolocation"
     )]
     pub proxy: Option<String>,
     #[arg(long, hide = true, requires = "daemon")]
@@ -144,7 +148,7 @@ pub struct Cli {
         value_name = "FILE",
         env = eoka_protocol::env::PROXY_FILE,
         conflicts_with = "proxy",
-        help = "Read proxy URL from a file"
+        help = "Pick a proxy from a file, one per line in --proxy form"
     )]
     pub proxy_file: Option<PathBuf>,
     #[arg(

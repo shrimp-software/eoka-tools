@@ -144,6 +144,112 @@ fn yaml(value: &Value) -> Yaml {
     }
 }
 
+const SECRET_PARTS: &[&str] = &[
+    "token",
+    "secret",
+    "passw",
+    "signature",
+    "session",
+    "apikey",
+    "credential",
+    "jwt",
+    "nonce",
+    "otp",
+];
+const SECRET_WORDS: &[&str] = &["code", "key", "sig", "sid", "auth", "pwd", "pass", "ticket"];
+
+fn secret_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    SECRET_PARTS.iter().any(|part| lower.contains(part))
+        || lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| SECRET_WORDS.contains(&word))
+}
+
+fn secret_pairs(pairs: &str, params: &mut Params, place: &str) -> String {
+    pairs
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((name, value)) if !value.is_empty() => {
+                let decoded = |text: &str| {
+                    url::form_urlencoded::parse(format!("x={text}").as_bytes())
+                        .next()
+                        .map(|(_, value)| value.into_owned())
+                        .unwrap_or_default()
+                };
+                let key = decoded(name);
+                if !secret_name(&key) {
+                    return pair.to_owned();
+                }
+                let param = params.bind(
+                    Some(key.clone()),
+                    &decoded(value),
+                    format!("The {key} value of a recorded URL's {place}"),
+                );
+                format!("{name}=${{{param}}}")
+            }
+            _ => pair.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn without_secrets(address: &str, params: &mut Params) -> String {
+    let Some(mut parsed) = url::Url::parse(address).ok().filter(url::Url::has_host) else {
+        return address.to_owned();
+    };
+    let password = parsed.password().map(|password| {
+        let decoded = percent_encoding::percent_decode_str(password)
+            .decode_utf8_lossy()
+            .into_owned();
+        params.bind(
+            Some("url_password".into()),
+            &decoded,
+            format!("The password in {}'s URL", parsed.host_str().unwrap_or("a")),
+        )
+    });
+    let query = parsed
+        .query()
+        .map(|query| secret_pairs(query, params, "query"));
+    let fragment = parsed
+        .fragment()
+        .filter(|fragment| fragment.contains('='))
+        .map(|fragment| secret_pairs(fragment, params, "fragment"));
+    if password.is_some() {
+        let _ = parsed.set_password(None);
+    }
+    parsed.set_query(None);
+    if fragment.is_some() {
+        parsed.set_fragment(None);
+    }
+    let mut text = parsed.to_string();
+    if let Some(param) = password {
+        let user_end = text
+            .find("://")
+            .map(|start| start + 3 + parsed.username().len())
+            .unwrap_or_default();
+        let at = if parsed.username().is_empty() {
+            "@"
+        } else {
+            ""
+        };
+        text.insert_str(user_end, &format!(":${{{param}}}{at}"));
+    }
+    let hash = text.find('#');
+    let (base, rest) = text.split_at(hash.unwrap_or(text.len()));
+    let mut rebuilt = base.to_owned();
+    if let Some(query) = query {
+        rebuilt.push('?');
+        rebuilt.push_str(&query);
+    }
+    rebuilt.push_str(rest);
+    if let Some(fragment) = fragment {
+        rebuilt.push('#');
+        rebuilt.push_str(&fragment);
+    }
+    rebuilt
+}
+
 fn one_line(locator: &Value) -> Value {
     match serde_json::from_value::<eoka::LocatorSpec>(locator.clone()) {
         Ok(spec) if spec.frame_id.is_none() && spec.index.is_none() => {
@@ -310,13 +416,31 @@ pub fn build(
         ),
     };
     let mut params = Params::default();
-    let actions: Vec<Value> = rest
+    let inline = options.inline_values;
+    let url = if inline {
+        url
+    } else {
+        without_secrets(&url, &mut params)
+    };
+    let mut actions: Vec<Value> = rest
         .iter()
         .map(|step| match &step.kind {
+            ScriptStepKind::Goto { url } if !inline => {
+                json!({ "goto": { "url": without_secrets(url, &mut params) } })
+            }
             ScriptStepKind::Goto { url } => json!({ "goto": { "url": url } }),
-            ScriptStepKind::Perform { .. } => perform(step, &mut params, options.inline_values),
+            ScriptStepKind::Perform { .. } => perform(step, &mut params, inline),
         })
         .collect();
+    if !inline {
+        for action in &mut actions {
+            if let Some(options) = action.pointer_mut("/perform/options") {
+                for param in params.0.iter().filter(|param| !param.value.is_empty()) {
+                    replace_value(options, &param.value, &format!("${{{}}}", param.name));
+                }
+            }
+        }
+    }
     let mut document = Mapping::new();
     document.insert("name".into(), name.clone().into());
     if !params.0.is_empty() {

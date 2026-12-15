@@ -49,6 +49,23 @@ EOF is observed; incomplete trailing UTF-8 is omitted. Responses that expand bey
 the protocol budget after JSON escaping fail with guidance to lower the limit.
 These bounds cover retained text, not Chrome's internal network buffering.
 
+`fetch` sends from the current page, with its cookies, `Origin` and CORS
+rules. `--from PAGE_URL` sends it as if from that page instead: a hidden tab
+at that origin that loads nothing (no page request, no scripts) sends it with
+`PAGE_URL` as `Referer`, so a same-origin API call carries the headers the
+site's own page would. With no web page open, `fetch` sends from the URL's own
+origin. Hidden tabs are reused and never listed in `tabs`. Chrome's own TLS,
+HTTP/2 and header fingerprints apply either way.
+
+When a Cloudflare, DataDome or Akamai challenge answers a `fetch` (for example
+`cf-mitigated: challenge`, `x-datadome` or a `captcha-delivery.com` body), eoka
+opens the URL in a temporary tab (the site's root for non-GET requests), lets
+the challenge clear there, closes the tab and retries once. The clearance
+cookie stays in Chrome's cookie jar, so later fetches reuse it until it expires
+and pay for rendering only once. The cleared response carries
+`clearance: {vendor, elapsedMs, expires}`; a challenge that does not clear fails
+with `challenge_unresolved` and the challenged response as its result.
+
 The canonical operations are `download.start`, `download.list`, `download.get`,
 `download.wait` and `download.cancel`. SDK helpers use typed protocol arguments;
 Tack exposes them as `eoka.download.*`, and native MCP uses the canonical dotted

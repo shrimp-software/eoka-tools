@@ -22,7 +22,11 @@ curl -fsSL https://raw.githubusercontent.com/shrimp-software/eoka-tools/main/cra
 Update an installed CLI to the latest GitHub release (Linux and macOS, x86_64
 and aarch64). The download is verified against the release `SHA256SUMS` before
 `eoka-mcp` beside the running binary and then the running binary are replaced. Installed copies of the agent skill are then
-rewritten to match the installed binary:
+rewritten to match the installed binary. `SHA256SUMS` comes from the same
+release, so the script and `eoka update` prove the download is intact, not who
+built it; to check that, run
+`gh attestation verify eoka-<target>.tar.gz --repo shrimp-software/eoka-tools`
+on the archive, which proves this repository's release workflow built it:
 
 ```sh
 eoka update --check   # report installed and latest versions, and a stale skill
@@ -56,6 +60,17 @@ npx skills add https://github.com/shrimp-software/eoka-tools/tree/main/crates/eo
 
 Either way, `eoka update` keeps the installed copies current afterwards.
 
+## Sessions share one Chrome
+
+Sessions (`--session`, and `eoka-mcp` servers) launched with the same Chrome
+settings run as separate browser contexts in one shared Chrome, so ten
+sessions use about half the memory of ten browsers. Each context keeps its own
+cookies, storage, proxy and identity. A small `eoka --chrome-host` process owns
+that Chrome (state under `EOKA_STATE_DIR/chrome/`) and exits 30 s after its
+last session closes. `--persist` and `--from-profile` sessions keep a Chrome of
+their own. If Chrome dies, every session sharing it gets `browser_lost` and the
+next `open` starts a new one.
+
 ## Blocked and busy sessions
 
 No CLI command blocks indefinitely. A tab with an open JavaScript dialog, or one
@@ -76,7 +91,7 @@ with its `@eN` reference, and up to 2,000 characters of visible text.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow
-roots and form values. The `observe` command was removed; `view --json` gives
+roots and form values (controls carry those). The `observe` command was removed; `view --json` gives
 the structured form and `snapshot` the full accessibility tree.
 
 Download failures can include `error_detail.context`: optional `page`,
@@ -254,8 +269,10 @@ element and nothing else.
 A step whose target cannot be replayed (an unknown reference, an unnamed control
 among several, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
-(`${email}`), also where an expectation repeats it; `--inline-values` writes the
-text instead, and the file is then created owner-only. `--from-step N` starts at
+(`${email}`), also where an expectation repeats it. A password in a URL
+(`${url_password}`) and token-like query or fragment values such as
+`?reset_token=` or `#access_token=` become params the same way. `--inline-values`
+writes them literally instead, and the file is then created owner-only. `--from-step N` starts at
 a later step, taking the page it ran on as `target.url`.
 
 An exploratory step has no expectation of its own. When the page URL (without
@@ -290,6 +307,52 @@ unknown). Continue by hand from that step and `script save` again (`script save
 --name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
+## Site APIs
+
+`api compile --name NAME` turns the JSON calls (XHR and fetch, 2xx) that
+`network record` captured on the current page's site into a kept API under
+`EOKA_STATE_DIR/apis/NAME.yaml`. Calls to other sites, failed calls and
+non-JSON answers are left out and counted in `warnings`.
+
+- Each method and path template is one endpoint. Path segments that look like
+  ids become path params named after the segment before them
+  (`/products/{product_id}`); GraphQL calls split by `operationName`.
+- Query, JSON and form body fields become params. A value the session typed,
+  a path id or a field named like an id is required. The rest default to what
+  the page sent. A field missing from some calls is optional with no default.
+- A header, query or body value found in a cookie, a `<meta>` tag, a named
+  `<input>` or a storage key (also after `Bearer `) is a token. Tokens are read
+  fresh on each call: cookies and storage from the browser, meta and input
+  values from the API's page, fetched without rendering and cached until a
+  call is refused.
+- Pagination: a param whose value appeared in an earlier response is a cursor
+  (the response's JSON pointer is saved); `page`/`p` and `offset`/`start`/`skip`
+  integers are page numbers and offsets.
+- `returns` is a JSON Schema inferred from the responses.
+
+Compiling again under the same name adds or replaces endpoints. `api call NAME
+ENDPOINT KEY=VALUE...` types each value by its param, sends the request as the
+API's page would (like `fetch --from`, without loading that page), and prints
+`status`, `data` and `next`. On a 401, 403 or 419 it loads the page once to
+refresh cookies and tokens and sends the call again (`refreshed: true`); if
+that is refused too it fails with `api_refused`. `api list [--url URL]` needs
+no session.
+
+`api export NAME` prints the API as an OpenAPI 3.1 document, with tokens as
+security schemes that say where each value is read from. Endpoints that share a
+method and path (GraphQL operations) are keyed `/path#endpoint`.
+`--format typescript` prints a module with typed args and responses and one
+function per endpoint, sent through the Node SDK's `api.call` so cookies,
+tokens and refreshes still apply; it throws `ApiError` on a non-2xx answer:
+
+```ts
+import { shopApi } from "./shop.js";
+const shop = shopApi(page.ops);
+const { data, next } = await shop.search({ q: "lamp" });
+```
+
+Neither needs a session; export again after compiling more endpoints.
+
 ## Local safety defaults
 
 These apply to the CLI and MCP server:
@@ -319,11 +382,11 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_PERSIST` | eoka-cli | Keep a durable Chrome profile for the session across restarts (`--persist`) |
 | `EOKA_GEO_ALIGN` | eoka-cli | Match timezone and language to the exit IP, looked up at ipwho.is (`--geo-align`; off by default) |
 | `EOKA_NO_GEO_ALIGN` | eoka-cli | Kept for older scripts: geo alignment is off unless `--geo-align` is given (`--no-geo-align`) |
-| `EOKA_NO_SANDBOX` | eoka-cli, eoka-mcp | Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server takes any value but `0` or `false`) |
+| `EOKA_NO_SANDBOX` | eoka-cli, eoka-mcp, eoka-runner, eoka-server | Disable Chrome's sandbox, only for containers and CI that cannot run it (`--no-sandbox`; the MCP server, eoka-runner and the SDKs' eoka-server take any value but `0` or `false`) |
 | `EOKA_NO_JS` | eoka-cli | Start with JavaScript blocked by default (`--no-js`) |
 | `EOKA_AUTO_SOLVE_CLOUDFLARE` | eoka-cli, eoka-mcp | Solve full-page Cloudflare challenges in every tab (`--auto-solve-cloudflare`; the MCP server takes `1` or `true`) |
-| `EOKA_PROXY` | eoka-cli, eoka-mcp | Proxy URL for a launched browser (`--proxy`) |
-| `EOKA_PROXY_FILE` | eoka-cli, eoka-mcp | File of proxy URLs; each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY` |
+| `EOKA_PROXY` | eoka-cli, eoka-mcp | Proxy for a launched browser (`--proxy`): a URL or `host:port:user:pass`, optionally followed by its two-letter country, which sets the browser's timezone, languages and geolocation |
+| `EOKA_PROXY_FILE` | eoka-cli, eoka-mcp | File of proxies, one per line in `--proxy` form (country optional); each launch picks one of its non-empty, non-`#` lines (`--proxy-file`). The MCP server prefers it over `EOKA_PROXY` |
 | `EOKA_IDLE_TIMEOUT` | eoka-cli | Milliseconds a session daemon with no clients stays up (default 1800000) |
 | `EOKA_QUEUE_WAIT_MS` | eoka-cli | Milliseconds a command waits for a busy session before `daemon_busy` (default 5000; read when the daemon starts) |
 | `EOKA_REPLY_TIMEOUT_MS` | eoka-sdk | Reply deadline in milliseconds for daemon commands without their own timeout (CLI and Rust SDK) |

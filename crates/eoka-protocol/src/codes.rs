@@ -67,7 +67,9 @@ detail_codes! {
     RetryExhausted = "retry_exhausted", RetryExhausted, NO, 1,
         "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.";
     CdpError = "cdp_error", Cdp, YES, 1,
-        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.";
+        "Chrome rejected the command. Wait for the page state the message names, then retry.";
+    JavaScriptError = "javascript_error", Cdp, YES, 1,
+        "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.";
     InvalidPage = "invalid_page", InvalidPage, NO, 1,
         "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.";
     InvalidParams = "invalid_params", InvalidParams, NO, 1,
@@ -195,7 +197,7 @@ detail_codes! {
         "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.";
 
     NoBrowserOpen = "no_browser_open", Operation, YES, 1,
-        "Run eoka open before browser observation or interaction commands.";
+        "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.";
     BrowserLost = "browser_lost", Operation, YES, 1,
         "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.";
     NoActiveTab = "no_active_tab", Operation, YES, 1,
@@ -245,6 +247,8 @@ detail_codes! {
         "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.";
     OperationError = "operation_error", Operation, NO, 1,
         "Inspect the operation record before repeating the action.";
+    OperationIdConflict = "operation_id_conflict", InvalidParams, NO, 1,
+        "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.";
     InvalidAction = "invalid_action", InvalidParams, NO, 1,
         "Fix the action description; nothing was dispatched.";
     RuntimeInterrupted = "runtime_interrupted", Operation, NO, 1,
@@ -274,6 +278,8 @@ detail_codes! {
         "The response body is binary. Request it as base64 or save it to a file.";
     FetchBodyTruncated = "fetch_body_truncated", MessageTooLarge, NO, 1,
         "The body exceeded its limit. Raise the limit or save the body to a file.";
+    ChallengeUnresolved = "challenge_unresolved", Operation, NO, 1,
+        "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.";
 
     FileStart = "file_start", FileOutput, NO, 1,
         "The output file could not be created. Choose a path in a writable directory where no file exists yet.";

@@ -90,15 +90,18 @@ func (l Locator) InFrame(frameID string) Locator {
 	return l
 }
 
-// ParseLocator reads the one-line form used by the CLI, scripts and
-// AgentControl.Target: "css:", "text:", "role:", "label:", "placeholder:" or
-// "id:" followed by the value, where "role:button:Save" names the role and
-// accessible name. "text=", "label=" and "role=" are the exact forms
-// ("role=button:Save" matches the whole name), so ParseLocator reads back what
-// Locator.String writes. A line without a known prefix fails with
-// CodeInvalidParams, as it does in the eoka CLI: "#save" could be CSS or text,
-// so write "css:#save".
+// ParseLocator reads the one-line form used by the CLI and scripts: "css:",
+// "text:", "role:", "label:", "placeholder:" or "id:" followed by the value,
+// where "role:button:Save" names the role and accessible name. "text=",
+// "label=" and "role=" are the exact forms ("role=button:Save" matches the
+// whole name), so ParseLocator reads back what Locator.String writes. A line
+// without a known prefix fails with CodeInvalidParams, as it does in the eoka
+// CLI: "#save" could be CSS or text, so write "css:#save". An
+// AgentControl.Target such as "@e3" is not a locator; pass it to AgentStep.
 func ParseLocator(line string) (Locator, error) {
+	if strings.HasPrefix(line, "@") {
+		return Locator{}, invalidArgument("%q is a control target from AgentObserve; pass it to AgentStep, or write a locator such as role:button:Save here", line)
+	}
 	for _, kind := range []string{"text", "label", "role"} {
 		if value, exact := strings.CutPrefix(line, kind+"="); exact {
 			locator, err := ParseLocator(kind + ":" + value)
@@ -221,11 +224,11 @@ const (
 type InputMode string
 
 const (
-	// InputSequential types character by character, checking the field between characters. It is the default.
+	// InputSequential types character by character at machine speed, checking the field between characters. It is the default without stealth.
 	InputSequential InputMode = "sequential"
 	// InputBulk inserts the whole value at once.
 	InputBulk InputMode = "bulk"
-	// InputHuman sends trusted key events at irregular, human intervals.
+	// InputHuman clicks the field and types at a person's irregular pace. It is the default with stealth.
 	InputHuman InputMode = "human"
 )
 
@@ -312,7 +315,8 @@ type Fill struct {
 	Target Locator
 	// Value replaces the element's current value.
 	Value string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
 
@@ -322,7 +326,8 @@ type Type struct {
 	Target Locator
 	// Text is typed after the current value.
 	Text string
-	// Mode is how the text is entered (default InputSequential).
+	// Mode is how the text is entered; zero is the session's default,
+	// InputHuman with stealth and InputSequential without.
 	Mode InputMode
 }
 
@@ -501,12 +506,16 @@ func actionFields(action AgentAction) map[string]any {
 	case Fill:
 		fields["target"] = a.Target
 		fields["value"] = a.Value
-		fields["input_mode"] = orSequential(a.Mode)
+		if a.Mode != "" {
+			fields["input_mode"] = a.Mode
+		}
 	case Type:
 		fields["text"] = a.Text
 		if !a.Target.IsZero() {
 			fields["target"] = a.Target
-			fields["input_mode"] = orSequential(a.Mode)
+			if a.Mode != "" {
+				fields["input_mode"] = a.Mode
+			}
 		}
 	case Select:
 		fields["target"] = a.Target
@@ -593,13 +602,6 @@ func (a ScrollIntoView) MarshalJSON() ([]byte, error) { return json.Marshal(acti
 
 // MarshalJSON encodes the Drag with its "kind" for the wire.
 func (a Drag) MarshalJSON() ([]byte, error) { return json.Marshal(actionFields(a)) }
-
-func orSequential(mode InputMode) InputMode {
-	if mode == "" {
-		return InputSequential
-	}
-	return mode
-}
 
 func nonNil(values []string) []string {
 	if values == nil {
@@ -750,8 +752,9 @@ func NoWaitForTarget() ActionOption {
 }
 
 // Human makes clicks and hovers follow a human pointer path and makes Fill and
-// Type use InputHuman, unless WithInputMode says otherwise. On any other action
-// it fails with CodeInvalidParams before anything is sent.
+// Type use InputHuman, unless WithInputMode says otherwise. A stealth session
+// already does both by default. On any other action it fails with
+// CodeInvalidParams before anything is sent.
 func Human() ActionOption {
 	return actionOption(func(c *actionConfig) { c.human = true })
 }
@@ -811,7 +814,7 @@ func (c actionConfig) inputMode() InputMode {
 	if c.human {
 		return InputHuman
 	}
-	return InputSequential
+	return ""
 }
 
 func configure(options []ActionOption) actionConfig {

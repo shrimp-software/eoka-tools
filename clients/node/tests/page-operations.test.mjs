@@ -437,7 +437,7 @@ test('unknown action options are refused before any request and name the valid o
     [() => page.click('#button', { operationId: id, expect, inputMode: 'human' }), /Unknown action option "inputMode"\. Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget\./],
     [() => page.goto('https://example.com', { operationId: id, exact: true }), /Unknown action option "exact"/],
     [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
-    [() => page.perform({ kind: 'reload' }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
+    [() => page.perform({ kind: 'history', delta: 0 }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
     [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.31\.0/],
   ]) {
     await assert.rejects(run(), (error) => {
@@ -832,7 +832,7 @@ test('observe, step, frames and tabs return camelCase records', async () => {
 
 test('perform accepts null options', async () => {
   const page = new Page({ invoke: async () => record({ state: 'running', outcome: 'outcome_unknown' }) }, 'tab');
-  const operation = await page.perform({ kind: 'reload' }, null);
+  const operation = await page.perform({ kind: 'history', delta: 0 }, null);
   assert.ok(operation.id);
 });
 
@@ -871,6 +871,20 @@ test('do runs any action verified and refuses null-safe options', async () => {
   const receipt = await page.do({ kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' }, { operationId: id });
   assert.equal(receipt.outcome, 'verified_complete');
   assert.deepEqual(calls[0].params.action, { kind: 'navigate', url: 'https://a.test/', referrer: 'https://r.test/' });
-  await page.do({ kind: 'reload' }, null);
+  await page.do({ kind: 'history', delta: 0 }, null);
   await assert.rejects(page.do({ kind: 'click', target: 'css:#a' }), error => error.code === 'expectation_required');
+});
+
+test('read and extract send their own options as params and only call options to the client', async () => {
+  const calls = [];
+  const page = new Page({ invoke: async (method, params, options) => {
+    calls.push({ method, params, options });
+    return method === 'read' ? { text: 't', url: 'u', title: 'x', truncated: false } : { groups: [], url: 'u', truncated: false };
+  } }, 'tab');
+  await page.read({ maxChars: 80, selector: 'main', timeoutMs: 5000 });
+  await page.extract({ maxRows: 3, full: true });
+  assert.deepEqual(calls[0].params, { pageId: 'tab', selector: 'main', max_chars: 80 });
+  assert.deepEqual(calls[0].options, { timeoutMs: 5000 });
+  assert.deepEqual(calls[1].params, { pageId: 'tab', full: true, max_rows: 3 });
+  assert.deepEqual(calls[1].options, {});
 });

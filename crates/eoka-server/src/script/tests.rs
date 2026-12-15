@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use eoka::{Action, ActionOptions, InputMode, LocatorQuery, LocatorSpec};
+use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::{
     ErrorDetail, OperationStatus, Request, Response, ScriptSaveArgs, ScriptStep, ScriptStepKind,
     SCRIPT_MAX_STEPS,
@@ -22,12 +22,12 @@ fn css(selector: &str) -> LocatorSpec {
 fn label(text: &str) -> LocatorSpec {
     LocatorSpec::new(LocatorQuery::Label {
         text: text.into(),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     })
 }
 
 fn backend(id: i64) -> LocatorSpec {
-    LocatorSpec::new(LocatorQuery::BackendNode { id })
+    LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
 }
 
 fn expect(value: Value) -> ActionOptions {
@@ -70,26 +70,19 @@ fn through_view(command: &str, id: i64) -> Origin {
 }
 
 fn navigate(url: &str) -> Action {
-    Action::Navigate {
-        url: url.into(),
-        referrer: None,
-    }
+    Action::navigate(url)
 }
 
 fn fill(target: LocatorSpec, value: &str) -> Action {
     Action::Fill {
         target,
         value: value.into(),
-        input_mode: InputMode::Sequential,
+        input_mode: None,
     }
 }
 
 fn click(target: LocatorSpec) -> Action {
-    Action::Click {
-        target,
-        human: false,
-        double: false,
-    }
+    Action::click(target)
 }
 
 #[expect(
@@ -133,9 +126,9 @@ fn login_trace() -> Vec<ScriptStep> {
     recorder.record("op", 
         Some(&Origin::new("step")),
         &Action::Type {
-            target: label("Email"),
+            target: Some(label("Email")),
             text: "ada@example.com".into(),
-            input_mode: InputMode::Sequential,
+            input_mode: None,
         },
         &expect(json!({"kind":"value","target":{"query":{"kind":"label","text":"Email"}},"value":"ada@example.com"})), &[],
     );
@@ -149,9 +142,10 @@ fn login_trace() -> Vec<ScriptStep> {
     recorder.record(
         "op",
         Some(&Origin::new("select")),
-        &Action::SelectOption {
+        &Action::Select {
             target: label("Plan"),
-            value: "pro".into(),
+            values: vec!["pro".into()],
+            by: eoka::OptionMatch::ValueOrLabel,
         },
         &defaults,
         &[],
@@ -180,15 +174,16 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     recorder.record(
         "op",
         Some(&Origin::new("back")),
-        &Action::Back,
+        &Action::back(),
         &ActionOptions::default(),
         &[],
     );
     recorder.record(
         "op",
         None,
-        &Action::NavigateWithHeaders {
+        &Action::Navigate {
             url: "https://shop.test/".into(),
+            referrer: None,
             headers: [("authorization".into(), "secret".into())].into(),
         },
         &ActionOptions::default(),
@@ -212,7 +207,10 @@ fn navigations_become_goto_steps_and_actions_keep_only_non_default_options() {
     );
     assert_eq!(options["expect"]["value"], "Saved");
     assert!(options.get("timeout_ms").is_none());
-    assert_eq!(perform(&steps[2]).0["kind"], "back");
+    assert_eq!(
+        *perform(&steps[2]).0,
+        json!({"kind": "history", "delta": -1})
+    );
     assert!(steps.iter().all(|step| step.unstable.is_none()));
     assert_eq!(recorder.clear(), 3);
     assert!(recorder.steps().is_empty());
@@ -247,6 +245,23 @@ fn view_targets_become_role_and_name_locators() {
     assert_eq!(perform(step).0["target"]["query"]["name"], "Password");
     assert_eq!(step.command, "step");
     assert!(step.unstable.is_none());
+}
+
+#[test]
+fn an_expectation_on_the_view_target_is_recorded_with_its_replayable_locator() {
+    let mut recorder = Recorder::default();
+    recorder.record(
+        "op",
+        Some(&through_view("step", 13)),
+        &click(backend(13)),
+        &expect(json!({"kind":"checked","target":{"query":{"kind":"backend_node","id":13}},"checked":true})),
+        &[],
+    );
+    let step = &recorder.steps()[0];
+    let (action, options) = perform(step);
+    assert_eq!(options["expect"]["target"], action["target"]);
+    assert_eq!(options["expect"]["target"]["query"]["name"], "Sign in");
+    assert!(step.unstable.is_none(), "{:?}", step.unstable);
 }
 
 #[test]
@@ -328,7 +343,7 @@ fn typed_values_become_params_and_passwords_are_never_written() {
     assert_eq!(saved.url, "https://shop.test/login");
     assert!(saved.yaml.contains("${email}"));
     assert!(saved.yaml.contains("${password}"));
-    assert!(saved.yaml.contains("value: pro"), "{}", saved.yaml);
+    assert!(saved.yaml.contains("- pro"), "{}", saved.yaml);
     assert!(saved.yaml.contains("role: textbox"), "{}", saved.yaml);
 
     let mut recorder = Recorder::default();
@@ -604,7 +619,7 @@ async fn replay_stops_at_the_first_unverified_step_and_reports_where_to_continue
     assert_eq!(data["failed_step"]["error"]["code"], "target_unavailable");
     assert_eq!(
         data["remaining"],
-        json!([{"index": 6, "action": "select_option", "locator": "label:Plan"}])
+        json!([{"index": 6, "action": "select", "locator": "label:Plan"}])
     );
     assert_eq!(data["observation"]["controls"][0]["name"], "Email");
     let next = data["next"].as_str().unwrap();
@@ -1395,12 +1410,29 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
         "name" => Some("q:r1:".to_owned()),
         _ => None,
     };
+    let link = |name: &str| match name {
+        "href" => Some("/gems/nokogiri".to_owned()),
+        _ => None,
+    };
+    let found: Vec<String> = super::fallback::candidates(
+        "a",
+        link,
+        Some(("link", "nokogiri 1.19.7 1,321,528,187 downloads")),
+    )
+    .into_iter()
+    .map(|query| LocatorSpec::new(query).to_string())
+    .collect();
+    assert_eq!(found[0], r#"css:a[href="/gems/nokogiri"]"#);
+    let tokened = |name: &str| (name == "href").then(|| "/go?session=abc".to_owned());
+    assert!(!super::fallback::candidates("a", tokened, None)
+        .iter()
+        .any(|query| matches!(query, LocatorQuery::Css { .. })));
     let found = super::fallback::candidates("input", generated, Some(("textbox", "Email")));
     assert_eq!(
         found,
         [LocatorQuery::Label {
             text: "Email".into(),
-            exact: false
+            matching: eoka::TextMatch::Contains
         }]
     );
 }
@@ -1419,7 +1451,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
     let mut target = super::Replayable::live(LocatorSpec::new(LocatorQuery::Role {
         role: "button".into(),
         name: Some("Sign in".into()),
-        exact: false,
+        matching: eoka::TextMatch::Contains,
     }));
     target.fallback = vec![css("#signin"), LocatorSpec::text("Sign in")];
     recorder.record(
@@ -1697,4 +1729,70 @@ async fn replay_answers_the_dialog_its_step_recorded_and_waits_for_the_step() {
         sent[3]
     );
     assert_eq!(sent.len(), 4);
+}
+
+#[test]
+fn secrets_in_recorded_urls_become_params() {
+    let goto = |url: &str| eoka_protocol::ScriptStep {
+        command: "open".into(),
+        page_url: None,
+        kind: ScriptStepKind::Goto { url: url.into() },
+        unstable: None,
+        unverified: false,
+    };
+    let steps = [
+        goto("http://bob:pa55word@host.test/admin"),
+        goto("https://shop.test/reset?reset_token=SECRET1&lang=en"),
+        goto("https://app.test/callback#access_token=SECRET2&state=x"),
+        goto("https://:onlypass@host.test/"),
+    ];
+    let saved = save(&steps, &options("Secrets"), remedies()).unwrap();
+    for secret in ["pa55word", "SECRET1", "SECRET2", "onlypass"] {
+        assert!(
+            !saved.yaml.contains(secret),
+            "{secret} leaked:\n{}",
+            saved.yaml
+        );
+    }
+    assert!(
+        saved
+            .yaml
+            .contains("http://bob:${url_password}@host.test/admin"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("?reset_token=${reset_token}&lang=en"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("#access_token=${access_token}&state=x"),
+        "{}",
+        saved.yaml
+    );
+    assert!(
+        saved.yaml.contains("https://:${url_password_2}@host.test/"),
+        "{}",
+        saved.yaml
+    );
+    assert_eq!(
+        saved.params,
+        [
+            "url_password",
+            "reset_token",
+            "access_token",
+            "url_password_2"
+        ]
+    );
+    let inline = save(
+        &steps,
+        &ScriptSaveArgs {
+            inline_values: true,
+            ..options("Secrets")
+        },
+        remedies(),
+    )
+    .unwrap();
+    assert!(inline.yaml.contains("reset_token=SECRET1"));
 }

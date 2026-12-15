@@ -66,10 +66,10 @@ An action resolves only after its result is verified. `click`, `doubleClick`, `c
 - **Reads:** `read` (main content as compact markdown, iframes and shadow DOM included), `extract` (tables, lists and cards as rows; `schema` fills a JSON Schema by rules and lists what it could not map in `missing`), `text`, `content`, `title`, `url`, `getText`, `getAttribute`, `exists`, `evaluate`
 - **Waits:** `waitFor` (CSS), `waitForVisible` (any locator), `waitForText`, and `waitUntil(expectation)` for any expectation, such as `waitUntil(expectText(text("Total"), "42"))`. Reads (`getText`, `getAttribute`, `exists`) and `waitFor` take a CSS selector, because the server reads by CSS.
 - **Locators:** a string is CSS; `css`, `text`, `label`, `placeholder` and `role` build the object form, `nth(target, i)` picks the i-th match and `inFrame(target, frameId)` searches one frame from `page.frames()`. `parseLocator("role:button:Save")` reads the one-line form the CLI and Go SDK use (`css:`, `text:`, `label:`, `placeholder:`, `role:`, `id:`; `=` instead of the first `:` matches exactly) and refuses a line without a prefix; `formatLocator` writes it back.
-- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select` (by option `value`), `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
+- **Actions:** `goto`, `back`, `forward`, `reload`, `fill`, `humanFill`, `select` (by option `value`, or visible text), `upload`, `hover`, `focus`, `scrollIntoView`, `click`, `doubleClick`, `clickText`, `humanClick`, `humanClickText`, `type`, `pressKey`, `submit`, `drag`
 - **Raw input:** `mouseMove`, `mouseDown`, `mouseUp`, `keyDown`, `keyUp`, `releaseAllInputs`
 
-`clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. `humanClick(target)` and `humanClickText(text)` move the pointer along a human path before the click. `humanFill(target, value)` is `fill` with `inputMode: "human"`: trusted key presses at irregular intervals, about 240 ms a character, so raise `timeoutMs` for text longer than about 100 characters. These take the same options as `click` and `fill`, including `operationId`.
+`clickText(text, { exact? })` clicks the element whose visible text matches, preferring buttons and links. In a stealth session (the default) `click` and `fill` already move and type like a person: a human pointer path, and trusted key presses at irregular intervals, about 240 ms a character (long text speeds up to fit `timeoutMs`). `humanClick(target)`, `humanClickText(text)` and `humanFill(target, value)` ask for that without stealth; `inputMode: "sequential"` types at machine speed. These take the same options as `click` and `fill`, including `operationId`.
 
 The raw input methods send one event each and verify nothing. `mouseDown(x, y, { button })` and `mouseUp` default to the left button; coordinates are viewport CSS pixels. A held button or key stays held until its matching up event, so call `releaseAllInputs()` in a `finally`:
 
@@ -83,7 +83,7 @@ try {
 }
 ```
 
-`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be JSON-compatible and at most 1 MiB. The result is typed as what JSON makes of the function's return type (`Jsonified<T>`: a `Date` becomes a `string`, functions and `undefined` properties drop out), and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
+`evaluate(fn, args)` runs a function in the page and returns its result. Pass a function or its source as a string. Only the source is sent, so the function cannot see variables from your script; pass them through `args`. Arguments and the result must be plain JSON and at most 1 MiB: a result holding `undefined`, a `Date`, a `Map` or another class instance is refused rather than converted, so return `date.toISOString()` or `[...map]` yourself. The result is typed as `Jsonified<T>` of the function's return type, and a string function returns `JsonValue`. `execute(fn, args)` is for side effects: it runs the function and discards the result.
 
 ```js
 const total = await page.evaluate((a, b) => a + b, [2, 3]); // 5
@@ -273,6 +273,7 @@ To drive a Chrome you already run, use `Browser.connect({ browserWSEndpoint })`.
 | `EOKA_RUNTIME_DIR` | Scratch directory for sessions |
 | `EOKA_CHROME_PATH` | Use your own Chrome binary |
 | `EOKA_SERVER_BIN` | Use your own `eoka-server` binary |
+| `EOKA_NO_SANDBOX` | `1` runs Chrome without its sandbox, for containers that run as root |
 | `HTTPS_PROXY`, `NO_PROXY` | Proxy for the Chrome download |
 
 ## Internals
@@ -326,7 +327,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 USER node
 ```
 
-Run as a non-root user. On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
+Run as a non-root user (as root, set `EOKA_NO_SANDBOX=1`). On Ubuntu 23.10 and later, AppArmor may block Chrome's sandbox; see [Chromium's AppArmor notes](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Alpine (musl) isn't supported.
 
 ## Examples
 

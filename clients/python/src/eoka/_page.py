@@ -131,7 +131,8 @@ def _subject(wire: Mapping[str, Any]) -> str:
     url = wire.get("url")
     if isinstance(url, str):
         parts = urlsplit(url)
-        return f"{kind} {(parts.scheme + '://' + parts.netloc + parts.path)[:200]!r}"
+        origin = f"{parts.scheme}://{parts.netloc}" if parts.netloc else f"{parts.scheme}:" if parts.scheme else ""
+        return f"{kind} {(origin + parts.path)[:200]!r}"
     return kind
 
 
@@ -530,9 +531,9 @@ class Page:
     ) -> Receipt:
         """Replaces the value of an input, textarea or editable element and checks the value took.
 
-        ``mode`` picks how text is entered (default ``InputMode.SEQUENTIAL``); ``human=True``
-        is ``mode=InputMode.HUMAN``, which averages about 240 ms a character, so raise
-        ``timeout`` for long text.
+        ``mode`` picks how text is entered (default: ``InputMode.HUMAN`` with stealth,
+        ``InputMode.SEQUENTIAL`` without); ``human=True`` is ``mode=InputMode.HUMAN``.
+        Human typing averages about 240 ms a character, so raise ``timeout`` for long text.
         """
         return await self.do(
             Fill(target, value, _mode(mode, human)),
@@ -575,7 +576,10 @@ class Page:
         wait_for_target: bool | None = None,
         operation_id: str | None = None,
     ) -> Receipt:
-        """Selects the options whose ``value`` attributes are ``values`` (several for a multiple select) and checks them."""
+        """Selects the options whose ``value`` attributes are ``values`` (several for a multiple select) and checks them.
+
+        A single value that is no option's ``value`` selects the option with that visible text.
+        """
         return await self.do(
             Select(target, values), expect=expect, timeout=timeout, missing_target=missing_target, wait_for_target=wait_for_target, operation_id=operation_id
         )
@@ -709,7 +713,9 @@ class Page:
         max_rows: int | None = None,
         timeout: float | None = None,
     ) -> PageExtract:
-        """The page's tables and repeated lists as rows, without a model.
+        """The page's embedded data, tables and repeated lists as rows, without a model.
+
+        Records the page embeds (Next.js, Nuxt, Apollo or Redux state) and shows come first.
 
         With ``schema`` (a JSON Schema), columns and labelled fields are mapped to its
         properties by name into ``data``; properties it cannot map are listed in ``missing``.
@@ -1008,8 +1014,8 @@ class Page:
 
         A 640x360 viewport at ``device_scale_factor=2`` captures a 1280x720 PNG.
         """
-        _bounded_int(width, "width", 1, 2_147_483_647)
-        _bounded_int(height, "height", 1, 2_147_483_647)
+        _bounded_int(width, "width", 1, 10_000_000)
+        _bounded_int(height, "height", 1, 10_000_000)
         scale = scale_factor(device_scale_factor)
         self._session.require_capability("viewportEmulation")
         await self.invoke("emulate", {"width": width, "height": height, "dpr": scale, "desktop": True}, timeout=timeout)

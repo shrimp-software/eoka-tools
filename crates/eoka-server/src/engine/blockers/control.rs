@@ -135,9 +135,9 @@ pub async fn stop_loading(page: &Page) -> bool {
         if let Some(state) = watcher
             .sessions()
             .states
-            .get_mut(page.session().session_id())
+            .get_mut(page.session().session_id().as_str())
         {
-            state.navigations.remove(page.target_id());
+            state.navigations.remove(page.target_id().as_str());
         }
         watcher.bump();
     }
@@ -247,9 +247,11 @@ pub async fn answer(
         .collect();
     let (reply, recorded) = match answer {
         DialogAnswer::Accept { prompt_text } => (
-            page.accept_dialog(prompt_text)
-                .await
-                .map(|()| "Dialog accepted".into()),
+            page.handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
+                eoka::DialogResponse::Prompt(text.to_owned())
+            }))
+            .await
+            .map(|()| "Dialog accepted".into()),
             prompt_text.map_or(eoka_protocol::ScriptDialog::Accept, |text| {
                 eoka_protocol::ScriptDialog::Prompt(text.to_owned())
             }),
@@ -289,7 +291,7 @@ pub async fn dismiss(
 ) -> eoka::Result<String> {
     let leaving =
         matches!(current(page), Some(Blocker::Dialog(dialog)) if dialog.kind == "beforeunload");
-    page.dismiss_dialog().await?;
+    page.handle_dialog(eoka::DialogResponse::Dismiss).await?;
     if !leaving {
         return Ok("Dialog dismissed".into());
     }
@@ -383,7 +385,12 @@ fn timed_out(answer: &Answer) -> bool {
         .unwrap_or_default();
     matches!(
         detail.code.as_str(),
-        "operation_pending" | "action_timeout" | "timeout" | "dialog_open" | "navigation_pending"
+        "operation_pending"
+            | "action_timeout"
+            | "timeout"
+            | "unresponsive"
+            | "dialog_open"
+            | "navigation_pending"
     ) || observation.contains("timeout")
         || observation.contains("dialog_open")
         || [
@@ -403,7 +410,7 @@ fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> An
         if data.get("observation").is_some() || data.get("observation_error").is_some() {
             data["operation_error"] = json!(detail);
             if data["observation"].is_null() {
-                data["observation_error"] = json!(format!("{}: {}", detail.code, detail.message));
+                data["observation_error"] = json!(detail.labelled());
             }
         }
     }

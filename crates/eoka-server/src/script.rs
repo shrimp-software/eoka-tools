@@ -19,7 +19,7 @@ pub use fallback::collect as fallbacks;
 pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
 pub use replay::{plan, replay, Driver, Plan, Planned, Refusal, Sent};
 pub use save::{build as save, DEFAULT_NAME};
-pub use trace::{framed, is_absolute, redacted, Origin, Recorder};
+pub use trace::{framed, is_absolute, redacted, typed_key, Origin, Recorder};
 
 pub type RunnerHook = std::sync::Arc<
     dyn Fn(

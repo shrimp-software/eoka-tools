@@ -146,8 +146,6 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     let _ = caller_left.send(true);
                 });
                 board.started(req.cmd(), &args);
-                // SIGTERM/SIGINT must not wait out the command limit: the
-                // command is dropped and the browser closed below.
                 let resp = tokio::select! {
                     resp = eoka_server::engine::blockers::abandonable(
                         left,

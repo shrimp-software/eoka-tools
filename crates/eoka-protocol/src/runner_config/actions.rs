@@ -121,6 +121,7 @@ fn payload<P: DeserializeOwned + JsonSchema, E: de::Error>(
     mut value: serde_yaml::Value,
 ) -> Result<P, E> {
     keys::check::<P>(name, &value).map_err(E::custom)?;
+    keys::coerce::<P>(&mut value);
     if name == "perform" {
         if let serde_yaml::Value::Mapping(map) = &mut value {
             map.entry("operation_id".into())
@@ -452,14 +453,14 @@ pub struct FillAction {
     pub target: Target,
     pub value: String,
     #[serde(default)]
-    pub input_mode: eoka::InputMode,
+    pub input_mode: Option<eoka::InputMode>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TypeAction {
     #[serde(default)]
-    pub input_mode: eoka::InputMode,
+    pub input_mode: Option<eoka::InputMode>,
     #[serde(flatten)]
     pub operation: crate::ActionSettings,
     #[serde(flatten)]

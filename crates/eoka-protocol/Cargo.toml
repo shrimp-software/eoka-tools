@@ -22,6 +22,9 @@ serde_yaml = { version = "0.9", optional = true }
 
 eoka = { workspace = true, features = ["schema"] }
 
+[dev-dependencies]
+eoka = { workspace = true, features = ["test-util"] }
+
 [features]
 runner-config = ["dep:serde_yaml"]
 

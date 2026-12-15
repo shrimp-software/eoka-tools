@@ -400,18 +400,18 @@ fn response_requires_exactly_one_outcome_and_preserves_null() {
 
 #[test]
 fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
-    let mut receipt = crate::ActionReceipt::new("click", "target");
-    receipt.started_at_ms = 1;
-    receipt.finished_at_ms = 2;
+    let mut receipt = eoka::testing::receipt(eoka::ActionKind::Click, "target");
+    receipt.started_at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1);
+    receipt.finished_at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(2);
     receipt.outcome = crate::ActionOutcome::OutcomeUnknown;
     receipt.dispatch = crate::DispatchState::MayHaveBeenSent;
     receipt.preparation_may_have_executed = true;
-    receipt.elapsed_ms = 1;
+    receipt.elapsed = std::time::Duration::from_millis(1);
     receipt.cleanup_pending = true;
-    let error = ServerError::from(eoka::Error::action(
+    let error = ServerError::from(eoka::testing::action_error(
         eoka::ErrorCode::ActionFailed,
         receipt,
-        eoka::Error::cdp("Input.dispatchMouseEvent", -32000, "connection interrupted"),
+        eoka::testing::cdp_error("Input.dispatchMouseEvent", -32000, "connection interrupted"),
     ));
     let wire = serde_json::to_value(Response::err(1_u64, error)).unwrap();
     let decoded: Response = serde_json::from_value(wire).unwrap();
@@ -432,7 +432,7 @@ fn cdp_and_action_errors_preserve_evidence_through_wire_round_trip() {
 
 #[test]
 fn a_precondition_failure_keeps_its_eoka_code_and_a_hint() {
-    let error = ServerError::from(eoka::Error::coded(
+    let error = ServerError::from(eoka::testing::error(
         eoka::ErrorCode::PreconditionFailed,
         "Frame not in this page: f",
     ));
@@ -458,7 +458,7 @@ fn every_wire_error_carries_a_detail_with_a_hint() {
 
 #[test]
 fn error_evidence_round_trips_through_a_response_body() {
-    let error = ServerError::from(eoka::Error::cdp("DOM.focus", -32000, "nope"));
+    let error = ServerError::from(eoka::testing::cdp_error("DOM.focus", -32000, "nope"));
     let evidence = error.data.as_ref().unwrap().evidence().unwrap();
     assert!(evidence.get("detail").is_none());
     let back = ErrorData::from_evidence(&evidence).unwrap();
@@ -472,63 +472,57 @@ fn error_evidence_round_trips_through_a_response_body() {
 fn core_errors_keep_their_wire_codes_and_messages() {
     let cases = [
         (
-            eoka::Error::element_not_found("h1"),
+            eoka::testing::error(eoka::ErrorCode::ElementNotFound, "h1"),
             ErrorCode::ElementNotFound,
             "Element not found: h1",
             None,
         ),
         (
-            eoka::Error::element_not_visible("h1"),
+            eoka::testing::error(eoka::ErrorCode::ElementNotVisible, "h1"),
             ErrorCode::ElementNotVisible,
             "Element not visible: 'h1' exists in DOM but is not rendered (hidden, display:none, or off-screen)",
             None,
         ),
         (
-            eoka::Error::timeout("late"),
+            eoka::testing::error(eoka::ErrorCode::Timeout, "late"),
             ErrorCode::Timeout,
-            "timeout: late",
+            "late",
             None,
         ),
         (
-            eoka::Error::coded(eoka::ErrorCode::InvalidArgument, "bad"),
+            eoka::testing::error(eoka::ErrorCode::InvalidArgument, "bad"),
             ErrorCode::InvalidParams,
-            "invalid_argument: bad",
+            "bad",
             None,
         ),
         (
-            eoka::Error::launch("no chrome"),
+            eoka::testing::error(eoka::ErrorCode::LaunchFailed, "no chrome"),
             ErrorCode::Internal,
-            "launch_failed: no chrome",
+            "no chrome",
             None,
         ),
         (
-            eoka::Error::coded(eoka::ErrorCode::TargetStale, "gone"),
+            eoka::testing::error(eoka::ErrorCode::TargetStale, "gone"),
             ErrorCode::Operation,
-            "target_stale: gone",
+            "gone",
             None,
         ),
         (
-            eoka::Error::cdp("DOM.focus", -32000, "nope"),
+            eoka::testing::cdp_error("DOM.focus", -32000, "nope"),
             ErrorCode::Cdp,
             "CDP error in DOM.focus: nope (code -32000)",
             Some((Some("DOM.focus"), Some(-32000), "nope")),
         ),
         (
-            eoka::Error::cdp_msg("JavaScript error: x"),
+            eoka::testing::javascript_error("x"),
             ErrorCode::Cdp,
-            "CDP error: JavaScript error: x",
-            Some((None, None, "JavaScript error: x")),
-        ),
-        (
-            eoka::Error::too_large(8),
-            ErrorCode::MessageTooLarge,
-            "Evaluation result exceeds its JSON byte limit of 8",
+            "JavaScript error: x at 1:1",
             None,
         ),
         (
-            eoka::Error::coded(eoka::ErrorCode::ResultTooLarge, "big"),
+            eoka::testing::too_large(8),
             ErrorCode::MessageTooLarge,
-            "result_too_large: big",
+            "Evaluation result exceeds its JSON byte limit of 8",
             None,
         ),
         (
@@ -538,25 +532,25 @@ fn core_errors_keep_their_wire_codes_and_messages() {
             None,
         ),
         (
-            eoka::Error::retry_exhausted(2, eoka::Error::timeout("late")),
+            eoka::testing::retry_exhausted(2, eoka::testing::error(eoka::ErrorCode::Timeout, "late")),
             ErrorCode::RetryExhausted,
             "Retry exhausted after 2 attempts: timeout: late",
             None,
         ),
         (
-            eoka::Error::invalid_url("no host"),
+            eoka::testing::error(eoka::ErrorCode::InvalidUrl, "no host"),
             ErrorCode::Internal,
             "Invalid URL: no host",
             None,
         ),
         (
-            eoka::Error::value_mismatch("#q", 3, 2),
+            eoka::testing::value_mismatch("#q", 3, 2),
             ErrorCode::Internal,
             "Value mismatch for #q: the control holds 2 characters after filling 3",
             None,
         ),
         (
-            eoka::Error::chrome_not_found(),
+            eoka::testing::error(eoka::ErrorCode::ChromeNotFound, "Chrome not found"),
             ErrorCode::Internal,
             "Chrome not found",
             None,
@@ -568,13 +562,13 @@ fn core_errors_keep_their_wire_codes_and_messages() {
             None,
         ),
         (
-            eoka::Error::transport("closed"),
+            eoka::testing::error(eoka::ErrorCode::Transport, "closed"),
             ErrorCode::Internal,
             "Transport error: closed",
             None,
         ),
         (
-            eoka::Error::patching("scan", "bad elf"),
+            eoka::testing::patching("scan", "bad elf"),
             ErrorCode::Internal,
             "Patching error in scan: bad elf",
             None,
@@ -718,7 +712,12 @@ fn managed_params_validate_paths_dimensions_and_scale_before_browser_work() {
     )
     .is_ok());
     assert!(validate_params("browser.launch", &json!({"deviceScaleFactor":1.5})).is_ok());
-    for (width, height, scale) in [(0, 360, 1.0), (640, u32::MAX, 1.0), (640, 360, -1.0)] {
+    for (width, height, scale) in [
+        (0, 360, 1.0),
+        (640, u32::MAX, 1.0),
+        (10_000_001, 360, 1.0),
+        (640, 360, -1.0),
+    ] {
         assert_eq!(
             validate_viewport(width, height, scale).unwrap_err().code,
             ErrorCode::InvalidParams
@@ -731,6 +730,7 @@ fn managed_params_validate_paths_dimensions_and_scale_before_browser_work() {
         );
     }
     assert!(validate_viewport(640, 360, 1.0).is_ok());
+    assert!(validate_viewport(10_000_000, 360, 1.0).is_ok());
     assert!(validate_params(
         "browser.connect",
         &json!({"wsEndpoint":"ws://localhost/devtools/browser/id","sandbox":true})
@@ -769,16 +769,18 @@ fn state_conversion_preserves_chips_partition_key() {
     let core: eoka::BrowserState = state.into();
     assert_eq!(
         core.cookies[0].partition_key,
-        Some(eoka::CookiePartitionKey {
-            top_level_site: "https://top.test".into(),
-            has_cross_site_ancestor: true,
+        Some({
+            let mut built = eoka::CookiePartitionKey::new("https://top.test");
+            built.has_cross_site_ancestor = true;
+            built
         })
     );
     assert_eq!(
         core.cookies[1].partition_key,
-        Some(eoka::CookiePartitionKey {
-            top_level_site: "https://top.test".into(),
-            has_cross_site_ancestor: false,
+        Some({
+            let mut built = eoka::CookiePartitionKey::new("https://top.test");
+            built.has_cross_site_ancestor = false;
+            built
         })
     );
     assert_eq!(serde_json::to_value(&core).unwrap(), before);
@@ -845,7 +847,7 @@ fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
     let launch = &bundle["methods"]["browser.launch"]["params"];
     assert_eq!(
         launch["properties"]["viewportWidth"]["maximum"].as_f64(),
-        Some(f64::from(i32::MAX))
+        Some(10_000_000.0)
     );
     let wait = &bundle["methods"]["operations.wait"]["params"];
     assert_eq!(
@@ -895,7 +897,8 @@ fn turnstile_and_cloudflare_auto_solve_validate_deadlines() {
 
 #[test]
 fn a_root_sandbox_launch_failure_names_the_escape_hatch_and_is_final() {
-    let error = ServerError::from(eoka::Error::launch(
+    let error = ServerError::from(eoka::testing::error(
+        eoka::ErrorCode::LaunchFailed,
         "Running as root without --no-sandbox is not supported",
     ));
     let detail = error.data.and_then(|data| data.detail).unwrap();

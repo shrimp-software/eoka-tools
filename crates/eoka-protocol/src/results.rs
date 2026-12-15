@@ -196,10 +196,28 @@ pub struct FetchedResponse {
     pub truncated: bool,
     pub bytes_read: usize,
     pub body_omitted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<Clearance>,
 }
 
-impl From<eoka::BoundedFetchResponse> for FetchedResponse {
-    fn from(response: eoka::BoundedFetchResponse) -> Self {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChallengeVendor {
+    Cloudflare,
+    Datadome,
+    Akamai,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Clearance {
+    pub vendor: ChallengeVendor,
+    pub elapsed_ms: u64,
+    pub expires: Option<f64>,
+}
+
+impl From<eoka::FetchResponse> for FetchedResponse {
+    fn from(response: eoka::FetchResponse) -> Self {
         Self {
             url: response.url,
             status: response.status,
@@ -211,6 +229,7 @@ impl From<eoka::BoundedFetchResponse> for FetchedResponse {
             truncated: response.truncated,
             bytes_read: response.bytes_read,
             body_omitted: response.body_omitted,
+            clearance: None,
         }
     }
 }

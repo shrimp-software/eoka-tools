@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use http_body_util::{combinators::BoxBody, BodyExt, Empty};
+use http_body_util::{combinators::BoxBody, BodyExt, Empty, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use hyper::{Request, Response, StatusCode};
@@ -17,6 +17,7 @@ use super::token::Token;
 use crate::mcp::EokaServer;
 
 pub const PATH: &str = "/mcp";
+const REFUSED_BODY_LIMIT: usize = 64 * 1024;
 
 type Reply = Response<BoxBody<Bytes, Infallible>>;
 
@@ -58,6 +59,7 @@ async fn answer(
         .get(AUTHORIZATION)
         .map(hyper::header::HeaderValue::as_bytes);
     if !token.admits(authorization) {
+        discard(request).await;
         let mut refused = status(StatusCode::UNAUTHORIZED);
         refused.headers_mut().insert(
             WWW_AUTHENTICATE,
@@ -66,9 +68,16 @@ async fn answer(
         return Ok(refused);
     }
     if request.uri().path() != PATH {
+        discard(request).await;
         return Ok(status(StatusCode::NOT_FOUND));
     }
     mcp.call(request).await
+}
+
+async fn discard(request: Request<Incoming>) {
+    let _ = Limited::new(request.into_body(), REFUSED_BODY_LIMIT)
+        .collect()
+        .await;
 }
 
 fn status(code: StatusCode) -> Reply {

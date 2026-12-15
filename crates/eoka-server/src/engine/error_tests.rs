@@ -10,7 +10,7 @@ fn through_engine(error: impl Into<ServerError>) -> (Response, ServerError) {
 
 #[test]
 fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
-    let (response, error) = through_engine(eoka::Error::coded(
+    let (response, error) = through_engine(eoka::testing::error(
         eoka::ErrorCode::PreconditionFailed,
         "Frame not in this page: f",
     ));
@@ -22,10 +22,7 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
         Some(DetailCode::PreconditionFailed.hint())
     );
     assert_eq!(error.code, ErrorCode::Operation);
-    assert_eq!(
-        error.message,
-        "precondition_failed: Frame not in this page: f"
-    );
+    assert_eq!(error.message, "Frame not in this page: f");
     assert_eq!(
         error.data.unwrap().detail.unwrap().code,
         "precondition_failed"
@@ -34,7 +31,7 @@ fn an_eoka_code_survives_an_engine_reply_as_its_detail_code() {
 
 #[test]
 fn cdp_evidence_survives_an_engine_reply() {
-    let (response, error) = through_engine(eoka::Error::cdp("DOM.focus", -32000, "nope"));
+    let (response, error) = through_engine(eoka::testing::cdp_error("DOM.focus", -32000, "nope"));
     assert!(response.data.as_ref().unwrap().get("cdp").is_some());
     assert_eq!(error.code, ErrorCode::Cdp);
     let data = error.data.unwrap();
@@ -72,7 +69,7 @@ fn engine_preconditions_are_coded_rather_than_guessed() {
     let response = Response::server_error(no_browser());
     let detail = response.error_detail.unwrap();
     assert_eq!(detail.code, "no_browser_open");
-    assert!(detail.hint.unwrap().contains("eoka open"));
+    assert!(detail.hint.unwrap().contains("Open a URL first"));
     assert_eq!(
         Response::server_error(no_tab()).error_detail.unwrap().code,
         "no_active_tab"
@@ -89,7 +86,7 @@ fn engine_preconditions_are_coded_rather_than_guessed() {
 
 #[test]
 fn an_unanswered_dialog_command_says_no_dialog_is_open() {
-    let error = blockers::unanswered(eoka::Error::cdp(
+    let error = blockers::unanswered(eoka::testing::cdp_error(
         "Page.handleJavaScriptDialog",
         -32602,
         "No dialog is showing",
@@ -104,7 +101,11 @@ fn an_unanswered_dialog_command_says_no_dialog_is_open() {
         .hint
         .unwrap()
         .contains("nothing to accept or dismiss"));
-    let other = blockers::unanswered(eoka::Error::cdp("Page.handleJavaScriptDialog", -32000, "x"));
+    let other = blockers::unanswered(eoka::testing::cdp_error(
+        "Page.handleJavaScriptDialog",
+        -32000,
+        "x",
+    ));
     assert_eq!(other.data.unwrap().detail.unwrap().code, "cdp_error");
 }
 
@@ -128,11 +129,15 @@ fn a_missing_browser_or_tab_after_chrome_died_is_named_browser_lost() {
 
 #[test]
 fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
-    let cut = ServerError::from(eoka::Error::transport("CDP transport is closed"))
-        .with_result(serde_json::json!({"operation_id": "op"}));
+    let cut = ServerError::from(eoka::testing::error(
+        eoka::ErrorCode::Transport,
+        "CDP transport is closed",
+    ))
+    .with_result(serde_json::json!({"operation_id": "op"}));
     let lost = lost_mid_command(cut);
     let detail = lost.detail();
     assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.code, ErrorCode::Operation);
     assert_eq!(lost.message, detail.message);
     assert!(
         lost.message.contains("CDP transport is closed"),
@@ -140,4 +145,29 @@ fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
         lost.message
     );
     assert_eq!(lost.data.unwrap().result.unwrap()["operation_id"], "op");
+}
+
+#[test]
+fn an_action_cut_off_by_chrome_dying_reports_browser_lost() {
+    let record: eoka_protocol::OperationRecord = serde_json::from_value(serde_json::json!({
+        "id": "op", "runtime_id": "r", "target_id": "t", "action": "navigate",
+        "state": "finished", "outcome": "outcome_unknown", "dispatch_intent": true,
+        "preparation_intent": true, "started_at_ms": 1, "finished_at_ms": 2,
+        "receipt": null, "error_code": "action_failed",
+        "error": {"code": "action_failed", "message": "Transport error: WebSocket connection lost"}
+    }))
+    .unwrap();
+    let Ok(Reply::Action(lost)) = lost_mid_answer(Ok(Reply::Action(record))) else {
+        panic!("an action reply stays an action reply");
+    };
+    let detail = lost.error.unwrap();
+    assert_eq!(detail.code, "browser_lost");
+    assert_eq!(lost.error_code.as_deref(), Some("browser_lost"));
+    assert!(
+        detail.message.contains("WebSocket connection lost"),
+        "{}",
+        detail.message
+    );
+    let done = Reply::Data(serde_json::json!({"ok": true}));
+    assert!(matches!(lost_mid_answer(Ok(done)), Ok(Reply::Data(_))));
 }

@@ -10,8 +10,10 @@ use super::EokaServer;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SolveCaptchaRequest {
-    #[schemars(description = "Anti-captcha.com API key")]
-    pub api_key: String,
+    #[schemars(
+        description = "Anti-captcha.com API key. Leave it out when the server has ANTI_CAPTCHA_KEY set, which keeps the key out of the conversation."
+    )]
+    pub api_key: Option<String>,
     #[schemars(
         description = "Captcha type: 'hcaptcha', 'recaptcha_v2', 'recaptcha_v2_enterprise', 'recaptcha_v3', or 'amazon_waf'"
     )]
@@ -66,8 +68,17 @@ pub(super) fn register(router: &mut ToolRouter<EokaServer>) {
     ));
 }
 
+fn api_key(given: Option<String>, env: Option<String>) -> Option<String> {
+    given.or(env).filter(|key| !key.trim().is_empty())
+}
+
 async fn solve(req: SolveCaptchaRequest) -> Result<CallToolResult, ErrorData> {
-    let solver = ::eoka_solvers::AntiCaptcha::new(req.api_key);
+    let Some(key) = api_key(req.api_key, std::env::var("ANTI_CAPTCHA_KEY").ok()) else {
+        return Ok(CallToolResult::error(vec![rmcp::model::ContentBlock::text(
+            "An Anti-Captcha key is required: set ANTI_CAPTCHA_KEY where the MCP server runs, or pass api_key.",
+        )]));
+    };
+    let solver = ::eoka_solvers::AntiCaptcha::new(key);
     let solution = match req.captcha_type.to_lowercase().as_str() {
         "hcaptcha" => solver.solve_hcaptcha(&req.website_url, &req.website_key).await,
         "recaptcha_v2" => {
@@ -130,4 +141,27 @@ async fn solve(req: SolveCaptchaRequest) -> Result<CallToolResult, ErrorData> {
         })
         .to_string(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_comes_from_the_environment_when_left_out() {
+        assert_eq!(api_key(None, Some("env".into())).as_deref(), Some("env"));
+        assert_eq!(
+            api_key(Some("given".into()), Some("env".into())).as_deref(),
+            Some("given")
+        );
+        assert_eq!(api_key(None, None), None);
+        assert_eq!(api_key(None, Some(" ".into())), None);
+        let request: SolveCaptchaRequest = serde_json::from_value(serde_json::json!({
+            "captcha_type": "hcaptcha",
+            "website_url": "https://a.test",
+            "website_key": "k",
+        }))
+        .unwrap();
+        assert!(request.api_key.is_none());
+    }
 }

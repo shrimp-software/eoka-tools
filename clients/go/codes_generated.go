@@ -125,8 +125,11 @@ const (
 	// CodeRetryExhausted is the "retry_exhausted" reason, reported in class RetryExhausted. Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.
 	CodeRetryExhausted Code = "retry_exhausted"
 
-	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.
+	// CodeCDPError is the "cdp_error" reason, reported in class Cdp. Chrome rejected the command. Wait for the page state the message names, then retry.
 	CodeCDPError Code = "cdp_error"
+
+	// CodeJavascriptError is the "javascript_error" reason, reported in class Cdp. The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.
+	CodeJavascriptError Code = "javascript_error"
 
 	// CodeInvalidPage is the "invalid_page" reason, reported in class InvalidPage. The page ID is unknown or its tab is closed. List the tabs and use a current page ID.
 	CodeInvalidPage Code = "invalid_page"
@@ -314,7 +317,7 @@ const (
 	// CodePatching is the "patching" reason, reported in class Internal. Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.
 	CodePatching Code = "patching"
 
-	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Run eoka open before browser observation or interaction commands.
+	// CodeNoBrowserOpen is the "no_browser_open" reason, reported in class Operation. Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.
 	CodeNoBrowserOpen Code = "no_browser_open"
 
 	// CodeBrowserLost is the "browser_lost" reason, reported in class Operation. Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.
@@ -389,6 +392,9 @@ const (
 	// CodeOperationError is the "operation_error" reason, reported in class Operation. Inspect the operation record before repeating the action.
 	CodeOperationError Code = "operation_error"
 
+	// CodeOperationIDConflict is the "operation_id_conflict" reason, reported in class InvalidParams. This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.
+	CodeOperationIDConflict Code = "operation_id_conflict"
+
 	// CodeInvalidAction is the "invalid_action" reason, reported in class InvalidParams. Fix the action description; nothing was dispatched.
 	CodeInvalidAction Code = "invalid_action"
 
@@ -430,6 +436,9 @@ const (
 
 	// CodeFetchBodyTruncated is the "fetch_body_truncated" reason, reported in class MessageTooLarge. The body exceeded its limit. Raise the limit or save the body to a file.
 	CodeFetchBodyTruncated Code = "fetch_body_truncated"
+
+	// CodeChallengeUnresolved is the "challenge_unresolved" reason, reported in class Operation. A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.
+	CodeChallengeUnresolved Code = "challenge_unresolved"
 
 	// CodeFileStart is the "file_start" reason, reported in class FileOutput. The output file could not be created. Choose a path in a writable directory where no file exists yet.
 	CodeFileStart Code = "file_start"
@@ -575,7 +584,8 @@ var codeHints = map[Code]string{
 	CodeElementNotVisible:               "The element exists but is not rendered. Wait for it to become visible, scroll it into view, or target a visible element.",
 	CodeTimeout:                         "The condition did not hold before the deadline. Observe the page to see its state, then retry with a longer timeout or a different condition.",
 	CodeRetryExhausted:                  "Every attempt already failed. Observe the page and change the request instead of retrying it unchanged.",
-	CodeCDPError:                        "Chrome or the page's JavaScript rejected the command. Fix the script or wait for the page state the message names, then retry.",
+	CodeCDPError:                        "Chrome rejected the command. Wait for the page state the message names, then retry.",
+	CodeJavascriptError:                 "The page's JavaScript threw. Fix the script or wait for the page state the message names, then retry.",
 	CodeInvalidPage:                     "The page ID is unknown or its tab is closed. List the tabs and use a current page ID.",
 	CodeInvalidParams:                   "Fix the parameter the message names; the same request fails again unchanged.",
 	CodeUnknownMethod:                   "Use a method the server lists in its hello reply or tool manifest.",
@@ -638,7 +648,7 @@ var codeHints = map[Code]string{
 	CodeSerialization:                   "A value could not be converted to or from JSON. Check the arguments and the page's result.",
 	CodeIo:                              "A file or process operation failed. Check the path and its permissions, then retry.",
 	CodePatching:                        "Binary patching failed. Launch without patching (unset EOKA_PATCH_BINARY), or set EOKA_CHROME_PATH to Chrome's real executable.",
-	CodeNoBrowserOpen:                   "Run eoka open before browser observation or interaction commands.",
+	CodeNoBrowserOpen:                   "Open a URL first (open in the CLI, navigate in MCP, a new page in an SDK), then run this command.",
 	CodeBrowserLost:                     "Launch a fresh browser: open a URL in the CLI or MCP, or start a new Browser in an SDK. Pages, logins held only in memory and in-page state are gone.",
 	CodeNoActiveTab:                     "Open a URL or switch to an existing tab before page commands.",
 	CodeSessionUnavailable:              "Start the session by opening a URL, then run this command.",
@@ -663,6 +673,7 @@ var codeHints = map[Code]string{
 	CodeOutcomeUnknown:                  "Inspect the operation ID and the page before further input; do not repeat the action.",
 	CodeOperationTransportError:         "The reply was lost after the operation may have started. Inspect the operation ID before repeating it.",
 	CodeOperationError:                  "Inspect the operation record before repeating the action.",
+	CodeOperationIDConflict:             "This operation ID already names an action with other arguments; nothing was dispatched. Inspect it, or use a new ID for a new action.",
 	CodeInvalidAction:                   "Fix the action description; nothing was dispatched.",
 	CodeRuntimeInterrupted:              "The runtime restarted while the operation ran. Inspect the page before repeating it.",
 	CodeCleanupFailed:                   "Cleanup did not finish. Release all held inputs and observe the page before more input.",
@@ -677,6 +688,7 @@ var codeHints = map[Code]string{
 	CodeFetchFailed:                     "The request failed in the page. Check the URL and the page's network access, then retry.",
 	CodeFetchBinaryBody:                 "The response body is binary. Request it as base64 or save it to a file.",
 	CodeFetchBodyTruncated:              "The body exceeded its limit. Raise the limit or save the body to a file.",
+	CodeChallengeUnresolved:             "A bot challenge still answered after a browser tab tried to clear it. Open the URL, clear the challenge there, then retry.",
 	CodeFileStart:                       "The output file could not be created. Choose a path in a writable directory where no file exists yet.",
 	CodeFileStop:                        "Writing stopped before the file was complete. Check the partial path and free disk space.",
 	CodeFileRead:                        "The source data could not be read. Retry the capture.",
@@ -731,6 +743,7 @@ var codeClasses = map[Code]ErrorClass{
 	CodeTimeout:                         ClassTimeout,
 	CodeRetryExhausted:                  ClassRetryExhausted,
 	CodeCDPError:                        ClassCDP,
+	CodeJavascriptError:                 ClassCDP,
 	CodeInvalidPage:                     ClassInvalidPage,
 	CodeInvalidParams:                   ClassInvalidParams,
 	CodeUnknownMethod:                   ClassUnknownMethod,
@@ -818,6 +831,7 @@ var codeClasses = map[Code]ErrorClass{
 	CodeOutcomeUnknown:                  ClassOperation,
 	CodeOperationTransportError:         ClassOperation,
 	CodeOperationError:                  ClassOperation,
+	CodeOperationIDConflict:             ClassInvalidParams,
 	CodeInvalidAction:                   ClassInvalidParams,
 	CodeRuntimeInterrupted:              ClassOperation,
 	CodeCleanupFailed:                   ClassOperation,
@@ -832,6 +846,7 @@ var codeClasses = map[Code]ErrorClass{
 	CodeFetchFailed:                     ClassOperation,
 	CodeFetchBinaryBody:                 ClassInvalidParams,
 	CodeFetchBodyTruncated:              ClassMessageTooLarge,
+	CodeChallengeUnresolved:             ClassOperation,
 	CodeFileStart:                       ClassFileOutput,
 	CodeFileStop:                        ClassFileOutput,
 	CodeFileRead:                        ClassFileOutput,

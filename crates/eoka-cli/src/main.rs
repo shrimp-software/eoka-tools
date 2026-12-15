@@ -18,7 +18,7 @@ mod skill;
 mod skill_examples;
 mod update;
 
-use cli::{CaptchaAction, Cli, Command, ToolsAction};
+use cli::{ApiAction, CaptchaAction, Cli, Command, ToolsAction};
 #[cfg(feature = "tack")]
 use eoka_protocol::OperationCapability;
 use eoka_protocol::{LaunchSpec, Response, ResponseMeta, ToolManifestEntry};
@@ -54,7 +54,15 @@ fn parse_arguments() -> Cli {
 
 #[tokio::main]
 async fn main() {
+    if let Some(directory) = eoka_server::engine::shared_chrome::host_directory_argument() {
+        if let Err(error) = eoka_server::engine::shared_chrome::run_host(&directory).await {
+            eprintln!("[eoka] shared Chrome: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Ok(program) = std::env::current_exe() {
+        eoka_server::engine::shared_chrome::host_from(program.clone());
         eoka_sdk::serve_daemons_from(program);
     }
     let cli = parse_arguments();
@@ -222,6 +230,26 @@ async fn main() {
             .await;
             std::process::exit(code);
         }
+        Command::Api {
+            action: ApiAction::List(args),
+        } => {
+            let list = eoka_server::api::library::list(args.url.as_deref());
+            return finish(
+                &Response::ok(json!(list)).with_meta(meta("api_list")),
+                json_mode,
+            );
+        }
+        Command::Api {
+            action: ApiAction::Export(args),
+        } => {
+            let response = match eoka_server::api::export(&args.name, args.format) {
+                Ok(text) => Response::ok(json!(eoka_protocol::ApiExport { text })),
+                Err(message) => Response::err_detail(
+                    eoka_protocol::ErrorDetail::new("api_invalid", message).retryable(false),
+                ),
+            };
+            return finish(&response.with_meta(meta("api_export")), json_mode);
+        }
         Command::Download(args) => {
             let response =
                 download_cmd::run(args, session, spec, json_mode, cli.operation_id.clone())
@@ -289,17 +317,27 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         Ok(observed) => Err(observed.error.unwrap_or_default()),
         Err(error) => Err(error.to_string()),
     };
-    let kept = observed
+    let url = observed
         .as_ref()
         .ok()
         .and_then(|observation| observation.page.as_ref())
-        .map(|page| eoka_server::script::library::list(Some(&page.url)))
+        .map(|page| page.url.clone());
+    let kept = url
+        .as_deref()
+        .map(|url| eoka_server::script::library::list(Some(url)))
         .unwrap_or_default();
+    let apis = url
+        .as_deref()
+        .map(|url| eoka_server::api::library::list(Some(url)))
+        .unwrap_or_default();
+    let session = eoka_protocol::shell_word(session);
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
+    let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
     Some(format!(
-        "{}{}",
+        "{}{}{}",
         eoka_protocol::opened_text(record, observed),
-        eoka_protocol::kept_scripts_text(&kept, &run)
+        eoka_protocol::kept_scripts_text(&kept, &run),
+        eoka_protocol::kept_apis_text(&apis, &call)
     ))
 }
 

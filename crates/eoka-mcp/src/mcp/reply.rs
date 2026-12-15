@@ -25,18 +25,106 @@ pub(super) fn envelope(answer: Answer) -> Result<CallToolResult, ErrorData> {
     sent(Response::answered(answer))
 }
 
-pub(super) fn agent(cmd: &str, answer: Answer) -> Result<CallToolResult, ErrorData> {
+pub(super) fn agent(cmd: &str, answer: Answer, explore: bool) -> Result<CallToolResult, ErrorData> {
     let response = Response::answered(answer);
+    let explored = explore
+        && response.data.as_ref().is_some_and(|data| {
+            data["status"] == "outcome_unknown" && data["operation"]["dispatch_intent"] == true
+        });
     match eoka_protocol::agent_text(cmd, &response) {
-        Some(text) if response.ok => text_ok(text),
+        Some(text) if response.ok || explored => text_ok(text),
         Some(text) => Ok(tool_error(text)),
         None => sent(response),
     }
 }
 
+pub(super) fn apis(answer: Answer) -> Result<CallToolResult, ErrorData> {
+    let response = Response::answered(answer);
+    let Some(data) = response.data.as_ref().filter(|_| response.ok) else {
+        return sent(response);
+    };
+    let call = "call: the tool named <api>_<endpoint> with these params";
+    if let Ok(compiled) = serde_json::from_value::<eoka_protocol::ApiCompileResult>(data.clone()) {
+        let mut text = format!("kept API {}\n", compiled.kept);
+        let warnings: String = compiled
+            .warnings
+            .iter()
+            .map(|warning| format!("warning: {warning}\n"))
+            .collect();
+        text.push_str(&eoka_protocol::kept_apis_text(
+            &eoka_protocol::ApiList {
+                apis: vec![compiled.spec],
+            },
+            call,
+        ));
+        text.push_str(&warnings);
+        return text_ok(text);
+    }
+    match serde_json::from_value::<eoka_protocol::ApiList>(data.clone()) {
+        Ok(list) if list.apis.is_empty() => text_ok("no kept APIs"),
+        Ok(list) => text_ok(eoka_protocol::kept_apis_text(&list, call)),
+        Err(_) => sent(response),
+    }
+}
+
+fn record_text(response: &Response) -> Option<String> {
+    let data = response.data.as_ref()?;
+    let record: eoka_protocol::OperationRecord = serde_json::from_value(data.clone()).ok()?;
+    let mut text = eoka_protocol::action_text(record, response.error_detail.as_ref());
+    if let Some(note) = data["note"].as_str() {
+        text.push_str(note);
+        text.push('\n');
+    }
+    Some(text)
+}
+
+fn error_text(response: &Response) -> Option<String> {
+    if response.ok || response.data.is_some() {
+        return None;
+    }
+    let Some(detail) = &response.error_detail else {
+        return response.error.clone();
+    };
+    let mut text = detail.labelled();
+    if let Some(hint) = &detail.hint {
+        text.push_str("\nhint: ");
+        text.push_str(hint);
+    }
+    if let Some(context) = &detail.context {
+        if let Some(id) = &context.operation_id {
+            text.push_str("\noperation ");
+            text.push_str(id);
+        }
+        if let Some(id) = &context.download_id {
+            text.push_str("\ndownload ");
+            text.push_str(id);
+        }
+        match context.action_status {
+            Some(eoka_protocol::ActionStatus::NotAttempted) => {
+                text.push_str("\nthe action was not attempted");
+            }
+            Some(eoka_protocol::ActionStatus::MayHaveExecuted) => {
+                text.push_str("\nthe action may have run");
+            }
+            None => {}
+        }
+        if let Some(page) = &context.page {
+            text.push_str(&format!("\npage: {} | {}", page.title, page.url));
+            for message in &page.messages {
+                text.push_str("\n! ");
+                text.push_str(message);
+            }
+        }
+    }
+    Some(text)
+}
+
 fn sent(response: Response) -> Result<CallToolResult, ErrorData> {
     let ok = response.ok;
-    let text = serde_json::to_string(&response).map_err(internal)?;
+    let text = match record_text(&response).or_else(|| error_text(&response)) {
+        Some(text) => text,
+        None => serde_json::to_string(&response).map_err(internal)?,
+    };
     if ok {
         text_ok(text)
     } else {
@@ -54,7 +142,7 @@ fn data(response: Answer, page: Option<&eoka_server::eoka::Page>) -> Result<Valu
     }
     let message = error.message.clone();
     Err(tool_error(
-        serde_json::to_string(&Response::answered(Err(error))).unwrap_or(message),
+        error_text(&Response::answered(Err(error))).unwrap_or(message),
     ))
 }
 
@@ -218,7 +306,10 @@ mod tests {
             serde_json::from_str(&EXPECT_REQUIRED_HINT[start..=end]).unwrap();
         assert!(matches!(
             parsed,
-            eoka_protocol::Expectation::Url { contains: true, .. }
+            eoka_protocol::Expectation::Url {
+                matching: eoka_protocol::TextMatch::Contains,
+                ..
+            }
         ));
     }
 }

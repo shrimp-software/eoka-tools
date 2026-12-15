@@ -58,12 +58,12 @@ export type ExpectingOptions = PerformOptions & {
   expect: Expectation;
 };
 /** An action that `do` and `perform` send only with an `expect`: click, type, press_key, submit, drag and insert_text. */
-export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' | 'insert_text' }>;
+export type ExpectingAction = Extract<Action, { kind: 'click' | 'type' | 'press_key' | 'submit' | 'drag' }>;
 /** An action that proves itself (fill reads the value back, navigate waits for the document), so `expect` is optional. */
 export type SelfVerifyingAction = Exclude<Action, ExpectingAction>;
 /** Options for `fill`: action options plus the text input mode. */
 export type InputOptions = PerformOptions & {
-  /** `"sequential"` (default) types character by character, `"bulk"` inserts at once, `"human"` types with human timing. */
+  /** `"human"` clicks the field and types at a person's pace (the default with stealth), `"sequential"` types character by character at machine speed (the default without), `"bulk"` inserts at once. */
   inputMode?: InputMode;
 };
 
@@ -130,11 +130,11 @@ export interface ExtractOptions extends CallOptions {
 
 /** One table or repeated list, from {@link Page.extract}. */
 export interface ExtractedGroup {
-  /** `table` or `list`. */
+  /** `table`, `list`, or `state` for records from the page's embedded data (Next.js, Nuxt, Apollo or Redux state). */
   kind: string;
   /** The table caption, label or nearest heading, when there is one. */
   name?: string;
-  /** A CSS selector for the group, to narrow the next extract. */
+  /** A CSS selector for the group, to narrow the next extract; empty for `state` records that match no list on the page. */
   selector: string;
   /** The iframe URL, when the group is inside an iframe. */
   frame?: string;
@@ -154,7 +154,7 @@ export interface PageExtract {
   groups: ExtractedGroup[];
   /** Labelled fields from definition lists and two-column key/value tables. */
   fields: Record<string, string>;
-  /** The page's JSON-LD entries, navigation types left out. */
+  /** The page's JSON-LD entries, navigation types left out, and the main record of its embedded data. */
   structured: JsonValue[];
   /** The filled `schema`, when one was given. */
   data?: JsonValue;
@@ -563,7 +563,7 @@ export class Page implements InvokeClient {
   }
 
   private async start(action: Action, options: PerformOptions, id: string, timeoutMs: number | undefined, missingTargetMs: number | undefined, localMs: number | undefined): Promise<Operation> {
-    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag' || action.kind === 'insert_text') && options.expect == null) {
+    if ((action.kind === 'click' || action.kind === 'type' || action.kind === 'press_key' || action.kind === 'submit' || action.kind === 'drag') && options.expect == null) {
       throw new OperationError('expectation_required', 'This action requires an expect option before dispatch.', id, undefined, { requestState: 'not_sent' });
     }
     try {
@@ -645,10 +645,10 @@ export class Page implements InvokeClient {
 
   /** Replaces the value of an input, textarea or editable element and checks the value took. */
   async fill(target: LocatorInput, value: string, options: InputOptions = {}): Promise<Receipt> {
-    return this.verified({ kind: 'fill', target: locator(target), value, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'fill', target: locator(target), value, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
-  /** Selects options by their `value` attribute (several for a multiple select) and checks the selection. */
+  /** Selects options by their `value` attribute (several for a multiple select), or one option by its visible text when no option has that value, and checks the selection. */
   async select(target: LocatorInput, value: string | string[], options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'select', target: locator(target), values: typeof value === 'string' ? [value] : value }, options);
   }
@@ -669,25 +669,25 @@ export class Page implements InvokeClient {
     return this.verified({ kind: 'click', target: textLocator(text, exact) }, performOptions);
   }
 
-  /** Clicks along a human pointer path with human timing. */
+  /** Clicks along a human pointer path with human timing, as a stealth session's `click` already does. */
   async humanClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
-    return this.verified({ kind: 'click', target: locator(target), human: true }, options);
+    return this.verified({ kind: 'click', target: locator(target), pace: 'human' }, options);
   }
 
   /** Clicks the element whose text matches, along a human pointer path. */
   async humanClickText(text: string, options: TextClickOptions): Promise<Receipt> {
     const { exact, ...performOptions } = options;
-    return this.verified({ kind: 'click', target: textLocator(text, exact), human: true }, performOptions);
+    return this.verified({ kind: 'click', target: textLocator(text, exact), pace: 'human' }, performOptions);
   }
 
-  /** Fills with human key rhythm (`inputMode: "human"`). Allow about 240 ms a character. */
+  /** Fills with human key rhythm (`inputMode: "human"`), as a stealth session's `fill` already does. About 240 ms a character. */
   async humanFill(target: LocatorInput, value: string, options?: PerformOptions): Promise<Receipt> {
     return this.verified({ kind: 'fill', target: locator(target), value, inputMode: 'human' }, options);
   }
 
   /** Types text into the target without clearing it first. `expect` is required. */
   async type(target: LocatorInput, text: string, options: ExpectingOptions & { inputMode?: InputMode }): Promise<Receipt> {
-    return this.verified({ kind: 'type', target: locator(target), text, inputMode: options.inputMode ?? 'sequential' }, options, inputOptionKeys);
+    return this.verified({ kind: 'type', target: locator(target), text, ...(options.inputMode ? { inputMode: options.inputMode } : {}) }, options, inputOptionKeys);
   }
 
   /** Presses one key, such as `"Enter"` or `"Control+A"`, on the focused element. `expect` is required. */
@@ -707,7 +707,7 @@ export class Page implements InvokeClient {
 
   /** Double-clicks the target. `expect` is required. */
   async doubleClick(target: LocatorInput, options: ExpectingOptions): Promise<Receipt> {
-    return this.verified({ kind: 'click', target: locator(target), double: true }, options);
+    return this.verified({ kind: 'click', target: locator(target), count: 'double' }, options);
   }
 
   /** Sets the files of a file input and checks them. */
@@ -727,17 +727,17 @@ export class Page implements InvokeClient {
 
   /** Goes back one history entry and waits for the document. */
   async back(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'back' }, options);
+    return this.verified({ kind: 'history', delta: -1 }, options);
   }
 
   /** Goes forward one history entry and waits for the document. */
   async forward(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'forward' }, options);
+    return this.verified({ kind: 'history', delta: 1 }, options);
   }
 
   /** Reloads the page and waits for the new document. */
   async reload(options?: PerformOptions): Promise<Receipt> {
-    return this.verified({ kind: 'reload' }, options);
+    return this.verified({ kind: 'history', delta: 0 }, options);
   }
 
   /** Presses a mouse button at viewport coordinates. Low-level and unverified; pair with `mouseUp`. */
@@ -785,7 +785,7 @@ export class Page implements InvokeClient {
     if (images !== undefined) params.images = images;
     if (maxChars !== undefined) params.max_chars = maxChars;
     if (offset !== undefined) params.offset = offset;
-    const read = await this.invoke('read', params, options);
+    const read = await this.invoke('read', params, callOptions(options));
     const result: PageRead = { text: read.text, url: read.url, title: read.title, truncated: read.truncated };
     if (read.next_offset != null) result.nextOffset = read.next_offset;
     return result;
@@ -802,7 +802,7 @@ export class Page implements InvokeClient {
     if (images !== undefined) params.images = images;
     if (maxGroups !== undefined) params.max_groups = maxGroups;
     if (maxRows !== undefined) params.max_rows = maxRows;
-    const extracted = await this.invoke('extract', params, options);
+    const extracted = await this.invoke('extract', params, callOptions(options));
     const groups = (extracted.groups ?? []).map((group) => {
       const result: ExtractedGroup = { kind: group.kind, selector: group.selector, count: group.count, columns: group.columns, rows: group.rows };
       if (group.name) result.name = group.name;

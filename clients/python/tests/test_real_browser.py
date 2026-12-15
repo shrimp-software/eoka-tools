@@ -115,7 +115,7 @@ async def test_a_lost_reply_is_uncertain_and_recovered(site: str, monkeypatch: p
         browser._session.transport.lose_reply = lambda method: method == "actions.perform"
         operation_id = eoka.new_operation_id()
         with pytest.raises(OperationError) as lost:
-            await page.fill("css:#name", "Lin", timeout=1, operation_id=operation_id)
+            await page.fill("css:#name", "Lin", timeout=5, operation_id=operation_id)
         browser._session.transport.lose_reply = None
         assert lost.value.uncertain
         assert not lost.value.not_sent

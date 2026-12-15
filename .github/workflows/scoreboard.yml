@@ -37,6 +37,7 @@ jobs:
       DRIVERS: ${{ inputs.drivers || 'eoka patchright nodriver' }}
       ONLY: ${{ inputs.only || '' }}
       RECORD: ${{ github.event_name == 'schedule' || inputs.record }}
+      SCOREBOARD_PROXY: ${{ secrets.SCOREBOARD_PROXY }}
       PATCHRIGHT_VERSION: "1.64.4"
       NODRIVER_VERSION: "0.50.99"
     steps:
@@ -78,10 +79,12 @@ jobs:
       - name: Run
         run: |
           label="${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}"
+          if [ -n "$SCOREBOARD_PROXY" ]; then label="$label-proxy"; fi
           args=(eval/real-world/stealth.py --eoka "$PWD/target/release/eoka" --chrome "$CHROME"
             --drivers $DRIVERS --output "$RUNNER_TEMP/run" --runner-label "$label"
             --history "$RUNNER_TEMP/history/history.jsonl")
           if [ -n "$ONLY" ]; then args+=(--only $ONLY); fi
+          if [ -n "$SCOREBOARD_PROXY" ]; then args+=(--proxy "$SCOREBOARD_PROXY"); fi
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a --server-args="-screen 0 1920x1080x24" "$PYTHON" "${args[@]}"
           else

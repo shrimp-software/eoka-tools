@@ -192,7 +192,6 @@ fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
 
     let agent = Session::new("script-kept-agent")
         .flags(&["--agent"])
-        .env(eoka_protocol::env::IDLE_TIMEOUT, 60000)
         .env(eoka_protocol::env::STATE_DIR, session.state_dir().display());
     let opened = agent.run_text(&["--headless", "open", &login]);
     assert!(
@@ -283,4 +282,51 @@ fn a_dialog_answered_during_a_step_is_answered_again_on_replay() {
             .contains("Subscribed grace@example.com"),
         "{text}"
     );
+}
+
+const RESULTS: &str = r#"<html><head><title>Results</title></head><body>
+<a href="/account">Account 1,321,528,187 downloads</a>
+</body></html>"#;
+
+fn results(path: &str) -> Option<Reply> {
+    if path == "/results" {
+        Reply::html(RESULTS)
+    } else {
+        route(path)
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome; a new tab and a link whose text changes still replay"]
+fn a_new_tab_is_recorded_and_a_link_replays_by_its_href() {
+    let session = Session::agent("script-tab-link");
+    let site = Site::start(results);
+    session.run(&["open", &site.url("/login")]);
+    session.run(&["tab", "new", &site.url("/results")]);
+    let view = session.run(&["view"]);
+    let expect = json!({"kind": "url", "value": "/account", "contains": true}).to_string();
+    session.run(&[
+        "--expect",
+        &expect,
+        "click",
+        &target(&view, "Account 1,321,528,187 downloads"),
+    ]);
+    let shown = session.run(&["script", "show"]);
+    let steps = shown["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3, "{shown}");
+    assert_eq!(steps[1]["step"], "goto", "{shown}");
+    assert_eq!(steps[1]["url"], site.url("/results"), "{shown}");
+    let script = session.directory.path().join("results.yaml");
+    let script_arg = script.to_string_lossy().into_owned();
+    session.run(&["script", "save", &script_arg]);
+    let yaml = std::fs::read_to_string(&script).unwrap();
+    assert!(yaml.contains(r#"css:a[href="/account"]"#), "{yaml}");
+    let mut changed: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+    changed["actions"][1]["perform"]["action"]["target"]["query"]["name"] =
+        "Account 1,321,530,002 downloads".into();
+    std::fs::write(&script, serde_yaml::to_string(&changed).unwrap()).unwrap();
+    session.run(&["open", "about:blank"]);
+    let replayed = session.run(&["script", "run", &script_arg]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(replayed["retargeted"][0]["step"], 3, "{replayed}");
 }

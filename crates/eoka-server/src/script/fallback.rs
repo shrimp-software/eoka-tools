@@ -32,6 +32,13 @@ fn stable(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
+fn linkable(href: &str) -> bool {
+    !href.trim().is_empty()
+        && href.len() <= 200
+        && !href.contains('?')
+        && !href.to_ascii_lowercase().starts_with("javascript:")
+}
+
 fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -59,15 +66,26 @@ pub fn candidates(
             found.push(css(format!("{tag}[name={}]", quoted(&name))));
         }
     }
+    if tag == "a" {
+        if let Some(href) = attribute("href").filter(|href| linkable(href)) {
+            found.push(css(format!("a[href={}]", quoted(&href))));
+        }
+    }
     if let Some(text) = attribute("placeholder").filter(|text| !text.trim().is_empty()) {
         found.push(LocatorQuery::Placeholder { text });
     }
     if let Some((role, name)) = role.filter(|(_, name)| !name.trim().is_empty()) {
         let text = name.split_whitespace().collect::<Vec<_>>().join(" ");
         if LABELLED_ROLES.contains(&role) {
-            found.push(LocatorQuery::Label { text, exact: false });
+            found.push(LocatorQuery::Label {
+                text,
+                matching: eoka::TextMatch::Contains,
+            });
         } else if TEXT_ROLES.contains(&role) {
-            found.push(LocatorQuery::Text { text, exact: false });
+            found.push(LocatorQuery::Text {
+                text,
+                matching: eoka::TextMatch::Contains,
+            });
         }
     }
     found
@@ -75,7 +93,7 @@ pub fn candidates(
 
 fn backend(element: &LocatorSpec) -> Option<i64> {
     match element.query {
-        LocatorQuery::BackendNode { id } => Some(id),
+        LocatorQuery::BackendNode { id } => Some(id.into()),
         _ => None,
     }
 }
@@ -112,12 +130,15 @@ async fn described(
             html["outerHTML"].as_str()?.to_owned(),
         ));
     }
-    let elements = page.locator_spec(element.clone()).all().await.ok()?;
+    let elements = page.locator(element.clone()).all().await.ok()?;
     let [element] = elements.as_slice() else {
         return None;
     };
     let mut attributes = Vec::new();
-    for name in TEST_IDS.iter().chain(&["id", "name", "placeholder"]) {
+    for name in TEST_IDS
+        .iter()
+        .chain(&["id", "name", "href", "placeholder"])
+    {
         if let Ok(Some(value)) = element.get_attribute(name).await {
             attributes.push(((*name).to_owned(), value));
         }
@@ -154,7 +175,7 @@ pub async fn collect(
         if spec.query == primary.query || kept.contains(&spec) {
             continue;
         }
-        let Ok(matches) = page.locator_spec(spec.clone()).all().await else {
+        let Ok(matches) = page.locator(spec.clone()).all().await else {
             continue;
         };
         if let [only] = matches.as_slice() {

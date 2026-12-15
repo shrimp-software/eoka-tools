@@ -314,8 +314,8 @@ async fn observation_bounds_context_and_preserves_element_targeting() {
 }
 
 #[tokio::test]
-#[ignore = "requires Chrome; diagnosis failure preserves the operation result"]
-async fn unavailable_context_does_not_mask_observation_or_download_errors() {
+#[ignore = "requires Chrome; page scripts cannot break the diagnosis context"]
+async fn page_scripts_cannot_mask_observation_or_download_errors() {
     let fixture = Fixture::new().await;
     let cli = session();
     cli.open(&fixture).await;
@@ -325,7 +325,7 @@ async fn unavailable_context_does_not_mask_observation_or_download_errors() {
     ])
     .await;
     let observed = cli.ok(&["view"]).await;
-    assert_eq!(observed["page"], Value::Null);
+    assert!(observed["page"]["url"].as_str().is_some(), "{observed}");
     assert!(!observed["controls"].as_array().unwrap().is_empty());
     let result = cli
         .call(&["download", "--click", "css:#absent", "--out", "absent.bin"])
@@ -335,7 +335,6 @@ async fn unavailable_context_does_not_mask_observation_or_download_errors() {
         result["error_detail"]["context"]["action_status"],
         "not_attempted"
     );
-    assert!(result["error_detail"]["context"].get("page").is_none());
 }
 
 #[tokio::test]
@@ -715,6 +714,20 @@ async fn bounded_fetch_limits_binary_and_endless_responses() {
         .as_str()
         .unwrap()
         .contains("fetch_response_too_large"));
+    for (flag, value) in [
+        ("--method", "GE T"),
+        ("--body", "x"),
+        ("--redirect", "bogus"),
+    ] {
+        let refused = cli
+            .call(&["fetch", &format!("{}/text", fixture.url), flag, value])
+            .await;
+        assert!(
+            ["invalid_input", "invalid_argument"]
+                .contains(&refused["error_detail"]["code"].as_str().unwrap()),
+            "{flag}: {refused}"
+        );
+    }
     let before = fixture.sent.load(Ordering::Relaxed);
     let endless = cli
         .ok(&[
@@ -755,7 +768,7 @@ async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_m
                     .unwrap()
                     .into(),
                 expect_bytes: None,
-                start_timeout_ms: 1000,
+                start_timeout_ms: 5000,
             }),
         ),
     )
@@ -827,8 +840,8 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.patch_binary = false;
         config
+            .launch
             .extra_args
             .push(format!("--remote-debugging-port={port}"));
     })
@@ -841,7 +854,7 @@ async fn borrowed_browser_download_is_rejected_without_clicking() {
         .await
         .unwrap();
     let cli = session().flags(&["--cdp", &port.to_string()]);
-    cli.ok(&["tab", "attach", page.target_id()]).await;
+    cli.ok(&["tab", "attach", page.target_id().as_str()]).await;
     let response = cli
         .call(&[
             "download",

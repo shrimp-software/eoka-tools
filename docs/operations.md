@@ -18,8 +18,12 @@ eoka operations wait 29002b83-2093-481b-a4f2-df5c8874a26f --timeout-ms 30000
 eoka operations list --limit 100
 ```
 
-Click, double-click and key commands require an explicit expectation. Fill,
-select and hover verify intrinsic results. CLI/MCP convenience commands wait within their response budget and return a
+In the CLI and SDKs, click, double-click and key commands require an explicit
+expectation. MCP runs them without one and reports `outcome_unknown` with a note
+to read the page before acting again; it never reports them verified. Fill,
+select and hover verify intrinsic results. An action verified in a tab it
+opened (a link with `target=_blank`, a popup) makes that tab current, as
+`step` does, so the next command reads the result. CLI/MCP convenience commands wait within their response budget and return a
 completion status with the operation record. Sidecar admission returns a record;
 SDK convenience wrappers wait for verified completion. A waiter timing out or
 disconnecting does not cancel the operation. `operations cancel ID` requests
@@ -54,7 +58,9 @@ low-level primitives outside this contract.
 The protocol crate exports the core `Action`, `LocatorSpec`, `Expectation`,
 `ActionOptions` and receipt schemas. CLI/Tack paths are `actions.perform` and
 `operations.get/list/wait/cancel`; MCP tools use the corresponding underscore
-names. MCP convenience actions require `operation_id`; MCP batches accept an
+names. MCP convenience actions take an optional `operation_id`; without one MCP
+generates an ID and returns it, so a lost reply loses the ID too. Send your own
+when you need to recover from a lost response. MCP batches accept an
 array of complete action requests, wait sequentially, and stop at the first
 unverified result. Each record remains independently inspectable.
 MCP `click_intercept_nav` now returns an admitted operation and requires the
@@ -206,10 +212,8 @@ exits. The default, `0`, launches nothing ahead of time.
 
 ## Release dependencies
 
-This release uses published eoka `0.7.2` from crates.io. The workspace lockfile
-records registry checksum
-`bb088753bbef0585bcbaa1e868e4e59b5ee99db40844ba9cb3ec4822ca95e019`.
-Publish protocol,
+Releases build against the published eoka version pinned in the workspace
+`Cargo.toml`; `Cargo.lock` records its registry checksum. Publish protocol,
 SDK, server, runner, MCP/Tack and CLI in dependency order (and the updated
 DataDome adapter before CLI). Run `mise run drift` and
 `mise run release-check` against registry dependencies before release.

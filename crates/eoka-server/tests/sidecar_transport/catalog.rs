@@ -352,6 +352,23 @@ fn every_catalog_operation_answers_through_the_sidecar() {
             false,
         ),
         ("network.export", json!({"path":file("capture.har")}), true),
+        (
+            "fetch",
+            json!({"url":format!("{origin}/api/items?page=1")}),
+            true,
+        ),
+        ("api.compile", json!({"name":"sweep"}), true),
+        ("api.list", json!({}), true),
+        (
+            "api.export",
+            json!({"name":"sweep","format":"typescript"}),
+            true,
+        ),
+        (
+            "api.call",
+            json!({"name":"sweep","endpoint":"items","args":{"page":2}}),
+            true,
+        ),
         ("network.clear", json!({}), true),
         ("network.record.stop", json!({}), true),
         (
@@ -678,10 +695,16 @@ fn hand_written_sidecar_methods_match_the_lock() {
                 unexplained.push(format!("{method}: {error}"));
             }
         }
-        let answer = reply.get("result").map_or_else(
+        let mut answer = reply.get("result").map_or_else(
             || json!({"error": reply["error"]}),
             |result| json!({"result": result}),
         );
+        if let Some(tabs) = answer
+            .pointer_mut("/result/tabs")
+            .and_then(Value::as_array_mut)
+        {
+            tabs.sort_by_key(|tab| tab["url"].to_string());
+        }
         let row = json!({
             "method": method,
             "params": masked(&params, &page, &root_path, &origin),

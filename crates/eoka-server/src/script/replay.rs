@@ -380,11 +380,17 @@ fn status(response: &Response) -> OperationStatus {
     {
         return status;
     }
-    match response.exit_code() {
-        0 => OperationStatus::VerifiedComplete,
-        3 => OperationStatus::Running,
-        4 => OperationStatus::OutcomeUnknown,
-        _ => OperationStatus::NotDispatched,
+    if response.ok {
+        return OperationStatus::VerifiedComplete;
+    }
+    let listed = response
+        .error_detail
+        .as_ref()
+        .and_then(|detail| eoka_protocol::DetailCode::parse(&detail.code));
+    match listed.map(eoka_protocol::DetailCode::exit_code) {
+        Some(3) => OperationStatus::Running,
+        Some(1 | 2) => OperationStatus::NotDispatched,
+        _ => OperationStatus::OutcomeUnknown,
     }
 }
 
@@ -677,4 +683,30 @@ pub async fn replay<D: Driver>(
         return (result, Some(detail));
     }
     (result, None)
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_without_a_status_is_unknown_unless_its_code_says_otherwise() {
+        let failed = |code: &str| Response::err_detail(ErrorDetail::new(code, "failed"));
+        assert_eq!(
+            status(&failed("made_up_code")),
+            OperationStatus::OutcomeUnknown
+        );
+        assert_eq!(
+            status(&failed("invalid_action")),
+            OperationStatus::NotDispatched
+        );
+        assert_eq!(
+            status(&failed("operation_pending")),
+            OperationStatus::Running
+        );
+        assert_eq!(
+            status(&Response::ok(json!({}))),
+            OperationStatus::VerifiedComplete
+        );
+    }
 }

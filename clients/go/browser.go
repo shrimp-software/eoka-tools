@@ -465,9 +465,11 @@ func (o options) launchParams() (map[string]any, error) {
 	return params, nil
 }
 
+const maxViewport = 10_000_000
+
 func validateViewport(width, height int) error {
-	if width <= 0 || height <= 0 || int64(width) > math.MaxInt32 || int64(height) > math.MaxInt32 {
-		return invalidArgument("viewport dimensions must be positive and at most 2147483647")
+	if width <= 0 || height <= 0 || width > maxViewport || height > maxViewport {
+		return invalidArgument("viewport dimensions must be positive and at most 10000000")
 	}
 	return nil
 }

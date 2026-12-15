@@ -29,6 +29,14 @@ async fn run_on(page: Page, run: ScriptRunArgs) -> Answer {
         .fold(Params::new(), |params, (key, value)| params.set(key, value));
     let config = Config::parse_with_params(&run.yaml, &params)
         .map_err(|error| refused("script_invalid", error.to_string()))?;
+    if config
+        .actions
+        .iter()
+        .any(|action| matches!(action, crate::config::Action::WaitForEmail(_)))
+    {
+        crate::runner::policy::ensure_mail_allowed()
+            .map_err(|error| refused("script_invalid", error.to_string()))?;
+    }
     let mut steps = vec![summary(1, "goto", Some(config.target.url.clone()))];
     steps.extend(
         config

@@ -108,10 +108,7 @@ fn an_unanswered_navigation_is_isolated_then_abandoned_so_the_page_answers_again
     let mut server = Sidecar::start(&state, &scratch);
     let (stuck, other) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
     let mut inbox = Inbox::default();
-    let navigate = eoka_server::eoka::Action::Navigate {
-        url: format!("{origin}/hang"),
-        referrer: None,
-    };
+    let navigate = eoka_server::eoka::Action::navigate(format!("{origin}/hang"));
     let timed_out = uuid::Uuid::new_v4().to_string();
     let record = server.request(
         10,
@@ -191,15 +188,11 @@ fn closing_one_tab_leaves_an_operation_on_another_tab_running() {
     let (acting, closing) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
     let operation = uuid::Uuid::new_v4().to_string();
     let target = eoka_server::eoka::LocatorSpec::css("#go");
-    let action = eoka_server::eoka::Action::Click {
-        target: target.clone(),
-        human: false,
-        double: false,
-    };
+    let action = eoka_server::eoka::Action::click(target.clone());
     let expect = eoka_server::eoka::Expectation::Text {
         target,
         value: "never appears".into(),
-        contains: false,
+        matching: eoka::TextMatch::Exact,
     };
     let record = server.request(
         10,
@@ -247,7 +240,7 @@ fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
             let error = &record["result"]["error"];
             assert_eq!(
                 error["message"],
-                "timeout: Action deadline exceeded during preparation: target not found (css:#missing)",
+                "Action deadline exceeded during preparation: target not found (css:#missing)",
                 "{value:?}: {record}"
             );
             assert_eq!(error["code"], "action_timeout", "{record}");
@@ -291,15 +284,15 @@ fn a_tab_behind_another_is_captured_promptly_and_stays_behind() {
     let (root, state, scratch) = directories();
     let mut server = Sidecar::start(&state, &scratch);
     launch(&mut server, &root.path().join("profile"));
-    let mut open = |id: u64| {
-        let response = server.request(
-            id,
-            "browser.new_page",
-            json!({"url":"data:text/html,<title>t</title><h1>hello</h1>"}),
-        );
-        response["result"]["pageId"].as_str().unwrap().to_owned()
-    };
-    let (behind, front) = (open(3), open(4));
+    let behind = server.request(
+        3,
+        "browser.new_page",
+        json!({"url":"data:text/html,<title>t</title><h1>hello</h1>"}),
+    )["result"]["pageId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let front = open_over(&mut server, &behind, "about:blank");
     for (id, page) in [(5, &behind), (6, &front)] {
         let watched = server.request(
             id,
@@ -583,5 +576,25 @@ fn a_waiting_agent_step_on_one_page_does_not_delay_agent_calls_on_another() {
         .take(&blocked.server, slow, Duration::from_secs(15))
         .expect("the slow step must answer");
     assert!(finished.get("result").is_some(), "{finished}");
+    blocked.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn function_eval_names_the_raw_form_when_the_code_is_not_a_function() {
+    let mut blocked = Blocked::current();
+    let page = blocked.page();
+    let (reply, _) = blocked.call(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"document.title"}),
+    );
+    let message = reply["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("evaluate takes a function"), "{reply}");
+    assert!(message.contains("evaluateRaw"), "{reply}");
+    let sum = blocked.ok(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"(a, b) => a + b // sum","arguments":[2, 3]}),
+    );
+    assert_eq!(sum, 5);
     blocked.finish();
 }

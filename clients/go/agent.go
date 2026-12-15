@@ -183,7 +183,8 @@ type AgentControl struct {
 	Invalid bool `json:"invalid"`
 	// ValidationMessage is the browser's validation message, when invalid.
 	ValidationMessage *string `json:"validation_message"`
-	// Target is the control's ID for AgentStep, valid for this observation.
+	// Target is the control's ref (@eN) for AgentStep, or CSS(Target) in any page
+	// action, until the page navigates.
 	Target string `json:"target"`
 	// Role is the control's ARIA role.
 	Role string `json:"role"`
@@ -195,6 +196,11 @@ type AgentControl struct {
 	Checked *bool `json:"checked"`
 	// Expanded is the expanded state of a disclosure control.
 	Expanded *bool `json:"expanded"`
+	// Value is the current value of a text field, select or slider, when
+	// it has one. A password shows one bullet per character.
+	Value *string `json:"value,omitempty"`
+	// Options are the option labels of a native select, in order.
+	Options []string `json:"options,omitempty"`
 	// Frame names the frame the control is in, when not the main frame.
 	Frame *string `json:"frame,omitempty"`
 }

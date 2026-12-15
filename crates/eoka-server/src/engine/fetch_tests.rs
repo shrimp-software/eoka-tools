@@ -72,9 +72,13 @@ impl PausePeer {
             }
         });
         let transport = Arc::new(
-            eoka::cdp::Transport::connect_with_options(&url, Duration::from_secs(30), true)
-                .await
-                .unwrap(),
+            eoka::cdp::Transport::connect(
+                &url,
+                Duration::from_secs(30),
+                eoka::cdp::CommandFilter::BlockDetectable,
+            )
+            .await
+            .unwrap(),
         );
         Self {
             transport,
@@ -88,7 +92,11 @@ impl PausePeer {
     async fn queue(&self, failures: &Arc<std::sync::atomic::AtomicU64>) -> FetchQueue {
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
         self.transport
-            .install_request_route("fixture-session", sender, failures.clone())
+            .install_request_route(
+                &eoka::SessionId::from("fixture-session"),
+                sender,
+                failures.clone(),
+            )
             .unwrap();
         self.events.send("first".into()).await.unwrap();
         self.events.send("second".into()).await.unwrap();
@@ -114,7 +122,8 @@ impl PausePeer {
     }
 
     async fn assert_progress_without_duplicate_resolution(&mut self) {
-        self.transport.remove_request_route("fixture-session");
+        self.transport
+            .remove_request_route(&eoka::SessionId::from("fixture-session"));
         self.events.send("future".into()).await.unwrap();
         self.transport
             .send::<_, Value>("Fixture.stillConnected", &json!({}))
@@ -247,7 +256,11 @@ async fn settling_the_worker_resolves_and_logs_every_pause_already_delivered() {
         intercept: state.shared(),
     });
     peer.transport
-        .install_request_route("fixture-session", worker.sender.clone(), failures.clone())
+        .install_request_route(
+            &eoka::SessionId::from("fixture-session"),
+            worker.sender.clone(),
+            failures.clone(),
+        )
         .unwrap();
     peer.events.send("first".into()).await.unwrap();
     assert_eq!(peer.next().await["params"]["requestId"], "first");
@@ -274,7 +287,7 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
     let port = port_listener.local_addr().unwrap().port();
     drop(port_listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.extra_args.extend([
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
             "--no-proxy-server".into(),
@@ -375,9 +388,9 @@ async fn network_wait_sees_a_response_mocked_while_it_waits() {
     let port = port_listener.local_addr().unwrap().port();
     drop(port_listener);
     let browser = eoka::Browser::launch_with(|config| {
-        config.chrome_path = std::env::var("EOKA_TEST_CHROME_PATH").ok();
-        config.sandbox = false;
-        config.extra_args.extend([
+        config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
+        config.launch.sandbox = false;
+        config.launch.extra_args.extend([
             format!("--remote-debugging-port={port}"),
             "--no-proxy-server".into(),
         ]);

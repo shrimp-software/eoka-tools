@@ -11,7 +11,7 @@ locator objects, as shown below. Do not copy
 ## Forms and keyboard
 
 For a form with `#email`, `#save` and `#status`, where blur validates the email and
-enables Save, use sequential fill, native Tab and a verified click. These selectors
+enables Save, use fill, native Tab and a verified click. These selectors
 are illustrative: use the controls and completion evidence on the actual page.
 Generate a new canonical lowercase UUID for each new action; the example UUID
 below must be replaced for a new submission and retained for its recovery.
@@ -26,8 +26,11 @@ eoka --agent --session work step '{"operation_id":"29002b83-2093-481b-a4f2-df5c8
 ```
 
 Fill verifies the value, not application acceptance. `step` fill takes `value` (like `action`) and type takes `text`;
-`input_mode: "bulk"` opts into one native insertion instead of per-character input.
-Focus changes or target replacement stop sequential input; already-sent characters
+With stealth (the default) fill clicks the field and types at a person's pace,
+about four characters a second, and clicks follow a human pointer path; bot
+checks such as Amazon's flag machine-speed typing. `input_mode: "sequential"`
+types at machine speed and `"bulk"` inserts the value at once.
+Focus changes or target replacement stop per-character input; already-sent characters
 can leave an uncertain partial action. `step` also supports `focus` when needed.
 Choose evidence specific to the action: an already-visible generic heading does
 not prove a submission succeeded.

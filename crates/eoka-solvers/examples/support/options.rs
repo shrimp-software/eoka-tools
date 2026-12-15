@@ -56,7 +56,7 @@ fn validate_challenge_proof(required: bool, has_selector: bool) -> Result<(), &'
 }
 
 impl Options {
-    pub fn read() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn read() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         validate_environment()?;
         let url = env::args()
             .nth(1)
@@ -91,18 +91,20 @@ impl Options {
 
     pub async fn launch(&self) -> eoka::Result<eoka::Browser> {
         eoka::Browser::launch_with(|config| {
-            config.headless = !self.visible;
-            config.chrome_path = self.chrome_path.clone();
-            config.user_data_dir = self.profile_dir.clone();
+            config.launch.headless = !self.visible;
+            config.launch.chrome_path = self.chrome_path.clone().map(Into::into);
+            if let Some(dir) = &self.profile_dir {
+                config.launch.profile = eoka::Profile::durable(dir);
+            }
             if self.software_compositing {
-                config.extra_args.extend([
+                config.launch.extra_args.extend([
                     "--disable-gpu-compositing".into(),
                     "--use-angle=vulkan".into(),
                 ]);
             }
             if self.native {
                 config.mode = eoka::Mode::Plain;
-                config.extra_args.extend([
+                config.launch.extra_args.extend([
                     "--no-first-run".into(),
                     "--no-default-browser-check".into(),
                     "--window-size=1920,1080".into(),

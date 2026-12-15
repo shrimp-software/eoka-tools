@@ -9,7 +9,7 @@ pub enum Command {
     View(eoka_protocol::AgentObserveArgs),
     #[command(
         about = "Perform one agent action and return its outcome and fresh page state",
-        long_about = "Perform one agent action and return its outcome and fresh page state.\n\nREQUEST is JSON. Steps verify by default: give clicks and keys an explicit expected result. Exploratory input needs \"mode\": \"explore\" and exits 4 when unverified. Fill is sequential native input unless \"input_mode\": \"bulk\"."
+        long_about = "Perform one agent action and return its outcome and fresh page state.\n\nREQUEST is JSON. Steps verify by default: give clicks and keys an explicit expected result. Exploratory input needs \"mode\": \"explore\" and exits 4 when unverified. Fill types like a person in a stealth session and at machine speed without; \"input_mode\": \"sequential\" or \"bulk\" picks one."
     )]
     Step {
         #[arg(help = "Step request as JSON")]
@@ -74,7 +74,7 @@ pub enum Command {
     Read(eoka_protocol::ReadArgs),
     #[command(
         about = "Turn tables, lists and cards into JSON rows",
-        long_about = "Turn the page's tables, repeated lists and cards into rows (columns plus arrays of values), with labelled fields and JSON-LD, without a model. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
+        long_about = "Turn the page's data into rows (columns plus arrays of values), without a model: records the page embeds (Next.js, Nuxt, Apollo or Redux state) that it shows come first, then tables, repeated lists and cards, with labelled fields and JSON-LD. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
     )]
     Extract(eoka_protocol::ExtractArgs),
     #[command(about = "Find elements by text substring")]
@@ -224,7 +224,14 @@ pub enum Command {
         #[command(subcommand)]
         action: NetworkAction,
     },
-    #[command(about = "Get all cookies")]
+    #[command(
+        about = "Turn a site's captured JSON calls into kept endpoints and call them without rendering"
+    )]
+    Api {
+        #[command(subcommand)]
+        action: ApiAction,
+    },
+    #[command(about = "Get the cookies the current page sends (save-state keeps every site's)")]
     Cookies,
     #[command(about = "Set a cookie")]
     SetCookie(eoka_protocol::SetCookieArgs),
@@ -250,9 +257,15 @@ pub enum Command {
     LoadState(eoka_protocol::LoadStateArgs),
     #[command(about = "Set persistent extra HTTP headers")]
     Headers(eoka_protocol::HeadersArgs),
-    #[command(about = "Read browser console output")]
+    #[command(
+        about = "Read browser console output",
+        long_about = "Read browser console output. Capture starts in a tab at its first console or errors command; output from before that is not kept."
+    )]
     Console(eoka_protocol::ConsoleArgs),
-    #[command(about = "Read JavaScript errors")]
+    #[command(
+        about = "Read JavaScript errors",
+        long_about = "Read uncaught JavaScript errors. Capture starts in a tab at its first console or errors command; errors from before that are not kept."
+    )]
     Errors(eoka_protocol::ClearFlagArgs),
     #[command(about = "Tab management")]
     Tab {

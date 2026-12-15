@@ -269,7 +269,7 @@ class AgentControl:
     """One interactive control in an observation. ``target`` addresses it in ``page.step``."""
 
     target: str
-    """The control's target for ``page.step``, valid for this observation."""
+    """The control's ref (``@eN``) for ``page.step`` or as the target of any page action, until the page navigates."""
     role: str
     """The ARIA role."""
     name: str
@@ -294,6 +294,10 @@ class AgentControl:
     """The frame the control is in, when not the main frame."""
     validation_message: str | None = None
     """The browser's validation message, when invalid."""
+    value: str | None = None
+    """The current value of a text field, select or slider, when it has one. A password shows one bullet per character."""
+    options: tuple[str, ...] = ()
+    """The option labels of a native select, in order."""
 
 
 @dataclass(frozen=True, slots=True)

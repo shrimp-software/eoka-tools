@@ -167,7 +167,7 @@ export type StepStatus = 'running' | 'verified_complete' | 'not_dispatched' | 'o
 
 /** One interactive control in an observation. `target` is a one-line locator for `step`. */
 export interface AgentControl {
-  /** The one-line locator that targets this control. */
+  /** The control's ref (`@eN`): pass it to `step` or as the target of any page action, until the page navigates. */
   readonly target: string;
   /** Its ARIA role. */
   readonly role: string;
@@ -191,6 +191,10 @@ export interface AgentControl {
   readonly expanded?: boolean;
   /** Its validation message, when invalid. */
   readonly validationMessage?: string;
+  /** Its current value, for text fields, selects and sliders that have one. A password shows one bullet per character. */
+  readonly value?: string;
+  /** The option labels of a native select, in order. */
+  readonly options?: readonly string[];
   /** The frame it is in, when not the main frame. */
   readonly frame?: string;
 }
@@ -346,6 +350,8 @@ function toControl(control: WireControl): AgentControl {
   set(result, 'checked', control.checked);
   set(result, 'expanded', control.expanded);
   set(result, 'validationMessage', control.validation_message);
+  set(result, 'value', control.value);
+  set(result, 'options', control.options);
   set(result, 'frame', control.frame);
   return result;
 }

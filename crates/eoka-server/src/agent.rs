@@ -1,3 +1,5 @@
+mod refs;
+
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -23,16 +25,28 @@ pub trait AttachTab {
     fn attach_tab(&self, id: &str) -> impl std::future::Future<Output = Result<Page>> + Send;
 }
 
+pub trait ListTabs: Sync {
+    fn list_tabs(
+        &self,
+    ) -> impl std::future::Future<Output = eoka::Result<Vec<eoka::TabInfo>>> + Send;
+}
+
+impl ListTabs for Browser {
+    async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
+        self.tabs().await
+    }
+}
+
 impl AttachTab for Browser {
     async fn attach_tab(&self, id: &str) -> Result<Page> {
-        Ok(self.attach_page(id).await?)
+        Ok(self.attach_page(&eoka::TargetId::from(id)).await?)
     }
 }
 
 #[derive(Default)]
 pub struct AgentSession {
     views: std::sync::Mutex<HashMap<String, View>>,
-    next_ref: std::sync::atomic::AtomicU64,
+    refs: refs::Refs,
     next_observation: std::sync::atomic::AtomicU64,
 }
 
@@ -46,6 +60,7 @@ struct View {
     backends: Vec<Option<i64>>,
     shown: Vec<usize>,
     observation: AgentObservation,
+    baseline: Option<AgentObservation>,
     role: Option<String>,
     name: Option<String>,
 }
@@ -66,7 +81,7 @@ impl Pinned {
 
     fn locator(self) -> LocatorSpec {
         let spec = LocatorSpec::new(LocatorQuery::BackendNode {
-            id: self.backend_node_id,
+            id: self.backend_node_id.into(),
         });
         match self.frame_id {
             Some(frame_id) => spec.in_frame(frame_id),
@@ -89,6 +104,10 @@ impl std::fmt::Display for RejectedAction {
 }
 impl std::error::Error for RejectedAction {}
 
+fn is_icon_glyph(c: char) -> bool {
+    matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+}
+
 async fn document_identity(page: &Page) -> Result<String> {
     let tree: serde_json::Value = page
         .session()
@@ -102,6 +121,10 @@ async fn document_identity(page: &Page) -> Result<String> {
         .as_str()
         .ok_or_else(|| anyhow!("Document identity unavailable"))?;
     Ok(format!("{id}:{loader}"))
+}
+
+pub(crate) fn pace(human: bool) -> Option<eoka::Pace> {
+    human.then_some(eoka::Pace::Human)
 }
 
 fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::Control> {
@@ -118,6 +141,14 @@ fn script_controls(nodes: &[Control], backends: &[Option<i64>]) -> Vec<script::C
         .collect()
 }
 
+fn toggled(role: &str, checked: bool, target: LocatorSpec) -> Option<eoka::Expectation> {
+    let toggles = matches!(role, "checkbox" | "switch") || (role == "radio" && !checked);
+    toggles.then_some(eoka::Expectation::Checked {
+        target,
+        checked: !checked,
+    })
+}
+
 fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
     let same_frame: Vec<script::Control> = controls
         .iter()
@@ -125,7 +156,7 @@ fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> sc
         .cloned()
         .collect();
     let mut replayable = script::replayable(&same_frame, pinned.backend_node_id, target);
-    replayable.locator.frame_id = pinned.frame_id.clone();
+    replayable.locator.frame_id = pinned.frame_id.as_deref().map(eoka::FrameId::from);
     replayable
 }
 
@@ -194,6 +225,9 @@ fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<us
 }
 
 const MAX_EARLIER_TARGETS: usize = 20_000;
+const FIRST_LOOK_QUIET: Duration = Duration::from_millis(300);
+const FIRST_LOOK_BUDGET: Duration = Duration::from_millis(1500);
+const AFTER_STEP_QUIET: Duration = Duration::from_millis(200);
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -229,13 +263,20 @@ fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
 }
 
 impl AgentSession {
+    pub fn in_directory(directory: std::path::PathBuf) -> Self {
+        Self {
+            refs: refs::Refs::in_directory(directory),
+            ..Self::default()
+        }
+    }
+
     fn views(&self) -> std::sync::MutexGuard<'_, HashMap<String, View>> {
         crate::sync::lock(&self.views)
     }
 
     pub async fn observe(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         page: &Page,
         args: AgentObserveArgs,
     ) -> Result<AgentObservation> {
@@ -249,7 +290,7 @@ impl AgentSession {
                 let offset: usize = offset.parse().context("invalid_cursor")?;
                 let (observation_id, document, role, name) = self
                     .views()
-                    .get(page.target_id())
+                    .get(page.target_id().as_str())
                     .map(|view| {
                         (
                             view.observation.observation_id.clone(),
@@ -267,7 +308,7 @@ impl AgentSession {
                     bail!("stale_cursor: document, capture, or filters changed");
                 }
                 let observation = self
-                    .reveal(page.target_id(), id, offset, args.max_controls)
+                    .reveal(page.target_id().as_str(), id, offset, args.max_controls)
                     .await?;
                 return paginate(&observation, offset, args.max_controls);
             }
@@ -285,20 +326,34 @@ impl AgentSession {
         }
     }
 
+    fn seen(&self, page: &Page, document: &str) -> bool {
+        self.views()
+            .get(page.target_id().as_str())
+            .is_some_and(|view| view.document == document)
+    }
+
     async fn capture(
         &self,
-        browser: Option<&Browser>,
+        browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
-        let document = document_identity(page).await?;
+        let mut document = document_identity(page).await?;
+        if !self.seen(page, &document) {
+            let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
+            let _ = page
+                .wait_until(eoka::Expectation::network_idle(FIRST_LOOK_QUIET))
+                .timeout(budget)
+                .await;
+            document = document_identity(page).await?;
+        }
         let listed = Instant::now();
         let (capture, context, tabs) = tokio::join!(
             controls::capture(page),
             page_context::capture(page),
             async {
                 match browser {
-                    Some(browser) => browser.tabs().await.map(Some),
+                    Some(browser) => browser.list_tabs().await.map(Some),
                     None => Ok(None),
                 }
             }
@@ -316,7 +371,7 @@ impl AgentSession {
         let (ids, earlier, before) = {
             let views = self.views();
             let previous = views
-                .get(page.target_id())
+                .get(page.target_id().as_str())
                 .filter(|view| view.document == document);
             (
                 previous.map_or_else(Default::default, |view| view.ids.clone()),
@@ -329,15 +384,20 @@ impl AgentSession {
                     earlier.extend(view.targets.clone());
                     earlier
                 }),
-                previous
-                    .filter(|view| view.role.is_none() && view.name.is_none())
-                    .map(|view| view.observation.clone()),
+                previous.and_then(|view| {
+                    if view.role.is_none() && view.name.is_none() {
+                        Some(view.observation.clone())
+                    } else {
+                        view.baseline.clone()
+                    }
+                }),
             )
         };
         let mut shown = Vec::new();
         let mut controls = Vec::new();
         for (position, node) in capture.nodes.iter().enumerate() {
             if !control_role(&node.role)
+                || node.in_select
                 || args.role.as_ref().is_some_and(|role| &node.role != role)
                 || args
                     .name
@@ -360,7 +420,16 @@ impl AgentSession {
                 },
                 target: String::new(),
                 role: node.role.clone(),
-                name: node.name.chars().take(200).collect(),
+                name: node
+                    .name
+                    .chars()
+                    .filter(|c| !is_icon_glyph(*c))
+                    .take(200)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
+                value: node.value.clone(),
+                options: node.options.clone(),
                 disabled: node.disabled,
                 checked: node.checked,
                 expanded: node.expanded,
@@ -380,7 +449,7 @@ impl AgentSession {
                 .into_iter()
                 .map(|tab| AgentTab {
                     selected: tab.id == page.target_id(),
-                    id: tab.id,
+                    id: tab.id.into(),
                     url: tab.url,
                     title: tab.title,
                 })
@@ -420,16 +489,29 @@ impl AgentSession {
                 backends,
                 shown,
                 observation,
+                baseline: if args.role.is_some() || args.name.is_some() {
+                    before.clone()
+                } else {
+                    None
+                },
                 role: args.role.clone(),
                 name: args.name.clone(),
             },
         );
         let observation = self
-            .reveal(page.target_id(), &observation_id, 0, args.max_controls)
+            .reveal(
+                page.target_id().as_str(),
+                &observation_id,
+                0,
+                args.max_controls,
+            )
             .await?;
         let shown = paginate(&observation, 0, args.max_controls)?;
         let changes = match before {
-            Some(before) => self.changes(page.target_id(), &before, &shown).await,
+            Some(before) => {
+                self.changes(page.target_id().as_str(), &before, &shown)
+                    .await
+            }
             None => None,
         };
         Ok((shown, changes))
@@ -440,10 +522,10 @@ impl AgentSession {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        let (observation, _) = self.capture(None, page, &args).await?;
+        let (observation, _) = self.capture(None::<&Browser>, page, &args).await?;
         let views = self.views();
         let labels = views
-            .get(page.target_id())
+            .get(page.target_id().as_str())
             .map(|view| {
                 view.targets
                     .iter()
@@ -464,11 +546,11 @@ impl AgentSession {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        self.capture(None, page, &args).await?;
+        self.capture(None::<&Browser>, page, &args).await?;
         let (capture, refs) = {
             let views = self.views();
             let view = views
-                .get(page.target_id())
+                .get(page.target_id().as_str())
                 .ok_or_else(|| anyhow!("Page view unavailable; observe again"))?;
             let refs: Vec<(usize, String)> = view
                 .observation
@@ -495,7 +577,7 @@ impl AgentSession {
             .filter(|control| !control.target.is_empty())
             .map(|control| (control.target.as_str(), control))
             .collect();
-        if earlier.len() < after.controls.len() {
+        if before.total_controls > earlier.len() && earlier.len() < after.controls.len() {
             return None;
         }
         let now: std::collections::HashSet<&str> = after
@@ -625,11 +707,9 @@ impl AgentSession {
                 continue;
             };
             let pinned = Pinned::new(&capture.nodes[position], backend);
-            let number = *ids.entry(pinned.clone()).or_insert_with(|| {
-                self.next_ref
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    + 1
-            });
+            let number = *ids
+                .entry(pinned.clone())
+                .or_insert_with(|| self.refs.issue());
             control.target = format!("@e{number}");
             targets.insert(control.target.clone(), pinned);
         }
@@ -644,6 +724,8 @@ impl AgentSession {
         arguments: serde_json::Value,
     ) -> Result<OperationRecord> {
         if command == "action_perform" {
+            let mut arguments = arguments;
+            self.resolve_css_references(page, &mut arguments).await?;
             let request: eoka_protocol::ActionPerformArgs = serde_json::from_value(arguments)?;
             return operations
                 .submit_with(
@@ -664,13 +746,15 @@ impl AgentSession {
             .ok_or_else(|| anyhow!("operation_id is required"))?
             .to_owned();
         let options = crate::operations::commands::options(&arguments)?;
-        let input_mode: eoka::InputMode = serde_json::from_value(
-            arguments
-                .get("input_mode")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!("sequential")),
+        let input_mode: Option<eoka::InputMode> =
+            serde_json::from_value(arguments.get("input_mode").cloned().unwrap_or_default())?;
+        let canonical = command_key(
+            command,
+            page.target_id().as_str(),
+            &arguments,
+            input_mode,
+            &options,
         )?;
-        let canonical = command_key(command, page.target_id(), &arguments, input_mode, &options)?;
         let store = operations
             .store()
             .await
@@ -711,12 +795,50 @@ impl AgentSession {
             .await
     }
 
+    pub(crate) async fn resolve_css_references(
+        &self,
+        page: &Page,
+        value: &mut serde_json::Value,
+    ) -> Result<()> {
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            if value["kind"] == "hidden" {
+                if let Some(reference) = css_reference(&value["target"]) {
+                    let (pinned, controls) = self.reference(page, &reference).await?;
+                    let live = replayable(&controls, &pinned, &reference);
+                    let locator = if live.unstable.is_none() {
+                        live.locator
+                    } else {
+                        pinned.locator()
+                    };
+                    value["target"] = serde_json::to_value(locator)?;
+                    continue;
+                }
+            }
+            if let Some(reference) = css_reference(value) {
+                let locator = self.resolve_reference(page, &reference).await?;
+                *value = serde_json::to_value(locator)?;
+                continue;
+            }
+            match value {
+                serde_json::Value::Object(object) => pending.extend(object.values_mut()),
+                serde_json::Value::Array(items) => pending.extend(items.iter_mut()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     async fn resolve_command_target(
         &self,
         page: &Page,
         command: &str,
         target: &str,
     ) -> Result<(LocatorSpec, script::Replayable)> {
+        if matches!(crate::Target::parse(target), crate::Target::Live(pattern) if pattern.is_blank())
+        {
+            bail!(crate::operations::commands::BLANK_TARGET);
+        }
         if matches!(command, "fill" | "select") {
             if let crate::Target::Live(LivePattern::Text(text)) = crate::Target::parse(target) {
                 if let Ok(capture) = controls::capture(page).await {
@@ -764,7 +886,7 @@ impl AgentSession {
         let (current, earlier, document, capture, observation_id) = {
             let views = self.views();
             let view = views
-                .get(page.target_id())
+                .get(page.target_id().as_str())
                 .ok_or_else(|| anyhow!("stale_reference: call view first"))?;
             (
                 view.targets.get(target).cloned(),
@@ -786,7 +908,7 @@ impl AgentSession {
                     .ok_or_else(missing)?;
                 let mut views = self.views();
                 let view = views
-                    .get_mut(page.target_id())
+                    .get_mut(page.target_id().as_str())
                     .filter(|view| view.observation.observation_id == observation_id)
                     .ok_or_else(missing)?;
                 view.backends[position] = Some(pinned.backend_node_id);
@@ -797,10 +919,58 @@ impl AgentSession {
         };
         let controls = {
             let views = self.views();
-            let view = views.get(page.target_id()).ok_or_else(missing)?;
+            let view = views.get(page.target_id().as_str()).ok_or_else(missing)?;
             script_controls(&view.capture.nodes, &view.backends)
         };
         Ok((pinned, controls))
+    }
+
+    fn viewed_toggle(&self, page: &Page, label: &str) -> Option<eoka::Expectation> {
+        let views = self.views();
+        let view = views.get(page.target_id().as_str())?;
+        let pinned = view.targets.get(label)?;
+        let position = view
+            .backends
+            .iter()
+            .position(|backend| *backend == Some(pinned.backend_node_id))?;
+        let control = view.capture.nodes.get(position)?;
+        toggled(&control.role, control.checked?, pinned.clone().locator())
+    }
+
+    async fn toggle(
+        &self,
+        page: &Page,
+        step: &AgentAction,
+        action: &Action,
+    ) -> Option<eoka::Expectation> {
+        if let AgentAction::Click { target, .. } = step {
+            if let crate::Target::Ref(label) = crate::Target::parse(target) {
+                return self.viewed_toggle(page, &label);
+            }
+        }
+        let Action::Click {
+            target,
+            count: eoka::ClickCount::Single,
+            ..
+        } = action
+        else {
+            return None;
+        };
+        let elements = page.locator(target.clone()).all().await.ok()?;
+        let [element] = elements.as_slice() else {
+            return None;
+        };
+        let attribute =
+            |name: &'static str| async move { element.get_attribute(name).await.ok().flatten() };
+        let role = match attribute("role").await {
+            Some(role) => role,
+            None if element.tag_name().await.ok()?.eq_ignore_ascii_case("input") => {
+                attribute("type").await?
+            }
+            None => return None,
+        };
+        let checked = element.is_checked().await.ok()?;
+        toggled(&role.trim().to_ascii_lowercase(), checked, target.clone())
     }
 
     async fn action(
@@ -809,12 +979,12 @@ impl AgentSession {
         action: &AgentAction,
     ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
-            AgentAction::Click { target }
+            AgentAction::Click { target, .. }
             | AgentAction::Fill { target, .. }
             | AgentAction::Type { target, .. }
             | AgentAction::Focus { target }
             | AgentAction::Select { target, .. }
-            | AgentAction::Hover { target }
+            | AgentAction::Hover { target, .. }
             | AgentAction::ScrollIntoView { target } => Some(target),
             _ => None,
         };
@@ -837,10 +1007,10 @@ impl AgentSession {
                 .ok_or_else(|| anyhow!("Action target missing"))
         };
         let action = match action {
-            AgentAction::Click { .. } => Action::Click {
+            AgentAction::Click { human, .. } => Action::Click {
                 target: locator()?,
-                human: false,
-                double: false,
+                pace: pace(*human),
+                count: eoka::ClickCount::Single,
             },
             AgentAction::Fill {
                 value, input_mode, ..
@@ -852,34 +1022,32 @@ impl AgentSession {
             AgentAction::Type {
                 text, input_mode, ..
             } => Action::Type {
-                target: locator()?,
+                target: Some(locator()?),
                 text: text.clone(),
                 input_mode: *input_mode,
             },
             AgentAction::Focus { .. } => Action::Focus { target: locator()? },
-            AgentAction::Select { value, .. } => Action::SelectOption {
+            AgentAction::Select { value, .. } => Action::Select {
                 target: locator()?,
-                value: value.clone(),
+                values: vec![value.clone()],
+                by: eoka::OptionMatch::ValueOrLabel,
             },
-            AgentAction::Hover { .. } => Action::Hover {
+            AgentAction::Hover { human, .. } => Action::Hover {
                 target: locator()?,
-                human: false,
+                pace: pace(*human),
             },
             AgentAction::ScrollIntoView { .. } => Action::ScrollIntoView { target: locator()? },
             AgentAction::PressKey { key } => Action::PressKey { key: key.clone() },
-            AgentAction::Navigate { url } => Action::Navigate {
-                url: url.clone(),
-                referrer: None,
-            },
-            AgentAction::Back => Action::Back,
-            AgentAction::Forward => Action::Forward,
+            AgentAction::Navigate { url } => Action::navigate(url.clone()),
+            AgentAction::Back => Action::back(),
+            AgentAction::Forward => Action::forward(),
         };
         Ok((action, replayable))
     }
 
     pub async fn step(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
@@ -891,7 +1059,7 @@ impl AgentSession {
 
     pub async fn step_selected(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
@@ -903,7 +1071,7 @@ impl AgentSession {
 
     async fn step_with_origin(
         &self,
-        browser: &Browser,
+        browser: &impl ListTabs,
         tabs: &impl AttachTab,
         page: &Page,
         operations: &OperationManager,
@@ -938,9 +1106,9 @@ impl AgentSession {
                 StepOrigin::Selected => store.find(id.clone()).await?,
                 StepOrigin::Explicit => None,
             };
-            let target_id = bound
-                .as_ref()
-                .map_or(page.target_id(), |record| &record.target_id);
+            let target_id = bound.as_ref().map_or(page.target_id().as_str(), |record| {
+                record.target_id.as_str()
+            });
             let canonical = serde_json::to_vec(&serde_json::json!({
                 "agent_step": { "action":args.action, "mode":args.mode, "expect":args.expect,
                     "action_timeout_ms":args.action_timeout_ms, "destination":args.destination, "target_id":target_id }
@@ -954,6 +1122,10 @@ impl AgentSession {
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
                     let replayable = with_fallbacks(page, &action, replayable).await;
+                    let expect = match (&args.expect, args.mode) {
+                        (None, AgentMode::Verify) => self.toggle(page, &args.action, &action).await,
+                        (expect, _) => expect.clone(),
+                    };
                     let action_timeout_ms = args.action_timeout_ms.unwrap_or_else(|| {
                         let settle = Duration::from_millis(250);
                         let remaining = operation_deadline
@@ -971,8 +1143,8 @@ impl AgentSession {
                             missing_target_wait(
                                 ActionOptions::default()
                                     .with_destination(args.destination)
-                                    .with_timeout_ms(action_timeout_ms)
-                                    .with_expect(args.expect.clone()),
+                                    .with_timeout(Duration::from_millis(action_timeout_ms))
+                                    .with_expect(expect),
                                 args.action_timeout_ms,
                             ),
                             Execution {
@@ -1043,7 +1215,8 @@ impl AgentSession {
         let destination_id = operation
             .as_ref()
             .and_then(|record: &OperationRecord| record.receipt.as_ref())
-            .and_then(|receipt| receipt.destination_target_id.as_deref());
+            .and_then(|receipt| receipt.destination_target_id.as_ref())
+            .map(eoka::TargetId::as_str);
         let observation_page = if status == OperationStatus::VerifiedComplete {
             if let Some(id) = destination_id.filter(|id| *id != page.target_id()) {
                 timeout_at(deadline, tabs.attach_tab(id))
@@ -1070,6 +1243,15 @@ impl AgentSession {
                     blocker.code(),
                     blocker.describe()
                 );
+            }
+            if status != OperationStatus::NotDispatched
+                && self.seen(page, &document_identity(page).await?)
+            {
+                let budget = deadline.saturating_duration_since(Instant::now()) / 2;
+                let _ = page
+                    .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
+                    .timeout(budget.min(FIRST_LOOK_BUDGET))
+                    .await;
             }
             self.capture(Some(browser), page, &observe_args).await
         })
@@ -1146,14 +1328,31 @@ fn command_key(
     command: &str,
     target_id: &str,
     arguments: &serde_json::Value,
-    input_mode: eoka::InputMode,
+    input_mode: Option<eoka::InputMode>,
     options: &eoka::ActionOptions,
 ) -> Result<Vec<u8>> {
+    let input_mode = input_mode.unwrap_or(eoka::InputMode::Sequential);
     let mut key = serde_json::json!({"command":command,"target_id":target_id,"target":arguments["target"],"text":arguments["text"],"value":arguments["value"],"key":arguments["key"],"input_mode":input_mode,"options":options});
     if !arguments["delta"].is_null() {
         key["delta"] = arguments["delta"].clone();
     }
+    if arguments["human"] == true {
+        key["human"] = serde_json::Value::Bool(true);
+    }
     Ok(serde_json::to_vec(&key)?)
+}
+
+fn css_reference(value: &serde_json::Value) -> Option<String> {
+    let query = value.get("query")?;
+    if query.get("kind")?.as_str()? != "css"
+        || value.get("frame_id").is_some_and(|frame| !frame.is_null())
+    {
+        return None;
+    }
+    let selector = query.get("selector")?.as_str()?.trim();
+    let number = selector.strip_prefix("@e")?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| selector.to_owned())
 }
 
 #[cfg(test)]
@@ -1161,15 +1360,27 @@ mod command_key_tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn observed_refs_sent_as_css_are_recognised() {
+        let css = |selector: &str| json!({"query": {"kind": "css", "selector": selector}});
+        assert_eq!(css_reference(&css("@e12")).as_deref(), Some("@e12"));
+        assert_eq!(css_reference(&css("#e12")), None);
+        assert_eq!(css_reference(&css("@e")), None);
+        assert_eq!(
+            css_reference(&json!({"query": {"kind": "text", "text": "@e1"}})),
+            None
+        );
+        assert_eq!(
+            css_reference(&json!({"query": {"kind": "css", "selector": "@e1"}, "frame_id": "F"})),
+            None
+        );
+    }
+
     fn key(command: &str, arguments: serde_json::Value) -> String {
         let options = crate::operations::commands::options(&arguments).unwrap();
-        let input_mode = serde_json::from_value(
-            arguments
-                .get("input_mode")
-                .cloned()
-                .unwrap_or_else(|| json!("sequential")),
-        )
-        .unwrap();
+        let input_mode =
+            serde_json::from_value(arguments.get("input_mode").cloned().unwrap_or_default())
+                .unwrap();
         String::from_utf8(command_key(command, "TAB", &arguments, input_mode, &options).unwrap())
             .unwrap()
     }
@@ -1342,8 +1553,11 @@ mod named_field_tests {
         let nodes = [node("button", "Pay", false), framed];
         let position = named_field(&nodes, "fill", "card").unwrap().unwrap();
         let locator = Pinned::new(&nodes[position], 7).locator();
-        assert_eq!(locator.frame_id.as_deref(), Some("F1"));
-        assert!(matches!(locator.query, LocatorQuery::BackendNode { id: 7 }));
+        assert_eq!(
+            locator.frame_id.as_ref().map(eoka::FrameId::as_str),
+            Some("F1")
+        );
+        assert!(matches!(locator.query, LocatorQuery::BackendNode { id } if id == 7));
     }
 
     #[test]
@@ -1410,7 +1624,14 @@ mod replayable_tests {
         let replayable = replayable(&controls, &pinned, "@a:f1:7");
         assert!(replayable.unstable.is_none());
         assert_eq!(script::describe(&replayable.locator), "role:button:Pay");
-        assert_eq!(replayable.locator.frame_id.as_deref(), Some("F"));
+        assert_eq!(
+            replayable
+                .locator
+                .frame_id
+                .as_ref()
+                .map(eoka::FrameId::as_str),
+            Some("F")
+        );
     }
 }
 
@@ -1418,7 +1639,7 @@ fn missing_target_wait(options: ActionOptions, explicit_timeout_ms: Option<u64>)
     match explicit_timeout_ms {
         Some(timeout) => {
             let wait = options.missing_target_ms.max(timeout);
-            options.with_missing_target_ms(wait)
+            options.with_missing_target(Duration::from_millis(wait))
         }
         None => options,
     }

@@ -22,6 +22,18 @@ type Client struct {
 func New(page *eoka.Page) Client { return Client{page: page} }
 
 const (
+	// MethodAPICall is the catalog method "api.call", for eoka.Page.Invoke.
+	MethodAPICall = "api.call"
+
+	// MethodAPICompile is the catalog method "api.compile", for eoka.Page.Invoke.
+	MethodAPICompile = "api.compile"
+
+	// MethodAPIExport is the catalog method "api.export", for eoka.Page.Invoke.
+	MethodAPIExport = "api.export"
+
+	// MethodAPIList is the catalog method "api.list", for eoka.Page.Invoke.
+	MethodAPIList = "api.list"
+
 	// MethodBack is the catalog method "back", for eoka.Page.Invoke.
 	MethodBack = "back"
 
@@ -308,6 +320,10 @@ const (
 // Methods lists every catalog method this package was generated against.
 func Methods() []string {
 	return []string{
+		MethodAPICall,
+		MethodAPICompile,
+		MethodAPIExport,
+		MethodAPIList,
 		MethodBack,
 		MethodCaptchaDatadome,
 		MethodCaptchaDetect,
@@ -413,6 +429,50 @@ func encode(input any) (map[string]any, error) {
 	var params map[string]any
 	err = json.Unmarshal(data, &params)
 	return params, err
+}
+
+// APICall calls the catalog operation "api.call" on the page.
+func (c Client) APICall(ctx context.Context, input APICallInput) (APICallResult, error) {
+	var result APICallResult
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPICall, params, &result)
+	return result, err
+}
+
+// APICompile calls the catalog operation "api.compile" on the page.
+func (c Client) APICompile(ctx context.Context, input APICompileInput) (APICompileResult, error) {
+	var result APICompileResult
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPICompile, params, &result)
+	return result, err
+}
+
+// APIExport calls the catalog operation "api.export" on the page.
+func (c Client) APIExport(ctx context.Context, input APIExportInput) (APIExport, error) {
+	var result APIExport
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPIExport, params, &result)
+	return result, err
+}
+
+// APIList calls the catalog operation "api.list" on the page.
+func (c Client) APIList(ctx context.Context, input APIListInput) (APIList, error) {
+	var result APIList
+	params, err := encode(input)
+	if err != nil {
+		return result, err
+	}
+	err = c.page.Invoke(ctx, MethodAPIList, params, &result)
+	return result, err
 }
 
 // Back calls the catalog operation "back" on the page.
@@ -1361,6 +1421,148 @@ func (c Client) WasmWrite(ctx context.Context, input WasmWriteInput) (string, er
 	return result, err
 }
 
+// APICallInput is part of the api.call operation's input.
+type APICallInput struct {
+	// Args is param values, for example {"q":"lamp","page":2}. Params left out use
+	// their default.
+	Args json.RawMessage `json:"args,omitempty"`
+	// Endpoint is endpoint name, as api_list shows it.
+	Endpoint string `json:"endpoint"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+
+// APICallResult is part of an operation's result.
+type APICallResult struct {
+	// Data is the response body: JSON when it parses, text otherwise.
+	Data json.RawMessage `json:"data"`
+	// Next is args for the next page, when the endpoint pages and there is one.
+	// Pass them to api_call as args.
+	Next json.RawMessage `json:"next,omitempty"`
+	// Refreshed is the first attempt was refused, so the page was loaded to
+	// refresh cookies and tokens before this one.
+	Refreshed bool `json:"refreshed,omitempty"`
+	// Status is the "status" field.
+	Status uint64 `json:"status"`
+}
+
+// APICompileInput is part of the api.compile operation's input.
+type APICompileInput struct {
+	// Name is name to keep the API under, such as the site's name. Endpoints of a
+	// later compile with the same name are added to it.
+	Name string `json:"name"`
+}
+
+// APIPagination is part of an operation's result.
+type APIPagination struct {
+	// Kind is the "kind" field.
+	Kind string `json:"kind"`
+	// Next is jSON pointer to the next cursor in a response, or to the list an
+	// offset counts.
+	Next *string `json:"next,omitempty"`
+	// Param is the param that selects the page.
+	Param string `json:"param"`
+}
+
+// APIParam is part of an operation's result.
+type APIParam struct {
+	// Default is value sent when the call leaves the param out.
+	Default json.RawMessage `json:"default,omitempty"`
+	// Example is value the page sent, for a param without a default.
+	Example json.RawMessage `json:"example,omitempty"`
+	// In is the "in" field.
+	In string `json:"in"`
+	// Required is the "required" field; absent when the server omits it.
+	Required bool `json:"required,omitempty"`
+	// Type is the "type" field.
+	Type string `json:"type"`
+}
+
+// APIToken is part of an operation's result.
+type APIToken struct {
+	// From is the "from" field.
+	From json.RawMessage `json:"from"`
+	// In is the "in" field.
+	In string `json:"in"`
+	// Name is the "name" field.
+	Name string `json:"name"`
+	// Prefix is text sent before the value, such as `Bearer `.
+	Prefix string `json:"prefix,omitempty"`
+}
+
+// APIEndpoint is part of an operation's result.
+type APIEndpoint struct {
+	// Body is how body params are encoded.
+	Body *string `json:"body,omitempty"`
+	// Headers is headers the page sent with the same value every time.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Method is the "method" field.
+	Method string `json:"method"`
+	// Pagination is the "pagination" field; absent when the server omits it.
+	Pagination *APIPagination `json:"pagination,omitempty"`
+	// Params is the "params" field; absent when the server omits it.
+	Params map[string]APIParam `json:"params,omitempty"`
+	// Path is path on the site; {name} marks a path param.
+	Path string `json:"path"`
+	// Returns is jSON Schema of the response, inferred from the captured
+	// responses.
+	Returns json.RawMessage `json:"returns,omitempty"`
+	// Tokens is values read fresh on every call, such as CSRF tokens.
+	Tokens []APIToken `json:"tokens,omitempty"`
+}
+
+// APISpec is a site's JSON API as api_compile wrote it from captured traffic: the endpoints the page called, their params, where their tokens come from and how they page.
+type APISpec struct {
+	// Endpoints is endpoints by tool name.
+	Endpoints map[string]APIEndpoint `json:"endpoints"`
+	// Name is the name the API was kept under.
+	Name string `json:"name"`
+	// Page is page the traffic was captured on. Calls are sent from a tab on the
+	// site; when tokens or cookies go stale this page is loaded once to refresh
+	// them.
+	Page string `json:"page"`
+	// Site is origin every endpoint path is relative to.
+	Site string `json:"site"`
+}
+
+// APICompileResult is part of an operation's result.
+type APICompileResult struct {
+	// Kept is library name; pass it to api_call as name.
+	Kept string `json:"kept"`
+	// Spec is a site's JSON API as api_compile wrote it from captured traffic: the
+	// endpoints the page called, their params, where their tokens come from and
+	// how they page.
+	Spec APISpec `json:"spec"`
+	// Warnings is requests left out, and values compile could not trace.
+	Warnings []string `json:"warnings"`
+}
+
+// APIExportInput is part of the api.export operation's input.
+type APIExportInput struct {
+	// Format is the "format" field; leave it unset for the server default.
+	Format json.RawMessage `json:"format,omitempty"`
+	// Name is name of a kept API, as api_list shows it.
+	Name string `json:"name"`
+}
+
+// APIExport is part of an operation's result.
+type APIExport struct {
+	// Text is the exported file's text.
+	Text string `json:"text"`
+}
+
+// APIListInput is part of the api.list operation's input.
+type APIListInput struct {
+	// URL is only APIs of this URL's site.
+	URL *string `json:"url,omitempty"`
+}
+
+// APIList is part of an operation's result.
+type APIList struct {
+	// Apis is the "apis" field.
+	Apis []APISpec `json:"apis"`
+}
+
 // BackInput is part of the back operation's input.
 type BackInput struct {
 	// Expect is a condition that is false now and true after the action, for
@@ -1468,6 +1670,11 @@ type ClickInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
+	// Human is move and press like a person: a curved pointer path, an aim point
+	// inside the target and human press timing, with wheel scrolling to an
+	// off-screen target. Already the default in a stealth session; asks for it
+	// without stealth.
+	Human *bool `json:"human,omitempty"`
 	// InterceptNav is the "intercept_nav" field; leave it unset for the server
 	// default.
 	InterceptNav *string `json:"intercept_nav,omitempty"`
@@ -1885,6 +2092,10 @@ type FetchInput struct {
 	Body *string `json:"body,omitempty"`
 	// BodyOnly is the "body_only" field; leave it unset for the server default.
 	BodyOnly *bool `json:"body_only,omitempty"`
+	// From is page URL to send from: the request goes out from a hidden document
+	// at that origin with it as Referer, using the session's cookies. Without it
+	// the current page sends it, or the URL's own origin when no web page is open.
+	From *string `json:"from,omitempty"`
 	// Headers is the "headers" field; leave it unset for the server default.
 	Headers json.RawMessage `json:"headers,omitempty"`
 	// MaxBody is raw text byte limit: default 8192, maximum 16777216; zero
@@ -1904,7 +2115,12 @@ type FillInput struct {
 	// example {"kind":"url","value":"/submit","contains":true}. A wrong guess
 	// fails after the action has already run.
 	Expect *eoka.Expectation `json:"expect,omitempty"`
-	// InputMode is text event delivery, independent of pointer pacing.
+	// InputMode is how text is entered. human (the default in a stealth session)
+	// clicks the field and types at a person's pace, about 4 characters a second,
+	// speeding up only when long text would miss the deadline; sequential enters
+	// one character at a time at machine speed (the default without stealth); bulk
+	// inserts the value at once. Bot checks such as Amazon's flag machine-speed
+	// typing.
 	InputMode json.RawMessage `json:"input_mode,omitempty"`
 	// OperationID is optional UUID. Generated when omitted and returned as id.
 	// Send your own to retry safely after a lost response.
@@ -2171,8 +2387,9 @@ type LiveView struct {
 
 // LiveStartInput is part of the live.start operation's input.
 type LiveStartInput struct {
-	// Control is let viewers control the page with mouse and keyboard. Default
-	// false: watch only. A handoff gives control until the person hands back.
+	// Control is let viewers control the page with mouse and keyboard (true) or
+	// only watch (false). Omit it to keep a running view's setting; a new view
+	// starts watch only. A handoff gives control until the person hands back.
 	Control *bool `json:"control,omitempty"`
 }
 
@@ -2295,13 +2512,14 @@ type NetworkExport struct {
 
 // NetworkLogInput is part of the network.log operation's input.
 type NetworkLogInput struct {
-	// Compact is the "compact" field; leave it unset for the server default.
+	// Compact is only id, method, status and URL per request.
 	Compact *bool `json:"compact,omitempty"`
 	// Limit is the "limit" field; leave it unset for the server default.
 	Limit *uint64 `json:"limit,omitempty"`
 	// Method is the "method" field; leave it unset for the server default.
 	Method *string `json:"method,omitempty"`
-	// Pattern is the "pattern" field; leave it unset for the server default.
+	// Pattern is part of the URL such as /api/, or a glob such as */api/*. A word
+	// with no / or * matches only that host, such as crates.io.
 	Pattern *string `json:"pattern,omitempty"`
 	// Since is the "since" field; leave it unset for the server default.
 	Since *uint64 `json:"since,omitempty"`

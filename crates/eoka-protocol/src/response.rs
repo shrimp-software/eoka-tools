@@ -13,6 +13,21 @@ pub struct ErrorDetail {
 }
 
 impl ErrorDetail {
+    pub fn without_code<'a>(code: &str, message: &'a str) -> &'a str {
+        message
+            .strip_prefix(code)
+            .and_then(|rest| rest.strip_prefix(": "))
+            .unwrap_or(message)
+    }
+
+    pub fn labelled(&self) -> String {
+        format!(
+            "{}: {}",
+            self.code,
+            Self::without_code(&self.code, &self.message)
+        )
+    }
+
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
@@ -310,7 +325,7 @@ mod tests {
         let detail = response.error_detail.unwrap();
         assert_eq!(detail.code, "no_browser_open");
         assert_eq!(detail.retryable, Some(true));
-        assert!(detail.hint.unwrap().contains("eoka open"));
+        assert!(detail.hint.unwrap().contains("Open a URL first"));
     }
 
     #[test]
