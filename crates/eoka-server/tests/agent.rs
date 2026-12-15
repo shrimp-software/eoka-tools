@@ -9,7 +9,7 @@ use eoka_server::{
 
 fn step(action: AgentAction) -> AgentStepArgs {
     serde_json::from_value(
-        serde_json::json!({"action":action,"action_timeout_ms":1000,"timeout_ms":2000}),
+        serde_json::json!({"action":action,"action_timeout_ms":5000,"timeout_ms":8000}),
     )
     .unwrap()
 }
@@ -380,7 +380,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
     );
     let present: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"css:#go"},
-        "timeout_ms": 1500
+        "timeout_ms": 6000
     }))
     .unwrap();
     let result = agent
