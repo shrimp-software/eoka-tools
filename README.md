@@ -4,6 +4,7 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 | run | runner | eoka/headless | eoka/headed | patchright/headless | patchright/headed | nodriver/headless | nodriver/headed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-16T04:28 | Linux-X64-github-hosted | 6/6 / 18/30 | 6/6 / 18/30 | 1/6 / 6/30 | 4/6 / 12/30 | 1/6 / 6/30 | 5/6 / 11/30 |
 | 2026-12-15T06:52 | Linux-X64-github-hosted | 6/6 / 17/30 | 6/6 / 20/30 | 1/6 / 5/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 15/30 |
 | 2026-12-14T01:08 | Linux-X64-github-hosted | 6/6 / 15/30 | 6/6 / 17/30 | 1/6 / 5/30 | 4/6 / 13/30 | 1/6 / 5/30 | 5/6 / 14/30 |
 | 2026-12-13T01:22 | Linux-X64-github-hosted | 6/6 / 18/30 | 6/6 / 17/30 | 1/6 / 6/30 | 4/6 / 15/30 | 1/6 / 5/30 | 5/6 / 13/30 |
@@ -16,16 +17,31 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 ## Changed since the previous run
 
-- eoka/headed/homedepot: blocked → pass
-- eoka/headed/stockx: blocked → pass
-- eoka/headed/udemy: blocked → pass
-- eoka/headless/etsy: blocked → pass
-- eoka/headless/hermes: challenge → pass
-- eoka/headless/zillow: blocked → challenge
-- nodriver/headed/amazon-search: blocked → pass
-- patchright/headed/hermes: challenge → pass
-- patchright/headed/lowes: pass → blocked
-- patchright/headed/walmart: pass → challenge
+- eoka/headed/amazon-search: blocked → pass
+- eoka/headed/hermes: pass → challenge
+- eoka/headed/lowes: pass → blocked
+- eoka/headed/realestate-au: blocked → pass
+- eoka/headed/stockx: pass → blocked
+- eoka/headed/udemy: pass → blocked
+- eoka/headed/wayfair: pass → blocked
+- eoka/headed/zillow: blocked → pass
+- eoka/headless/amazon-search: blocked → pass
+- eoka/headless/g2: blocked → pass
+- eoka/headless/hermes: pass → challenge
+- eoka/headless/lowes: pass → blocked
+- eoka/headless/realestate-au: blocked → pass
+- eoka/headless/wayfair: pass → blocked
+- eoka/headless/zillow: challenge → pass
+- nodriver/headed/lowes: pass → blocked
+- nodriver/headed/stockx: pass → blocked
+- nodriver/headed/udemy: pass → blocked
+- nodriver/headed/wayfair: pass → blocked
+- nodriver/headless/amazon-search: blocked → pass
+- patchright/headed/amazon-search: blocked → pass
+- patchright/headed/hermes: pass → challenge
+- patchright/headed/walmart: challenge → pass
+- patchright/headed/wayfair: pass → blocked
+- patchright/headless/amazon-search: blocked → pass
 
 
-Latest run: [runs/2026-12-15T0730/summary.md](runs/2026-12-15T0730/summary.md)
+Latest run: [runs/2026-12-16T0507/summary.md](runs/2026-12-16T0507/summary.md)
