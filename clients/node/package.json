@@ -1,6 +1,6 @@
 {
   "name": "@cbxss/eoka",
-  "version": "0.64.1",
+  "version": "0.64.3",
   "private": true,
   "type": "module",
   "description": "Node.js SDK with pinned Chrome installation and verified eoka sidecar resolution",
@@ -54,14 +54,14 @@
     "example:actions": "node examples/actions.mjs"
   },
   "dependencies": {
-    "@puppeteer/browsers": "3.3.1",
+    "@puppeteer/browsers": "3.3.2",
     "ajv": "8.20.0",
     "proxy-agent": "8.0.3",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "@microsoft/api-extractor": "7.60.2",
-    "@types/node": "24.19.4",
+    "@microsoft/api-extractor": "7.61.0",
+    "@types/node": "24.19.5",
     "typescript": "6.0.3"
   },
   "overrides": {

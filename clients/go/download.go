@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const serverReleaseVersion = "0.64.1"
+const serverReleaseVersion = "0.64.3"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
