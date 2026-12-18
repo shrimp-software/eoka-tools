@@ -42,7 +42,7 @@ jobs:
       NODRIVER_VERSION: "0.50.99"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+      - uses: shrimp-software/eoka/.github/actions/rust@cfa4d2d0331ef23787dcf098999c761e3094634d
         with:
           cache-key: scoreboard
       - name: Build the eoka CLI

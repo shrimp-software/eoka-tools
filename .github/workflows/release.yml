@@ -33,7 +33,7 @@ jobs:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca
       - name: Publish only a main commit with consistent versions
         run: |
           set -euo pipefail
@@ -88,7 +88,7 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
-      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+      - uses: shrimp-software/eoka/.github/actions/rust@cfa4d2d0331ef23787dcf098999c761e3094634d
         with:
           targets: ${{ matrix.target }}
       - name: Ensure Rosetta 2 for the x86_64 macOS binaries
@@ -270,7 +270,7 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: node-release-candidates
@@ -287,7 +287,7 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca
       - name: Install Chrome runtime dependencies
         run: .github/scripts/chrome-deps.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
