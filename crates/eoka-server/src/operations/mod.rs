@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod sidecar;
 pub(crate) mod store;
+pub use store::state_directory;
 
 use crate::engine::blockers::{self, Blocker};
 use anyhow::{anyhow, Context, Result};
