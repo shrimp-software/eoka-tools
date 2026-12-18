@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { hostname, homedir } from 'node:os';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { maximumTimer } from './duration.js';
@@ -182,6 +182,33 @@ async function acquireLock(lock: string, owner: Owner, signal: AbortSignal): Pro
   }
 }
 
+const oldBuildMs = 7 * 24 * 60 * 60 * 1000;
+
+async function removeAbandonedStages(cacheDir: string, key: string): Promise<void> {
+  const staging = path.join(cacheDir, '.staging');
+  let names: string[];
+  try { names = await readdir(staging); } catch { return; }
+  for (const name of names) {
+    if (name.startsWith(`${key}-`) || name.startsWith('trash-')) await rm(path.join(staging, name), { recursive: true, force: true });
+  }
+}
+
+async function removeOldBuilds(cacheDir: string, platform: string, key: string): Promise<void> {
+  const prefix = `chrome-${platform}-`;
+  for (const name of await readdir(cacheDir)) {
+    if (!name.startsWith(prefix) || name === key) continue;
+    const build = path.join(cacheDir, name);
+    try {
+      const info = await lstat(build);
+      if (!info.isDirectory() || Date.now() - info.mtimeMs < oldBuildMs) continue;
+      const trash = path.join(cacheDir, '.staging', `trash-${randomUUID()}`);
+      await rename(build, trash);
+      await rm(trash, { recursive: true, force: true });
+      await rmdir(path.join(cacheDir, '.locks', name)).catch(() => undefined);
+    } catch { continue; }
+  }
+}
+
 export function createBrowserInstaller(release: InstallerRelease): (options?: InstallBrowserOptions) => Promise<BrowserInstallation> {
   return async (options = {}) => {
     if (!release.pin.sha256 || !/^[a-f0-9]{64}$/.test(release.pin.sha256)) throw new InstallationError('ReleaseNotPrepared', 'The managed Chrome release has no reviewed archive checksum');
@@ -215,6 +242,7 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
       owner = lockOwner;
       await acquireLock(lock, lockOwner, signal);
       if (await runWorker(request, options, signal)) return installation('cache');
+      await removeAbandonedStages(cacheDir, key);
       await mkdir(stage, { recursive: true, mode: 0o700 });
       staged = true;
       await runWorker({ ...request, action: 'install', root: stage }, options, signal, async pid => {
@@ -225,6 +253,7 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
       signal.throwIfAborted();
       await rename(stage, root);
       staged = false;
+      await removeOldBuilds(cacheDir, release.platform, key);
       return installation('download');
     } catch (cause) {
       if (signal.aborted) throw signal.reason;

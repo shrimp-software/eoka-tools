@@ -1,6 +1,8 @@
-use std::fs;
+use fs2::FileExt;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub fn default_profile_dir() -> Option<PathBuf> {
     let root_var = if cfg!(target_os = "windows") {
@@ -34,22 +36,35 @@ fn default_profile_dir_in(root: &Path, platform: &str) -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-pub struct ClonedProfile(PathBuf);
+const CLONE_PREFIX: &str = "eoka-profile-clone-";
+const OWNER_FILE: &str = ".eoka-owner";
+const UNOWNED_GRACE: Duration = Duration::from_hours(1);
+
+pub struct ClonedProfile {
+    path: PathBuf,
+    owner: Option<File>,
+}
 
 impl ClonedProfile {
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for ClonedProfile {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(self.owner.take());
+        let _ = fs::remove_dir_all(&self.path);
     }
 }
 
 pub fn clone_profile_dir(src: &Path) -> io::Result<ClonedProfile> {
-    let dst = std::env::temp_dir().join(format!("eoka-profile-clone-{}", uuid::Uuid::new_v4()));
+    clone_profile_dir_in(&std::env::temp_dir(), src)
+}
+
+fn clone_profile_dir_in(root: &Path, src: &Path) -> io::Result<ClonedProfile> {
+    remove_abandoned_clones(root);
+    let path = root.join(format!("{CLONE_PREFIX}{}", uuid::Uuid::new_v4()));
     #[cfg_attr(
         not(unix),
         expect(unused_mut, reason = "only Unix sets a directory mode")
@@ -60,10 +75,39 @@ pub fn clone_profile_dir(src: &Path) -> io::Result<ClonedProfile> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
-    builder.create(&dst)?;
-    let clone = ClonedProfile(dst);
+    builder.create(&path)?;
+    let mut clone = ClonedProfile { path, owner: None };
+    let owner = File::create(clone.path.join(OWNER_FILE))?;
+    owner.try_lock_exclusive()?;
+    clone.owner = Some(owner);
     copy_recursive(src, clone.path())?;
     Ok(clone)
+}
+
+fn remove_abandoned_clones(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_clone = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(CLONE_PREFIX));
+        let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_clone && is_directory && is_abandoned(&entry.path()) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn is_abandoned(clone: &Path) -> bool {
+    match File::open(clone.join(OWNER_FILE)) {
+        Ok(owner) => owner.try_lock_exclusive().is_ok(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::metadata(clone)
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > UNOWNED_GRACE)),
+        Err(_) => false,
+    }
 }
 
 fn should_skip(name: &str) -> bool {
@@ -84,6 +128,7 @@ fn should_skip(name: &str) -> bool {
             | "Cache"
             | "Extension Rules"
             | "Extension State"
+            | OWNER_FILE
     )
 }
 
@@ -146,6 +191,31 @@ mod tests {
         drop(clone);
         assert!(!dst.exists(), "clone must be removed when it is dropped");
         fs::remove_dir_all(&src).unwrap();
+    }
+
+    #[test]
+    fn a_new_clone_removes_clones_whose_owner_is_gone() {
+        let root = temp_root("abandoned");
+        let src = root.join("source");
+        fs::create_dir_all(src.join("Default")).unwrap();
+        let live = clone_profile_dir_in(&root, &src).unwrap();
+        let abandoned = clone_profile_dir_in(&root, &src).unwrap();
+        let abandoned_path = abandoned.path().to_path_buf();
+        let mut forgotten = std::mem::ManuallyDrop::new(abandoned);
+        drop(forgotten.owner.take());
+        let unowned = root.join(format!("{CLONE_PREFIX}recent"));
+        fs::create_dir_all(&unowned).unwrap();
+        let unrelated = root.join("eoka-other");
+        fs::create_dir_all(&unrelated).unwrap();
+
+        let next = clone_profile_dir_in(&root, &src).unwrap();
+
+        assert!(!abandoned_path.exists());
+        assert!(live.path().exists());
+        assert!(unowned.exists(), "an unowned clone may still be starting");
+        assert!(unrelated.exists());
+        drop((live, next));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

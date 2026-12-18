@@ -713,3 +713,42 @@ async fn lock_files_of_finished_runtimes_do_not_pile_up() {
     assert_eq!(locks(), 2, "a live runtime's lock was removed");
     drop((live, other));
 }
+
+#[tokio::test]
+async fn old_operations_expire_and_then_are_forgotten() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::open(directory.path().into()).await.unwrap();
+    let day = 24 * 60 * 60 * 1000;
+    for (id, age) in [("recent", day), ("month", 40 * day), ("quarter", 100 * day)] {
+        let mut old = record(&store, id);
+        old.state = OperationState::Finished;
+        old.finished_at_ms = Some(timestamp() - age);
+        store
+            .admit(old.clone(), id.as_bytes().to_vec())
+            .await
+            .unwrap();
+        store
+            .run(move |connection| {
+                connection.execute(
+                    "UPDATE operations SET state='finished',finished=? WHERE id=?",
+                    rusqlite::params![old.finished_at_ms, old.id],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    drop(store);
+    let reopened = Store::open(directory.path().into()).await.unwrap();
+    assert!(matches!(
+        reopened.get("recent".into()).await.unwrap().state,
+        OperationState::Finished
+    ));
+    drop(reopened);
+    let again = Store::open(directory.path().into()).await.unwrap();
+    assert!(matches!(
+        again.get("month".into()).await.unwrap().state,
+        OperationState::Expired
+    ));
+    assert!(again.find("quarter".into()).await.unwrap().is_none());
+}
