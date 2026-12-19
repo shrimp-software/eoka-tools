@@ -4,6 +4,7 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 | run | runner | eoka/headless | eoka/headed | patchright/headless | patchright/headed | nodriver/headless | nodriver/headed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-19T15:08 | Linux-X64-github-hosted | 5/6 / 16/30 | 6/6 / 18/30 | 1/6 / 6/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 13/30 |
 | 2026-12-18T15:53 | Linux-X64-github-hosted | 6/6 / 19/30 | 6/6 / 19/30 | 1/6 / 5/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 13/30 |
 | 2026-12-17T15:55 | Linux-X64-github-hosted | 5/6 / 14/30 | 6/6 / 12/30 | 1/6 / 6/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 10/30 |
 | 2026-12-16T19:32 | Linux-X64-github-hosted | 6/6 / 19/30 | 6/6 / 19/30 | 1/6 / 5/30 | 4/6 / 14/30 | 1/6 / 5/30 | 5/6 / 13/30 |
@@ -20,33 +21,28 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 ## Changed since the previous run
 
-- eoka/headed/etsy: blocked → pass
-- eoka/headed/g2: blocked → pass
-- eoka/headed/homedepot: blocked → pass
-- eoka/headed/lowes: blocked → pass
-- eoka/headed/tripadvisor: blocked → pass
-- eoka/headed/udemy: blocked → pass
-- eoka/headed/zara: blocked → pass
-- eoka/headless/etsy: blocked → pass
-- eoka/headless/hermes: challenge → pass
-- eoka/headless/homedepot: blocked → pass
-- eoka/headless/lowes: blocked → pass
-- eoka/headless/sannysoft: fail → pass
-- eoka/headless/tripadvisor: blocked → pass
-- eoka/headless/whoscored: pass → blocked
-- eoka/headless/zara: blocked → pass
-- nodriver/headed/amazon-search: pass → blocked
-- nodriver/headed/crunchbase: blocked → pass
-- nodriver/headed/lowes: blocked → pass
-- nodriver/headed/udemy: blocked → pass
-- nodriver/headed/zara: blocked → pass
-- patchright/headed/amazon-search: pass → blocked
-- patchright/headed/hermes: challenge → pass
-- patchright/headed/lowes: blocked → pass
-- patchright/headed/udemy: pass → blocked
-- patchright/headed/whoscored: pass → blocked
-- patchright/headed/zara: blocked → pass
-- patchright/headless/amazon-search: pass → blocked
+- eoka/headed/amazon-search: blocked → pass
+- eoka/headed/homedepot: pass → blocked
+- eoka/headed/leboncoin: blocked → pass
+- eoka/headed/lowes: pass → blocked
+- eoka/headed/tripadvisor: pass → blocked
+- eoka/headed/udemy: pass → blocked
+- eoka/headed/wayfair: blocked → pass
+- eoka/headless/hermes: pass → challenge
+- eoka/headless/homedepot: pass → blocked
+- eoka/headless/lowes: pass → blocked
+- eoka/headless/sannysoft: pass → fail
+- eoka/headless/tripadvisor: pass → blocked
+- eoka/headless/wayfair: blocked → pass
+- nodriver/headed/crunchbase: pass → blocked
+- nodriver/headed/leboncoin: blocked → pass
+- nodriver/headed/lowes: pass → blocked
+- nodriver/headed/wayfair: blocked → pass
+- patchright/headed/hermes: pass → challenge
+- patchright/headed/leboncoin: blocked → pass
+- patchright/headed/lowes: pass → blocked
+- patchright/headed/wayfair: blocked → pass
+- patchright/headless/amazon-search: blocked → pass
 
 
-Latest run: [runs/2026-12-18T1632/summary.md](runs/2026-12-18T1632/summary.md)
+Latest run: [runs/2026-12-19T1546/summary.md](runs/2026-12-19T1546/summary.md)
