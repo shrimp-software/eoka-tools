@@ -4,6 +4,7 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 | run | runner | eoka/headless | eoka/headed | patchright/headless | patchright/headed | nodriver/headless | nodriver/headed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-21T19:13 | Linux-X64-github-hosted | 5/6 / 18/30 | 6/6 / 19/30 | 1/6 / 5/30 | 4/6 / 11/30 | 1/6 / 5/30 | 5/6 / 11/30 |
 | 2026-12-20T15:19 | Linux-X64-github-hosted | 5/6 / 19/30 | 6/6 / 20/30 | 1/6 / 6/30 | 4/6 / 13/30 | 1/6 / 6/30 | 5/6 / 13/30 |
 | 2026-12-19T15:08 | Linux-X64-github-hosted | 5/6 / 16/30 | 6/6 / 18/30 | 1/6 / 6/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 13/30 |
 | 2026-12-18T15:53 | Linux-X64-github-hosted | 6/6 / 19/30 | 6/6 / 19/30 | 1/6 / 5/30 | 4/6 / 12/30 | 1/6 / 5/30 | 5/6 / 13/30 |
@@ -22,19 +23,18 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 ## Changed since the previous run
 
-- eoka/headed/hermes: challenge → pass
-- eoka/headed/homedepot: blocked → pass
-- eoka/headed/leboncoin: pass → blocked
-- eoka/headed/lowes: blocked → pass
-- eoka/headless/amazon-search: blocked → pass
-- eoka/headless/hermes: challenge → pass
-- eoka/headless/lowes: blocked → pass
-- nodriver/headed/amazon-search: blocked → pass
-- nodriver/headed/leboncoin: pass → blocked
-- nodriver/headless/amazon-search: blocked → pass
-- patchright/headed/amazon-search: blocked → pass
-- patchright/headed/hermes: challenge → pass
-- patchright/headed/leboncoin: pass → blocked
+- eoka/headed/homedepot: pass → blocked
+- eoka/headed/udemy: blocked → pass
+- eoka/headed/walmart: pass → challenge
+- eoka/headless/walmart: pass → challenge
+- nodriver/headed/amazon-search: pass → blocked
+- nodriver/headed/walmart: pass → challenge
+- nodriver/headless/amazon-search: pass → blocked
+- patchright/headed/amazon-search: pass → blocked
+- patchright/headed/hermes: pass → challenge
+- patchright/headed/udemy: blocked → pass
+- patchright/headed/walmart: pass → challenge
+- patchright/headless/amazon-search: pass → blocked
 
 
-Latest run: [runs/2026-12-20T1556/summary.md](runs/2026-12-20T1556/summary.md)
+Latest run: [runs/2026-12-21T1953/summary.md](runs/2026-12-21T1953/summary.md)
