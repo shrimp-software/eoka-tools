@@ -4,6 +4,7 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 | run | runner | eoka/headless | eoka/headed | patchright/headless | patchright/headed | nodriver/headless | nodriver/headed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-24T16:41 | Linux-X64-github-hosted | 5/6 / 17/30 | 6/6 / 18/30 | 1/6 / 6/30 | 4/6 / 14/30 | 1/6 / 6/30 | 5/6 / 13/30 |
 | 2026-12-23T16:45 | Linux-X64-github-hosted | 5/6 / 20/30 | 6/6 / 18/30 | 1/6 / 6/30 | 4/6 / 13/30 | 1/6 / 6/30 | 5/6 / 11/30 |
 | 2026-12-22T16:59 | Linux-X64-github-hosted | 5/6 / 19/30 | 6/6 / 15/30 | 1/6 / 5/30 | 4/6 / 11/30 | 1/6 / 5/30 | 5/6 / 11/30 |
 | 2026-12-21T19:13 | Linux-X64-github-hosted | 5/6 / 18/30 | 6/6 / 19/30 | 1/6 / 5/30 | 4/6 / 11/30 | 1/6 / 5/30 | 5/6 / 11/30 |
@@ -25,18 +26,14 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 ## Changed since the previous run
 
-- eoka/headed/hermes: challenge → pass
-- eoka/headed/walmart: challenge → pass
-- eoka/headed/wayfair: blocked → pass
-- eoka/headless/amazon-search: blocked → pass
-- eoka/headless/stockx: pass → blocked
-- eoka/headless/wayfair: blocked → pass
-- nodriver/headed/udemy: pass → blocked
-- nodriver/headed/wayfair: blocked → pass
-- nodriver/headless/amazon-search: blocked → pass
-- patchright/headed/lowes: blocked → pass
-- patchright/headed/wayfair: blocked → pass
-- patchright/headless/amazon-search: blocked → pass
+- eoka/headed/amazon-search: blocked → pass
+- eoka/headed/etsy: pass → blocked
+- eoka/headless/etsy: pass → blocked
+- eoka/headless/hermes: pass → challenge
+- eoka/headless/udemy: pass → blocked
+- nodriver/headed/amazon-search: blocked → pass
+- nodriver/headed/lowes: blocked → pass
+- patchright/headed/amazon-search: blocked → pass
 
 
-Latest run: [runs/2026-12-23T1723/summary.md](runs/2026-12-23T1723/summary.md)
+Latest run: [runs/2026-12-24T1719/summary.md](runs/2026-12-24T1719/summary.md)
