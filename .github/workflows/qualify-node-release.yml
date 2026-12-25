@@ -150,11 +150,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$CARGO_HOME" dist
           cargo build --release --locked --target "$TARGET" -p eoka-server
-          # --lib: without it cargo also compiles every integration test in
-          # release mode, only to run none of them.
-          cargo test --release --locked --target "$TARGET" -p eoka-server --lib -- \
-            recordings:: operations::tests::live_runtime_is_not_recovered_by_a_second_owner
           cp "target/$TARGET/release/eoka-server$EXT" "dist/$ASSET"
+          # The copy above is what ships; the packed runtime job tests it. Here
+          # --lib skips the integration tests, which cargo would compile only
+          # to run none of them, and the test build of eoka-server itself is
+          # left unoptimized: optimizing it took longer than the release build.
+          cargo test --release --locked --target "$TARGET" -p eoka-server --lib \
+            --config 'profile.release.package.eoka-server.opt-level=0' -- \
+            recordings:: operations::tests::live_runtime_is_not_recovered_by_a_second_owner
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: node-native-${{ matrix.platform }}
