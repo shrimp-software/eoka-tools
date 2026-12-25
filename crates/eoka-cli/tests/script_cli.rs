@@ -219,11 +219,7 @@ fn a_kept_script_is_offered_on_its_site_and_runs_by_name() {
     let (output, missing, _) = session.output(&["script", "run", "checkout"]);
     assert!(!output.status.success());
     assert!(
-        missing["error"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("kept scripts: log-in")
-            || missing.to_string().contains("kept scripts: log-in"),
+        missing.to_string().contains("kept scripts: log-in"),
         "{missing}"
     );
 }

@@ -1,7 +1,6 @@
 #![allow(dead_code, reason = "each test binary uses a subset")]
 
 use serde_json::Value;
-use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -10,21 +9,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub fn eoka() -> Command {
-    isolated(OsStr::new(env!("CARGO_BIN_EXE_eoka")))
-}
-
-fn isolated(binary: &OsStr) -> Command {
-    let mut command = Command::new(binary);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_eoka"));
     for variable in eoka_protocol::env::ALL {
         command.env_remove(variable.name);
     }
     command
 }
 
+const LEAKED_DAEMON_IDLE_MS: u32 = 60_000;
+
 pub struct Session {
     pub name: String,
     pub directory: tempfile::TempDir,
-    binary: OsString,
     flags: Vec<String>,
     env: Vec<(&'static str, String)>,
 }
@@ -34,21 +30,16 @@ impl Session {
         Self {
             name: format!("{prefix}-{}", uuid::Uuid::new_v4()),
             directory: tempfile::tempdir().unwrap(),
-            binary: env!("CARGO_BIN_EXE_eoka").into(),
             flags: Vec::new(),
-            // A test killed mid-run never reaches Drop; its daemon then
-            // exits after a minute instead of the default half hour.
-            env: vec![(eoka_protocol::env::IDLE_TIMEOUT, "60000".to_string())],
+            env: vec![(
+                eoka_protocol::env::IDLE_TIMEOUT,
+                LEAKED_DAEMON_IDLE_MS.to_string(),
+            )],
         }
     }
 
     pub fn agent(prefix: &str) -> Self {
         Self::new(prefix).flags(&["--agent", "--json"])
-    }
-
-    pub fn binary(mut self, binary: OsString) -> Self {
-        self.binary = binary;
-        self
     }
 
     pub fn flags(mut self, flags: &[&str]) -> Self {
@@ -67,7 +58,7 @@ impl Session {
     }
 
     fn launch(&self, flags: &[String], args: &[&str]) -> Command {
-        let mut command = isolated(&self.binary);
+        let mut command = eoka();
         command
             .env(eoka_protocol::env::STATE_DIR, self.state_dir())
             .envs(self.env.iter().map(|(name, value)| (name, value)))
@@ -79,17 +70,36 @@ impl Session {
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = self.launch(&self.flags, args);
-        if args.contains(&"open") && !self.flags.iter().any(|flag| flag == "--no-geo-align") {
-            command.arg("--no-geo-align");
-        }
-        command
+        self.launch(&self.flags, args)
     }
 
     pub fn tokio_command(&self, args: &[&str]) -> tokio::process::Command {
         let mut command = tokio::process::Command::from(self.command(args));
         command.kill_on_drop(true);
         command
+    }
+
+    pub fn async_command(&self, args: &[&str]) -> tokio::process::Command {
+        let mut command = self.tokio_command(args);
+        if matches!(args.first(), Some(&"eval" | &"exec")) {
+            command.arg("--raw");
+        }
+        command
+    }
+
+    pub async fn call(&self, args: &[&str]) -> Value {
+        let mut command = self.async_command(args);
+        let output = tokio::time::timeout(Duration::from_secs(45), command.arg("--json").output())
+            .await
+            .unwrap()
+            .unwrap();
+        let response = parse(args, &output);
+        assert_eq!(
+            output.status.success(),
+            response["ok"] == true,
+            "{args:?}: {response}"
+        );
+        response
     }
 
     pub fn output(&self, args: &[&str]) -> (Output, Value, Duration) {
@@ -124,6 +134,27 @@ impl Drop for Session {
         let _ = self.launch(&[], &["close"]).output();
         let _ = self.launch(&[], &["kill"]).output();
     }
+}
+
+pub async fn debuggable_browser(extra_args: &[&str]) -> (u16, eoka::Browser) {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let browser = eoka::Browser::launch_with(|config| {
+        config
+            .launch
+            .extra_args
+            .push(format!("--remote-debugging-port={port}"));
+        config
+            .launch
+            .extra_args
+            .extend(extra_args.iter().map(std::string::ToString::to_string));
+    })
+    .await
+    .unwrap();
+    (port, browser)
 }
 
 pub fn parse(args: &[&str], output: &Output) -> Value {
