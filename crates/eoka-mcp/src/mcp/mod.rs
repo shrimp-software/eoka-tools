@@ -55,7 +55,11 @@ impl EokaServer {
 
     #[cfg(test)]
     fn listing(include_opt_in: bool) -> Self {
-        Self::with(routes::Listing::every(include_opt_in))
+        Self::with(routes::Listing::parse(if include_opt_in {
+            "all"
+        } else {
+            "standard"
+        }))
     }
 
     fn with(listing: routes::Listing) -> Self {
@@ -104,10 +108,7 @@ impl EokaServer {
         if let Err(error) =
             eoka_server::file_policy::ensure_request_allowed(operation.cmd, &arguments)
         {
-            return Ok(reply::tool_error(
-                serde_json::to_string(&eoka_protocol::Response::err_detail(error.detail()))
-                    .unwrap_or(error.message),
-            ));
+            return Ok(blocked::refusal(error.detail()));
         }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
@@ -200,27 +201,11 @@ impl EokaServer {
         record: eoka_protocol::OperationRecord,
     ) -> Result<CallToolResult, ErrorData> {
         let observed = self.observe(tool).await?;
-        let url = observed
-            .as_ref()
-            .ok()
-            .and_then(|observation| observation.page.as_ref())
-            .map(|page| page.url.clone());
-        let kept = url
-            .as_deref()
-            .map(|url| eoka_server::script::library::list(Some(url)))
-            .unwrap_or_default();
-        let apis = url
-            .as_deref()
-            .map(|url| eoka_server::api::library::list(Some(url)))
-            .unwrap_or_default();
-        reply::text_ok(format!(
-            "{}{}{}",
-            eoka_protocol::opened_text(record, observed),
-            eoka_protocol::kept_scripts_text(&kept, "run: script_run with name and params"),
-            eoka_protocol::kept_apis_text(
-                &apis,
-                "call: the tool named <api>_<endpoint> with these params"
-            )
+        reply::text_ok(eoka_server::opened_text(
+            record,
+            observed,
+            "run: script_run with name and params",
+            "call: the tool named <api>_<endpoint> with these params",
         ))
     }
 
@@ -256,7 +241,7 @@ impl EokaServer {
     ) -> Result<CallToolResult, ErrorData> {
         let operation_id = arguments["operation_id"]
             .as_str()
-            .map_or_else(reply::new_operation_id, str::to_owned);
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
         let unverified = reply::runs_unverified(cmd, &arguments);
         if unverified {
             arguments["exploratory"] = Value::Bool(true);
@@ -514,36 +499,6 @@ fn launch_spec(headless: bool, proxy: Option<String>) -> eoka_protocol::launch_s
     }
 }
 
-#[cfg(unix)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
-    use tokio::signal::unix::{signal, SignalKind};
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    Ok(async move {
-        tokio::select! {
-            _ = terminate.recv() => "SIGTERM",
-            _ = interrupt.recv() => "SIGINT",
-        }
-    })
-}
-
-#[cfg(windows)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
-    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
-    let mut interrupt = ctrl_c()?;
-    let mut brk = ctrl_break()?;
-    let mut close = ctrl_close()?;
-    let mut shutdown = ctrl_shutdown()?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => "Ctrl-C",
-            _ = brk.recv() => "Ctrl-Break",
-            _ = close.recv() => "console close",
-            _ = shutdown.recv() => "system shutdown",
-        }
-    })
-}
-
 pub async fn run_server() -> anyhow::Result<()> {
     use rmcp::ServiceExt;
 
@@ -560,7 +515,7 @@ pub async fn run_server() -> anyhow::Result<()> {
     let server = EokaServer::new();
     let engine = Arc::clone(&server.engine);
     let signal_engine = Arc::clone(&engine);
-    let shutdown = shutdown_signal()?;
+    let shutdown = eoka_server::shutdown::signal()?;
     tokio::spawn(async move {
         let name = shutdown.await;
         eprintln!("[eoka-mcp] received {name}");

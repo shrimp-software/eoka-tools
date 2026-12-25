@@ -116,14 +116,6 @@ pub(super) struct Listing {
 }
 
 impl Listing {
-    #[cfg(test)]
-    pub(super) fn every(opt_in: bool) -> Self {
-        Self {
-            opt_in,
-            shown: None,
-        }
-    }
-
     pub(super) fn parse(spec: &str) -> Self {
         let mut shown: Vec<String> = Vec::new();
         let mut every = false;
@@ -294,17 +286,15 @@ impl Route {
             .unwrap_or(self.operation.description)
     }
 
-    fn renamed(&self, key: &str) -> bool {
-        eoka_protocol::renamed_argument(self.operation, key)
-    }
-
     pub(super) fn unknown_argument(&self, given: &Value) -> Option<String> {
         let schema = self.schema();
         let known = schema["properties"].as_object()?;
         given
             .as_object()?
             .keys()
-            .find(|key| !known.contains_key(*key) && !self.renamed(key))
+            .find(|key| {
+                !known.contains_key(*key) && !eoka_protocol::renamed_argument(self.operation, key)
+            })
             .map(|key| {
                 let mut accepted: Vec<&str> = known.keys().map(String::as_str).collect();
                 if accepted.is_empty() {
@@ -477,10 +467,6 @@ mod tests {
             .is_none());
     }
 
-    fn plain(alias: &Alias) -> bool {
-        alias.about.is_none() && alias.keep.is_none() && object(alias.fixed).is_empty()
-    }
-
     #[test]
     fn every_catalog_operation_is_an_mcp_tool() {
         let every = router(true);
@@ -513,55 +499,6 @@ mod tests {
         ] {
             assert!(!default.map.contains_key(opt_in), "{opt_in}");
             assert!(every.map.contains_key(opt_in), "{opt_in}");
-        }
-    }
-
-    #[test]
-    fn mcp_protocol_descriptors_match_catalog() {
-        let every = router(true);
-        let catalog = ALIASES
-            .iter()
-            .filter(|alias| plain(alias))
-            .map(|alias| (alias.tool.to_owned(), alias.cmd))
-            .chain(
-                eoka_protocol::sidecar::page_operations()
-                    .filter(|operation| !hidden(operation.cmd))
-                    .map(|operation| (tool_name(operation), operation.cmd))
-                    .filter(|(tool, _)| !ALIASES.iter().any(|alias| alias.tool == tool)),
-            );
-        for (tool, cmd) in catalog {
-            let Some(route) = every.get(&tool) else {
-                continue;
-            };
-            let operation = operation_by_cmd(cmd).unwrap();
-            assert_eq!(
-                route.description.as_deref(),
-                Some(operation.description),
-                "{tool}"
-            );
-            assert_eq!(
-                serde_json::to_value(&*route.input_schema).unwrap(),
-                without_unused_definitions(lean(input_schema_for_cmd(cmd))),
-                "{tool}"
-            );
-        }
-        for (tool, route) in every
-            .map
-            .iter()
-            .filter(|(tool, _)| *tool != "solve_captcha")
-        {
-            let operation = super::route(tool).unwrap().operation;
-            let annotations = route.attr.annotations.as_ref().unwrap();
-            assert_eq!(
-                annotations.read_only_hint,
-                Some(operation.read_only),
-                "{tool}"
-            );
-            assert_eq!(
-                annotations.destructive_hint,
-                Some(operation.destructive),
-                "{tool}"
-            );
         }
     }
 

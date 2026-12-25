@@ -56,19 +56,18 @@ fn timed_out(text: &str) -> bool {
 }
 
 impl EokaServer {
-    pub(super) fn started(&self, tool: &str) {
-        *self
-            .running
+    fn running(&self) -> std::sync::MutexGuard<'_, Option<(String, Instant)>> {
+        self.running
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((tool.to_owned(), Instant::now()));
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn started(&self, tool: &str) {
+        *self.running() = Some((tool.to_owned(), Instant::now()));
     }
 
     pub(super) fn finished(&self) {
-        *self
-            .running
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.running() = None;
     }
 
     pub(super) async fn take_turn(
@@ -80,20 +79,15 @@ impl EokaServer {
         {
             Ok(turn)
         } else {
-            let occupant = self
-                .running
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_ref()
-                .map_or_else(
-                    || "another tool call holds the browser".to_owned(),
-                    |(running, since)| {
-                        format!(
-                            "`{running}` has been running for {} s",
-                            since.elapsed().as_secs()
-                        )
-                    },
-                );
+            let occupant = self.running().as_ref().map_or_else(
+                || "another tool call holds the browser".to_owned(),
+                |(running, since)| {
+                    format!(
+                        "`{running}` has been running for {} s",
+                        since.elapsed().as_secs()
+                    )
+                },
+            );
             Err(refusal(
                 eoka_protocol::ErrorDetail::new(
                     "daemon_busy",

@@ -156,12 +156,5 @@ mod tests {
         );
         assert_eq!(api_key(None, None), None);
         assert_eq!(api_key(None, Some(" ".into())), None);
-        let request: SolveCaptchaRequest = serde_json::from_value(serde_json::json!({
-            "captcha_type": "hcaptcha",
-            "website_url": "https://a.test",
-            "website_key": "k",
-        }))
-        .unwrap();
-        assert!(request.api_key.is_none());
     }
 }

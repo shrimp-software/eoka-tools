@@ -19,36 +19,6 @@ pub fn idle_timeout() -> Duration {
     Duration::from_millis(ms)
 }
 
-#[cfg(unix)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
-    use tokio::signal::unix::{signal, SignalKind};
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    Ok(async move {
-        tokio::select! {
-            _ = terminate.recv() => "SIGTERM",
-            _ = interrupt.recv() => "SIGINT",
-        }
-    })
-}
-
-#[cfg(windows)]
-fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = &'static str>> {
-    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
-    let mut interrupt = ctrl_c()?;
-    let mut brk = ctrl_break()?;
-    let mut close = ctrl_close()?;
-    let mut shutdown = ctrl_shutdown()?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => "Ctrl-C",
-            _ = brk.recv() => "Ctrl-Break",
-            _ = close.recv() => "console close",
-            _ = shutdown.recv() => "system shutdown",
-        }
-    })
-}
-
 fn maintenance_period(idle_timeout: Duration) -> Duration {
     (idle_timeout / 4).clamp(Duration::from_millis(25), Duration::from_secs(1))
 }
@@ -83,7 +53,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let mut waiters = tokio::task::JoinSet::new();
 
     let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
-    let shutdown = shutdown_signal()?;
+    let shutdown = eoka_server::shutdown::signal()?;
     tokio::spawn(async move {
         let name = shutdown.await;
         eprintln!("[eoka] received {name}");
@@ -278,25 +248,6 @@ mod wire_tests {
 }
 
 #[cfg(test)]
-fn headless_launch() -> LaunchSpec {
-    LaunchSpec::Launch {
-        headless: true,
-        from_profile: None,
-        clone_state_from: None,
-        no_stealth: false,
-        proxy: None,
-        proxy_pool: Vec::new(),
-        no_js: false,
-        js_allow: Vec::new(),
-        js_block: Vec::new(),
-        persist: false,
-        geo_align: false,
-        auto_solve_cloudflare: false,
-        sandbox: true,
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -317,7 +268,11 @@ mod tests {
         let session_name = format!("eoka-idle-test-{}", std::process::id());
         let result = tokio::time::timeout(
             Duration::from_secs(15),
-            run(&session_name, headless_launch(), Duration::from_millis(50)),
+            run(
+                &session_name,
+                LaunchSpec::launch(true),
+                Duration::from_millis(50),
+            ),
         )
         .await;
 
