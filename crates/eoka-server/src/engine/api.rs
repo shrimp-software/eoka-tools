@@ -220,15 +220,17 @@ impl Engine {
         tokens: &[ApiToken],
         fresh: bool,
     ) -> Result<Vec<String>, ServerError> {
-        if tokens.is_empty() {
-            return Ok(Vec::new());
-        }
         let missing = |token: &ApiToken| {
+            let location = match token.location {
+                eoka_protocol::ApiLocation::Header => "Header",
+                eoka_protocol::ApiLocation::Query => "Query param",
+                eoka_protocol::ApiLocation::Body => "Body field",
+                eoka_protocol::ApiLocation::Path => "Path param",
+            };
             refused(
                 "api_token_missing",
                 format!(
-                    "{} {} comes from {:?}, which {} does not have now. Load the page and compile again if the site changed",
-                    token.location_name(),
+                    "{location} {} comes from {:?}, which {} does not have now. Load the page and compile again if the site changed",
                     token.name,
                     token.from,
                     spec.page
@@ -317,21 +319,6 @@ impl Engine {
             })
             .map(|cookie| (cookie.name, serde_json::Value::String(cookie.value)))
             .collect())
-    }
-}
-
-trait LocationName {
-    fn location_name(&self) -> &'static str;
-}
-
-impl LocationName for ApiToken {
-    fn location_name(&self) -> &'static str {
-        match self.location {
-            eoka_protocol::ApiLocation::Header => "Header",
-            eoka_protocol::ApiLocation::Query => "Query param",
-            eoka_protocol::ApiLocation::Body => "Body field",
-            eoka_protocol::ApiLocation::Path => "Path param",
-        }
     }
 }
 

@@ -597,7 +597,6 @@ pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
     Some(blocker)
 }
 
-#[expect(clippy::unwrap_used, reason = "elapsed is below PROBE_REUSE here")]
 pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
     let watcher = watcher(page);
     let mut changes = watcher.changed.subscribe();
@@ -616,7 +615,7 @@ pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
                 sessions
                     .probed_recently(session)
                     .map_or(Duration::ZERO, |elapsed| {
-                        PROBE_REUSE.checked_sub(elapsed).unwrap()
+                        PROBE_REUSE.saturating_sub(elapsed)
                     })
             })
         });
@@ -634,11 +633,7 @@ pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
                     None => {}
                 }
             }
-            changed = changes.changed() => {
-                if changed.is_err() {
-                    std::future::pending::<()>().await;
-                }
-            }
+            _ = changes.changed() => {}
         }
     }
 }
