@@ -2,9 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { expandBundle, generateProtocol, stableJson } from "./schema-to-typescript.mjs";
-import { generateGoOperations } from "./go-catalog.mjs";
+import { generateGoOperations, goName } from "./go-catalog.mjs";
 import { generatePythonCodes, generatePythonOperations, generatePythonWaits } from "./py-catalog.mjs";
-import { readdirSync, readFileSync } from "node:fs";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const repositoryRoot = resolve(packageRoot, "../..");
@@ -35,10 +34,6 @@ const bundle = expandBundle(compact);
 
 const catalog = [...bundle.catalogMethods].sort();
 const pascal = method => method.split(/[._]/).map(part => part[0].toUpperCase() + part.slice(1)).join("");
-const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid", "spa"].map(word => [word, word.toUpperCase()]));
-const goWords = words => words.map(word => initialisms.get(word.toLowerCase()) ?? word[0].toUpperCase() + word.slice(1)).join("");
-const goPascal = method => goWords(method.split(/[._]/));
-const goWire = code => goWords(code.match(/[A-Z][a-z0-9]*/g) ?? [code]);
 const camel = method => pascal(method).replace(/^./, first => first.toLowerCase());
 const needsInput = method => (bundle.methods[method].params.required ?? []).some(name => name !== "pageId");
 const pyHeader = "# Generated from the eoka operation catalog by clients/node/scripts/generate-protocol.mjs. Do not edit.";
@@ -80,15 +75,14 @@ const goCatalog = `${header}
 package eoka
 
 const (
-${(() => { const width = Math.max(...catalog.map(method => goPascal(method).length)) + 2; return catalog.map(method => `\t${`op${goPascal(method)}`.padEnd(width)} = ${JSON.stringify(method)}`).join("\n"); })()}
+${(() => { const width = Math.max(...catalog.map(method => goName(method).length)) + 2; return catalog.map(method => `\t${`op${goName(method)}`.padEnd(width)} = ${JSON.stringify(method)}`).join("\n"); })()}
 )
 `;
 
 const wireCodes = bundle.types.ErrorCode.enum;
 const detailCodes = bundle.types.DetailCode.enum;
-const detailName = code => `Code${goWords(code.split("_"))}`;
-const goCodeColumn = (names) => Math.max(...names.map(name => name.length)) + 1;
-const detailWidth = goCodeColumn(detailCodes.map(detailName));
+const detailName = code => `Code${goName(code)}`;
+const detailWidth = Math.max(...detailCodes.map(code => detailName(code).length)) + 1;
 const detailInfo = new Map(bundle.detailCodes.map(entry => [entry.code, entry]));
 const goSentence = text => text.replace(/\s+/g, " ").trim();
 const goCodes = `${header.replace("operation catalog", "schema bundle")}
@@ -96,7 +90,7 @@ const goCodes = `${header.replace("operation catalog", "schema bundle")}
 package eoka
 
 const (
-${wireCodes.map(code => `\t// Class${goWire(code)} is the protocol error class ${JSON.stringify(code)}. Error.Class holds a\n\t// class; Error.Detail.Code holds the precise Code* reason.\n\tClass${goWire(code)} ErrorClass = ${JSON.stringify(code)}`).join("\n\n")}
+${wireCodes.map(code => `\t// Class${goName(code)} is the protocol error class ${JSON.stringify(code)}. Error.Class holds a\n\t// class; Error.Detail.Code holds the precise Code* reason.\n\tClass${goName(code)} ErrorClass = ${JSON.stringify(code)}`).join("\n\n")}
 )
 
 const (
@@ -111,7 +105,7 @@ ${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}${
 }
 
 var codeClasses = map[Code]ErrorClass{
-${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}Class${goWire(detailInfo.get(code).class)},`).join("\n")}
+${detailCodes.map(code => `\t${`${detailName(code)}:`.padEnd(detailWidth + 1)}Class${goName(detailInfo.get(code).class)},`).join("\n")}
 }
 `;
 
@@ -152,7 +146,7 @@ export const detailCodes: { readonly [C in DetailCode]: DetailCodeInfo } = ${JSO
 `;
 
 const goDirectory = resolve(packageRoot, "../go");
-const goOperations = generateGoOperations({ bundle, catalog, goPascal, reserved: new Set(["Client", "New"]), header });
+const goOperations = generateGoOperations({ bundle, catalog, reserved: new Set(["Client", "New"]), header });
 
 const artifacts = [
   ["src/generated/protocol.ts", generateProtocol(bundle)],

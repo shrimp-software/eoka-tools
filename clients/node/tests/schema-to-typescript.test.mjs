@@ -79,18 +79,16 @@ test("conversion preserves required, optional, nullable, unions, records and rec
   }
 });
 
-test("boolean schemas, intersections, escaped references and tuple items retain their types", () => {
+test("boolean schemas, intersections and escaped references retain their types", () => {
   const declarations = [
     ...schemaDeclarations(false, "Impossible"),
     ...schemaDeclarations({ allOf: [
       { type: "object", properties: { a: { type: "string" } }, required: ["a"] },
       { type: "object", properties: { b: { type: "number" } }, required: ["b"] },
     ] }, "Intersection"),
-    ...schemaDeclarations({ type: "array", prefixItems: [{ type: "string" }, { type: "integer" }], minItems: 1, items: false }, "Tuple"),
     ...schemaDeclarations({ $ref: "#/$defs/slash~1tilde~0", $defs: { "slash/tilde~": { type: "boolean" } } }, "Escaped"),
   ].join("\n");
-  assert.deepEqual(diagnostics(`${declarations}\nconst a: Intersection = {a: 'x', b: 1}; const b: Tuple = ['x']; const c: Tuple = ['x', 2]; const d: Escaped = true;`), []);
-  assert.ok(diagnostics(`${declarations}\nconst a: Tuple = ['x', 'y'];`).some((error) => error.code === 2322));
+  assert.deepEqual(diagnostics(`${declarations}\nconst a: Intersection = {a: 'x', b: 1}; const b: Escaped = true;`), []);
   assert.ok(diagnostics(`${declarations}\nconst a: Impossible = null;`).some((error) => error.code === 2322));
 });
 

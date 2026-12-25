@@ -1,3 +1,5 @@
+import { declareType, nullable } from "./catalog-types.mjs";
+
 const pyKeywords = new Set(["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield"]);
 const reservedArguments = new Set(["self", "call_timeout"]);
 
@@ -119,38 +121,6 @@ ${Object.entries(serverWaits).map(([method, fields]) => `    ${JSON.stringify(me
 
 export function generatePythonOperations({ bundle, catalog, header }) {
   const types = new Map();
-  const order = [];
-
-  function nullable(schema) {
-    if (Array.isArray(schema.type) && schema.type.includes("null")) {
-      const rest = schema.type.filter(type => type !== "null");
-      return { ...schema, type: rest.length === 1 ? rest[0] : rest };
-    }
-    const variants = schema.anyOf ?? schema.oneOf;
-    if (variants?.length === 2 && variants.some(variant => variant.type === "null")) {
-      return variants.find(variant => variant.type !== "null");
-    }
-    return undefined;
-  }
-
-  function declare(preferred, fallbackPrefix, render) {
-    let name = pascal(preferred);
-    if (name === "" || /^[0-9]/.test(name)) name = `${fallbackPrefix}Value`;
-    const body = render(name);
-    const existing = types.get(name);
-    if (existing === undefined) {
-      types.set(name, body);
-      order.push(name);
-      return name;
-    }
-    if (existing === body) return name;
-    const alternative = `${fallbackPrefix}${name}`;
-    if (!types.has(alternative)) {
-      types.set(alternative, render(alternative));
-      order.push(alternative);
-    }
-    return alternative;
-  }
 
   function literal(values) {
     return `Literal[${values.map(value => JSON.stringify(value)).join(", ")}]`;
@@ -206,15 +176,15 @@ export function generatePythonOperations({ bundle, catalog, header }) {
         const fallback = `The ${JSON.stringify(name)} field${context.input ? (required.has(name) ? "; required" : "; leave it out for the server default") : (required.has(name) ? "" : "; absent when the server omits it")}`;
         return { name, type: required.has(name) ? type : `NotRequired[${type}]`, description: description ?? fallback };
       });
-    return declare(title, context.prefix, name => {
+    const declared = pascal(title);
+    return declareType(types, /^(?:$|[0-9])/.test(declared) ? `${context.prefix}Value` : declared, context.prefix, name => {
       const summary = schema.description ? sentence(schema.description) : context.input ? `Part of the ${context.method} operation's input.` : "Part of a catalog operation's result.";
       if (!fields.every(field => identifier(field.name))) {
         return `${name} = TypedDict(${JSON.stringify(name)}, {${fields.map(field => `${JSON.stringify(field.name)}: ${field.type}`).join(", ")}})\n${docstring(summary, "")}`;
       }
       const lines = [`class ${name}(TypedDict):`, docstring(summary, "    "), ""];
       for (const field of fields) {
-        lines.push(`    ${field.name}: ${field.type}`);
-        if (field.description) lines.push(docstring(sentence(field.description), "    "));
+        lines.push(`    ${field.name}: ${field.type}`, docstring(sentence(field.description), "    "));
       }
       return lines.join("\n");
     });
@@ -229,7 +199,7 @@ export function generatePythonOperations({ bundle, catalog, header }) {
       .sort(([a], [b]) => Number(!required.has(a)) - Number(!required.has(b)) || a.localeCompare(b))
       .map(([key, property]) => {
         let python = identifier(key) ? key : `${snake(key)}_`;
-        if (reservedArguments.has(python) || pyKeywords.has(python)) python = `${python}_`;
+        if (reservedArguments.has(python)) python = `${python}_`;
         const type = pyType(property, params, { method, input: true, prefix: pascal(method), title: `${pascal(method)}_${key}` });
         const description = property.description ?? (property.$ref ? params.$defs?.[property.$ref.replace("#/$defs/", "")]?.description : undefined);
         const fallback = required.has(key) ? `The ${JSON.stringify(key)} parameter` : `The ${JSON.stringify(key)} parameter; None leaves it to the server default`;
@@ -246,24 +216,20 @@ export function generatePythonOperations({ bundle, catalog, header }) {
     const parts = args.map(arg => arg.required ? `${arg.python}: ${arg.type}` : `${arg.python}: ${arg.type.endsWith("| None") || arg.type === "Any" ? arg.type : `${arg.type} | None`} = None`);
     return `self, *, ${parts.join(", ")}, call_timeout: float | None = None`;
   };
-  const argDocs = args => args.filter(arg => arg.description).map(arg => `            ${arg.python}: ${wrap(sentence(arg.description), "                ", 88).join("\n                ")}`);
-  const methodDoc = (entry, sync) => {
-    const lines = [`        """Calls the catalog operation ${JSON.stringify(entry.method)} on the page${sync ? "" : ""}.`, ""];
-    const documented = argDocs(entry.args);
-    if (documented.length) lines.push("        Args:", ...documented, `            call_timeout: Seconds to wait for the reply (default 120, extended by any wait`, `                the operation requests).`);
-    else lines.push("        Args:", `            call_timeout: Seconds to wait for the reply (default 120, extended by any wait`, `                the operation requests).`);
-    lines.push(`        """`);
-    return lines.join("\n");
-  };
+  const argDocs = args => args.map(arg => `            ${arg.python}: ${wrap(sentence(arg.description), "                ", 88).join("\n                ")}`);
+  const methodDoc = entry => [
+    `        """Calls the catalog operation ${JSON.stringify(entry.method)} on the page.`, "", "        Args:", ...argDocs(entry.args),
+    "            call_timeout: Seconds to wait for the reply (default 120, extended by any wait", "                the operation requests).", '        """',
+  ].join("\n");
   const body = (entry, sync) => {
     const params = entry.args.map(arg => `${JSON.stringify(arg.wire)}: ${arg.python}`).join(", ");
     const call = `self._page.invoke(${JSON.stringify(entry.method)}, _params({${params}}), timeout=call_timeout)`;
     if (entry.output === "None") return `        ${sync ? "" : "await "}${call}`;
     return `        return cast(${JSON.stringify(entry.output)}, ${sync ? "" : "await "}${call})`;
   };
-  const classBlock = sync => methods.map(entry => `    ${sync ? "def" : "async def"} ${entry.name}(${signature(entry.args)}) -> ${entry.output}:\n${methodDoc(entry, sync)}\n${body(entry, sync)}`).join("\n\n");
+  const classBlock = sync => methods.map(entry => `    ${sync ? "def" : "async def"} ${entry.name}(${signature(entry.args)}) -> ${entry.output}:\n${methodDoc(entry)}\n${body(entry, sync)}`).join("\n\n");
 
-  const typeBlock = order.map(name => types.get(name)).join("\n\n\n");
+  const typeBlock = [...types.values()].join("\n\n\n");
   const asyncBlock = classBlock(false);
   const syncBlock = classBlock(true);
   const everything = typeBlock + asyncBlock;
@@ -288,7 +254,7 @@ __all__ = [
     "METHODS",
     "Operations",
     "SyncOperations",
-${order.map(name => `    ${JSON.stringify(name)},`).join("\n")}
+${[...types.keys()].map(name => `    ${JSON.stringify(name)},`).join("\n")}
 ]
 
 METHODS: tuple[str, ...] = (
