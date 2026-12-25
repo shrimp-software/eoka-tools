@@ -9,8 +9,20 @@ use serde_json::{json, Value};
 mod schema;
 mod state;
 
-const READ_JS: &str = include_str!("js/read.js");
-const EXTRACT_JS: &str = include_str!("js/extract.js");
+macro_rules! with_dom {
+    ($script:literal) => {
+        concat!(
+            "function (...given) {\n",
+            include_str!("js/dom.js"),
+            "return (",
+            include_str!($script),
+            ")(...given);\n}"
+        )
+    };
+}
+
+const READ_JS: &str = with_dom!("js/read.js");
+const EXTRACT_JS: &str = with_dom!("js/extract.js");
 const STATE_JS: &str = include_str!("js/state.js");
 const BUDGET_MS: u64 = 4000;
 const FRAME_MARK: char = '\u{0}';

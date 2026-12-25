@@ -51,7 +51,6 @@
     return stream;
   };
 
-  // Also override enumerateDevices to report a fake camera
   var origEnumerate = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
   navigator.mediaDevices.enumerateDevices = async function() {
     var devices = await origEnumerate();
@@ -67,6 +66,4 @@
     }
     return devices;
   };
-
-  console.log('[eoka] fake camera injected (' + (videoData.length / 1024 | 0) + 'KB, loop=' + shouldLoop + ')');
 })();

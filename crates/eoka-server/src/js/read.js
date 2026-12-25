@@ -1,6 +1,5 @@
 function (options, ...nodes) {
     const frameOwners = new Map();
-    const closedRoots = new Map();
     for (let i = 0; i < options.frames.length; i++) frameOwners.set(nodes[i], options.frames[i]);
     for (let i = options.frames.length; i + 1 < nodes.length; i += 2) closedRoots.set(nodes[i], nodes[i + 1]);
     const deadline = performance.now() + options.budget_ms;
@@ -11,37 +10,8 @@ function (options, ...nodes) {
     const discussion = '.comment,.comments,#comments,.comment-list,.commentlist,#disqus_thread,[id^=comment-]';
     const maybe = /and|article|body|column|content|main|post|story|entry|text/i;
     let truncated = false;
-    let images = 0;
     function parentOf(node) {
         return node.assignedSlot || node.parentElement || node.parentNode?.host || null;
-    }
-    function hostCount() {
-        let count = 0;
-        for (const element of document.querySelectorAll('*')) if (element.tagName.includes('-') && !element.shadowRoot) count++;
-        return count;
-    }
-    function rootOf(element) {
-        return element.shadowRoot || closedRoots.get(element) || null;
-    }
-    let ignoreVisibility = false;
-    function shown(element) {
-        if (ignoreVisibility) return !element.hidden;
-        if (element.hidden || element.getAttribute('aria-hidden') === 'true') return false;
-        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true }) || getComputedStyle(element).display === 'contents';
-        const style = getComputedStyle(element);
-        return style.display !== 'none' && style.visibility !== 'hidden';
-    }
-    function* children(node) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            if (node.tagName === 'SLOT') {
-                const assigned = node.assignedNodes({ flatten: true });
-                yield* assigned.length ? assigned : node.childNodes;
-                return;
-            }
-            const root = rootOf(node);
-            if (root) { yield* root.childNodes; return; }
-        }
-        yield* node.childNodes;
     }
     function boilerplateTag(element) {
         if (element.matches(chrome)) return true;
@@ -160,7 +130,7 @@ function (options, ...nodes) {
         if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return '';
         for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$|mc_)/.test(key)) url.searchParams.delete(key);
         if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return '';
-        if (options.absolute_links || url.origin !== location.origin) return url.href;
+        if (url.origin !== location.origin) return url.href;
         return url.pathname + url.search + url.hash;
     }
     function escape(text) {
@@ -198,7 +168,7 @@ function (options, ...nodes) {
             const alt = (element.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
             if (options.images) {
                 const source = element.currentSrc || element.src;
-                if (source && !source.startsWith('data:')) { images++; return `![${escape(alt)}](${source})`; }
+                if (source && !source.startsWith('data:')) return `![${escape(alt)}](${source})`;
             }
             return state.link && alt ? alt : '';
         }
@@ -214,7 +184,7 @@ function (options, ...nodes) {
         }
         if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP') {
             const text = content.replace(/\s+/g, ' ').trim();
-            if (!text || state.pre) return content;
+            if (!text) return content;
             const ticks = fence(text, 1);
             const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
             return ticks + pad + text + pad + ticks;
@@ -272,7 +242,7 @@ function (options, ...nodes) {
         for (const row of filled) emit(`| ${row.join(' | ')} |`, prefix);
         gap(prefix);
     }
-    function block(node, prefix, state, root) {
+    function block(node, prefix, state) {
         if (performance.now() > deadline) { truncated = true; return; }
         if (node.nodeType === Node.TEXT_NODE) { pending += node.textContent; return; }
         if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -289,7 +259,7 @@ function (options, ...nodes) {
         }
         if (skipped.has(tag) || !shown(element)) return;
         if (!options.full && boilerplate(element)) return;
-        if (tag === 'SLOT') { for (const child of children(element)) block(child, prefix, state, root); return; }
+        if (tag === 'SLOT') { for (const child of children(element)) block(child, prefix, state); return; }
         const isBlock = blocks.has(tag) || rootOf(element) || (tag.includes('-') && getComputedStyle(element).display !== 'inline') || element.getAttribute('role') === 'heading';
         if (!isBlock) { pending += inline(element, state); return; }
         emit(flushLine(), prefix);
@@ -320,7 +290,7 @@ function (options, ...nodes) {
                 if (item.nodeType !== Node.ELEMENT_NODE || !shown(item)) continue;
                 const marker = index ? `${index++}. ` : '- ';
                 const start = lines.length;
-                block(item, prefix + ' '.repeat(marker.length), { ...state, list: true }, root);
+                block(item, prefix + ' '.repeat(marker.length), state);
                 emit(flushLine(), prefix + ' '.repeat(marker.length));
                 const body = lines.splice(start).filter((line) => line.trim());
                 if (!body.length) { if (index) index--; continue; }
@@ -333,7 +303,7 @@ function (options, ...nodes) {
         }
         if (tag === 'BLOCKQUOTE') {
             gap(prefix);
-            for (const child of children(element)) block(child, prefix + '> ', state, root);
+            for (const child of children(element)) block(child, prefix + '> ', state);
             emit(flushLine(), prefix + '> ');
             gap(prefix);
             return;
@@ -353,7 +323,7 @@ function (options, ...nodes) {
         if (tag === 'HR') { gap(prefix); return; }
         const paragraph = tag === 'P' || tag === 'SECTION' || tag === 'ARTICLE' || tag === 'FIGURE' || tag === 'DL' || tag === 'DETAILS';
         if (paragraph) gap(prefix);
-        for (const child of children(element)) block(child, prefix, state, root);
+        for (const child of children(element)) block(child, prefix, state);
         emit(flushLine(), prefix);
         if (paragraph || tag === 'TABLE') gap(prefix);
     }
@@ -362,17 +332,9 @@ function (options, ...nodes) {
     if (invalid) return { markdown: '', truncated: false, found: false, invalid_selector: true, url: location.href, title: document.title };
     if (!root) return { markdown: '', truncated: false, found: false, url: location.href, title: document.title };
     const rootLength = roots.reduce((sum, each) => sum + textOf(each).length, 0);
-    for (const each of roots) { block(each, '', {}, each); emit(flushLine(), ''); gap(''); }
-    emit(flushLine(), '');
-    const deduped = [];
-    for (const line of lines) {
-        const previous = deduped[deduped.length - 1];
-        if (line === '' && (previous === undefined || previous === '')) continue;
-        deduped.push(line);
-    }
-    while (deduped.length && deduped[deduped.length - 1] === '') deduped.pop();
-    let markdown = deduped.join('\n');
+    for (const each of roots) { block(each, '', {}); emit(flushLine(), ''); gap(''); }
+    let markdown = lines.join('\n');
     const title = document.title.replace(/\s+/g, ' ').trim();
     if (options.title && title && !markdown.startsWith('# ')) markdown = `# ${title}\n\n${markdown}`;
-    return { markdown, truncated, found: true, images, hosts: closedRoots.size ? 0 : hostCount(), url: location.href, title };
+    return { markdown, truncated, found: true, hosts: closedRoots.size ? 0 : hostCount(), url: location.href, title };
 }

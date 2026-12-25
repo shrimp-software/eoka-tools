@@ -1,50 +1,11 @@
 function (options, ...nodes) {
-    const closedRoots = new Map();
     for (let i = 0; i + 1 < nodes.length; i += 2) closedRoots.set(nodes[i], nodes[i + 1]);
     const deadline = performance.now() + options.budget_ms;
     const chrome = 'nav,aside,header,footer,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=menu],[role=menubar],[role=dialog]';
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG', 'CANVAS', 'OPTION', 'DATALIST', 'SELECT', 'TEXTAREA']);
     let truncated = false;
-    let ignoreVisibility = false;
-    function shown(element) {
-        if (element.hidden) return false;
-        if (ignoreVisibility) return true;
-        if (element.getAttribute('aria-hidden') === 'true') return false;
-        if (typeof element.checkVisibility === 'function') return element.checkVisibility({ visibilityProperty: true }) || getComputedStyle(element).display === 'contents';
-        const style = getComputedStyle(element);
-        return style.display !== 'none' && style.visibility !== 'hidden';
-    }
-    function hostCount() {
-        let count = 0;
-        for (const element of document.querySelectorAll('*')) if (element.tagName.includes('-') && !element.shadowRoot) count++;
-        return count;
-    }
-    function rootOf(element) {
-        return element.shadowRoot || closedRoots.get(element) || null;
-    }
     function* elementChildren(node) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            if (node.tagName === 'SLOT') {
-                const assigned = node.assignedElements({ flatten: true });
-                yield* assigned.length ? assigned : node.children;
-                return;
-            }
-            const root = rootOf(node);
-            if (root) { yield* root.children; return; }
-        }
-        yield* node.children;
-    }
-    function* childNodes(node) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            if (node.tagName === 'SLOT') {
-                const assigned = node.assignedNodes({ flatten: true });
-                yield* assigned.length ? assigned : node.childNodes;
-                return;
-            }
-            const root = rootOf(node);
-            if (root) { yield* root.childNodes; return; }
-        }
-        yield* node.childNodes;
+        for (const child of children(node)) if (child.nodeType === Node.ELEMENT_NODE) yield child;
     }
     function* walk(node, depth = 0) {
         for (const child of elementChildren(node)) {
@@ -63,7 +24,7 @@ function (options, ...nodes) {
         try { url = new URL(raw, document.baseURI); } catch { return ''; }
         if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:' && url.protocol !== 'tel:') return '';
         for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$|mc_)/.test(key)) url.searchParams.delete(key);
-        if (options.absolute_links || url.origin !== location.origin) return url.href;
+        if (url.origin !== location.origin) return url.href;
         return url.pathname + url.search + url.hash;
     }
     function text(node) {
@@ -75,7 +36,7 @@ function (options, ...nodes) {
         if (tag === 'IMG') return '';
         if (tag === 'INPUT') return node.type === 'button' || node.type === 'submit' ? node.value : '';
         let result = '';
-        for (const child of childNodes(node)) result += text(child);
+        for (const child of children(node)) result += text(child);
         return /^(DIV|P|LI|TD|TH|H[1-6]|TR|DT|DD|SECTION|ARTICLE)$/.test(tag) ? ` ${result} ` : result;
     }
     function inChrome(element) {
@@ -125,13 +86,6 @@ function (options, ...nodes) {
     }
     function signature(element) {
         return `${element.tagName}.${stableClasses(element)}`;
-    }
-    function nameOf(element) {
-        const prop = element.getAttribute('itemprop') || element.getAttribute('data-testid') || element.getAttribute('data-test') || element.getAttribute('name');
-        if (prop) return prop;
-        const word = [...element.classList].find((name) => /^[A-Za-z][A-Za-z_-]{2,30}$/.test(name) && !/^(css|sc|jsx|svelte|ng|v)-/.test(name));
-        if (word) return word;
-        return element.tagName.toLowerCase();
     }
     function uniqueNames(names) {
         const seen = new Map();
@@ -206,7 +160,7 @@ function (options, ...nodes) {
     }
     function leaves(item, index, out, path, depth) {
         const ordinals = new Map();
-        for (const node of childNodes(item)) {
+        for (const node of children(item)) {
             if (performance.now() > deadline) { truncated = true; return; }
             if (node.nodeType === Node.TEXT_NODE) {
                 const value = clean(node.textContent);
@@ -281,7 +235,7 @@ function (options, ...nodes) {
                 presence.set(key, presence.get(key) + 1);
             }
         }
-        const kept = [];
+        const keys = [];
         const columnsSeen = [];
         const constant = new Set();
         for (const [key, entry] of order) {
@@ -292,9 +246,8 @@ function (options, ...nodes) {
             const joined = column.join('\u0000');
             if (columnsSeen.includes(joined)) continue;
             columnsSeen.push(joined);
-            kept.push([key, entry]);
+            keys.push([key, entry]);
         }
-        const keys = kept;
         if (!keys.length) return;
         const labelled = ([key, entry]) => {
             const labels = new Set(items.map((values) => values.get(key)?.label).filter((label) => label !== undefined));
