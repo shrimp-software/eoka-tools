@@ -11,9 +11,9 @@ export function duration(value: number | undefined, fallback: number, name: stri
   return result;
 }
 
-export function positiveTimeout(value: number): number {
+export function positiveTimeout(value: number, name = 'timeoutMs', operationId?: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > maximumTimer) {
-    throw new ConfigurationError(`timeoutMs must be a number of milliseconds from 1 to ${maximumTimer}; leave it out for the default`, { requestState: 'not_sent' });
+    throw new ConfigurationError(`${name} must be a number of milliseconds from 1 to ${maximumTimer}; leave it out for the default`, { operationId, requestState: 'not_sent' });
   }
   return Math.ceil(value);
 }
@@ -23,10 +23,7 @@ export interface ServerWait {
   call: { signal?: AbortSignal; operationId?: string; timeoutMs?: number };
 }
 
-export function serverWait(options: { signal?: AbortSignal | undefined; operationId?: string | undefined; timeoutMs?: number | undefined }, removed: string): ServerWait {
-  if (Object.hasOwn(options, removed)) {
-    throw new ConfigurationError(`${removed} was removed in 0.31.0: timeoutMs now sets how long the server waits, and the SDK waits ${serverGraceMs} ms longer for its answer.`, { requestState: 'not_sent' });
-  }
+export function serverWait(options: { signal?: AbortSignal | undefined; operationId?: string | undefined; timeoutMs?: number | undefined }): ServerWait {
   const call: ServerWait['call'] = {};
   if (options.signal !== undefined) call.signal = options.signal;
   if (options.operationId !== undefined) call.operationId = options.operationId;

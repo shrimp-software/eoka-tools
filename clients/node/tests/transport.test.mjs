@@ -221,12 +221,13 @@ test('the local queue stays bounded by buffered bytes', async t => {
   assert.equal(transport.queuedBytes, 0);
 });
 
+const settled = call => new Promise(resolve => { call.then(resolve, resolve); });
+
 test('rejected calls carry the frame of the code that made them', async t => {
   const here = fileURLToPath(import.meta.url);
   const late = await start(t, 'late');
   const failing = await start(t, 'operation-error');
   const controller = new AbortController();
-  const settled = call => new Promise(resolve => { call.then(resolve, resolve); });
   const cases = [
     ['DeadlineExceeded', () => late.invoke('eval', { pageId: 'page', code: 'null', function: true }, { timeoutMs: 5 })],
     ['Aborted', () => {
@@ -248,7 +249,6 @@ test('rejected calls carry the frame of the code that made them', async t => {
 test('blocked-page replies reject at once with the blocker, the server text and a Node next step', async t => {
   const here = fileURLToPath(import.meta.url);
   const transport = await start(t, 'echo-error');
-  const settled = call => new Promise(resolve => { call.then(resolve, resolve); });
   const dialogText = 'A JavaScript confirm dialog is open on this tab ("Delete it?"). Chrome answers no page commands until the dialog is accepted or dismissed, so `page.title` was not started.';
   const pendingText = 'This tab has been waiting 6.5 s for a response from http://127.0.0.1:4000/hang. Chrome answers no page commands until that navigation commits or is abandoned, so `page.title` was not started.';
   const frozenText = '`page.title` got no answer from the page within 5 s. No dialog or pending navigation is known, so the page\'s main thread is busy or frozen.';
@@ -391,7 +391,6 @@ test('structured server operation errors preserve wire receipts and IDs', async 
     assert.equal(error.requestState, 'acknowledged');
     assert.equal(error.receipt.outcome, 'outcome_unknown');
     assert.equal(error.receipt.dispatch, 'may_have_been_sent');
-    assert.equal(error.data, error.data);
     return true;
   });
   assert.equal(transport.pending.size, 0);
@@ -504,8 +503,7 @@ test('quiescence rejects local waits while allowing bounded exact-tab cleanup af
   await assert.rejects(tracked.result, error => error.code === 'Closed' && error.requestState === 'may_have_been_sent');
   await assert.rejects(evaluate(transport), error => error.code === 'Closed' && error.requestState === 'not_sent');
   assert.deepEqual(await tracked.completion, { result: null });
-  assert.deepEqual(await transport.invokeCleanup('browser.close_tab', { pageId: 'exact-page' }, { timeoutMs: 1000 }), {});
-  await assert.rejects(transport.invokeCleanup('eval', { pageId: 'page', code: 'null', function: true }), error => error.code === 'Configuration' && error.requestState === 'not_sent');
+  assert.deepEqual(await transport.closeTabForCleanup({ pageId: 'exact-page' }, { timeoutMs: 1000 }), {});
   await transport.close();
   clean(transport);
 });

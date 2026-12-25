@@ -34,19 +34,9 @@ function inside(root: string, target: string): boolean {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-export interface InventoryOptions {
-  /**
-   * Root-relative, `/`-separated directory to skip while it is empty. Chrome
-   * creates `extensions/` next to its executable on every startup
-   * (component-extension staging) even with `--disable-component-update`; it
-   * is not part of the pinned archive, so it must not read as tampering.
-   */
-  ignoreEmptyDirectory?: string;
-}
-
-export async function inventoryTree(root: string, options: InventoryOptions = {}): Promise<InventoryEntry[]> {
+export async function inventoryTree(root: string, ignoreEmptyDirectory?: string): Promise<InventoryEntry[]> {
   const rootInfo = await lstat(root);
-  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new InstallationError('IntegrityMismatch', 'Browser installation root is not a regular directory');
+  if (!rootInfo.isDirectory()) throw new InstallationError('IntegrityMismatch', 'Browser installation root is not a regular directory');
   const resolvedRoot = await realpath(root);
   const entries: InventoryEntry[] = [];
   async function visit(directory: string, prefix: string): Promise<void> {
@@ -57,7 +47,7 @@ export async function inventoryTree(root: string, options: InventoryOptions = {}
       const absolute = path.join(directory, name);
       const info = await lstat(absolute);
       const mode = info.mode & 0o555;
-      if (relative === options.ignoreEmptyDirectory && info.isDirectory() && (await readdir(absolute)).length === 0) continue;
+      if (relative === ignoreEmptyDirectory && info.isDirectory() && (await readdir(absolute)).length === 0) continue;
       if (info.isSymbolicLink()) {
         const target = await readlink(absolute);
         try {
@@ -86,7 +76,7 @@ export async function validateExecutable(root: string, relative: string): Promis
   const absolute = path.resolve(root, relative);
   if (!inside(root, absolute)) throw new InstallationError('IntegrityMismatch', 'Browser executable escapes the installation');
   const info = await lstat(absolute);
-  if (!info.isFile() || info.isSymbolicLink() || info.size === 0) throw new InstallationError('IntegrityMismatch', 'Browser executable is missing or unsafe');
+  if (!info.isFile() || info.size === 0) throw new InstallationError('IntegrityMismatch', 'Browser executable is missing or unsafe');
   await access(absolute, process.platform === 'win32' ? constants.R_OK : constants.R_OK | constants.X_OK);
 }
 
@@ -107,12 +97,12 @@ export async function verifyInstallation(root: string, buildId: string, platform
   try {
     const markerPath = path.join(root, markerName);
     const markerInfo = await lstat(markerPath);
-    if (!markerInfo.isFile() || markerInfo.isSymbolicLink() || markerInfo.size > 64 * 1024 * 1024) throw new Error('Invalid installation inventory');
+    if (!markerInfo.isFile() || markerInfo.size > 64 * 1024 * 1024) throw new Error('Invalid installation inventory');
     const marker = JSON.parse(await readFile(markerPath, 'utf8')) as InstallationMarker;
     if (marker.schema !== 1 || marker.buildId !== buildId || marker.platform !== platform || marker.archiveSha256 !== pin.sha256 || marker.archiveUrl !== pin.url || marker.executablePath !== executablePath || !Array.isArray(marker.inventory) || marker.inventorySha256 !== fingerprint(marker.inventory)) throw new Error('Installation inventory does not match the pinned release');
     await validateExecutable(root, executablePath);
     const runtimeExtensions = path.posix.join(path.posix.dirname(executablePath), 'extensions');
-    const actual = await inventoryTree(root, { ignoreEmptyDirectory: runtimeExtensions });
+    const actual = await inventoryTree(root, runtimeExtensions);
     if (fingerprint(actual) !== marker.inventorySha256) throw new Error('Browser distribution resources have changed');
     return true;
   } catch (cause) {

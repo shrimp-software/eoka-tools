@@ -3,7 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EokaError } from '../dist/index.js';
 import {
-  closeQuietly, describeOutcome, launchBrowser, rejection, resolution, settle, skipRealBrowser, startFixture,
+  closeQuietly, describeOutcome, launchBrowser, memoized, rejection, resolution, settle, skipRealBrowser, startFixture,
 } from './fixtures/eval-support.mjs';
 
 const fixtureDocument = `<!doctype html><title>fixture</title>
@@ -219,7 +219,6 @@ const rows = [
 describe('blocked tabs', { skip: skipRealBrowser }, () => {
   const groups = [...new Set(Object.values(scenarios).map(scenario => scenario.browser))];
   const browsers = new Map();
-  const results = new Map();
   let fixture;
 
   async function run(name) {
@@ -227,15 +226,7 @@ describe('blocked tabs', { skip: skipRealBrowser }, () => {
     const result = await scenario.run({ browser: browsers.get(scenario.browser), url: fixture.pageUrl(name), fixture });
     return { ...result, clicks: () => fixture.clicks(name) };
   }
-
-  function resultOf(name) {
-    if (!results.has(name)) {
-      const pending = run(name);
-      pending.catch(() => {});
-      results.set(name, pending);
-    }
-    return results.get(name);
-  }
+  const resultOf = memoized(run);
 
   before(async () => {
     fixture = await startFixture(fixtureDocument);

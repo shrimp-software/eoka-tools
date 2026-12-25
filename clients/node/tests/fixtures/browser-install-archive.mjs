@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
-export function chromeArchive({ executable = '#!/bin/sh\nexit 0\n', resource = 'full distribution resource', unsafeLink = false } = {}) {
+export function chromeArchive({ executable = '#!/bin/sh\nexit 0\n', unsafeLink = false } = {}) {
   const files = [
     { name: 'chrome-linux64/chrome', content: Buffer.from(executable), mode: 0o100755 },
-    { name: 'chrome-linux64/resources.pak', content: Buffer.from(resource), mode: 0o100644 },
+    { name: 'chrome-linux64/resources.pak', content: Buffer.from('full distribution resource'), mode: 0o100644 },
     { name: 'chrome-linux64/locales/en-US.pak', content: Buffer.from('locale resource'), mode: 0o100644 },
   ];
   if (unsafeLink) files.push({ name: 'chrome-linux64/escape', content: Buffer.from('../../outside'), mode: 0o120777 });

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -16,7 +16,6 @@ try {
   if (error.stderr) process.stderr.write(error.stderr);
   throw error;
 }
-await mkdir(new URL("../dist/generated/", import.meta.url), { recursive: true });
 await copyFile(
   new URL("../src/generated/schema-bundle.json", import.meta.url),
   new URL("../dist/generated/schema-bundle.json", import.meta.url),

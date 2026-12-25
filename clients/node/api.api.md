@@ -112,7 +112,6 @@ export interface AgentStepResult {
     readonly operation?: OperationRecord;
     readonly operationError?: ErrorDetail;
     readonly operationId: string;
-    readonly retargeted?: readonly ScriptRetarget[];
     readonly status: StepStatus;
 }
 
@@ -1085,6 +1084,7 @@ export interface ScriptRunResult {
     readonly observation?: AgentObservation;
     readonly observationError?: string;
     readonly remaining: readonly ScriptStepSummary[];
+    readonly retargeted?: readonly ScriptRetarget[];
     readonly status: StepStatus;
     readonly steps: readonly ScriptStepSummary[];
     readonly total: number;

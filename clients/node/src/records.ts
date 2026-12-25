@@ -275,8 +275,6 @@ export interface AgentStepResult {
   readonly changes?: AgentChanges;
   /** Why the observation failed. */
   readonly observationError?: string;
-  /** Steps whose recorded target matched nothing and that ran on a fallback target: update the script. */
-  readonly retargeted?: readonly ScriptRetarget[];
 }
 
 /** A step that ran on one of its recorded fallback targets because the page changed. */
@@ -455,6 +453,8 @@ export interface ScriptRunResult {
   readonly observation?: AgentObservation;
   /** Why the observation failed. */
   readonly observationError?: string;
+  /** Steps whose recorded target matched nothing and that ran on a fallback target: update the script. */
+  readonly retargeted?: readonly ScriptRetarget[];
 }
 
 /** One verified step recorded in this browser session. */

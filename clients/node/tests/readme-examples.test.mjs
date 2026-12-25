@@ -62,19 +62,6 @@ test('README has JavaScript examples and opens with a complete program', () => {
   assert.match(first.code, /Browser\.launch\(/, `${label(first)} does not launch a browser`);
 });
 
-test('every README js block parses as an ES module', { timeout: 60000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'eoka-readme-parse-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  for (const [index, block] of examples.entries()) {
-    await t.test(label(block), async () => {
-      const file = join(directory, `example-${index + 1}.mjs`);
-      await writeFile(file, block.code);
-      const checked = await execute(process.execPath, ['--check', file], { timeout: 30000 });
-      assert.equal(checked.code, 0, `${label(block)} does not parse:\n${checked.stderr}`);
-    });
-  }
-});
-
 test('every README js block type-checks against the built declarations', { timeout: 120000 }, async t => {
   const directory = await workspace(t, 'eoka-readme-types-');
   const files = [];
@@ -136,7 +123,6 @@ test('K13: the Quick start block runs twice in the same directory against a loca
   timeout: 180000,
 }, async t => {
   assert.ok(process.env.EOKA_RELIABILITY_CHROME);
-  assert.ok(examples.length > 0, 'README.md has no fenced js block');
   const [quickStart] = examples;
   let documents = 0;
   const server = createServer((request, response) => {

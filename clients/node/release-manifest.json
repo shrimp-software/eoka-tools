@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "sdkVersion": "0.64.3",
-  "installerVersion": "3.2.4",
   "server": {
     "version": "0.64.3",
     "protocolVersion": "4.0",

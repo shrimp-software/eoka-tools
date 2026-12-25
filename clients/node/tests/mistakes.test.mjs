@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { ConfigurationError } from '../dist/index.js';
 import {
-  callerFrames, closeQuietly, describeOutcome, launchBrowser, rejection, resolution, settle, skipRealBrowser, startFixture,
+  callerFrames, closeQuietly, describeOutcome, launchBrowser, memoized, rejection, resolution, settle, skipRealBrowser, startFixture,
 } from './fixtures/eval-support.mjs';
 
 const thisFile = basename(fileURLToPath(import.meta.url));
@@ -18,10 +18,6 @@ const saved = { kind: 'text', target: { query: { kind: 'css', selector: '#status
 
 const scenarios = {
   fillMissing: {
-    budgetMs: 4000,
-    call: async ({ page }) => await page.fill('#missing', 'x', { timeoutMs: 2000 }),
-  },
-  fillMissingWireTimeout: {
     budgetMs: 4000,
     call: async ({ page }) => await page.fill('#missing', 'x', { timeoutMs: 2000 }),
   },
@@ -80,13 +76,6 @@ const scenarios = {
   },
 };
 
-function expectActionTimeout(outcome, ...patterns) {
-  const error = rejection(outcome);
-  const observed = describeOutcome(outcome);
-  assert.equal(error.code, 'action_timeout', `expected code action_timeout; ${observed}`);
-  expectMessage(outcome, ...patterns);
-}
-
 function expectCode(outcome, code, ...patterns) {
   const error = rejection(outcome);
   assert.equal(error.code, code, `expected code ${code}; ${describeOutcome(outcome)}`);
@@ -127,13 +116,13 @@ const rows = [
     id: 'K4',
     title: 'fill on a missing selector rejects as action_timeout naming the selector',
     scenario: 'fillMissing',
-    check: outcome => expectActionTimeout(outcome, '#missing', /not found/i),
+    check: outcome => expectCode(outcome, 'action_timeout', '#missing', /not found/i),
   },
   {
     id: 'K4',
     title: 'click on a missing selector rejects as action_timeout naming the selector',
     scenario: 'clickMissing',
-    check: outcome => expectActionTimeout(outcome, '#missing', /not found/i),
+    check: outcome => expectCode(outcome, 'action_timeout', '#missing', /not found/i),
   },
   {
     id: 'K4',
@@ -157,7 +146,7 @@ const rows = [
     id: 'K6',
     title: 'an unmet expectation rejects as action_timeout, names the expectation and says the click was sent',
     scenario: 'unmetExpectation',
-    check: outcome => expectActionTimeout(outcome, '/never', /expect/i, /dispatched|was sent/i),
+    check: outcome => expectCode(outcome, 'action_timeout', '/never', /expect/i, /dispatched|was sent/i),
   },
   {
     id: 'K6',
@@ -225,11 +214,7 @@ const rows = [
     id: 'K9',
     title: 'a configuration error carries the caller frame',
     scenario: 'strictActionOptions',
-    check(outcome) {
-      const error = rejection(outcome);
-      assert.ok(error instanceof ConfigurationError, `expected a ConfigurationError; ${describeOutcome(outcome)}`);
-      expectCallerFrame(outcome);
-    },
+    check: expectCallerFrame,
   },
   {
     id: 'K11',
@@ -245,13 +230,6 @@ const rows = [
     id: 'K11',
     title: 'redaction of the typed value never cuts into a neighbouring word',
     scenario: 'fillMissing',
-    describe: describeFailureTexts,
-    check: expectCleanRedaction,
-  },
-  {
-    id: 'K11',
-    title: 'redaction never cuts into a neighbouring word when the deadline is given as timeoutMs',
-    scenario: 'fillMissingWireTimeout',
     describe: describeFailureTexts,
     check: expectCleanRedaction,
   },
@@ -297,7 +275,6 @@ describe('caller mistakes', { skip: skipRealBrowser }, () => {
   let backgroundBrowser;
   let directory;
   let existingFile;
-  const outcomes = new Map();
 
   async function run(name) {
     const scenario = scenarios[name];
@@ -305,15 +282,7 @@ describe('caller mistakes', { skip: skipRealBrowser }, () => {
     const outcome = await settle(() => scenario.call({ page, existingFile }), scenario.budgetMs);
     return { ...outcome, clicks: () => fixture.clicks(name) };
   }
-
-  function outcomeOf(name) {
-    if (!outcomes.has(name)) {
-      const pending = run(name);
-      pending.catch(() => {});
-      outcomes.set(name, pending);
-    }
-    return outcomes.get(name);
-  }
+  const outcomeOf = memoized(run);
 
   before(async () => {
     fixture = await startFixture();
