@@ -1,4 +1,4 @@
-use crate::ipc::ClientStream;
+use crate::ipc::{connect, ClientStream};
 use std::process::Command as StdCommand;
 use std::time::Duration;
 
@@ -178,7 +178,7 @@ pub async fn send_command(
 ) -> anyhow::Result<Response> {
     let mut reply_limit = None;
     if !matches!(request, Request::SessionHello) {
-        if let Ok(stream) = connect_session(session_name).await {
+        if let Ok(stream) = connect(session_name).await {
             let hello = match exchange(stream, None, HELLO_LIMIT).await {
                 Ok(response) if response.ok => response.data.unwrap_or_default(),
                 Ok(_) => return Ok(non_retryable_error("protocol_mismatch", "Daemon compatibility could not be verified. Upgrade explicitly; no browser was restarted and no action was sent.")),
@@ -186,9 +186,6 @@ pub async fn send_command(
                 Err(Lost::Timeout(_)) => return Ok(silent_daemon(session_name)),
             };
             reply_limit = hello["commandLimitMs"].as_u64();
-            if hello["protocol"]["major"] != eoka_protocol::sidecar::PROTOCOL_VERSION.major {
-                return Ok(non_retryable_error("protocol_mismatch", "Client and daemon protocols differ. Upgrade explicitly; the existing browser was retained."));
-            }
             let required_mode = match &spec {
                 LaunchSpec::Launch { headless: true, .. } => Some("headless"),
                 LaunchSpec::Launch {
@@ -243,8 +240,13 @@ pub async fn send_command(
         return Ok(send_datadome(session_name, args, reply_limit).await);
     }
     if matches!(request, Request::Frames | Request::FrameEval(_)) {
-        return Ok(send_existing_session(session_name, &request, "frame_transport_error",
-            "This daemon does not support frame operations. Upgrade the daemon explicitly; the existing browser was not restarted.", reply_limit).await);
+        return Ok(send_existing_session(
+            session_name,
+            &request,
+            "frame_transport_error",
+            reply_limit,
+        )
+        .await);
     }
     send_command_once(session_name, request, &spec, reply_limit).await
 }
@@ -409,7 +411,7 @@ fn silent_daemon(session_name: &str) -> Response {
 }
 
 pub async fn session_status(session_name: &str) -> Option<serde_json::Value> {
-    let stream = connect_session(session_name).await.ok()?;
+    let stream = connect(session_name).await.ok()?;
     exchange(stream, None, STATUS_LIMIT)
         .await
         .ok()
@@ -534,10 +536,10 @@ async fn send_download(
                 }),
         )
     };
-    let stream = match connect_session(session_name).await {
+    let stream = match connect(session_name).await {
         Ok(stream) => stream,
         Err(_) if !matches!(request, Request::DownloadStart(_)) => {
-            match async { start_daemon(session_name, spec).await }.await {
+            match start_daemon(session_name, spec).await {
                 Ok(stream) => stream,
                 Err(_) => {
                     return disconnected(
@@ -571,11 +573,6 @@ async fn send_download(
     .await
     .ok();
     let mut response = match exchanged {
-        Some(response) if rejects_unknown_command(&response) => disconnected(
-            "unsupported_operation",
-            "This daemon does not support downloads. Restart it explicitly after upgrading; no action was replayed.",
-            ActionStatus::NotAttempted,
-        ),
         Some(response) => response,
         None => disconnected(
             "download_transport_error",
@@ -607,18 +604,22 @@ async fn send_datadome(
     if let Err(message) = args.validate() {
         return non_retryable_error("invalid_input", message);
     }
-    send_existing_session(session_name, &Request::CaptchaDatadome(args), "datadome_transport_error",
-        "This daemon does not support DataDome. Upgrade the daemon explicitly; the existing browser was not restarted.", reply_limit).await
+    send_existing_session(
+        session_name,
+        &Request::CaptchaDatadome(args),
+        "datadome_transport_error",
+        reply_limit,
+    )
+    .await
 }
 
 async fn send_existing_session(
     session_name: &str,
     request: &Request,
     transport_error: &str,
-    unsupported_message: &str,
     reply_limit: Option<u64>,
 ) -> Response {
-    let Ok(stream) = connect_session(session_name).await else {
+    let Ok(stream) = connect(session_name).await else {
         return non_retryable_error(
             "session_unavailable",
             "Existing session unavailable; open the intended page first. No browser was launched.",
@@ -632,24 +633,9 @@ async fn send_existing_session(
     .await
     .ok();
     match exchanged {
-        Some(response)
-            if rejects_unknown_command(&response)
-                && response
-                    .error
-                    .as_deref()
-                    .is_some_and(|error| error.contains(request.cmd())) =>
-        {
-            non_retryable_error("unsupported_operation", unsupported_message)
-        }
         Some(response) => response,
         None => non_retryable_error(transport_error, "Session transport failed; the request may have executed. Inspect the existing page before retrying. No replay was attempted."),
     }
-}
-
-fn rejects_unknown_command(response: &Response) -> bool {
-    response.error.as_deref().is_some_and(|error| {
-        error.contains("unknown variant") || error.contains("unknown eoka protocol command")
-    })
 }
 
 async fn send_command_once(
@@ -658,7 +644,7 @@ async fn send_command_once(
     spec: &LaunchSpec,
     reply_limit: Option<u64>,
 ) -> anyhow::Result<Response> {
-    let stream = match connect_session(session_name).await {
+    let stream = match connect(session_name).await {
         Ok(s) => s,
         Err(_)
             if matches!(request, Request::Open(_) | Request::ScriptRun(_))
@@ -679,17 +665,13 @@ async fn send_command_once(
     )
 }
 
-async fn connect_session(session_name: &str) -> std::io::Result<ClientStream> {
-    crate::ipc::connect(session_name).await
-}
-
 async fn start_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<ClientStream> {
     let (mut daemon, log) = launch_daemon(session_name, spec)?;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut exited = false;
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        if let Ok(stream) = connect_session(session_name).await {
+        if let Ok(stream) = connect(session_name).await {
             return Ok(stream);
         }
         if !exited && matches!(daemon.try_wait(), Ok(Some(_))) {
@@ -940,7 +922,7 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
             .build()
             .is_ok_and(|runtime| {
                 runtime.block_on(async {
-                    let Ok(stream) = connect_session(&name).await else {
+                    let Ok(stream) = connect(&name).await else {
                         return false;
                     };
                     let frame = wire::request(&Request::Shutdown);
@@ -982,7 +964,7 @@ async fn send_operation(
             serde_json::json!({"operation_id":id,"command":request.cmd(),"arguments":args}),
         )
     } else {
-        let mut params = args.clone();
+        let mut params = args;
         let queries_an_operation = request.cmd().starts_with("operation_");
         if !matches!(request, Request::AgentObserve(_))
             && !queries_an_operation
@@ -992,7 +974,7 @@ async fn send_operation(
         }
         wire::request_frame(request.cmd(), params)
     };
-    let stream = match connect_session(session_name).await {
+    let stream = match connect(session_name).await {
         Ok(stream) => stream,
         Err(_) if request.cmd().starts_with("operation_") => {
             start_daemon(session_name, spec).await?

@@ -300,10 +300,7 @@ fn every_request_has_a_reply_deadline_derived_from_its_own_timeout() {
 
 #[tokio::test]
 async fn agent_step_allocates_id_before_transport_and_retains_it_on_disconnect() {
-    let session = format!("agent-step-{}", uuid::Uuid::new_v4());
-    session::ensure_runtime_dir().unwrap();
-    let socket = session::socket_path(&session);
-    let listener = UnixListener::bind(&socket).unwrap();
+    let (session, socket, listener) = fake_daemon("agent-step");
     let server = tokio::spawn(async move {
         handshake(&listener).await;
         let (_conn, request) = next_request(&listener).await;
@@ -341,34 +338,8 @@ fn the_daemon_is_the_eoka_cli_not_whatever_program_uses_the_sdk() {
     assert_eq!(daemon_program(None, None), std::path::PathBuf::from("eoka"));
 }
 
-#[test]
-fn disabling_the_sandbox_is_a_creation_setting() {
-    let spec = |sandbox| LaunchSpec::Launch {
-        headless: true,
-        from_profile: None,
-        clone_state_from: None,
-        no_stealth: false,
-        proxy: None,
-        proxy_pool: Vec::new(),
-        no_js: false,
-        js_allow: Vec::new(),
-        js_block: Vec::new(),
-        persist: false,
-        geo_align: false,
-        auto_solve_cloudflare: false,
-        sandbox,
-    };
-    assert!(!spec(true).has_creation_settings());
-    assert!(spec(false).has_creation_settings());
-    assert_ne!(
-        spec(true).configuration_fingerprint(),
-        spec(false).configuration_fingerprint()
-    );
-}
-
-#[test]
-fn only_settings_the_caller_names_must_match_the_running_session() {
-    let spec = |proxy: Option<&str>, pool: &[&str], sandbox| LaunchSpec::Launch {
+fn spec(proxy: Option<&str>, pool: &[&str], sandbox: bool) -> LaunchSpec {
+    LaunchSpec::Launch {
         headless: true,
         from_profile: None,
         clone_state_from: None,
@@ -382,7 +353,21 @@ fn only_settings_the_caller_names_must_match_the_running_session() {
         geo_align: false,
         auto_solve_cloudflare: false,
         sandbox,
-    };
+    }
+}
+
+#[test]
+fn disabling_the_sandbox_is_a_creation_setting() {
+    assert!(!spec(None, &[], true).has_creation_settings());
+    assert!(spec(None, &[], false).has_creation_settings());
+    assert_ne!(
+        spec(None, &[], true).configuration_fingerprint(),
+        spec(None, &[], false).configuration_fingerprint()
+    );
+}
+
+#[test]
+fn only_settings_the_caller_names_must_match_the_running_session() {
     let hello = |running: &LaunchSpec| serde_json::json!({"configurationFingerprint": running.configuration_fingerprint(), "settingFingerprints": running.setting_fingerprints()});
     let running = hello(&spec(Some("http://b:1"), &[], false));
     assert_eq!(conflicting_setting(&spec(None, &[], false), &running), None);
@@ -411,33 +396,12 @@ fn only_settings_the_caller_names_must_match_the_running_session() {
 }
 
 fn test_client(session: &str) -> EokaClient {
-    EokaClient::new(
-        session,
-        LaunchSpec::Launch {
-            headless: true,
-            from_profile: None,
-            clone_state_from: None,
-            no_stealth: false,
-            proxy: None,
-            proxy_pool: Vec::new(),
-            no_js: false,
-            js_allow: Vec::new(),
-            js_block: Vec::new(),
-            persist: false,
-            geo_align: false,
-            auto_solve_cloudflare: false,
-            sandbox: true,
-        },
-    )
+    EokaClient::new(session, LaunchSpec::launch(true))
 }
 
 #[tokio::test]
 async fn typed_mouse_down_helper_sends_protocol_request() {
-    let session = format!("eoka-sdk-held-input-test-{}", std::process::id());
-    session::ensure_runtime_dir().unwrap();
-    let sock = session::socket_path(&session);
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).unwrap();
+    let (session, socket, listener) = fake_daemon("held-input");
 
     let server = tokio::spawn(async move {
         handshake(&listener).await;
@@ -460,7 +424,7 @@ async fn typed_mouse_down_helper_sends_protocol_request() {
 
     assert!(response.ok);
     server.await.unwrap();
-    let _ = std::fs::remove_file(&sock);
+    std::fs::remove_file(socket).unwrap();
 }
 
 #[tokio::test]
@@ -498,7 +462,7 @@ async fn existing_session_requests_never_launch_a_daemon() {
 }
 
 #[tokio::test]
-async fn existing_session_transport_failure_and_old_daemon_are_not_replayed() {
+async fn existing_session_transport_failures_are_not_replayed() {
     for request in [
         Request::CaptchaDatadome(CaptchaDatadomeArgs::default()),
         Request::Frames,
@@ -509,18 +473,8 @@ async fn existing_session_transport_failure_and_old_daemon_are_not_replayed() {
         }),
     ] {
         let cmd = request.cmd();
-        for (index, error) in [
-            None,
-            Some("channel is empty and sending half is closed".to_string()),
-            Some(format!("Invalid command request: unknown variant {cmd}")),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let name = format!("{cmd}-transport-{}-{index}", std::process::id());
-            session::ensure_runtime_dir().unwrap();
-            let sock = session::socket_path(&name);
-            let listener = UnixListener::bind(&sock).unwrap();
+        for error in [None, Some("channel is empty and sending half is closed")] {
+            let (session, socket, listener) = fake_daemon(cmd);
             let server = tokio::spawn(async move {
                 handshake(&listener).await;
                 let (mut conn, request) = next_request(&listener).await;
@@ -535,10 +489,9 @@ async fn existing_session_transport_failure_and_old_daemon_are_not_replayed() {
                         .is_err()
                 );
             });
-            let client = test_client(&name);
-            let response = client.call(request.clone()).await.unwrap();
+            let response = test_client(&session).call(request.clone()).await.unwrap();
             assert!(!response.ok);
-            if index == 0 {
+            if error.is_none() {
                 assert_eq!(
                     response.error_detail.as_ref().unwrap().code,
                     if cmd == "captcha_datadome" {
@@ -548,92 +501,55 @@ async fn existing_session_transport_failure_and_old_daemon_are_not_replayed() {
                     }
                 );
             }
-            if index == 2 {
-                assert_eq!(
-                    response.error_detail.as_ref().unwrap().code,
-                    "unsupported_operation"
-                );
-            }
             server.await.unwrap();
-            std::fs::remove_file(sock).unwrap();
+            std::fs::remove_file(socket).unwrap();
         }
     }
 }
 
 #[tokio::test]
 async fn downloads_require_existing_sessions_and_never_replay() {
+    let args = eoka_protocol::DownloadStartArgs {
+        operation_id: None,
+        click: Some("css:#download".into()),
+        url: None,
+        output: "/tmp/not-created".into(),
+        expect_bytes: None,
+        start_timeout_ms: 1000,
+    };
     let name = format!("download-missing-{}", std::process::id());
     let response = test_client(&name)
-        .download_start(eoka_protocol::DownloadStartArgs {
-            operation_id: None,
-            click: Some("css:#download".into()),
-            url: None,
-            output: "/tmp/not-created".into(),
-            expect_bytes: None,
-            start_timeout_ms: 1000,
-        })
+        .download_start(args.clone())
         .await
         .unwrap();
     assert_eq!(response.error_detail.unwrap().code, "session_unavailable");
     assert!(!session::pid_path(&name).exists());
-    for (index, error) in [
-        None,
-        Some("Invalid command request: unknown variant download_start"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let name = format!("download-transport-{}-{index}", std::process::id());
-        session::ensure_runtime_dir().unwrap();
-        let sock = session::socket_path(&name);
-        let listener = UnixListener::bind(&sock).unwrap();
-        let server = tokio::spawn(async move {
-            handshake(&listener).await;
-            let (mut conn, request) = next_request(&listener).await;
-            assert!(
-                matches!(request,Request::ActionCommand(ref a) if a.command=="download_start" && !a.operation_id.is_empty())
-            );
-            if let Some(message) = error {
-                conn.reply(&Response::err(message)).await;
-            }
-            drop(conn);
-            assert!(
-                tokio::time::timeout(Duration::from_millis(150), listener.accept())
-                    .await
-                    .is_err()
-            );
-        });
-        let response = test_client(&name)
-            .download_start(eoka_protocol::DownloadStartArgs {
-                operation_id: None,
-                click: Some("css:#download".into()),
-                url: None,
-                output: "/tmp/not-created".into(),
-                expect_bytes: None,
-                start_timeout_ms: 1000,
-            })
-            .await
-            .unwrap();
-        assert_eq!(
-            response.error_detail.unwrap().code,
-            if error.is_some() {
-                "unsupported_operation"
-            } else {
-                "download_transport_error"
-            }
+    let (session, socket, listener) = fake_daemon("download-transport");
+    let server = tokio::spawn(async move {
+        handshake(&listener).await;
+        let (conn, request) = next_request(&listener).await;
+        assert!(
+            matches!(request,Request::ActionCommand(ref a) if a.command=="download_start" && !a.operation_id.is_empty())
         );
-        server.await.unwrap();
-        std::fs::remove_file(sock).unwrap();
-    }
+        drop(conn);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+    let response = test_client(&session).download_start(args).await.unwrap();
+    assert_eq!(
+        response.error_detail.unwrap().code,
+        "download_transport_error"
+    );
+    server.await.unwrap();
+    std::fs::remove_file(socket).unwrap();
 }
 
 #[tokio::test]
 async fn typed_open_helper_sends_protocol_request() {
-    let session = format!("eoka-sdk-helper-test-{}", std::process::id());
-    session::ensure_runtime_dir().unwrap();
-    let sock = session::socket_path(&session);
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).unwrap();
+    let (session, socket, listener) = fake_daemon("typed-open");
 
     let server = tokio::spawn(async move {
         handshake(&listener).await;
@@ -653,7 +569,7 @@ async fn typed_open_helper_sends_protocol_request() {
 
     assert!(response.ok);
     server.await.unwrap();
-    let _ = std::fs::remove_file(&sock);
+    std::fs::remove_file(socket).unwrap();
 }
 
 #[tokio::test]
