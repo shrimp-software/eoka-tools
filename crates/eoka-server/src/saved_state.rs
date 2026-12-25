@@ -85,7 +85,7 @@ pub fn write_state_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         })
 }
 
-fn web_origin(url: &str) -> Option<String> {
+pub(crate) fn web_origin(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     matches!(parsed.scheme(), "http" | "https").then(|| parsed.origin().ascii_serialization())
 }

@@ -49,23 +49,14 @@ impl From<eoka::SessionCookie> for SavedCookie {
 
 impl SavedCookie {
     fn to_session_cookie(&self) -> eoka::SessionCookie {
-        {
-            let mut built = eoka::SessionCookie::default();
-            built.name = self.name.clone();
-            built.value = self.value.clone();
-            built.domain = self.domain.clone();
-            built.path = self.path.clone();
-            built.secure = self.secure;
-            built.http_only = self.http_only;
-            built.same_site = self.same_site.clone();
-            built.expires = if self.expires > 0.0 {
-                Some(self.expires)
-            } else {
-                None
-            };
-            built.partition_key = self.partition_key.clone();
-            built
-        }
+        let mut built = eoka::SessionCookie::new(&self.name, &self.value, &self.domain);
+        built.path = self.path.clone();
+        built.secure = self.secure;
+        built.http_only = self.http_only;
+        built.same_site = self.same_site.clone();
+        built.expires = Some(self.expires).filter(|expires| *expires > 0.0);
+        built.partition_key = self.partition_key.clone();
+        built
     }
 }
 
@@ -195,24 +186,8 @@ pub async fn read_console_capture(page: &Page, request: &str) -> eoka::Result<se
     let Some(top) = sessions.iter().find(|frame| frame.info.parent_id.is_none()) else {
         return Ok(serde_json::json!([]));
     };
-    let session = top.session();
-    let world: serde_json::Value = session
-        .send(
-            "Page.createIsolatedWorld",
-            &serde_json::json!({"frameId": top.info.id, "worldName": "eoka-console"}),
-        )
-        .await?;
-    let reply: serde_json::Value = session
-        .send(
-            "Runtime.evaluate",
-            &serde_json::json!({
-                "expression": expression,
-                "contextId": world["executionContextId"],
-                "returnByValue": true,
-            }),
-        )
-        .await?;
-    Ok(reply["result"]["value"]
+    let reply = crate::page_context::isolated_eval(top, "eoka-console", &expression).await?;
+    Ok(reply
         .as_str()
         .and_then(|text| serde_json::from_str(text).ok())
         .unwrap_or_else(|| serde_json::json!([])))
@@ -221,23 +196,9 @@ pub async fn read_console_capture(page: &Page, request: &str) -> eoka::Result<se
 #[cfg(test)]
 mod tests {
     use super::{restore_cookies, SavedCookie, SavedState};
+    use eoka::SessionCookie;
     use serde_json::{json, Value};
     use std::collections::HashMap;
-
-    fn cookie(name: &str, value: &str, domain: &str) -> eoka::SessionCookie {
-        {
-            let mut built = eoka::SessionCookie::default();
-            built.name = name.into();
-            built.value = value.into();
-            built.domain = domain.into();
-            built.path = "/".into();
-            built.secure = false;
-            built.http_only = false;
-            built.same_site = None;
-            built.expires = None;
-            built
-        }
-    }
 
     #[tokio::test]
     #[ignore = "requires Chrome"]
@@ -249,10 +210,10 @@ mod tests {
         .unwrap();
         let page = browser.new_blank_page().await.unwrap();
         page.set_cookies(vec![
-            cookie("session", "current", "app.test"),
-            cookie("added_later", "1", "app.test"),
-            cookie("other_account", "1", "auth.app.test"),
-            cookie("sso", "keep-me", "sso.test"),
+            SessionCookie::new("session", "current", "app.test"),
+            SessionCookie::new("added_later", "1", "app.test"),
+            SessionCookie::new("other_account", "1", "auth.app.test"),
+            SessionCookie::new("sso", "keep-me", "sso.test"),
         ])
         .await
         .unwrap();
@@ -308,7 +269,7 @@ mod tests {
             .await
             .unwrap();
         isolated
-            .set_cookies(vec![cookie("session", "isolated", "app.test")])
+            .set_cookies(vec![SessionCookie::new("session", "isolated", "app.test")])
             .await
             .unwrap();
         restore_cookies(&isolated, &state).await.unwrap();
@@ -353,7 +314,7 @@ mod tests {
     #[test]
     fn saved_cookie_keeps_chips_partition_key() {
         let partitioned = {
-            let mut built = cookie("chips", "1", "embed.test");
+            let mut built = SessionCookie::new("chips", "1", "embed.test");
             built.secure = true;
             built.same_site = Some("None".into());
             built.partition_key = Some({
@@ -380,7 +341,7 @@ mod tests {
             })
         );
 
-        let plain = SavedCookie::from(cookie("plain", "1", "app.test"));
+        let plain = SavedCookie::from(SessionCookie::new("plain", "1", "app.test"));
         let json = serde_json::to_value(&plain).unwrap();
         assert!(json.get("partition_key").is_none());
         assert!(serde_json::from_value::<SavedCookie>(json)

@@ -131,16 +131,7 @@ impl Engine {
         }
 
         self.ensure_browser().await?;
-        let state = self.require_state_mut()?;
-        let url = saved.url.clone();
-        let tab = if url.is_empty() {
-            state.ensure_blank_tab().await?
-        } else {
-            state.ensure_tab(&url).await?
-        };
-        let _ = wait_for_stable(&tab.page).await;
-        let restored =
-            restore_state_and_maybe_reload(&tab, &saved, state_url_can_reload(&url)).await?;
+        let restored = self.require_state_mut()?.hydrate(&saved).await?;
         Ok(Reply::text(format!(
             "Hydrated session from {} ({} cookies, {} localStorage, {} sessionStorage).{}",
             source,

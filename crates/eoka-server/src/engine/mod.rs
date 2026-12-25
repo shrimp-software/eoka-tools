@@ -38,8 +38,8 @@ use eoka_protocol::{
     DeleteCookieArgs, EmulateArgs, FakeCameraArgs, HeadersArgs, IdArgs, InterceptAddArgs,
     InterceptLogRecord, LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs,
     NetworkShowArgs, NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs,
-    RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs,
-    TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
+    RecordingStartArgs, ScreenshotArgs, ScriptMode, SetCookieArgs, SetStorageArgs, SnapshotArgs,
+    StorageArgs, TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
 };
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
@@ -61,7 +61,7 @@ use persist::{
     capture_state, ensure_console_capture, read_console_capture, restore_cookies, restore_state,
     SavedState,
 };
-use script_policy::{ScriptPolicyMode, ScriptPolicyState};
+use script_policy::ScriptPolicyState;
 use state::BrowserState;
 use std::sync::Arc;
 use target::{add_init_script, click_once, json_str, title_nonblocking, wait_for_stable};
@@ -126,9 +126,9 @@ impl Engine {
                 ..
             } => ScriptPolicyState::new(
                 if *no_js {
-                    ScriptPolicyMode::BlockAll
+                    ScriptMode::BlockAll
                 } else {
-                    ScriptPolicyMode::AllowAll
+                    ScriptMode::AllowAll
                 },
                 script_policy::domain_rules(js_allow),
                 script_policy::domain_rules(js_block),
@@ -305,16 +305,7 @@ impl Engine {
 
                 if let Some(source) = clone_state_from {
                     let saved = persist::clone_state_from_source(source).await?;
-                    let url = saved.url.clone();
-                    let tab = if url.is_empty() {
-                        s.ensure_blank_tab().await?
-                    } else {
-                        s.ensure_tab(&url).await?
-                    };
-                    let _ = wait_for_stable(&tab.page).await;
-                    let restored =
-                        restore_state_and_maybe_reload(&tab, &saved, state_url_can_reload(&url))
-                            .await?;
+                    let restored = s.hydrate(&saved).await?;
                     eprintln!("[eoka]{}", restored.notice(&saved.url));
                 }
                 s
@@ -644,6 +635,11 @@ fn explain_lost_browser(error: ServerError) -> ServerError {
 
 fn lost_mid_command(mut error: ServerError) -> ServerError {
     let detail = lost_detail(error.detail());
+    replace_detail(&mut error, detail);
+    error
+}
+
+pub(crate) fn replace_detail(error: &mut ServerError, detail: eoka_protocol::ErrorDetail) {
     if error
         .data
         .as_ref()
@@ -653,7 +649,6 @@ fn lost_mid_command(mut error: ServerError) -> ServerError {
     }
     error.message.clone_from(&detail.message);
     error.data.get_or_insert_with(Default::default).detail = Some(detail);
-    error
 }
 
 fn lost_detail(cause: eoka_protocol::ErrorDetail) -> eoka_protocol::ErrorDetail {

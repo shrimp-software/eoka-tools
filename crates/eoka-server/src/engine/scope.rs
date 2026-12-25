@@ -268,10 +268,6 @@ impl Engine {
         &self,
         args: &LoadStateArgs,
     ) -> Result<(Arc<Tab>, super::storage::LoadStatePlan), ServerError> {
-        crate::url_policy::ensure_args_allowed(&serde_json::to_value(args).unwrap_or_default())
-            .map_err(|error| {
-                ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
-            })?;
         let plan = super::storage::LoadStatePlan::new(args)?;
         Ok((self.require_tab()?, plan))
     }
@@ -386,24 +382,6 @@ impl PageScope {
                 };
                 crate::browser_fetch::fetch(network, args).await
             }
-            page_request @ (Request::Text
-            | Request::Content
-            | Request::Info
-            | Request::GetText(_)
-            | Request::GetAttribute(_)
-            | Request::Exists(_)
-            | Request::Frames
-            | Request::ClickShadow(_)
-            | Request::MouseDown(_)
-            | Request::MouseMove(_)
-            | Request::MouseUp(_)
-            | Request::KeyDown(_)
-            | Request::KeyUp(_)
-            | Request::ReleaseAllInputs
-            | Request::Wait(_)
-            | Request::CaptchaTurnstile(_)) => {
-                page_ops::execute(&self.require_tab()?.page, page_request).await
-            }
             Request::Read(args) => {
                 Reply::json(crate::extract::read(&self.require_tab()?.page, args).await?)
             }
@@ -439,7 +417,7 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
-            other => Err(super::unknown_command(other.cmd())),
+            page_request => page_ops::execute(&self.require_tab()?.page, page_request).await,
         }
     }
 
@@ -602,9 +580,6 @@ impl PageScope {
 
 pub(super) fn with_operation_id(args: &Value) -> Value {
     let mut args = args.clone();
-    if !args.is_object() {
-        args = json!({});
-    }
     if args["operation_id"].is_null() {
         args["operation_id"] = Value::String(uuid::Uuid::new_v4().to_string());
     }
