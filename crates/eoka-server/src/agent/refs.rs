@@ -48,14 +48,7 @@ impl Refs {
             Some(directory) => directory.clone(),
             None => crate::operations::store::state_directory()?,
         };
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&directory)?;
+        crate::file_policy::create_private_dir(&directory)?;
         let mut file = crate::operations::store::private_file(&directory.join(FILE))?;
         file.lock_exclusive()?;
         let mut text = String::new();
