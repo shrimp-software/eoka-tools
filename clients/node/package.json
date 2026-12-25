@@ -49,7 +49,6 @@
     "example": "node examples/explicit-paths.mjs",
     "example:install": "node examples/install-browser.mjs",
     "example:offline": "node examples/offline.mjs",
-    "example:schema": "node examples/consume-schema.mjs",
     "example:capture": "node examples/capture.mjs",
     "example:actions": "node examples/actions.mjs"
   },
