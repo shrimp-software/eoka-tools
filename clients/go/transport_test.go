@@ -9,56 +9,6 @@ import (
 	"time"
 )
 
-func TestTransportRoundTrip(t *testing.T) {
-	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method != "browser.tabs" {
-			return nil, &rpcError{Code: ClassUnknownMethod, Message: "unexpected method " + method}
-		}
-		return map[string]any{"tabs": []TabInfo{{ID: "abc", Title: "Example", URL: "https://example.com"}}}, nil
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	var res struct {
-		Tabs []TabInfo `json:"tabs"`
-	}
-	if err := tr.call(ctx, "browser.tabs", map[string]any{}, &res); err != nil {
-		t.Fatalf("call: %v", err)
-	}
-	if len(res.Tabs) != 1 || res.Tabs[0].ID != "abc" || res.Tabs[0].Title != "Example" {
-		t.Fatalf("unexpected tabs: %+v", res.Tabs)
-	}
-}
-
-func TestTransportErrorMapping(t *testing.T) {
-	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ClassElementNotFound, Message: `no element matches selector "#go"`}
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	err := tr.call(ctx, "exists", map[string]any{"pageId": "p1", "selector": "#go"}, nil)
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-
-	var typed *Error
-	if !errors.As(err, &typed) {
-		t.Fatalf("expected *eoka.Error, got %T: %v", err, err)
-	}
-	if typed.Class != ClassElementNotFound {
-		t.Fatalf("unexpected code: %s", typed.Class)
-	}
-	if !errors.Is(err, ClassElementNotFound) {
-		t.Fatal("errors.Is(err, ClassElementNotFound) = false, want true")
-	}
-	if errors.Is(err, ClassTimeout) {
-		t.Fatal("errors.Is(err, ClassTimeout) = true, want false")
-	}
-}
-
 func TestTransportContextTimeout(t *testing.T) {
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })

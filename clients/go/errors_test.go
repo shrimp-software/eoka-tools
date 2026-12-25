@@ -20,15 +20,12 @@ func TestCodesMatchWithErrorsIs(t *testing.T) {
 		t.Fatal("errors.Is matched a different code")
 	}
 	action := &OperationError{OperationID: "op", Err: codedError(CodeActionTimeout, "late")}
-	if !errors.Is(action, CodeActionTimeout) || !errors.Is(action, CodeActionTimeout) {
-		t.Fatal("errors.Is and HasCode should reach the code inside an OperationError")
+	if !errors.Is(action, CodeActionTimeout) {
+		t.Fatal("errors.Is should reach the code inside an OperationError")
 	}
 	blocked := serverError(ClassDialogOpen, "an alert is open", json.RawMessage(`{"detail":{"code":"dialog_open","message":"an alert is open"}}`))
 	if !errors.Is(blocked, CodeDialogOpen) || !errors.Is(blocked, ClassDialogOpen) || blocked.Detail.Message != "an alert is open" {
 		t.Fatal("a server error should match its class and its detail code")
-	}
-	if Text("Go").String() != "text:Go" || CSS("#a").String() != "css:#a" || Role("button").Named("Save").String() != "role:button:Save" || ID("q").String() != "id:q" {
-		t.Fatal("Locator.String should give the one-line form")
 	}
 	script := &ScriptRunError{}
 	if !errors.Is(script, CodeScriptStepFailed) || !errors.Is(script, ClassOperation) {
@@ -37,17 +34,6 @@ func TestCodesMatchWithErrorsIs(t *testing.T) {
 	stepped := &ScriptRunError{Result: ScriptRunResult{FailedStep: &ScriptFailedStep{Error: &ErrorDetail{Code: CodeDialogOpen}}}}
 	if !errors.Is(stepped, CodeDialogOpen) || !errors.Is(stepped, ClassDialogOpen) {
 		t.Fatal("a ScriptRunError should match its failed step's code and class")
-	}
-}
-
-func TestLocalValidationErrorsCarryInvalidParams(t *testing.T) {
-	_, err := Launch(context.Background(), WithViewport(0, 10), WithServerPath("/nonexistent"))
-	if !errors.Is(err, ClassInvalidParams) {
-		t.Fatalf("Launch with a zero viewport returned %v, want InvalidParams", err)
-	}
-	_, err = Connect(context.Background(), "http://localhost:9222", WithServerPath("/nonexistent"))
-	if !errors.Is(err, ClassInvalidParams) {
-		t.Fatalf("Connect with an http endpoint returned %v, want InvalidParams", err)
 	}
 }
 
@@ -65,7 +51,6 @@ func TestLocatorsMarshalToTheWireForm(t *testing.T) {
 	for locator, want := range map[Locator]string{
 		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
 		CSS("a:hover"):                     `{"query":{"kind":"css","selector":"a:hover"}}`,
-		CSS("#email"):                      `{"query":{"kind":"css","selector":"#email"}}`,
 		CSS("label:first-child"):           `{"query":{"kind":"css","selector":"label:first-child"}}`,
 		mustParse("text:Go"):               `{"query":{"kind":"text","text":"Go"}}`,
 		mustParse("css:a"):                 `{"query":{"kind":"css","selector":"a"}}`,
@@ -110,20 +95,24 @@ func TestParseLocatorPointsAControlTargetAtAgentStep(t *testing.T) {
 	}
 }
 
-func TestLocatorStringRoundTripsThroughParseLocator(t *testing.T) {
+func TestLocatorFormatRoundTripsThroughParseLocator(t *testing.T) {
 	for _, locator := range []Locator{
 		CSS("#a"), CSS("a:hover"), Text("Go"), Text("Go").Exact(), Label("Email").Exact(),
 		Role("button"), Role("button").Named("Save"), Role("button").Named("OK").Exact(),
 		Placeholder("Search"), ID("q"), Text("x (exact)"), Text("a=b"), Label("k:v"), Role("button").Named("a:b").Exact(),
 	} {
-		parsed, err := ParseLocator(locator.String())
+		line, err := locator.Format()
 		if err != nil {
-			t.Fatalf("ParseLocator(%q): %v", locator.String(), err)
+			t.Fatalf("Format(%v): %v", locator, err)
+		}
+		parsed, err := ParseLocator(line)
+		if err != nil {
+			t.Fatalf("ParseLocator(%q): %v", line, err)
 		}
 		want, _ := json.Marshal(locator)
 		got, err := json.Marshal(parsed)
 		if err != nil || string(got) != string(want) {
-			t.Errorf("ParseLocator(%q) = %s (%v), want %s", locator.String(), got, err, want)
+			t.Errorf("ParseLocator(%q) = %s (%v), want %s", line, got, err, want)
 		}
 	}
 }
@@ -181,16 +170,14 @@ func TestSDKRaisedErrorsCarryAClassAndACode(t *testing.T) {
 	expired, stop := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer stop()
 	_, expiredErr := page.Text(expired)
-	_, unknownErr := page.Title(ctx)
-	_, capabilityErr := b.Page("P1").Record(ctx, "a.mp4", RecordOptions{})
 	b.t.mu.Lock()
 	delete(b.t.capabilities, "nativeRecording")
 	b.t.mu.Unlock()
-	_, capabilityErr = b.Page("P1").Record(ctx, "a.mp4", RecordOptions{})
+	_, capabilityErr := b.Page("P1").Record(ctx, "a.mp4", RecordOptions{})
 	b.t.mu.Lock()
 	delete(b.t.methods, "info")
 	b.t.mu.Unlock()
-	_, unknownErr = page.Title(ctx)
+	_, unknownErr := page.Title(ctx)
 	b.t.shutdown()
 	_, closedErr := page.Text(ctx)
 	for _, c := range []check{

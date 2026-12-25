@@ -42,6 +42,9 @@ func TestEveryActionMethodSendsItsActionAndOptions(t *testing.T) {
 		}, "click", "", nil, map[string]any{"destination": "current_or_new"}},
 		{"NoWaitForTarget", func() error { return discard(page.Hover(ctx, CSS("#a"), NoWaitForTarget())) }, "hover", "", nil, map[string]any{"wait_for_target": false}},
 		{"SelectOption", func() error { return discard(page.Do(ctx, SelectOption{Target: CSS("#s"), Value: "b"})) }, "select_option", "value", "b", nil},
+		{"SelectValues", func() error { return discard(page.SelectValues(ctx, CSS("#size"), []string{"s", "m"})) }, "select", "values", []any{"s", "m"}, nil},
+		{"Submit", func() error { return discard(page.Submit(ctx, CSS("form"), expectSaved)) }, "submit", "target", CSS("form"), nil},
+		{"Drag", func() error { return discard(page.Drag(ctx, CSS("#handle"), 10, 0, expectSaved)) }, "drag", "dx", float64(10), nil},
 	}
 	for _, c := range cases {
 		if err := c.call(); err != nil {
@@ -127,17 +130,7 @@ func TestCodeHintNamesTheNextStep(t *testing.T) {
 	}
 }
 
-func TestLocatorFormatRoundTripsOrRefuses(t *testing.T) {
-	for _, l := range []Locator{CSS("#a"), Text("Go").Exact(), Label("Email"), Placeholder("Find"), Role("button").Named("Save"), ID("q")} {
-		line, err := l.Format()
-		if err != nil {
-			t.Fatalf("%v: %v", l, err)
-		}
-		back, err := ParseLocator(line)
-		if err != nil || back.String() != line {
-			t.Fatalf("%s did not round-trip: %v %v", line, back, err)
-		}
-	}
+func TestLocatorFormatRefusesWhatALineCannotSay(t *testing.T) {
 	for _, l := range []Locator{{}, CSS("#a").Nth(1), CSS("#a").InFrame("F1"), CSS("#a").Exact()} {
 		if _, err := l.Format(); !errors.Is(err, CodeInvalidParams) {
 			t.Fatalf("%v formatted: %v", l, err)
@@ -186,8 +179,5 @@ func TestOperationAndReceiptTimes(t *testing.T) {
 func TestErrorClassAndCodeAreErrors(t *testing.T) {
 	if ClassTimeout.Error() != "eoka: Timeout" || CodeInvalidParams.Error() == "" {
 		t.Fatalf("ErrorClass.Error() = %q", ClassTimeout.Error())
-	}
-	if (SelectOption{}).Kind() != "select_option" {
-		t.Fatal("SelectOption kind")
 	}
 }

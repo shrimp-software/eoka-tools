@@ -83,35 +83,6 @@ func TestRecordingStartsStopsAndReportsFailures(t *testing.T) {
 	}
 }
 
-func TestSelectValuesSubmitAndDragSendTheirActions(t *testing.T) {
-	var kinds []string
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		var request struct {
-			OperationID string         `json:"operation_id"`
-			Action      map[string]any `json:"action"`
-		}
-		_ = json.Unmarshal(params, &request)
-		if method != "actions.perform" {
-			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-		}
-		kinds = append(kinds, request.Action["kind"].(string))
-		return verifiedRecord(request.OperationID, "P1"), nil
-	})
-	ctx := context.Background()
-	if _, err := page.SelectValues(ctx, CSS("#size"), []string{"s", "m"}); err != nil {
-		t.Fatalf("SelectValues: %v", err)
-	}
-	if _, err := page.Submit(ctx, CSS("form"), expectSaved); err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if _, err := page.Drag(ctx, CSS("#handle"), 10, 0, expectSaved); err != nil {
-		t.Fatalf("Drag: %v", err)
-	}
-	if len(kinds) != 3 || kinds[0] != "select" || kinds[1] != "submit" || kinds[2] != "drag" {
-		t.Fatalf("kinds = %v", kinds)
-	}
-}
-
 func TestFetchBoundedReportsTruncation(t *testing.T) {
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		var request map[string]any

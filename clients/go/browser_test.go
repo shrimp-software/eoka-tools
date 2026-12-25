@@ -100,13 +100,6 @@ func TestLaunchParamsIncludeUserDataDir(t *testing.T) {
 	}
 }
 
-func TestLaunchParamsRejectIncompleteViewport(t *testing.T) {
-	_, err := (options{viewportWidth: 1920}).launchParams()
-	if err == nil || !strings.Contains(err.Error(), "viewport") {
-		t.Fatalf("launchParams error = %v, want viewport validation error", err)
-	}
-}
-
 func TestBrowserCloseTabReturnsCleanupErrorAfterClose(t *testing.T) {
 	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		if method != "browser.close_tab" {
@@ -225,7 +218,7 @@ func TestLaunchRejectsInvalidManagedOptionsBeforeStartingSidecar(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := Launch(context.Background(), WithServerPath(filepath.Join(t.TempDir(), "missing-sidecar")), tc.opt)
-			if b != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			if b != nil || !errors.Is(err, ClassInvalidParams) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("invalid option reached sidecar startup: browser=%v error=%v", b, err)
 			}
 		})
@@ -260,21 +253,13 @@ func TestConnectRejectsInvalidEndpointsBeforeStartingSidecar(t *testing.T) {
 		"ws://localhost:9222/devtools/browser/id/extra", "ws:///devtools/browser/id",
 		"ws://user:password@localhost:9222/devtools/browser/id",
 		"ws://localhost:9222/devtools/browser/id?token=secret",
-		"ws://localhost:9222/devtools/browser/id#fragment",
+		"ws://localhost:9222/devtools/browser/id#fragment", "wss://localhost:9222/devtools/browser/id",
 	} {
 		t.Run(endpoint, func(t *testing.T) {
 			b, err := Connect(context.Background(), endpoint, WithServerPath(filepath.Join(t.TempDir(), "missing-sidecar")))
-			if b != nil || err == nil || !strings.Contains(err.Error(), "DevTools endpoint") {
+			if b != nil || !errors.Is(err, ClassInvalidParams) || !strings.Contains(err.Error(), "wss:// is not supported") {
 				t.Fatalf("invalid endpoint reached sidecar startup: browser=%v error=%v", b, err)
 			}
 		})
-	}
-}
-
-func TestConnectRejectsUnsupportedTLSBeforeStartingSidecar(t *testing.T) {
-	b, err := Connect(context.Background(), "wss://localhost:9222/devtools/browser/id",
-		WithServerPath(filepath.Join(t.TempDir(), "missing-sidecar")))
-	if b != nil || err == nil || !strings.Contains(err.Error(), "wss:// is not supported") {
-		t.Fatalf("TLS endpoint reached sidecar startup: browser=%v error=%v", b, err)
 	}
 }
