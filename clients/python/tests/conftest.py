@@ -50,9 +50,6 @@ class Fake:
         self._apply()
         return self
 
-    def env(self, name: str, value: str) -> None:
-        self._monkeypatch.setenv(name, value)
-
     def _apply(self) -> None:
         self._monkeypatch.setenv("EOKA_FAKE_SCRIPT", json.dumps(self._script))
 
