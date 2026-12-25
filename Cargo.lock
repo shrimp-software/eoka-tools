@@ -738,8 +738,6 @@ dependencies = [
  "eoka-protocol",
  "eoka-server",
  "regex",
- "schemars",
- "serde",
  "serde_json",
  "serde_yaml",
  "thiserror",

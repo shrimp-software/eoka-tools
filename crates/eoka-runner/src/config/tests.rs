@@ -377,8 +377,8 @@ fn perform_without_an_operation_id_gets_a_fresh_one_each_run() {
     };
     assert!(perform.request.operation_id.is_empty());
     assert!(perform.frame.is_none());
-    let (first, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
-    let (second, _) = crate::runner::prepare_for_tests(&config.actions[0]).unwrap();
+    let (first, _) = crate::runner::operations::prepare(&config.actions[0]).unwrap();
+    let (second, _) = crate::runner::operations::prepare(&config.actions[0]).unwrap();
     assert!(uuid::Uuid::parse_str(&first.operation_id).is_ok());
     assert_ne!(first.operation_id, second.operation_id);
 }
@@ -436,7 +436,7 @@ fn a_perform_step_that_answers_a_dialog_is_refused_by_the_runner() {
         perform.dialog,
         Some(eoka_protocol::ScriptDialog::Prompt("yes".into()))
     );
-    let refused = crate::runner::prepare_for_tests(&config.actions[0]).unwrap_err();
+    let refused = crate::runner::operations::prepare(&config.actions[0]).unwrap_err();
     assert!(refused.to_string().contains("eoka script run"), "{refused}");
 }
 

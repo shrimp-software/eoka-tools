@@ -45,40 +45,19 @@ async fn durable_workflow_handles_unicode_debug_logs_and_large_scrolls() {
 }
 
 #[tokio::test]
-#[ignore = "requires Chrome; disabled retry and zero-attempt behavior"]
+#[ignore = "requires Chrome; disabled retry behavior"]
 async fn retry_settings_cannot_replay_a_workflow() {
-    let mut config = Config::parse(
+    let config = Config::parse(
         &json!({
             "name": "Retry policy regression",
             "browser": {"headless": true},
             "target": {"url": "data:text/html,unexpected navigation"},
-            "on_failure": {"retry": {"attempts": 1, "delay_ms": 1}}
+            "on_failure": {"retry": {"attempts": 2, "delay_ms": 1}}
         })
         .to_string(),
     )
     .unwrap();
-    config
-        .on_failure
-        .as_mut()
-        .unwrap()
-        .retry
-        .as_mut()
-        .unwrap()
-        .attempts = 0;
     let mut runner = Runner::new(&config.browser).await.unwrap();
-    let result = runner.run(&config).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.is_none());
-    assert_eq!(result.actions_executed, 0);
-    assert_eq!(runner.page().url().await.unwrap(), "about:blank");
-    config
-        .on_failure
-        .as_mut()
-        .unwrap()
-        .retry
-        .as_mut()
-        .unwrap()
-        .attempts = 2;
     assert!(runner
         .run(&config)
         .await

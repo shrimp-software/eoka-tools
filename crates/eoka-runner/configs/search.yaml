@@ -20,11 +20,9 @@ target:
 actions:
   - wait_for_network_idle: {}
 
-  # Include reusable cookie dismissal flow
   - include:
       path: "flows/dismiss_cookies.yaml"
 
-  # Perform search
   - fill:
       selector: "input[name=q], input[type=search], #search"
       value: "${query}"

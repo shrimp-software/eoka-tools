@@ -67,9 +67,7 @@ async fn run_on(page: Page, run: ScriptRunArgs) -> Answer {
     if outcome.success {
         return Ok(Reply::Script(result, None));
     }
-    let message = outcome
-        .error
-        .unwrap_or_else(|| "the script did not run".into());
+    let message = outcome.error.unwrap_or_default();
     let Some(failed) = outcome.failed_step else {
         result.status = OperationStatus::OutcomeUnknown;
         let detail = ErrorDetail::new(
