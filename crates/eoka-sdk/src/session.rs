@@ -81,7 +81,7 @@ fn lock_path(session: &str) -> PathBuf {
     runtime_dir().join(format!("eoka-{session}.lock"))
 }
 
-fn log_path(session: &str) -> PathBuf {
+pub fn log_path(session: &str) -> PathBuf {
     runtime_dir().join(format!("eoka-{session}.log"))
 }
 

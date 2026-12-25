@@ -362,7 +362,7 @@ fn response_meta(session: &str, cmd: &str) -> ResponseMeta {
         session: Some(session.to_string()),
         cmd: Some(cmd.to_string()),
         socket: Some(session::socket_path(session).to_string_lossy().to_string()),
-        log: Some(sessions::log_path(session).to_string_lossy().to_string()),
+        log: Some(session::log_path(session).to_string_lossy().to_string()),
     }
 }
 
@@ -387,7 +387,7 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
     let daemon = sessions::hello(session).await;
     let socket = session::socket_path(session);
     let pid = session::pid_path(session);
-    let log = sessions::log_path(session);
+    let log = session::log_path(session);
     let cdp = match spec {
         LaunchSpec::Reuse => json!({"mode":"reuse"}),
         LaunchSpec::Connect { ws_url } => json!({
