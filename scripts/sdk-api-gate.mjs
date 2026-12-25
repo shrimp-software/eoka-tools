@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { releaseVersion } from '../clients/node/scripts/release-versions.mjs';
 
@@ -53,8 +53,7 @@ export function sdkBreaks(tag) {
   for (const path of snapshots) {
     const before = released(tag, path);
     if (before === undefined) continue;
-    const current = join(repoRoot, path);
-    const removed = removedLines(before, existsSync(current) ? readFileSync(current, 'utf8') : '');
+    const removed = removedLines(before, readFileSync(join(repoRoot, path), 'utf8'));
     if (removed.length) breaks.push({ path, removed });
   }
   return breaks;

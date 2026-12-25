@@ -11,4 +11,3 @@ const rustChrome = join(rustChromeDirectory, basename(executablePath));
 await appendFile(process.env.GITHUB_ENV, `EOKA_RELIABILITY_CHROME=${executablePath}\nEOKA_TEST_CHROME_PATH=${rustChrome}\n`);
 const launcher = join(rustChromeDirectory, 'google-chrome');
 await writeFile(launcher, '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/chrome" "$@"\n', { mode: 0o755 });
-await appendFile(process.env.GITHUB_PATH, `${dirname(launcher)}\n`);
