@@ -53,13 +53,13 @@
     "example:actions": "node examples/actions.mjs"
   },
   "dependencies": {
-    "@puppeteer/browsers": "3.3.2",
+    "@puppeteer/browsers": "3.3.3",
     "ajv": "8.20.0",
     "proxy-agent": "8.0.3",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "@microsoft/api-extractor": "7.61.0",
+    "@microsoft/api-extractor": "7.61.1",
     "@types/node": "24.19.5",
     "typescript": "6.0.3"
   },
