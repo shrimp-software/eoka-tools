@@ -152,14 +152,14 @@ async fn main() {
             )
         }
         Command::CdpUrl { port } => {
-            let port = port
-                .or_else(|| match &spec {
-                    LaunchSpec::Connect { ws_url } => parse_port_from_ws(ws_url),
-                    _ => None,
-                })
-                .unwrap_or(9222);
+            let url = match (port, spec) {
+                (Some(port), _) => eoka::cdp::discover_browser_ws("127.0.0.1", *port)
+                    .map_err(|error| error.to_string()),
+                (None, LaunchSpec::Connect { ws_url }) => Ok(ws_url),
+                (None, _) => eoka_protocol::launch_spec::auto_connect().map(|(_, url)| url),
+            };
             return report(
-                eoka::cdp::discover_browser_ws("127.0.0.1", port),
+                url,
                 json_mode,
                 meta("cdp_url"),
                 |url| json!(url),
@@ -421,14 +421,6 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
         }
     }))
     .with_meta(response_meta(session, "doctor"))
-}
-
-fn parse_port_from_ws(ws_url: &str) -> Option<u16> {
-    let after_scheme = ws_url
-        .trim_start_matches("ws://")
-        .trim_start_matches("wss://");
-    let host_port = after_scheme.split('/').next()?;
-    host_port.rsplit(':').next()?.parse().ok()
 }
 
 fn built_manifest(include_opt_in: bool) -> Vec<ToolManifestEntry> {

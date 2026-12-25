@@ -342,7 +342,10 @@ pub enum Command {
         about = "Print the discovered DevTools WebSocket URL"
     )]
     CdpUrl {
-        #[arg(long, help = "DevTools port [default: discover 9222-9229]")]
+        #[arg(
+            long,
+            help = "DevTools port on this machine [default: the --cdp browser, else discover 9222-9229]"
+        )]
         port: Option<u16>,
     },
     #[command(
