@@ -181,17 +181,16 @@ async fn left(page: &Page, challenge: &str) {
 async fn fresh(page: &Page, vendor: ChallengeVendor, before: Option<&str>) -> bool {
     cookie(page, vendor)
         .await
-        .is_some_and(|value| Some(value.as_str()) != before)
+        .is_some_and(|cookie| Some(cookie.value.as_str()) != before)
 }
 
-async fn cookie(page: &Page, vendor: ChallengeVendor) -> Option<String> {
+async fn cookie(page: &Page, vendor: ChallengeVendor) -> Option<eoka::SessionCookie> {
     let name = cookie_name(vendor);
     page.cookies()
         .await
         .ok()?
         .into_iter()
         .find(|cookie| cookie.name == name)
-        .map(|cookie| cookie.value)
 }
 
 async fn site_cookie(page: &Page, url: &str, vendor: ChallengeVendor) -> Option<String> {
@@ -247,13 +246,9 @@ async fn datadome(_page: &Page) -> Result<(), String> {
 }
 
 async fn expiry(page: &Page, vendor: ChallengeVendor) -> Option<f64> {
-    let name = cookie_name(vendor);
-    page.cookies()
-        .await
-        .ok()?
-        .into_iter()
-        .find(|cookie| cookie.name == name)
-        .and_then(|cookie| cookie.expires)
+    cookie(page, vendor)
+        .await?
+        .expires
         .filter(|expires| *expires > 0.0)
 }
 

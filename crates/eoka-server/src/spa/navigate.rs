@@ -11,8 +11,6 @@ const NAVIGATE_JS: &str = include_str!("../js/spa_navigate.js");
 struct NavResult {
     success: bool,
     error: Option<String>,
-    #[serde(default)]
-    new_path: Option<String>,
 }
 
 pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> Result<String> {
@@ -38,7 +36,7 @@ pub async fn spa_navigate(page: &Page, router_type: &RouterType, path: &str) -> 
 
     if result.success {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        Ok(result.new_path.unwrap_or_else(|| path.to_string()))
+        Ok(path.to_string())
     } else {
         Err(ServerError::coded(
             eoka_protocol::DetailCode::NavigationFailed,

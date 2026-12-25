@@ -429,43 +429,14 @@ async fn an_in_flight_slot_is_free_before_its_response_reaches_the_client() {
     assert_eq!(*free_when_written.lock().unwrap(), [1, 2]);
 }
 
-#[derive(Clone, Default)]
-struct Written(Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl AsyncWrite for Written {
-    fn poll_write(
-        self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-        bytes: &[u8],
-    ) -> std::task::Poll<std::io::Result<usize>> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        std::task::Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn poll_flush(
-        self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(
-        self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-}
-
 async fn written(error: ServerError) -> Value {
     let (responses, receiver) = mpsc::channel(1);
     assert!(responses
         .try_send(Outgoing::new(json!(7), Err(error), None, None))
         .is_ok());
     drop(responses);
-    let written = Written::default();
-    writer(written.clone(), receiver).await.unwrap();
-    let line = written.0.lock().unwrap().clone();
+    let mut line = Vec::new();
+    writer(&mut line, receiver).await.unwrap();
     serde_json::from_slice(&line).unwrap()
 }
 

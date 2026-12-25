@@ -310,10 +310,8 @@ impl Recorder {
             Action::Navigate {
                 url,
                 referrer: None,
-                headers,
-            } if headers.is_empty() && options.expect.is_none() => {
-                ScriptStepKind::Goto { url: url.clone() }
-            }
+                ..
+            } if options.expect.is_none() => ScriptStepKind::Goto { url: url.clone() },
             _ => {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();

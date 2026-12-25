@@ -229,18 +229,11 @@ impl StagedArtifact {
             FileFailure::new(RecordingFailureStage::Publish, error, Some(&self.partial))
         })?;
         let metadata = file.metadata();
-        #[cfg(not(unix))]
         let identity = crate::file_publication::identity(&file);
         let closed = crate::file_publication::close_file(file);
         let metadata = metadata.map_err(|error| {
             FileFailure::new(RecordingFailureStage::Publish, error, Some(&self.partial))
         })?;
-        #[cfg(unix)]
-        let identity = {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), u128::from(metadata.ino()))
-        };
-        #[cfg(not(unix))]
         let identity = identity.map_err(|error| {
             FileFailure::new(RecordingFailureStage::Publish, error, Some(&self.partial))
         })?;
@@ -354,7 +347,6 @@ mod tests {
         );
     }
 
-    #[expect(clippy::manual_let_else, reason = "the error arm reads the failure")]
     #[tokio::test]
     async fn existing_output_is_refused_with_its_absolute_path() {
         let root = tempfile::tempdir().unwrap();
@@ -362,9 +354,8 @@ mod tests {
         let output = directory.join("capture.png");
         std::fs::write(&output, b"previous").unwrap();
         let requested = root.path().join(".").join("capture.png");
-        let failure = match StagedArtifact::prepare(requested.to_str().unwrap()).await {
-            Ok(_) => panic!("an existing output must be refused"),
-            Err(failure) => failure,
+        let Err(failure) = StagedArtifact::prepare(requested.to_str().unwrap()).await else {
+            panic!("an existing output must be refused");
         };
         assert_eq!(failure.stage, RecordingFailureStage::Start);
         assert_eq!(

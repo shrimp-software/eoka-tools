@@ -3,12 +3,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 #[derive(Deserialize, Default)]
+#[serde(default)]
 pub(super) struct PageState {
-    #[serde(default)]
     groups: Vec<StateGroup>,
-    #[serde(default)]
     entity: Option<StateEntity>,
-    #[serde(default)]
     pub(super) truncated: bool,
 }
 
