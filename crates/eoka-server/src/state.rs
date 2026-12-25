@@ -161,7 +161,6 @@ impl AppState {
         request: eoka_protocol::Request,
         spoken: Option<&str>,
     ) -> Result<crate::engine::Begun, ServerError> {
-        self.page(page_id)?;
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
         let engine = engine.get_or_insert_with(|| {

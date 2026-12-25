@@ -3,6 +3,7 @@ pub mod sidecar;
 pub(crate) mod store;
 
 use crate::engine::blockers::{self, Blocker};
+use crate::sync::lock;
 use anyhow::{anyhow, Context, Result};
 use eoka::{
     Action, ActionOptions, ActionOutcome, ActionReceipt, DispatchObserver, DispatchState, Error,
@@ -119,10 +120,7 @@ impl OperationManager {
         }
     }
     pub fn script(&self) -> std::sync::MutexGuard<'_, crate::script::Recorder> {
-        self.inner
-            .script
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        lock(&self.inner.script)
     }
 
     pub(crate) fn script_query(
@@ -183,16 +181,12 @@ impl OperationManager {
     }
 
     fn note_interrupted(&self, target_id: &str, interrupted: bool) -> bool {
-        self.inner
-            .interrupted_targets
-            .lock()
-            .is_ok_and(|mut targets| {
-                if interrupted {
-                    targets.insert(target_id.to_owned())
-                } else {
-                    targets.remove(target_id)
-                }
-            })
+        let mut targets = lock(&self.inner.interrupted_targets);
+        if interrupted {
+            targets.insert(target_id.to_owned())
+        } else {
+            targets.remove(target_id)
+        }
     }
 
     async fn release_interrupted_input(&self, page: &Page) {
@@ -311,9 +305,7 @@ impl OperationManager {
         }
         blockers::watch(&page);
         self.release_interrupted_input(&page).await;
-        let mut canceled = self
-            .register(&id, page.target_id().as_str())
-            .map_err(commands::uncertain)?;
+        let mut canceled = self.register(&id, page.target_id().as_str());
         let dispatched = Arc::new(AtomicBool::new(false));
         options.observer = Some(Arc::new(TrackedIntent {
             intent: Intent {
@@ -422,18 +414,13 @@ impl OperationManager {
                             }
                             _ => unconfirmed(record, "action_failed"),
                         },
-                        None if interruption.is_some() => {
-                            record.outcome = if record.dispatch_intent {
-                                ActionOutcome::OutcomeUnknown
-                            } else {
-                                ActionOutcome::NotDispatched
-                            };
-                            record.receipt = interrupted_receipt(record);
-                            record.error_code =
-                                interruption.as_ref().map(|detail| detail.code.clone());
-                            record.error = interruption;
-                        }
-                        None => unconfirmed(record, "operation_canceled"),
+                        None => match &interruption {
+                            Some(detail) => {
+                                unconfirmed(record, &detail.code);
+                                record.receipt = interrupted_receipt(record);
+                            }
+                            None => unconfirmed(record, "operation_canceled"),
+                        },
                     }
                 })
                 .await;
@@ -445,40 +432,28 @@ impl OperationManager {
         Ok(record)
     }
 
-    fn register(&self, id: &str, target_id: &str) -> Result<watch::Receiver<bool>> {
+    fn register(&self, id: &str, target_id: &str) -> watch::Receiver<bool> {
         let (cancel, canceled) = watch::channel(false);
-        self.inner
-            .jobs
-            .lock()
-            .map_err(|_| anyhow!("Operation registry unavailable"))?
-            .insert(
-                id.to_owned(),
-                ActiveOperation {
-                    target_id: target_id.to_owned(),
-                    cancel,
-                    done: watch::channel(None).0,
-                },
-            );
-        Ok(canceled)
+        lock(&self.inner.jobs).insert(
+            id.to_owned(),
+            ActiveOperation {
+                target_id: target_id.to_owned(),
+                cancel,
+                done: watch::channel(None).0,
+            },
+        );
+        canceled
     }
 
     fn complete(&self, id: &str, finished: Option<OperationRecord>) {
-        let active = self
-            .inner
-            .jobs
-            .lock()
-            .ok()
-            .and_then(|mut jobs| jobs.remove(id));
+        let active = lock(&self.inner.jobs).remove(id);
         if let (Some(active), Some(record)) = (active, finished) {
             active.done.send_replace(Some(record));
         }
     }
 
     fn completion(&self, id: &str) -> Option<watch::Receiver<Option<OperationRecord>>> {
-        self.inner
-            .jobs
-            .lock()
-            .ok()?
+        lock(&self.inner.jobs)
             .get(id)
             .map(|active| active.done.subscribe())
     }
@@ -550,11 +525,7 @@ impl OperationManager {
         record: OperationRecord,
     ) -> Result<OperationRecord> {
         if matches!(record.state, OperationState::Running) {
-            let jobs = self
-                .inner
-                .jobs
-                .lock()
-                .map_err(|_| anyhow!("Operation registry unavailable"))?;
+            let jobs = lock(&self.inner.jobs);
             let active = jobs.get(id).ok_or_else(|| {
                 anyhow!("operation_owned_elsewhere: request cancellation from the owning runtime")
             })?;
@@ -571,17 +542,14 @@ impl OperationManager {
     }
 
     fn signal(&self, selected: impl Fn(&str) -> bool) -> Vec<String> {
-        if let Ok(jobs) = self.inner.jobs.lock() {
-            jobs.iter()
-                .filter(|(_, active)| selected(&active.target_id))
-                .map(|(id, active)| {
-                    active.cancel.send_replace(true);
-                    id.clone()
-                })
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        }
+        lock(&self.inner.jobs)
+            .iter()
+            .filter(|(_, active)| selected(&active.target_id))
+            .map(|(id, active)| {
+                active.cancel.send_replace(true);
+                id.clone()
+            })
+            .collect()
     }
 
     async fn stop_where(&self, selected: impl Fn(&str) -> bool) {
@@ -593,7 +561,7 @@ impl OperationManager {
         }
     }
     pub fn is_active(&self) -> bool {
-        self.inner.jobs.lock().map_or(true, |j| !j.is_empty())
+        !lock(&self.inner.jobs).is_empty()
     }
 }
 
@@ -855,9 +823,6 @@ fn interruption(
     })
 }
 
-/// The receipt of an operation this runtime did not finish, rebuilt from its
-/// durable record. eoka produces receipts itself, so this goes through the
-/// receipt's wire form.
 fn interrupted_receipt(record: &OperationRecord) -> Option<ActionReceipt> {
     let finished_at_ms = record.finished_at_ms.unwrap_or_else(timestamp);
     let dispatch = if record.dispatch_intent {

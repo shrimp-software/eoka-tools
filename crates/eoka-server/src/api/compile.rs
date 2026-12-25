@@ -674,19 +674,14 @@ fn numbered(
             param.kind == ApiType::Integer && param.location != ApiLocation::Path
         })
     };
-    if let Some(param) = PAGE_KEYS.iter().copied().find(integer) {
-        return Some(ApiPagination {
-            kind: ApiPageKind::Page,
-            param: param.to_owned(),
-            next: responses
-                .iter()
-                .flatten()
-                .find_map(|r| schema::longest_list(r)),
-        });
-    }
-    let param = OFFSET_KEYS.iter().copied().find(integer)?;
+    let (kind, param) = [
+        (ApiPageKind::Page, &PAGE_KEYS[..]),
+        (ApiPageKind::Offset, &OFFSET_KEYS[..]),
+    ]
+    .into_iter()
+    .find_map(|(kind, keys)| Some((kind, keys.iter().copied().find(integer)?)))?;
     Some(ApiPagination {
-        kind: ApiPageKind::Offset,
+        kind,
         param: param.to_owned(),
         next: responses
             .iter()

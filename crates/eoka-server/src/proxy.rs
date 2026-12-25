@@ -149,11 +149,6 @@ fn parse_url(value: &str) -> Result<ProxyConfig, ProxyError> {
     }
     let host = parsed.host_str().ok_or(ProxyError::MissingHost)?;
     let port = parsed.port().ok_or(ProxyError::MissingPort)?;
-    let host = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host.to_owned()
-    };
     let username = decode_optional(parsed.username())?;
     let password = parsed.password().map(decode).transpose()?;
     if username.is_some() != password.is_some() {
@@ -223,6 +218,12 @@ mod tests {
             parse("127.0.0.1:8080::pass").unwrap_err(),
             ProxyError::InvalidCredentials
         );
+    }
+
+    #[test]
+    fn keeps_an_ipv6_host_in_one_pair_of_brackets() {
+        let proxy = parse("http://[::1]:8080").unwrap();
+        assert_eq!(proxy.server, "http://[::1]:8080");
     }
 
     #[test]

@@ -24,14 +24,6 @@ pub fn close_file(file: std::fs::File) -> std::io::Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        drop(file);
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "checked file closure requires Unix or Windows",
-        ))
-    }
 }
 
 #[cfg_attr(
@@ -67,14 +59,6 @@ pub fn identity(file: &std::fs::File) -> std::io::Result<(u64, u128)> {
         Ok((
             identity.volume_serial_number,
             u128::from_le_bytes(identity.file_id),
-        ))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = file;
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "file identity requires Unix or Windows",
         ))
     }
 }

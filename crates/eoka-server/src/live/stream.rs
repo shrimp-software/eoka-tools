@@ -17,7 +17,7 @@ pub struct Focus {
 }
 
 impl Focus {
-    fn same(&self, other: &Focus) -> bool {
+    pub(super) fn same(&self, other: &Focus) -> bool {
         self.target_id == other.target_id && Arc::ptr_eq(&self.transport, &other.transport)
     }
 }
@@ -198,23 +198,14 @@ pub async fn run(
             }
         }
         tokio::select! {
-            changed = stop.changed() => {
-                if changed.is_err() || *stop.borrow() {
-                    break;
-                }
-            }
+            _ = stop.changed() => break,
             changed = focus.changed() => {
                 if changed.is_err() {
                     break;
                 }
             }
-            changed = viewers.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
-            command = commands.recv() => {
-                let Some(command) = command else { break };
+            _ = viewers.changed() => {}
+            Some(command) = commands.recv() => {
                 if let Some(attached) = &attached {
                     for (method, params) in command {
                         if let Err(error) = attached.send(method, params).await {

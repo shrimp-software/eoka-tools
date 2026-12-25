@@ -103,32 +103,6 @@ impl Destination {
             ));
         }
         let path = self.staging.join(guid);
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        let file = options.open(&path).map_err(io_failure)?;
-        let metadata = file.metadata().map_err(io_failure)?;
-        if !metadata.is_file() {
-            return Err(failure(
-                "download_invalid_file",
-                "Chrome did not produce a regular file",
-            ));
-        }
-        let size = metadata.len();
-        if size != received
-            || total.is_some_and(|n| n != size)
-            || expected.is_some_and(|n| n != size)
-        {
-            return Err(failure(
-                "download_size_mismatch",
-                "Saved file size does not match expected transfer size",
-            ));
-        }
-        sync_read_only(&file).map_err(io_failure)?;
         let (hash, device, inode) = verify(&path, received, total, expected)?;
         if let Some(journal) = journal {
             journal.intent(hash, device, inode).map_err(|_| {
@@ -454,14 +428,6 @@ pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
         ));
     }
     Ok(())
-}
-
-#[cfg(not(any(unix, windows)))]
-pub fn ensure_space(_path: &Path, _needed: u64) -> Result<(), ErrorDetail> {
-    Err(failure(
-        "download_unsupported",
-        "Downloads require a Unix or Windows filesystem",
-    ))
 }
 
 #[cfg(test)]

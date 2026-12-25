@@ -1,4 +1,3 @@
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use eoka_protocol::{KeptScript, ScriptList};
@@ -6,7 +5,7 @@ use serde_yaml::{Mapping, Value as Yaml};
 
 use unicode_normalization::UnicodeNormalization as _;
 
-const EXTENSION: &str = "yaml";
+pub(crate) const EXTENSION: &str = "yaml";
 const MAX_KEY: usize = 64;
 const MAX_KEY_BYTES: usize = 200;
 const WINDOWS_DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
@@ -53,7 +52,7 @@ fn windows_device(key: &str) -> bool {
             && port.is_some_and(|c| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')))
 }
 
-fn site(url: &str) -> Option<String> {
+pub(crate) fn site(url: &str) -> Option<String> {
     let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
     Some(host.strip_prefix("www.").map(str::to_owned).unwrap_or(host))
 }
@@ -101,28 +100,15 @@ pub fn keep_in(directory: &Path, name: &str, yaml: &str) -> Result<String, Strin
     let failed = |error: std::io::Error| {
         format!("Could not keep `{key}` in {}: {error}", directory.display())
     };
-    std::fs::create_dir_all(directory).map_err(failed)?;
-    let mut file = tempfile_in(directory).map_err(failed)?;
-    file.1.write_all(yaml.as_bytes()).map_err(failed)?;
-    file.1.sync_all().map_err(failed)?;
-    std::fs::rename(&file.0, directory.join(format!("{key}.{EXTENSION}"))).map_err(|error| {
-        let _ = std::fs::remove_file(&file.0);
-        failed(error)
-    })?;
+    std::fs::create_dir_all(directory)
+        .and_then(|()| {
+            crate::saved_state::write_private_atomic(
+                &directory.join(format!("{key}.{EXTENSION}")),
+                yaml.as_bytes(),
+            )
+        })
+        .map_err(failed)?;
     Ok(key)
-}
-
-fn tempfile_in(directory: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
-    let path = directory.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options.open(&path)?;
-    Ok((path, file))
 }
 
 pub fn load_from(directory: &Path, name: &str) -> Result<String, String> {

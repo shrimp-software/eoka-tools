@@ -60,15 +60,7 @@ pub(crate) fn policy(method: Option<Method>, params: &Value) -> Policy {
 fn ends_itself(method: Option<Method>) -> bool {
     matches!(
         method,
-        Some(
-            Method::AgentObserve
-                | Method::AgentStep
-                | Method::ActionsPerform
-                | Method::OperationsGet
-                | Method::OperationsList
-                | Method::OperationsWait
-                | Method::OperationsCancel
-        )
+        Some(Method::AgentObserve | Method::AgentStep | Method::ActionsPerform)
     )
 }
 

@@ -159,9 +159,7 @@ impl Entry {
                     return state.record.clone();
                 }
             }
-            if changed.changed().await.is_err() {
-                return self.snapshot();
-            }
+            let _ = changed.changed().await;
         }
     }
 
@@ -241,7 +239,6 @@ impl RecordingManager {
         })
     }
 
-    #[expect(clippy::expect_used, reason = "admission checked the parameter bytes")]
     fn reserve(&self, params: RecordingStartParams) -> Result<Arc<Entry>, ServerError> {
         let mut history = lock(&self.history);
         if let Some(entry) = history.entries.get(&params.recording_id).cloned() {
@@ -254,18 +251,15 @@ impl RecordingManager {
             }
             return Ok(entry);
         }
-        let retained_parameter_bytes = params
-            .recording_id
-            .len()
-            .checked_add(params.page_id.len())
-            .and_then(|bytes| bytes.checked_add(params.path.len()))
-            .and_then(|bytes| bytes.checked_add(history.retained_parameter_bytes))
-            .filter(|bytes| *bytes <= MAX_SESSION_RECORDING_PARAMETER_BYTES);
+        let retained_parameter_bytes = history.retained_parameter_bytes
+            + params.recording_id.len()
+            + params.page_id.len()
+            + params.path.len();
         let capacity_limit = if history.entries.len() >= MAX_SESSION_RECORDINGS {
             Some(format!(
                 "session recording history limit of {MAX_SESSION_RECORDINGS} distinct IDs reached"
             ))
-        } else if retained_parameter_bytes.is_none() {
+        } else if retained_parameter_bytes > MAX_SESSION_RECORDING_PARAMETER_BYTES {
             Some(format!(
                 "session recording history limit of {MAX_SESSION_RECORDING_PARAMETER_BYTES} retained start-parameter bytes exceeded"
             ))
@@ -309,8 +303,7 @@ impl RecordingManager {
             changed,
             control,
         });
-        history.retained_parameter_bytes =
-            retained_parameter_bytes.expect("recording parameter bytes passed admission");
+        history.retained_parameter_bytes = retained_parameter_bytes;
         history
             .entries
             .insert(entry.params.recording_id.clone(), entry.clone());
@@ -888,14 +881,6 @@ async fn drain(
                 ))
             }
         };
-        if chunk.data.len() > 65_536 {
-            return Err(recording_failure(
-                RecordingFailureStage::Read,
-                ErrorCode::RecordingFailed,
-                "native stream exceeded its bounded chunk contract",
-                Some(stage.partial_path()),
-            ));
-        }
         stage.write(&chunk.data).await.map_err(file_failure)?;
         if chunk.eof {
             break;

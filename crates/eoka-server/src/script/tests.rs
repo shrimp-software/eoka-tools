@@ -36,6 +36,10 @@ fn expect(value: Value) -> ActionOptions {
     options
 }
 
+fn did(recorder: &mut Recorder, action: &Action) {
+    recorder.record("op", None, action, &ActionOptions::default(), &[]);
+}
+
 fn saved_status() -> ActionOptions {
     expect(
         json!({"kind":"text","target":{"query":{"kind":"css","selector":"#status"}},"value":"Saved"}),
@@ -277,13 +281,7 @@ fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
     assert!(unknown.unstable.as_deref().unwrap().contains("@ns:99"));
 
     let mut recorder = Recorder::default();
-    recorder.record(
-        "op",
-        None,
-        &navigate("https://shop.test/login"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &navigate("https://shop.test/login"));
     recorder.record(
         "op",
         Some(&Origin::new("click").with_target(Some(nameless))),
@@ -347,20 +345,8 @@ fn typed_values_become_params_and_passwords_are_never_written() {
     assert!(saved.yaml.contains("role: textbox"), "{}", saved.yaml);
 
     let mut recorder = Recorder::default();
-    recorder.record(
-        "op",
-        None,
-        &navigate("https://shop.test/"),
-        &ActionOptions::default(),
-        &[],
-    );
-    recorder.record(
-        "op",
-        None,
-        &fill(css("#q"), "secret words"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &navigate("https://shop.test/"));
+    did(&mut recorder, &fill(css("#q"), "secret words"));
     recorder.record("op", 
         None,
         &click(css("#go")),
@@ -386,22 +372,33 @@ fn typed_values_become_params_and_passwords_are_never_written() {
 }
 
 #[test]
+fn a_typed_value_equal_to_its_param_name_is_replaced_once() {
+    let mut recorder = Recorder::default();
+    did(&mut recorder, &navigate("https://shop.test/"));
+    did(&mut recorder, &fill(label("Email"), "email"));
+    recorder.record(
+        "op",
+        None,
+        &click(css("#go")),
+        &expect(
+            json!({"kind":"visible","target":{"query":{"kind":"text","text":"Sent to email"}}}),
+        ),
+        &[],
+    );
+    let saved = save(&recorder.steps(), &ScriptSaveArgs::default(), remedies()).unwrap();
+    assert_eq!(saved.params, ["email"]);
+    assert!(
+        saved.yaml.contains("text: Sent to ${email}"),
+        "{}",
+        saved.yaml
+    );
+}
+
+#[test]
 fn a_typed_value_inside_an_expectation_becomes_its_param() {
     let mut recorder = Recorder::default();
-    recorder.record(
-        "op",
-        None,
-        &navigate("https://shop.test/"),
-        &ActionOptions::default(),
-        &[],
-    );
-    recorder.record(
-        "op",
-        None,
-        &fill(css("#name"), "Ada"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &navigate("https://shop.test/"));
+    did(&mut recorder, &fill(css("#name"), "Ada"));
     recorder.record("op", 
         None,
         &click(css("#go")),
@@ -761,21 +758,9 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
 #[test]
 fn a_relative_navigation_is_saved_as_the_url_it_reached() {
     let mut recorder = Recorder::default();
-    recorder.record(
-        "op",
-        None,
-        &navigate("/login"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &navigate("/login"));
     recorder.landed("https://shop.test/login".into());
-    recorder.record(
-        "op",
-        None,
-        &fill(css("#q"), "x"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &fill(css("#q"), "x"));
     recorder.landed("https://shop.test/login".into());
     let steps = recorder.steps();
     assert_eq!(
@@ -806,13 +791,7 @@ fn an_unverified_click_is_saved_with_the_url_it_led_to() {
     assert!(!recorder.awaits_url("other"));
     recorder.arrived("http://shop.test/login.html?next=%2F#form".into());
     assert!(!recorder.awaits_url("tab"));
-    recorder.record(
-        "op",
-        None,
-        &fill(label("Email"), "ada@example.com"),
-        &defaults,
-        &[],
-    );
+    did(&mut recorder, &fill(label("Email"), "ada@example.com"));
     let steps = recorder.steps();
     assert_eq!(steps.len(), 3);
     assert!(steps[1].unverified);
@@ -890,13 +869,7 @@ fn an_unverified_click_that_stays_on_the_page_is_saved_as_exploratory() {
 fn the_trace_is_bounded() {
     let mut recorder = Recorder::default();
     for _ in 0..SCRIPT_MAX_STEPS + 3 {
-        recorder.record(
-            "op",
-            None,
-            &navigate("https://a.test/"),
-            &ActionOptions::default(),
-            &[],
-        );
+        did(&mut recorder, &navigate("https://a.test/"));
     }
     let trace = recorder.trace();
     assert_eq!(trace.steps.len(), SCRIPT_MAX_STEPS);
@@ -955,13 +928,7 @@ fn in_frame(mut locator: LocatorSpec, frame_id: &str) -> LocatorSpec {
 fn framed_trace() -> Vec<ScriptStep> {
     let frames = checkout_frames(["T", "F1", "F2", "F3"]);
     let mut recorder = Recorder::default();
-    recorder.record(
-        "op",
-        None,
-        &navigate("https://shop.test/checkout"),
-        &ActionOptions::default(),
-        &[],
-    );
+    did(&mut recorder, &navigate("https://shop.test/checkout"));
     let mut options = expect(json!({"kind": "all", "conditions": [
         {"kind": "value", "target": {"query": {"kind": "label", "text": "Card", "exact": false}, "frame_id": "F2"}, "value": "4242"},
         {"kind": "visible", "target": {"query": {"kind": "css", "selector": "#total"}}}

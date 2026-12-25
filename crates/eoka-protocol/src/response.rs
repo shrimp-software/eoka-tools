@@ -132,14 +132,7 @@ impl Reply {
     fn status(&self) -> (crate::OperationStatus, Option<ErrorDetail>) {
         match self {
             Self::Data(_) => (crate::OperationStatus::VerifiedComplete, None),
-            Self::Action(record) => (
-                record.status(),
-                record.error.clone().or_else(|| {
-                    record.error_code.as_ref().map(|code| {
-                        ErrorDetail::new(code, "Historical operation detail unavailable")
-                    })
-                }),
-            ),
+            Self::Action(record) => (record.status(), record.error_detail()),
             Self::Agent(result) => (result.status, result.operation_error.clone()),
             Self::Script(result, detail) => (result.status, detail.clone()),
         }

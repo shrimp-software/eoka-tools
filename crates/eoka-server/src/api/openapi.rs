@@ -1,5 +1,5 @@
 use eoka_protocol::{
-    ApiBody, ApiEndpoint, ApiLocation, ApiParam, ApiSpec, ApiToken, ApiTokenSource, ApiType,
+    ApiBody, ApiEndpoint, ApiLocation, ApiParam, ApiSpec, ApiToken, ApiTokenSource,
 };
 use serde_json::{json, Map, Value};
 
@@ -134,14 +134,9 @@ fn summary(name: &str) -> String {
 }
 
 fn parameter(name: &str, param: &ApiParam) -> Value {
-    let location = match param.location {
-        ApiLocation::Path => "path",
-        ApiLocation::Query | ApiLocation::Body => "query",
-        ApiLocation::Header => "header",
-    };
     let mut parameter = json!({
         "name": name,
-        "in": location,
+        "in": param.location,
         "schema": schema(param),
     });
     if param.required || param.location == ApiLocation::Path {
@@ -154,22 +149,11 @@ fn parameter(name: &str, param: &ApiParam) -> Value {
 }
 
 fn schema(param: &ApiParam) -> Value {
-    let mut schema = json!({ "type": type_name(param.kind) });
+    let mut schema = json!({ "type": param.kind });
     if let Some(default) = &param.default {
         schema["default"] = default.clone();
     }
     schema
-}
-
-fn type_name(kind: ApiType) -> &'static str {
-    match kind {
-        ApiType::String => "string",
-        ApiType::Integer => "integer",
-        ApiType::Number => "number",
-        ApiType::Boolean => "boolean",
-        ApiType::Object => "object",
-        ApiType::Array => "array",
-    }
 }
 
 fn request_body(endpoint: &ApiEndpoint, body: ApiBody, tokens: &[&ApiToken]) -> Value {
@@ -226,13 +210,9 @@ fn security_scheme(token: &ApiToken) -> Value {
         });
     }
     let description = source_text(token);
-    let location = match token.location {
-        ApiLocation::Query => "query",
-        _ => "header",
-    };
     json!({
         "type": "apiKey",
-        "in": location,
+        "in": token.location,
         "name": token.name,
         "description": description,
     })

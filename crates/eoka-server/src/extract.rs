@@ -28,40 +28,27 @@ const BUDGET_MS: u64 = 4000;
 const FRAME_MARK: char = '\u{0}';
 
 #[derive(Deserialize, Default)]
+#[serde(default)]
 struct FrameRead {
-    #[serde(default)]
     markdown: String,
-    #[serde(default)]
     found: bool,
-    #[serde(default)]
     invalid_selector: bool,
-    #[serde(default)]
     truncated: bool,
-    #[serde(default)]
     hosts: usize,
-    #[serde(default)]
     url: String,
-    #[serde(default)]
     title: String,
 }
 
 #[derive(Deserialize, Default)]
+#[serde(default)]
 struct FrameExtract {
-    #[serde(default)]
     found: bool,
-    #[serde(default)]
     invalid_selector: bool,
-    #[serde(default)]
     groups: Vec<ExtractedGroup>,
-    #[serde(default)]
     fields: BTreeMap<String, String>,
-    #[serde(default)]
     structured: Vec<Value>,
-    #[serde(default)]
     heading: String,
-    #[serde(default)]
     truncated: bool,
-    #[serde(default)]
     hosts: usize,
     #[serde(skip)]
     state: state::PageState,

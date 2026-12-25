@@ -86,8 +86,7 @@ screen.addEventListener("mousedown", (e) => {
   screen.focus();
   mouse("mousePressed", e, { button: BUTTONS[e.button] || "none", clickCount: e.detail || 1 });
 });
-window.addEventListener("mouseup", (e) => {
-  if (e.target !== screen) return;
+screen.addEventListener("mouseup", (e) => {
   mouse("mouseReleased", e, { button: BUTTONS[e.button] || "none", clickCount: e.detail || 1 });
 });
 screen.addEventListener("mousemove", (e) => {
@@ -163,8 +162,7 @@ function connect() {
     $("url").textContent = "This link is missing its token. Ask the agent for a new live view URL.";
     return;
   }
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(scheme + "://" + location.host + "/ws?token=" + encodeURIComponent(token));
+  socket = new WebSocket("ws://" + location.host + "/ws?token=" + encodeURIComponent(token));
   socket.onopen = () => { retry = 500; $("dot").classList.add("live"); };
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
