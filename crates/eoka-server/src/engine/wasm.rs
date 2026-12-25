@@ -1,12 +1,9 @@
 use eoka_protocol::{WasmFindArgs, WasmReadArgs, WasmWriteArgs};
 use serde_json::Value;
 
-use super::Engine;
 use super::ServerError;
 use eoka_protocol::DetailCode;
 use eoka_protocol::{Answer, Reply};
-
-impl Engine {}
 
 fn parse_addr(s: &str) -> Result<usize, ServerError> {
     let s = s.trim();
@@ -68,13 +65,13 @@ impl super::scope::PageScope {
                     return Array.from(buf).map(b => b.toString(16).padStart(2, '0')).join('');
                 }})()",
             );
-            let chunk: String = tab.page.eval(&js).no_await().await?;
-            if chunk == "null" || chunk.is_empty() {
+            let chunk: Option<String> = tab.page.eval(&js).no_await().await?;
+            let Some(chunk) = chunk.filter(|chunk| !chunk.is_empty()) else {
                 return Err(ServerError::coded(
                     DetailCode::WasmMemoryUnavailable,
                     format!("WASM memory not found or address out of bounds (tried {mem_expr})"),
                 ));
-            }
+            };
             hex_output.push_str(&chunk);
             offset += chunk_len;
         }
