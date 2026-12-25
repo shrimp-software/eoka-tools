@@ -91,6 +91,9 @@ jobs:
       - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
         with:
           targets: ${{ matrix.target }}
+          # Both macOS targets build on the same runner image; with one shared
+          # key the x86_64 job restored the arm64 cache and rebuilt everything.
+          cache-key: ${{ matrix.target }}
       - name: Ensure Rosetta 2 for the x86_64 macOS binaries
         if: matrix.target == 'x86_64-apple-darwin'
         run: /usr/bin/pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
