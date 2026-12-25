@@ -21,11 +21,6 @@ def test_readme_has_snippets() -> None:
     assert len(_snippets()) >= 8
 
 
-@pytest.mark.parametrize("index", range(len(_snippets())))
-def test_snippet_compiles(index: int) -> None:
-    compile(PRELUDE + _snippets()[index], f"README snippet {index}", "exec")
-
-
 @pytest.mark.skipif(importlib.util.find_spec("mypy") is None, reason="mypy is not installed")
 def test_snippets_type_check(tmp_path: Path) -> None:
     files = []

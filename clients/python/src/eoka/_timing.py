@@ -24,9 +24,13 @@ def seconds(value: Any, name: str, *, maximum: float = MAX_WAIT, minimum: float 
     return float(value)
 
 
-def scale_factor(value: Any, name: str = "device_scale_factor") -> float:
+def optional_seconds(value: float | None, name: str = "timeout") -> float | None:
+    return None if value is None else seconds(value, name)
+
+
+def scale_factor(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or not 0 < value <= 16:
-        raise invalid(f"{name} must be a number above 0 and at most 16, such as 1 or 2, got {value!r}")
+        raise invalid(f"device_scale_factor must be a number above 0 and at most 16, such as 1 or 2, got {value!r}")
     return float(value)
 
 

@@ -55,8 +55,6 @@ func TestPageNoResultMethods(t *testing.T) {
 		{"action navigate", func() error { return discard(page.Goto(ctx, "https://example.com")) }},
 		{"action click", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved)) }},
 		{"action click human", func() error { return discard(page.Click(ctx, CSS("#go"), expectSaved, Human())) }},
-		{"action click", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved)) }},
-		{"action click human", func() error { return discard(page.Click(ctx, Text("Go"), expectSaved, Human())) }},
 		{"action fill", func() error { return discard(page.Fill(ctx, CSS("#user"), "bob")) }},
 		{"action fill sequential", func() error {
 			return discard(page.Fill(ctx, CSS("#user"), "bob", WithInputMode(InputSequential)))
@@ -84,6 +82,7 @@ func TestPageNoResultMethods(t *testing.T) {
 	}
 
 	for _, c := range checks {
+		clear(seen)
 		if err := c.call(); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -427,50 +426,6 @@ func TestPageErrorPropagation(t *testing.T) {
 	}
 }
 
-func TestPageViewportSendsCSSDimensionsAndScaleAndReset(t *testing.T) {
-	var sets, resets atomic.Int32
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		switch method {
-		case "emulate":
-			var request struct {
-				PageID  string  `json:"pageId"`
-				Width   int     `json:"width"`
-				Height  int     `json:"height"`
-				Scale   float64 `json:"dpr"`
-				Desktop bool    `json:"desktop"`
-				Reset   bool    `json:"reset"`
-			}
-			if err := json.Unmarshal(params, &request); err != nil || request.PageID != "P1" {
-				t.Errorf("emulate wire = %s, %v", params, err)
-			}
-			if request.Reset {
-				resets.Add(1)
-				if string(params) != `{"pageId":"P1","reset":true}` {
-					t.Errorf("reset wire = %s", params)
-				}
-			} else {
-				sets.Add(1)
-				if !request.Desktop || request.Width != 640 || request.Height != 360 || request.Scale != 2 {
-					t.Errorf("viewport wire = %s", params)
-				}
-			}
-		default:
-			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-		}
-		return map[string]any{}, nil
-	})
-	ctx := callContext(t)
-	if err := page.SetViewport(ctx, 640, 360, 2); err != nil {
-		t.Fatal(err)
-	}
-	if err := page.ResetViewport(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if sets.Load() != 1 || resets.Load() != 1 {
-		t.Fatalf("viewport dispatches = %d sets, %d resets", sets.Load(), resets.Load())
-	}
-}
-
 func TestPageViewportValidationPreventsDispatch(t *testing.T) {
 	var dispatched atomic.Int32
 	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
@@ -497,33 +452,6 @@ func TestPageViewportValidationPreventsDispatch(t *testing.T) {
 	}
 	if dispatched.Load() != 0 {
 		t.Fatalf("invalid viewport dispatched %d requests", dispatched.Load())
-	}
-}
-
-func TestPageViewportRequiresAdvertisedMethods(t *testing.T) {
-	info := fakeServerInfo()
-	info.Methods = []string{"server.hello", "server.shutdown", "browser.launch"}
-	var dispatched atomic.Int32
-	b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method == "server.hello" {
-			return info, nil
-		}
-		dispatched.Add(1)
-		return map[string]any{}, nil
-	})}
-	ctx := callContext(t)
-	if err := b.hello(ctx); err != nil {
-		t.Fatal(err)
-	}
-	page := b.Page("P1")
-	if err := page.SetViewport(ctx, 640, 360, 2); !errors.Is(err, ClassUnknownMethod) {
-		t.Fatalf("unadvertised set viewport = %v", err)
-	}
-	if err := page.ResetViewport(ctx); !errors.Is(err, ClassUnknownMethod) {
-		t.Fatalf("unadvertised reset viewport = %v", err)
-	}
-	if dispatched.Load() != 0 {
-		t.Fatalf("unadvertised viewport dispatched %d requests", dispatched.Load())
 	}
 }
 

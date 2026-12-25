@@ -70,14 +70,13 @@ def hello() -> dict[str, Any]:
 class Server:
     def __init__(self) -> None:
         self.script: dict[str, list[dict[str, Any]]] = json.loads(os.environ.get("EOKA_FAKE_SCRIPT", "{}"))
-        self.log_path = os.environ.get("EOKA_FAKE_LOG")
+        self.log_path = os.environ["EOKA_FAKE_LOG"]
         self.lock = threading.Lock()
         self.operations: dict[str, dict[str, Any]] = {}
 
     def log(self, entry: dict[str, Any]) -> None:
-        if self.log_path:
-            with self.lock, open(self.log_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(entry) + "\n")
+        with self.lock, open(self.log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
 
     def send(self, message: dict[str, Any]) -> None:
         data = json.dumps(message) + "\n"
@@ -144,9 +143,8 @@ class Server:
             os._exit(0)
 
     def run(self) -> None:
-        if os.environ.get("EOKA_FAKE_PID_FILE"):
-            with open(os.environ["EOKA_FAKE_PID_FILE"], "w", encoding="utf-8") as handle:
-                handle.write(str(os.getpid()))
+        with open(os.environ["EOKA_FAKE_PID_FILE"], "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
         for line in sys.stdin:
             request = json.loads(line)
             threading.Thread(target=self.handle, args=(request,), daemon=True).start()

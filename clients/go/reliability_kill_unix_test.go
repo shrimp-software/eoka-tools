@@ -16,29 +16,20 @@ import (
 	"time"
 )
 
+func liveInGroup(group int) string {
+	out, _ := exec.Command("sh", "-c", "ps -eo pid=,pgid=,stat=,comm= | awk '$2=="+strconv.Itoa(group)+" && $3 !~ /^Z/'").Output()
+	return string(out)
+}
+
 func TestReliabilityForcedKillTakesChromeWithIt(t *testing.T) {
-	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
-	if serverPath == "" {
-		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer browser.Close(context.Background())
+	_, browser := reliabilityBrowser(t)
 	group := browser.cmd.Process.Pid
 	if err := syscall.Kill(-group, 0); err != nil {
 		t.Fatalf("eoka-server must lead its own process group: %v", err)
 	}
-	browser.killProcess()
-	live := func() string {
-		out, _ := exec.Command("sh", "-c", "ps -eo pid=,pgid=,stat=,comm= | awk '$2=="+strconv.Itoa(group)+" && $3 !~ /^Z/'").Output()
-		return string(out)
-	}
+	killProcessTree(browser.cmd)
 	deadline := time.Now().Add(10 * time.Second)
-	for left := live(); left != ""; left = live() {
+	for left := liveInGroup(group); left != ""; left = liveInGroup(group) {
 		if time.Now().After(deadline) {
 			t.Fatalf("Chrome outlived a forced kill of eoka-server:\n%s", left)
 		}
@@ -89,11 +80,7 @@ func TestReliabilityKilledSDKProcessLeavesNoServerOrChrome(t *testing.T) {
 	if group == 0 {
 		t.Fatal("the helper never reported its eoka-server")
 	}
-	live := func() string {
-		out, _ := exec.Command("sh", "-c", "ps -eo pid=,pgid=,stat=,comm= | awk '$2=="+strconv.Itoa(group)+" && $3 !~ /^Z/'").Output()
-		return string(out)
-	}
-	if live() == "" {
+	if liveInGroup(group) == "" {
 		t.Fatal("eoka-server was not running before the kill")
 	}
 	if err := helper.Process.Signal(syscall.SIGKILL); err != nil {
@@ -101,7 +88,7 @@ func TestReliabilityKilledSDKProcessLeavesNoServerOrChrome(t *testing.T) {
 	}
 	_ = helper.Wait()
 	until := time.Now().Add(15 * time.Second)
-	for left := live(); left != ""; left = live() {
+	for left := liveInGroup(group); left != ""; left = liveInGroup(group) {
 		if time.Now().After(until) {
 			_ = syscall.Kill(-group, syscall.SIGKILL)
 			t.Fatalf("eoka-server or Chrome outlived a SIGKILL of the SDK process:\n%s", left)
@@ -111,17 +98,7 @@ func TestReliabilityKilledSDKProcessLeavesNoServerOrChrome(t *testing.T) {
 }
 
 func TestReliabilityKilledChromeIsBrowserLost(t *testing.T) {
-	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
-	if serverPath == "" {
-		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer browser.Close(context.Background())
+	ctx, browser := reliabilityBrowser(t)
 	page, err := browser.NewPage(ctx, "about:blank")
 	if err != nil {
 		t.Fatal(err)

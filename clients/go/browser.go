@@ -646,9 +646,6 @@ func (b *Browser) CloseTab(ctx context.Context, pageID string) error {
 // and returns its result. It is safe to call more than once.
 func (b *Browser) Close(ctx context.Context) error {
 	b.closeOnce.Do(func() {
-		if b.closeDone == nil {
-			b.closeDone = make(chan struct{})
-		}
 		go b.close(closeTimeout)
 	})
 	select {
@@ -680,10 +677,10 @@ func (b *Browser) close(grace time.Duration) {
 			b.closeErr = sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, b.processErr, "eoka-server exited with an error")
 		}
 	case <-ctx.Done():
-		b.killProcess()
+		killProcessTree(b.cmd)
 		<-b.processDone
 		if b.closeErr == nil {
-			b.closeErr = sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, &contextFailure{ctx.Err()}, "graceful shutdown exceeded %s, so eoka-server was killed", grace)
+			b.closeErr = sdkError(CodeCleanupUncertain.Class(), CodeCleanupUncertain, contextError(ctx), "graceful shutdown exceeded %s, so eoka-server was killed", grace)
 		}
 	}
 }
@@ -708,8 +705,4 @@ func (b *Browser) joinCleanupFailures() {
 	if len(failures) != 0 {
 		b.closeErr = errors.Join(append([]error{b.closeErr}, failures...)...)
 	}
-}
-
-func (b *Browser) killProcess() {
-	killProcessTree(b.cmd)
 }

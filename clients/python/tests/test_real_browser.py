@@ -112,11 +112,11 @@ async def test_a_lost_reply_is_uncertain_and_recovered(site: str, monkeypatch: p
     monkeypatch.setattr("eoka._page.SERVER_GRACE", 0.5)
     async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
         page = await browser.new_page(site + "/")
-        browser._session.transport.lose_reply = lambda method: method == "actions.perform"
         operation_id = eoka.new_operation_id()
-        with pytest.raises(OperationError) as lost:
-            await page.fill("css:#name", "Lin", timeout=5, operation_id=operation_id)
-        browser._session.transport.lose_reply = None
+        with monkeypatch.context() as replies:
+            replies.setattr(browser._session.transport, "_handle", lambda line: None)
+            with pytest.raises(OperationError) as lost:
+                await page.fill("css:#name", "Lin", timeout=5, operation_id=operation_id)
         assert lost.value.uncertain
         assert not lost.value.not_sent
         assert lost.value.operation_id == operation_id

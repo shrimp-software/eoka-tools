@@ -1,6 +1,7 @@
 package eoka
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -158,42 +159,12 @@ func (e *deadlineError) Unwrap() error {
 	return context.DeadlineExceeded
 }
 
-type contextFailure struct {
-	err error
-}
-
-func (e *contextFailure) Error() string { return e.coded().Error() }
-
-func (e *contextFailure) coded() *Error {
-	if errors.Is(e.err, context.DeadlineExceeded) {
-		return sdkError(ClassDeadlineExceeded, CodeDeadlineExceeded, e.err, "the context deadline passed")
-	}
-	return sdkError(ClassCancelled, CodeCancelled, e.err, "the context was cancelled")
-}
-
-// As lets errors.As find the context failure as an *Error with its class and code.
-func (e *contextFailure) As(target any) bool {
-	if failure, ok := target.(**Error); ok {
-		*failure = e.coded()
-		return true
-	}
-	return false
-}
-
-func (e *contextFailure) Unwrap() error { return e.err }
-
-func (e *contextFailure) Is(target error) bool {
-	if errors.Is(e.err, context.DeadlineExceeded) {
-		return target == ClassDeadlineExceeded || target == CodeDeadlineExceeded
-	}
-	return target == ClassCancelled || target == CodeCancelled
-}
-
 func contextError(ctx context.Context) error {
-	if cause := context.Cause(ctx); cause != nil {
-		return &contextFailure{cause}
+	cause := context.Cause(ctx)
+	if errors.Is(cause, context.DeadlineExceeded) {
+		return sdkError(ClassDeadlineExceeded, CodeDeadlineExceeded, cause, "the context deadline passed")
 	}
-	return &contextFailure{ctx.Err()}
+	return sdkError(ClassCancelled, CodeCancelled, cause, "the context was cancelled")
 }
 
 func operationError(id string, record OperationRecord, err error) error {
@@ -277,10 +248,7 @@ func (p *Page) perform(ctx context.Context, action Action, config actionConfig) 
 	}
 	var record OperationRecord
 	id := config.operationID
-	if id == "" {
-		id = NewOperationID()
-	}
-	if err := p.admitOperation(ctx, id); err != nil {
+	if err := p.admitOperation(id); err != nil {
 		return record, err
 	}
 	if action == nil {
@@ -329,12 +297,9 @@ func (b *Browser) operationCall(ctx context.Context, capability, method string, 
 	return record, err
 }
 
-func (p *Page) admitOperation(ctx context.Context, id string) error {
+func (p *Page) admitOperation(id string) error {
 	if err := p.b.t.requireCapability("durableActions"); err != nil {
 		return operationError(id, OperationRecord{}, err)
-	}
-	if ctx.Err() != nil {
-		return &OperationError{OperationID: id, Err: &notSent{contextError(ctx)}}
 	}
 	return nil
 }
@@ -347,20 +312,14 @@ type actionBudget struct {
 
 func newActionBudget(ctx context.Context, options *ActionOptions) actionBudget {
 	deadline, bounded := ctx.Deadline()
-	requested := options.Timeout
+	requested := cmp.Or(options.Timeout, defaultActionTimeout)
 	if bounded {
 		remaining := time.Until(deadline)
 		grace := min(serverGrace, remaining/2)
-		if requested == 0 {
-			requested = defaultActionTimeout
-		}
 		options.Timeout = min(requested, max(time.Millisecond, remaining-grace))
 		return actionBudget{ctx: ctx, cancel: func() {}, settle: grace / 2}
 	}
-	if requested == 0 {
-		requested = defaultActionTimeout
-		options.Timeout = requested
-	}
+	options.Timeout = requested
 	limit := requested + serverGrace
 	limited, cancel := context.WithTimeoutCause(ctx, limit, &deadlineError{what: "action", limit: limit})
 	return actionBudget{ctx: limited, cancel: cancel, settle: serverGrace / 2}
@@ -378,10 +337,7 @@ func (budget actionBudget) waitMS() uint64 {
 // Do runs action and returns its receipt once completion is verified. Failures
 // are *OperationError; check Uncertain before retrying.
 func (p *Page) Do(ctx context.Context, action Action, options ...ActionOption) (Receipt, error) {
-	return p.do(ctx, action, configure(options))
-}
-
-func (p *Page) do(ctx context.Context, action Action, config actionConfig) (Receipt, error) {
+	config := configure(options)
 	if config.operationID == "" {
 		config.operationID = NewOperationID()
 	}
@@ -398,12 +354,9 @@ func (p *Page) cancelIfAbandoned(ctx context.Context, id string, err error) {
 		return
 	}
 	var operationErr *OperationError
-	if !errors.As(err, &operationErr) || operationErr.Uncertain {
-		p.cancelAbandoned(ctx, id)
+	if errors.As(err, &operationErr) && !operationErr.Uncertain {
+		return
 	}
-}
-
-func (p *Page) cancelAbandoned(ctx context.Context, id string) {
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonedCancelTimeout)
 	defer cancel()
 	_, _ = p.b.CancelOperation(cancelCtx, id)

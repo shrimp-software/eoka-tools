@@ -50,8 +50,6 @@ class Release:
 
 @pytest.fixture
 def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(_server, "cache_root", lambda: tmp_path)
     monkeypatch.setattr(_server, "SERVER_SHA256", {})
     return tmp_path

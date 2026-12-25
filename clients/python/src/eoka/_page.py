@@ -71,6 +71,7 @@ from ._timing import (
     MAX_WAIT,
     SERVER_GRACE,
     millis,
+    optional_seconds,
     scale_factor,
     seconds,
 )
@@ -95,7 +96,6 @@ DEFAULT_SCRIPT = 300.0
 DEFAULT_TURNSTILE = 30.0
 DEFAULT_HANDBACK = 30.0
 MAX_HANDBACK = 600.0
-_RECORDING_ID = UUID_PATTERN
 _PREPARATION = (
     "target not found",
     "target disconnected",
@@ -261,7 +261,7 @@ class Page:
         ``timeout`` bounds the wait for the reply in seconds (default 120, extended by any
         server-side wait the call requests). Prefer the typed methods and ``page.ops``.
         """
-        local = None if timeout is None else seconds(timeout, "timeout")
+        local = optional_seconds(timeout)
         return await self._session.call(method, {**(params or {}), "pageId": self._id}, timeout=local)
 
     async def do(
@@ -870,10 +870,9 @@ class Page:
         """Restores a session captured by ``capture_state``."""
         if not isinstance(state, Mapping):
             raise invalid(f"restore_state takes the BrowserState from capture_state, got {type(state).__name__}")
-        wire_keys = {wire: sdk for sdk, wire in _STATE_WIRE.items()}
-        camel = sorted(key for key in state if key in wire_keys)
+        camel = sorted(key for key in state if key in _STATE_KEYS)
         if camel:
-            raise invalid(f"BrowserState keys are snake_case; rename {', '.join(f'{key} to {wire_keys[key]}' for key in camel)}")
+            raise invalid(f"BrowserState keys are snake_case; rename {', '.join(f'{key} to {_STATE_KEYS[key]}' for key in camel)}")
         wire = {_STATE_WIRE.get(key, key): value for key, value in state.items()}
         await self.invoke("page.restore_state", {"state": wire}, timeout=timeout)
 
@@ -958,8 +957,7 @@ class Page:
         return decode(Artifact, result)
 
     def _capture(self, format: str | None, quality: int | None, clip: Mapping[str, float] | None, full_page: bool) -> dict[str, Any]:
-        if format is not None and format not in ("png", "jpeg", "webp"):
-            raise invalid(f"format must be png, jpeg or webp, got {format!r}")
+        _choice(format, "format", ("png", "jpeg", "webp"))
         if quality is not None:
             _bounded_int(quality, "quality", 0, 100)
         if clip is not None and full_page:
@@ -992,7 +990,7 @@ class Page:
         """
         identifier = recording_id or new_operation_id()
         output: str = os.path.abspath(os.fspath(path))
-        if not _RECORDING_ID.match(identifier):
+        if not UUID_PATTERN.match(identifier):
             raise invalid(f"recording_id must be a UUID, got {identifier!r}")
         if fps is not None:
             _bounded_int(fps, "fps", 1, 120)
@@ -1006,7 +1004,7 @@ class Page:
         except EokaError as error:
             raise recording_failure(error, identifier, output) from error
         if record.state in (RecordingState.FAILED, RecordingState.CANCELLED):
-            raise recording_failure(None, identifier, output, record)
+            raise recording_failure(record, identifier, output)
         return Recording._create(self._session, identifier, record)
 
     async def set_viewport(self, width: int, height: int, device_scale_factor: float = 1.0, *, timeout: float | None = None) -> None:
@@ -1200,7 +1198,7 @@ class Page:
         Running out of time is not an error: ``handoff.state`` is still ``WITH_HUMAN``.
         """
         budget = DEFAULT_HANDBACK if timeout is None else seconds(timeout, "timeout", maximum=MAX_HANDBACK)
-        result = await self.invoke("live.wait", {"timeout_ms": max(1, millis(budget))}, timeout=budget + SERVER_GRACE)
+        result = await self.invoke("live.wait", {"timeout_ms": millis(budget)}, timeout=budget + SERVER_GRACE)
         return decode(LiveView, result)
 
     async def stop_live_view(self, *, timeout: float | None = None) -> Handoff | None:
@@ -1218,7 +1216,7 @@ class Page:
         When the tab closed but held input could not be released it raises
         ``Code.CLEANUP_FAILED``; treat the tab as closed then.
         """
-        result = await self._session.call("browser.close_tab", {"pageId": self._id}, timeout=None if timeout is None else seconds(timeout, "timeout"))
+        result = await self._session.call("browser.close_tab", {"pageId": self._id}, timeout=optional_seconds(timeout))
         problem = fields_of(result).get("cleanupError")
         if problem:
             raise coded(Code.CLEANUP_FAILED, f"the tab closed but input cleanup failed: {problem}", request_state=RequestState.ACKNOWLEDGED)
@@ -1232,9 +1230,4 @@ def _class_for(code: str) -> ErrorClass:
 
 
 def _mode(mode: InputMode | None, human: bool) -> InputMode | None:
-    if mode is not None:
-        try:
-            return InputMode(mode)
-        except ValueError as error:
-            raise invalid(f"mode must be one of {', '.join(item.value for item in InputMode)}, got {mode!r}") from error
-    return InputMode.HUMAN if human else None
+    return InputMode.HUMAN if human and mode is None else mode

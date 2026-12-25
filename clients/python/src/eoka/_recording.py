@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from ._codes import Code, ErrorClass
 from ._errors import EokaError, RequestState
 from ._records import Artifact, RecordingRecord, RecordingState, decode
-from ._timing import seconds
+from ._timing import optional_seconds
 
 if TYPE_CHECKING:
     from ._session import Session
@@ -15,24 +15,18 @@ def _snake(name: str) -> str:
     return "".join(f"_{char.lower()}" if char.isupper() and index else char.lower() for index, char in enumerate(name))
 
 
-def recording_failure(error: EokaError | None, recording_id: str, path: str | None, record: RecordingRecord | None = None) -> EokaError:
-    data = {"recordingId": recording_id, "path": path, "recording": record}
-    if record is not None and record.failure is not None:
-        data["partialPath"] = record.failure.partial_path
-        failure = EokaError(
-            record.failure.code,
-            f"recording {recording_id} failed at {record.failure.stage}: {record.failure.message}",
-            code=_snake(str(record.failure.code)),
-            data=data,
-        )
-    elif record is not None:
-        failure = EokaError(ErrorClass.RECORDING_INVALID_STATE, f"recording {recording_id} is {record.state}", code=Code.RECORDING_INVALID_STATE, data=data)
-    elif error is not None:
-        failure = EokaError(error.error_class, error.message, code=error.code, data={**data, "server": error.data}, request_state=error.request_state)
-    else:
-        failure = EokaError(ErrorClass.RECORDING_FAILED, f"recording {recording_id} failed", code=Code.RECORDING_FAILED, data=data)
-    failure.__cause__ = error
-    return failure
+def recording_failure(cause: EokaError | RecordingRecord, recording_id: str, path: str | None) -> EokaError:
+    data = {"recordingId": recording_id, "path": path, "recording": None if isinstance(cause, EokaError) else cause}
+    if isinstance(cause, EokaError):
+        return EokaError(cause.error_class, cause.message, code=cause.code, data={**data, "server": cause.data}, request_state=cause.request_state)
+    if cause.failure is None:
+        return EokaError(ErrorClass.RECORDING_INVALID_STATE, f"recording {recording_id} is {cause.state}", code=Code.RECORDING_INVALID_STATE, data=data)
+    return EokaError(
+        cause.failure.code,
+        f"recording {recording_id} failed at {cause.failure.stage}: {cause.failure.message}",
+        code=_snake(str(cause.failure.code)),
+        data={**data, "partialPath": cause.failure.partial_path},
+    )
 
 
 class Recording:
@@ -80,7 +74,7 @@ class Recording:
         """
         record = await self._call("recording.stop", timeout)
         if record.state != RecordingState.COMPLETED or record.artifact is None:
-            raise recording_failure(None, self._id, record.path, record)
+            raise recording_failure(record, self._id, record.path)
         return record.artifact
 
     async def cancel(self, *, timeout: float | None = None) -> RecordingRecord:
@@ -89,7 +83,7 @@ class Recording:
 
     async def _call(self, method: str, timeout: float | None) -> RecordingRecord:
         self._session.require_capability("nativeRecording")
-        local = None if timeout is None else seconds(timeout, "timeout")
+        local = optional_seconds(timeout)
         try:
             record = decode(RecordingRecord, await self._session.call(method, {"recordingId": self._id}, timeout=local))
         except EokaError as error:

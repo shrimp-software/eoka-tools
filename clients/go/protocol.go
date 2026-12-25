@@ -49,7 +49,7 @@ func (b *Browser) ServerInfo() ServerInfo {
 	return info
 }
 
-func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
+func (b *Browser) hello(ctx context.Context, requiredMethod string) error {
 	var raw json.RawMessage
 	if err := b.t.call(ctx, "server.hello", map[string]any{"protocol": clientProtocol}, &raw); err != nil {
 		if errors.Is(err, ClassUnknownMethod) || errors.Is(err, ClassProtocolMismatch) {
@@ -89,10 +89,7 @@ func (b *Browser) hello(ctx context.Context, requiredMethods ...string) error {
 	for _, capability := range info.Capabilities {
 		capabilities[capability] = true
 	}
-	if len(requiredMethods) == 0 {
-		requiredMethods = []string{"browser.launch"}
-	}
-	for _, method := range append([]string{"server.hello", "server.shutdown"}, requiredMethods...) {
+	for _, method := range []string{"server.hello", "server.shutdown", requiredMethod} {
 		if !methods[method] {
 			return codedError(CodeProtocolMismatch, "server does not advertise required method "+method)
 		}

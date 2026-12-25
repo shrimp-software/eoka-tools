@@ -12,14 +12,12 @@ import (
 // CSS, Text, Role, Label, Placeholder, ID or ParseLocator; refine Role with
 // Named and Text, Label or Role with Exact. The zero Locator is invalid.
 type Locator struct {
-	css      string
 	line     string
 	query    locatorQuery
 	misuse   string
 	index    uint
 	hasIndex bool
 	frameID  string
-	hasValue bool
 }
 
 type locatorQuery struct {
@@ -32,7 +30,7 @@ type locatorQuery struct {
 }
 
 // CSS targets the first element matching a CSS selector.
-func CSS(selector string) Locator { return Locator{css: selector, hasValue: true} }
+func CSS(selector string) Locator { return queried(locatorQuery{Kind: "css", Selector: selector}) }
 
 // Text targets the element whose visible text contains text, ignoring case and
 // preferring interactive elements. Use Exact for a whole-text match.
@@ -45,7 +43,7 @@ func Label(text string) Locator { return queried(locatorQuery{Kind: "label", Tex
 func Placeholder(text string) Locator { return queried(locatorQuery{Kind: "placeholder", Text: text}) }
 
 // ID targets the element with this id attribute.
-func ID(id string) Locator { return Locator{line: "id:" + id, hasValue: true} }
+func ID(id string) Locator { return Locator{line: "id:" + id} }
 
 // Role targets an element by ARIA role, such as "button" or "dialog". Add an
 // accessible name with Named.
@@ -130,10 +128,10 @@ func ParseLocator(line string) (Locator, error) {
 	return Locator{}, invalidArgument("locator %q has no known prefix; write css:, text:, role:, label:, placeholder: or id: before the value", line)
 }
 
-func queried(query locatorQuery) Locator { return Locator{query: query, hasValue: true} }
+func queried(query locatorQuery) Locator { return Locator{query: query} }
 
 // IsZero reports whether l was never built.
-func (l Locator) IsZero() bool { return !l.hasValue }
+func (l Locator) IsZero() bool { return l.query.Kind == "" && l.line == "" }
 
 // String returns the one-line form, such as "css:#save", "text:Sign in" or
 // "role:button:Save", with "=" in place of the first ":" for an exact match
@@ -142,18 +140,18 @@ func (l Locator) IsZero() bool { return !l.hasValue }
 func (l Locator) String() string {
 	var line string
 	switch {
-	case !l.hasValue:
+	case l.IsZero():
 		return "(zero Locator)"
 	case l.query.Kind == "role" && l.query.Name != "":
 		line = "role:" + l.query.Role + ":" + l.query.Name
 	case l.query.Kind == "role":
 		line = "role:" + l.query.Role
+	case l.query.Kind == "css":
+		line = "css:" + l.query.Selector
 	case l.query.Kind != "":
 		line = l.query.Kind + ":" + l.query.Text
-	case l.line != "":
-		line = l.line
 	default:
-		line = "css:" + l.css
+		line = l.line
 	}
 	if l.query.Exact {
 		line = strings.Replace(line, ":", "=", 1)
@@ -167,7 +165,7 @@ func (l Locator) String() string {
 // back.
 func (l Locator) Format() (string, error) {
 	switch {
-	case !l.hasValue:
+	case l.IsZero():
 		return "", invalidArgument("a zero Locator has no one-line form")
 	case l.misuse != "":
 		return "", invalidArgument("%s", l.misuse)
@@ -181,7 +179,7 @@ func (l Locator) Format() (string, error) {
 // fails with CodeInvalidParams.
 func (l Locator) MarshalJSON() ([]byte, error) {
 	switch {
-	case !l.hasValue:
+	case l.IsZero():
 		return nil, invalidArgument("a target Locator is empty; build one with eoka.CSS, eoka.Text, eoka.Role or eoka.Label")
 	case l.misuse != "":
 		return nil, invalidArgument("%s", l.misuse)
@@ -189,13 +187,9 @@ func (l Locator) MarshalJSON() ([]byte, error) {
 		return json.Marshal(l.line)
 	}
 	query := l.query
-	switch {
-	case query.Kind != "":
-	case l.line != "":
+	if l.line != "" {
 		id := strings.TrimPrefix(l.line, "id:")
 		query = locatorQuery{Kind: "css", Selector: `[id="` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(id) + `"]`}
-	default:
-		query = locatorQuery{Kind: "css", Selector: l.css}
 	}
 	var index *uint
 	if l.hasIndex {

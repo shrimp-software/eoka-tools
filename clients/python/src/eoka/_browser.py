@@ -18,7 +18,7 @@ from ._recording import Recording
 from ._records import BrowserOwnership, BrowserSessionInfo, OperationRecord, ProtocolVersion, ServerInfo, TabInfo, TransportLimits, decode
 from ._server import ServerProcess, Source, resolve_server, spawn
 from ._session import Session
-from ._timing import DEFAULT_CALL_TIMEOUT, DEFAULT_WAIT_TIMEOUT, MAX_WAIT, SERVER_GRACE, millis, scale_factor, seconds
+from ._timing import DEFAULT_CALL_TIMEOUT, DEFAULT_WAIT_TIMEOUT, MAX_WAIT, SERVER_GRACE, millis, optional_seconds, scale_factor, seconds
 from ._transport import MAX_IN_FLIGHT, MAX_MESSAGE_BYTES, Transport
 from ._version import __version__
 
@@ -235,7 +235,7 @@ class Browser:
 
     async def tabs(self, *, timeout: float | None = None) -> list[TabInfo]:
         """The open tabs."""
-        result = await self._session.call("browser.tabs", {}, timeout=_local(timeout))
+        result = await self._session.call("browser.tabs", {}, timeout=optional_seconds(timeout))
         return [decode(TabInfo, tab) for tab in result["tabs"]]
 
     async def pages(self, *, timeout: float | None = None) -> list[Page]:
@@ -252,7 +252,7 @@ class Browser:
 
     async def operation(self, operation_id: str, *, timeout: float | None = None) -> OperationRecord:
         """The current record of an operation, to recover an action after a lost reply."""
-        return await self._session.operation_call("durableActions", "operations.get", {"id": operation_id}, timeout=_local(timeout))
+        return await self._session.operation_call("durableActions", "operations.get", {"id": operation_id}, timeout=optional_seconds(timeout))
 
     async def wait_operation(self, operation_id: str, *, timeout: float | None = None) -> OperationRecord:
         """Waits until an operation is no longer running and returns its record.
@@ -267,7 +267,7 @@ class Browser:
 
     async def cancel_operation(self, operation_id: str, *, timeout: float | None = None) -> OperationRecord:
         """Asks the server to stop a running operation and returns its record, which may still be running."""
-        return await self._session.operation_call("operationCancellation", "operations.cancel", {"id": operation_id}, timeout=_local(timeout))
+        return await self._session.operation_call("operationCancellation", "operations.cancel", {"id": operation_id}, timeout=optional_seconds(timeout))
 
     async def operations(self, *, limit: int | None = None, before: datetime | None = None, timeout: float | None = None) -> list[OperationRecord]:
         """The operations the server remembers, newest first.
@@ -285,7 +285,7 @@ class Browser:
                 raise invalid(f"before must be a datetime, got {type(before).__name__}")
             params["before_ms"] = math.floor(before.timestamp() * 1000)
         self._session.require_capability("durableActions")
-        result = await self._session.call("operations.list", params, timeout=_local(timeout))
+        result = await self._session.call("operations.list", params, timeout=optional_seconds(timeout))
         return [decode(OperationRecord, record) for record in result]
 
     async def close(self) -> None:
@@ -337,10 +337,6 @@ class Browser:
             raise errors[0]
         if errors:
             raise BaseExceptionGroup("closing the browser failed", errors)
-
-
-def _local(timeout: float | None) -> float | None:
-    return None if timeout is None else seconds(timeout, "timeout")
 
 
 class BrowserStart:
@@ -530,7 +526,7 @@ def launch(
         raise invalid("extra_args is a sequence of Chrome switches such as ['--lang=fr']")
     if extra_args:
         params["extraArgs"] = list(extra_args)
-    return BrowserStart._create("browser.launch", params, server_path, auto_download, _default(default_timeout))
+    return BrowserStart._create("browser.launch", params, server_path, auto_download, optional_seconds(default_timeout, "default_timeout"))
 
 
 def connect(
@@ -552,8 +548,4 @@ def connect(
     cloudflare = _cloudflare(auto_solve_cloudflare)
     if cloudflare is not None:
         params["autoSolveCloudflare"] = cloudflare
-    return BrowserStart._create("browser.connect", params, server_path, auto_download, _default(default_timeout))
-
-
-def _default(value: float | None) -> float | None:
-    return None if value is None else seconds(value, "default_timeout")
+    return BrowserStart._create("browser.connect", params, server_path, auto_download, optional_seconds(default_timeout, "default_timeout"))

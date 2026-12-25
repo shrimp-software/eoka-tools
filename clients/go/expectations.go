@@ -90,10 +90,7 @@ func ExpectChecked(target Locator, checked bool) *Expectation {
 
 // ExpectSelected holds when exactly values are selected in target.
 func ExpectSelected(target Locator, values ...string) *Expectation {
-	if values == nil {
-		values = []string{}
-	}
-	return expectation("selected", map[string]any{"target": target, "values": values})
+	return expectation("selected", map[string]any{"target": target, "values": nonNil(values)})
 }
 
 // ExpectDocumentReady holds when the document is interactive or complete.
