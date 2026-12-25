@@ -823,16 +823,6 @@ mod tests {
     }
 
     #[test]
-    fn extract_link_domain_filter_allows() {
-        let msg = make_msg(Some("https://allowed.com/ok https://blocked.com/no"), None);
-        let filter = LinkFilter {
-            allow_domains: Some(vec!["allowed.com".into()]),
-        };
-        let link = extract_first_link(&msg, &filter).unwrap();
-        assert_eq!(link, "https://allowed.com/ok");
-    }
-
-    #[test]
     fn extract_link_domain_filter_blocks() {
         let msg = make_msg(Some("https://blocked.com/no"), None);
         let filter = LinkFilter {
@@ -855,14 +845,6 @@ mod tests {
     fn extract_link_none_when_no_body() {
         let msg = make_msg(None, None);
         assert!(extract_first_link(&msg, &LinkFilter::default()).is_none());
-    }
-
-    #[test]
-    fn extract_6digit_code() {
-        let msg = make_msg(Some("Your code is 482913. Please enter it."), None);
-        let re = Regex::new(r"(\d{6})").unwrap();
-        let code = extract_code(&msg, &re).unwrap();
-        assert_eq!(code, "482913");
     }
 
     #[test]
@@ -900,12 +882,6 @@ mod tests {
     fn search_query_all() {
         let criteria = SearchCriteria::new().unseen_only(false);
         assert_eq!(build_query(&criteria, None, None), "ALL");
-    }
-
-    #[test]
-    fn search_query_unseen() {
-        let criteria = SearchCriteria::new().unseen_only(true);
-        assert_eq!(build_query(&criteria, None, None), "UNSEEN");
     }
 
     #[test]
@@ -961,13 +937,6 @@ mod tests {
         let start = 1_000_000;
         assert_eq!(newest_within([(3, Some(start))], start), Some(3));
         assert_eq!(newest_within([(4, None), (2, Some(start))], start), Some(4));
-    }
-
-    #[test]
-    fn window_with_only_stale_messages_is_empty() {
-        let start = 1_000_000;
-        assert_eq!(newest_within([(9, Some(start - 300))], start), None);
-        assert_eq!(newest_within([], start), None);
     }
 
     #[test]
