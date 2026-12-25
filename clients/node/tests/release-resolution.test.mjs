@@ -66,17 +66,9 @@ for (const version of ['0.1.0-beta.3', '1.0.0-rc.0', '1.2.3-alpha-beta.2+build.0
   });
 }
 
-for (const version of ['9007199254740992.0.0', '0.9007199254740992.0', '0.0.9007199254740992', `1.2.3-${'a'.repeat(251)}`]) {
-  test(`manifest rejects an npm version outside parser limits ${JSON.stringify(version)}`, () => {
-    const manifest = structuredClone(releaseManifest);
-    manifest.sdkVersion = version;
-    for (const pin of Object.values(manifest.server.platforms)) pin.packageVersion = version;
-    assert.throws(() => validateReleaseManifest(manifest), { code: 'ReleaseNotPrepared' });
-  });
-}
-
-for (const version of ['latest', 'next', '^0.1.0-beta.3', '~1.2.3', '1.2', '1.2.x', 'v1.2.3', '01.2.3', '1.02.3', '1.2.03', '1.2.3-beta.01', '1.2.3-', '1.2.3-beta..1', '1.2.3+', '1.2.3+build..1', '1.2.3\n', ' 1.2.3']) {
-  test(`manifest rejects invalid or floating npm version ${JSON.stringify(version)}`, () => {
+for (const version of ['latest', 'next', '^0.1.0-beta.3', '~1.2.3', '1.2', '1.2.x', 'v1.2.3', '01.2.3', '1.02.3', '1.2.03', '1.2.3-beta.01', '1.2.3-', '1.2.3-beta..1', '1.2.3+', '1.2.3+build..1', '1.2.3\n', ' 1.2.3',
+  '9007199254740992.0.0', '0.9007199254740992.0', '0.0.9007199254740992', `1.2.3-${'a'.repeat(251)}`]) {
+  test(`manifest rejects an invalid, floating or out-of-range npm version ${JSON.stringify(version)}`, () => {
     const manifest = structuredClone(releaseManifest);
     manifest.sdkVersion = version;
     for (const pin of Object.values(manifest.server.platforms)) pin.packageVersion = version;
@@ -227,7 +219,6 @@ test('controlled staging rejects absent and non-native artifacts without publish
     await writeFile(join(artifacts, pin.asset), '#!/bin/sh\n' + 'fake binary'.repeat(10));
     await assert.rejects(stageRelease({ artifacts, output, hostOnly: true }), /architecture mismatch|not PE/);
     await assert.rejects(readFile(join(output, 'sdk', 'dist', 'release-manifest.json')), { code: 'ENOENT' });
-    await assert.rejects(stageRelease({ artifacts, output, platforms: ['linux-x64-gnu'] }), /all five/);
     await assert.rejects(stageRelease({ artifacts, output, hostOnly: true, publication: true }), /Publication cannot use host-only/);
   } finally {
     await rm(directory, { recursive: true, force: true });

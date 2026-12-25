@@ -13,8 +13,7 @@
   "messages": {
     "compilerMessageReporting": { "default": { "logLevel": "warning" } },
     "extractorMessageReporting": {
-      "default": { "logLevel": "none" },
-      "ae-forgotten-export": { "logLevel": "none" }
+      "default": { "logLevel": "none" }
     },
     "tsdocMessageReporting": { "default": { "logLevel": "none" } }
   }

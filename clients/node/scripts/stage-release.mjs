@@ -11,12 +11,11 @@ import { versionDrift } from './release-versions.mjs';
 const exec = promisify(execFile);
 const sdkRoot = resolve(import.meta.dirname, '..');
 
-export async function stageRelease({ artifacts, output, hostOnly = false, publication = false, platforms = platformIds, root = sdkRoot }) {
+export async function stageRelease({ artifacts, output, hostOnly = false, publication = false, root = sdkRoot }) {
   artifacts = resolve(artifacts);
   output = resolve(output);
   const manifest = structuredClone(validateReleaseManifest(JSON.parse(await readFile(join(root, 'release-manifest.json'), 'utf8'))));
-  const selected = hostOnly ? [detectPlatform()] : [...platforms];
-  if (!hostOnly && (selected.length !== platformIds.length || !platformIds.every((id) => selected.includes(id)))) throw new Error('Release staging requires all five server artifacts. Use --host-only for a clearly marked local development gate.');
+  const selected = hostOnly ? [detectPlatform()] : platformIds;
   if (publication && hostOnly) throw new Error('Publication cannot use host-only development artifacts');
   if (publication && ((await versionDrift()).length || Object.values(manifest.server.platforms).some(pin => pin.development))) throw new Error('Publication requires consistent release versions (scripts/bump-release.mjs --check) and non-development source metadata');
   try {
@@ -113,7 +112,6 @@ export async function stageRelease({ artifacts, output, hostOnly = false, public
       await copyFile(new URL('../../../LICENSE', import.meta.url), join(directory, 'LICENSE'));
     }
     validateReleaseManifest(manifest);
-    if (publication && Object.values(manifest.server.platforms).some(pin => pin.development || !/^[a-f0-9]{64}$/.test(pin.sha256 ?? '') || !Number.isSafeInteger(pin.size) || pin.size < 64 || (pin.target.includes('linux') && pin.minimumGlibc !== '2.35'))) throw new Error('Publication requires five fully prepared native artifacts');
     for (const { directory, npmPackage } of nativePackages) {
       await writeFile(join(directory, 'package.json'), `${JSON.stringify(npmPackage, null, 2)}\n`);
     }
@@ -142,20 +140,18 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   let output;
   let hostOnly = false;
   let publication = false;
-  const platforms = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === '--host-only') hostOnly = true;
     else if (arg === '--publication') publication = true;
-    else if (['--artifacts', '--output', '--platform'].includes(arg)) {
+    else if (['--artifacts', '--output'].includes(arg)) {
       const value = args[++index];
       if (!value || value.startsWith('--')) throw new Error(`Missing value for ${arg}`);
       if (arg === '--artifacts') artifacts = value;
-      else if (arg === '--output') output = value;
-      else platforms.push(value);
+      else output = value;
     } else throw new Error(`Unknown argument: ${arg}`);
   }
-  if (!artifacts || !output || platforms.some((id) => !platformIds.includes(id)) || (hostOnly && (platforms.length || publication))) throw new Error('Usage: node scripts/stage-release.mjs --artifacts DIR --output NEW_DIR [--publication] [--host-only | --platform ID (all five)]');
-  const result = await stageRelease({ artifacts, output, hostOnly, publication, ...(platforms.length ? { platforms } : {}) });
+  if (!artifacts || !output || (hostOnly && publication)) throw new Error('Usage: node scripts/stage-release.mjs --artifacts DIR --output NEW_DIR [--publication | --host-only]');
+  const result = await stageRelease({ artifacts, output, hostOnly, publication });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

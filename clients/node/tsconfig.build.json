@@ -8,9 +8,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "declaration": true,
-    "resolveJsonModule": true
+    "declaration": true
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["fixtures", "tests", "dist"]
+  "include": ["src/**/*.ts"]
 }

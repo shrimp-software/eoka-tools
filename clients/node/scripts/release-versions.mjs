@@ -1,7 +1,3 @@
-// One release version for every crate and SDK: [workspace.package] version in
-// the root Cargo.toml. Every file below repeats it; scripts/bump-release.mjs
-// writes them and versionDrift() checks them. The eoka core pin in
-// crates/eoka-server/Cargo.toml follows the workspace eoka dependency instead.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -24,8 +20,7 @@ export async function releaseVersion() {
   return version;
 }
 
-// Each pin: a file and a pattern whose second group is the repeated version.
-const pins = version => [
+const pins = [
   ...crates.map(name => ({ file: 'Cargo.toml', pattern: new RegExp(`^(${name} = \\{ version = ")([^"]+)(")`, 'gm') })),
   { file: 'clients/node/package.json', fields: [[]] },
   { file: 'clients/node/package-lock.json', fields: [[], ['packages', '']] },
@@ -48,7 +43,7 @@ async function found(pin) {
 export async function versionDrift() {
   const version = await releaseVersion();
   const drift = [];
-  for (const pin of pins(version)) {
+  for (const pin of pins) {
     const values = await found(pin);
     if (!values.length) drift.push(`${pin.file} no longer contains the release version`);
     for (const value of values) if (value !== expected(pin, version)) drift.push(`${pin.file} has ${value}, the release version is ${expected(pin, version)}`);
@@ -65,7 +60,7 @@ export async function writeVersion(version) {
   const section = /^(\[workspace\.package\]\n(?:[^[\n].*\n)*?)version = "[^"]+"/m;
   if (!section.test(cargo)) throw new Error('Cargo.toml [workspace.package] has no version line');
   await writeFile(join(repoRoot, 'Cargo.toml'), cargo.replace(section, `$1version = "${version}"`));
-  for (const pin of pins(version)) {
+  for (const pin of pins) {
     const text = await read(pin.file);
     if (pin.fields) {
       const value = JSON.parse(text);
