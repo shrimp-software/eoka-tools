@@ -55,9 +55,6 @@ async fn run(cli: Cli) -> eoka_runner::Result<()> {
     FmtSubscriber::builder()
         .with_max_level(level)
         .with_target(false)
-        .with_thread_ids(false)
-        .with_file(false)
-        .with_line_number(false)
         .compact()
         .init();
 
@@ -115,9 +112,6 @@ async fn run(cli: Cli) -> eoka_runner::Result<()> {
     }
     println!("  Actions: {}", result.actions_executed);
     println!("  Duration: {}ms", result.duration_ms);
-    if result.retries > 0 {
-        println!("  Retries: {}", result.retries);
-    }
 
     runner.close().await?;
 

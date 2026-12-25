@@ -5,13 +5,13 @@ use super::*;
 pub struct Empty {}
 
 dto!(LaunchParams {
-    #[serde(default = "default_headless")] headless: bool,
+    #[serde(default = "default_true")] headless: bool,
     user_agent: Option<String>, timezone: Option<String>,
     #[schemars(range(min = 1, max = 10000000))] viewport_width: Option<u32>,
     #[schemars(range(min = 1, max = 10000000))] viewport_height: Option<u32>,
     user_data_dir: Option<String>, proxy: Option<ProxyParams>,
     executable_path: Option<String>, runtime_dir: Option<String>,
-    #[serde(default = "default_sandbox")] sandbox: bool,
+    #[serde(default = "default_true")] sandbox: bool,
     #[serde(default)] aggressive_cdp_evasion: bool,
     #[serde(default)] geo_align: bool,
     #[serde(default)] extra_args: Vec<String>,
@@ -22,11 +22,7 @@ dto!(LaunchParams {
     auto_solve_cloudflare: Option<CloudflareAutoSolve>,
 });
 dto!(ProxyParams { server: String, username: Option<String>, password: Option<String> });
-fn default_headless() -> bool {
-    true
-}
-
-fn default_sandbox() -> bool {
+fn default_true() -> bool {
     true
 }
 

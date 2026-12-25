@@ -291,6 +291,5 @@ fn closed_object_schema() -> serde_json::Value {
 }
 
 fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    serde_json::to_value(schemars::schema_for!(T))
-        .unwrap_or_else(|_| serde_json::json!({ "type": "object", "additionalProperties": true }))
+    schemars::schema_for!(T).into()
 }

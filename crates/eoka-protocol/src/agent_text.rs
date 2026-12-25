@@ -62,7 +62,7 @@ pub fn step_text(step: &AgentStepResult) -> String {
     let mut text = outcome(step);
     if let Some(error) = &step.operation_error {
         if step.status != OperationStatus::VerifiedComplete {
-            detail(&mut text, error);
+            let _ = writeln!(text, "{}", error.labelled());
         }
     }
     match (&step.changes, &step.observation) {
@@ -290,8 +290,7 @@ fn outcome(step: &AgentStepResult) -> String {
     let receipt = step
         .operation
         .as_ref()
-        .and_then(|record| record.receipt.as_ref())
-        .and_then(|receipt| serde_json::to_value(receipt).ok());
+        .and_then(|record| record.receipt.as_ref());
     let action = step
         .operation
         .as_ref()
@@ -303,27 +302,17 @@ fn outcome(step: &AgentStepResult) -> String {
         OperationStatus::Running => "running",
     };
     let mut line = format!("{action}: {status}");
-    if let Some(effect) = receipt
-        .as_ref()
-        .and_then(|receipt| receipt["effect"].as_str())
-    {
+    if let Some(effect) = receipt.and_then(|receipt| receipt.effect) {
         let _ = write!(line, ", saw {effect}");
     }
-    if let Some(elapsed) = receipt
-        .as_ref()
-        .and_then(|receipt| receipt["elapsed_ms"].as_u64())
-    {
-        let _ = write!(line, " ({elapsed} ms)");
+    if let Some(receipt) = receipt {
+        let _ = write!(line, " ({} ms)", receipt.elapsed.as_millis());
     }
     if step.status != OperationStatus::VerifiedComplete {
         let _ = write!(line, "; operation {}", step.operation_id);
     }
     line.push('\n');
     line
-}
-
-fn detail(text: &mut String, error: &ErrorDetail) {
-    let _ = writeln!(text, "{}", error.labelled());
 }
 
 #[cfg(test)]
@@ -333,15 +322,13 @@ mod tests {
 
     #[test]
     fn an_error_names_its_code_once() {
-        let mut text = String::new();
-        detail(
-            &mut text,
-            &ErrorDetail::new("ambiguous_target", "ambiguous_target: two matches"),
-        );
-        detail(&mut text, &ErrorDetail::new("timeout", "took too long"));
         assert_eq!(
-            text,
-            "ambiguous_target: two matches\ntimeout: took too long\n"
+            ErrorDetail::new("ambiguous_target", "ambiguous_target: two matches").labelled(),
+            "ambiguous_target: two matches"
+        );
+        assert_eq!(
+            ErrorDetail::new("timeout", "took too long").labelled(),
+            "timeout: took too long"
         );
     }
 

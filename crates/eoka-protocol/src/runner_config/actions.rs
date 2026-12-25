@@ -60,7 +60,7 @@ macro_rules! actions {
     (@unit $variant:ident) => { Some(Action::$variant) };
     (@unit $variant:ident ($payload:ty)) => { None };
     (@value $map:ident $name:literal $variant:ident) => {{
-        unit_payload($name, $map.next_value()?)?;
+        unit_payload($name, concat!("- ", $name), $map.next_value()?)?;
         Action::$variant
     }};
     (@value $map:ident $name:literal $variant:ident ($payload:ty)) => {
@@ -106,12 +106,16 @@ actions! {
     Include(IncludeAction) => "include",
 }
 
-fn unit_payload<E: de::Error>(name: &str, value: serde_yaml::Value) -> Result<(), E> {
+fn unit_payload<E: de::Error>(
+    name: &str,
+    example: &str,
+    value: serde_yaml::Value,
+) -> Result<(), E> {
     match value {
         serde_yaml::Value::Null => Ok(()),
         serde_yaml::Value::Mapping(map) if map.is_empty() => Ok(()),
         _ => Err(E::custom(format!(
-            "`{name}` takes no keys; write `- {name}`"
+            "`{name}` takes no keys; write `{example}`"
         ))),
     }
 }
@@ -391,7 +395,8 @@ impl<'de> Deserialize<'de> for EmailAction {
             ));
         };
         let action = match kind.as_str() {
-            "open_link" => serde_yaml::from_value(value).map(Self::OpenLink),
+            "open_link" => unit_payload("open_link", "open_link: {}", value)
+                .map(|()| Self::OpenLink(EmailOpenLinkAction)),
             "fill" => serde_yaml::from_value(value).map(Self::Fill),
             other => return Err(de::Error::unknown_variant(other, &["open_link", "fill"])),
         };
@@ -401,22 +406,6 @@ impl<'de> Deserialize<'de> for EmailAction {
 
 #[derive(Debug, Clone, Default, JsonSchema)]
 pub struct EmailOpenLinkAction;
-
-impl<'de> Deserialize<'de> for EmailOpenLinkAction {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let v = serde_yaml::Value::deserialize(deserializer)?;
-        match v {
-            serde_yaml::Value::Null => Ok(Self),
-            serde_yaml::Value::Mapping(map) if map.is_empty() => Ok(Self),
-            _ => Err(serde::de::Error::custom(
-                "open_link takes no keys; write `open_link: {}`",
-            )),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

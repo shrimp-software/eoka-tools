@@ -30,7 +30,7 @@ fn locator(target: &Target) -> Result<LocatorSpec> {
     }
 }
 
-pub(super) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
+pub(crate) fn prepare(action: &Action) -> Result<(ActionPerformArgs, bool)> {
     let defaults = ActionSettings::default();
     let (action, settings, optional) = match action {
         Action::Perform(perform) => {

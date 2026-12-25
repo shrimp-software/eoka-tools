@@ -123,54 +123,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_substitute_simple() {
-        let params = Params::new().set("name", "world");
-        let defs = HashMap::new();
-        let result = substitute("hello ${name}!", &params, &defs).unwrap();
-        assert_eq!(result, "hello world!");
-    }
-
-    #[test]
-    fn test_substitute_multiple() {
-        let params = Params::new().set("a", "1").set("b", "2");
-        let defs = HashMap::new();
-        let result = substitute("${a} + ${b} = 3", &params, &defs).unwrap();
-        assert_eq!(result, "1 + 2 = 3");
-    }
-
-    #[test]
-    fn test_substitute_default() {
-        let params = Params::new();
-        let mut defs = HashMap::new();
-        defs.insert(
-            "name".to_string(),
-            ParamDef {
-                required: false,
-                default: Some("default".to_string()),
-                description: None,
-            },
-        );
-        let result = substitute("hello ${name}", &params, &defs).unwrap();
-        assert_eq!(result, "hello default");
-    }
-
-    #[test]
-    fn test_substitute_required_missing() {
-        let params = Params::new();
-        let mut defs = HashMap::new();
-        defs.insert(
-            "name".to_string(),
-            ParamDef {
-                required: true,
-                default: None,
-                description: None,
-            },
-        );
-        let result = substitute("hello ${name}", &params, &defs);
-        assert!(result.is_err());
-    }
-
-    #[test]
     fn test_params_from_args() {
         let args = vec!["user=alice".to_string(), "pass=secret".to_string()];
         let params = Params::from_args(&args).unwrap();

@@ -41,8 +41,7 @@ The standard response envelope contains `data.outcome`, `data.tab_id` and
 zero; the latter explicitly means no recognized challenge, not successful access.
 `blocked`, `ip_banned` and `failed` retain outcome data but exit nonzero. Other
 errors have stable `error_detail.code` values, including `session_unavailable`,
-`no_active_tab`, `unsupported_operation`, `datadome_timeout`,
-`datadome_cleanup_failed` and `datadome_transport_error`. Cookie values, page
+`no_active_tab`, `datadome_timeout`, `datadome_cleanup_failed` and `datadome_transport_error`. Cookie values, page
 bodies and credentials are not returned by this command.
 
 Request interception and network recording remain active. Owned request pauses

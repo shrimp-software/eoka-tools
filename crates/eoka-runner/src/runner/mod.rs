@@ -1,5 +1,5 @@
 mod executor;
-mod operations;
+pub(crate) mod operations;
 pub(crate) mod policy;
 
 use crate::config::{BrowserConfig, Config};
@@ -9,13 +9,6 @@ use executor::ExecutionContext;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, info, warn};
-
-#[cfg(test)]
-pub(crate) fn prepare_for_tests(
-    action: &crate::config::Action,
-) -> Result<(eoka_protocol::ActionPerformArgs, bool)> {
-    operations::prepare(action)
-}
 
 #[derive(Debug)]
 pub struct RunResult {
@@ -103,50 +96,36 @@ impl Runner {
         let ctx = ExecutionContext::new(base_path.as_ref());
         let start = Instant::now();
         let retry_config = config.on_failure.as_ref().and_then(|f| f.retry.as_ref());
-        let max_attempts = retry_config.map_or(1, |r| r.attempts);
-        if max_attempts > 1 {
+        if retry_config.is_some_and(|retry| retry.attempts > 1) {
             return Err(crate::Error::Config("Whole-workflow retries are disabled for durable actions; inspect operation IDs and use bounded waits".into()));
         }
-        if max_attempts == 0 {
-            return Ok(RunResult {
-                success: false,
-                error: None,
-                actions_executed: 0,
-                duration_ms: start.elapsed().as_millis() as u64,
-                retries: 0,
-                failed_step: None,
-                operation: None,
-            });
-        }
         let mut done = 0;
-        let mut result = match self.run_once(config, &ctx, &mut done).await {
-            Ok(mut result) => {
-                if !result.success {
-                    result.error = Some("success conditions not met".into());
-                }
-                result
-            }
+        let (error, failed_step, operation) = match self.run_once(config, &ctx, &mut done).await {
+            Ok(true) => (None, None, None),
+            Ok(false) => (Some("success conditions not met".into()), None, None),
             Err(error) => {
                 warn!(%error, "Workflow failed");
-                RunResult {
-                    success: false,
-                    error: Some(error.to_string()),
-                    actions_executed: done.saturating_sub(1),
-                    duration_ms: 0,
-                    retries: 0,
-                    failed_step: Some(done + 1),
-                    operation: match error {
-                        crate::Error::Operation(record) => Some(record),
-                        _ => None,
-                    },
-                }
+                let message = error.to_string();
+                let operation = match error {
+                    crate::Error::Operation(record) => Some(record),
+                    _ => None,
+                };
+                (Some(message), Some(done + 1), operation)
             }
         };
-        if !result.success {
+        let success = error.is_none();
+        if !success {
             self.handle_failure(config).await;
         }
-        result.duration_ms = start.elapsed().as_millis() as u64;
-        Ok(result)
+        Ok(RunResult {
+            success,
+            error,
+            actions_executed: done.saturating_sub(1),
+            duration_ms: start.elapsed().as_millis() as u64,
+            retries: 0,
+            failed_step,
+            operation,
+        })
     }
 
     async fn handle_failure(&self, config: &Config) {
@@ -178,7 +157,7 @@ impl Runner {
         config: &Config,
         ctx: &ExecutionContext,
         done: &mut usize,
-    ) -> Result<RunResult> {
+    ) -> Result<bool> {
         info!("Navigating to: {}", config.target.url);
         let navigate = eoka_protocol::ActionPerformArgs {
             operation_id: uuid::Uuid::new_v4().to_string(),
@@ -198,15 +177,7 @@ impl Runner {
         let success = self.check_success(config).await?;
         debug!("Success check: {}", success);
 
-        Ok(RunResult {
-            success,
-            error: None,
-            actions_executed: done.saturating_sub(1),
-            duration_ms: 0,
-            retries: 0,
-            failed_step: None,
-            operation: None,
-        })
+        Ok(success)
     }
 
     async fn check_success(&self, config: &Config) -> Result<bool> {
