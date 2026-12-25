@@ -4,7 +4,6 @@
 {"method":"extract","params":{"pageId":"<page>"},"reply":{"result":{"truncated":false,"url":"<origin>/"}}}
 {"method":"content","params":{"pageId":"<page>"},"reply":{"result":"<html><head><title>fixture</title></head><body><h1>Heading</h1><input id=\"name\" aria-label=\"Name\"><select id=\"pick\"><option value=\"a\">A</option><option value=\"b\">B</option></select><button id=\"go\" onclick=\"document.getElementById('status').textContent='clicked'\">Go</button><p id=\"status\"></p><a id=\"link\" href=\"/next\">Next</a><iframe id=\"inner\" srcdoc=\"&lt;p&gt;inner&lt;/p&gt;\"></iframe></body></html>"}}
 {"method":"info","params":{"pageId":"<page>"},"reply":{"result":{"title":"fixture","url":"<origin>/"}}}
-{"method":"info","params":{"pageId":"<page>"},"reply":{"result":{"title":"fixture","url":"<origin>/"}}}
 {"method":"get_text","params":{"pageId":"<page>","selector":"h1"},"reply":{"result":"Heading"}}
 {"method":"get_text","params":{"pageId":"<page>","selector":"#missing"},"reply":{"error":{"code":"ElementNotFound","data":{"detail":{"code":"element_not_found","hint":"No element matched. Check the selector against a fresh observation of the page, or wait for the element before retrying.","message":"Element not found: css:#missing","retryable":true}},"message":"Element not found: css:#missing"}}}
 {"method":"get_attribute","params":{"name":"href","pageId":"<page>","selector":"#link"},"reply":{"result":{"value":"/next"}}}

@@ -67,7 +67,7 @@ fn waits_are_independent_pending_ceiling_is_enforced_and_shutdown_cancels_all() 
     let mut server = Sidecar::start(&state, &scratch);
     let page = launch(&mut server, &profile);
     #[cfg(target_os = "linux")]
-    let pid = browser_pid(&profile);
+    let pid = browser_pid(&profile).unwrap();
     let operation = uuid::Uuid::new_v4().to_string();
     let action = eoka_server::eoka::Action::navigate("about:blank");
     let record = server.request(
@@ -188,7 +188,7 @@ fn eof_during_dispatched_action_preserves_durable_unknown_outcome_and_closes_chr
     let mut server = Sidecar::start(&state, &scratch);
     let page = launch(&mut server, &profile);
     #[cfg(target_os = "linux")]
-    let pid = browser_pid(&profile);
+    let pid = browser_pid(&profile).unwrap();
     let response = server.request(
         3,
         "exec",
@@ -299,14 +299,7 @@ fn shutdown_during_launch_does_not_abandon_the_owned_browser() {
     assert_eq!(replies[1]["result"], json!({}));
     server.exit();
     #[cfg(target_os = "linux")]
-    if let Ok(link) = std::fs::read_link(profile.join("SingletonLock")) {
-        let pid = link
-            .to_string_lossy()
-            .rsplit('-')
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
+    if let Some(pid) = browser_pid(&profile) {
         assert_process_gone(pid);
     }
 }
@@ -323,7 +316,7 @@ fn borrowed_browser_survives_sidecar_shutdown() {
     let mut owner = Sidecar::start(&state, &scratch);
     launch(&mut owner, &profile);
     #[cfg(target_os = "linux")]
-    let pid = browser_pid(&profile);
+    let pid = browser_pid(&profile).unwrap();
     let mut borrower = Sidecar::start(
         &root.path().join("borrower-state"),
         &root.path().join("borrower-tmp"),
@@ -365,7 +358,7 @@ fn abrupt_parent_fixture() {
         root.join("ready.json"),
         serde_json::to_vec(&json!({
             "server":server.child.id(),
-            "chrome":browser_pid(&profile),
+            "chrome":browser_pid(&profile).unwrap(),
         }))
         .unwrap(),
     )
@@ -444,7 +437,6 @@ fn explicit_executable_runtime_and_viewport_have_real_metadata_and_capture_pixel
     assert_eq!(launched["result"]["ownership"], "owned", "{launched}");
     let version = launched["result"]["browserVersion"].as_str().unwrap();
     assert!(version.contains("Chrome/"), "{launched}");
-    assert_ne!(version, SPOOF);
     assert!(!version.contains("Chrome/150.0.0.1"), "{launched}");
     assert!(std::fs::read_dir(&runtime).unwrap().next().is_some());
     let response = server.request(2, "browser.new_page", json!({}));

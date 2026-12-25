@@ -80,22 +80,13 @@ fn an_open_dialog_is_reported_at_once_and_clearing_it_frees_the_tab() {
 fn a_click_that_opens_a_dialog_ends_its_operation_and_is_sent_once() {
     let mut blocked = Blocked::current();
     let page = blocked.page();
-    let status = json!({"query":{"kind":"css","selector":"#s"}});
-    let operation = uuid::Uuid::new_v4().to_string();
-    let started = Instant::now();
-    let record = blocked.ok(
-        "actions.perform",
-        json!({"pageId":page,"operation_id":operation,
-            "action":{"kind":"click","target":{"query":{"kind":"css","selector":"#danger"}}},
-            "options":{"expect":{"kind":"text","target":status,"value":"Deleted"},"timeout_ms":8000}}),
+    let (record, elapsed) = blocked.act(
+        &page,
+        json!({"kind":"click","target":css("#danger")}),
+        Some(shows("#s", "Deleted")),
+        8000,
     );
-    assert_eq!(record["id"], operation, "{record}");
-    let record = blocked.ok("operations.wait", json!({"id":operation,"timeout_ms":8000}));
-    assert!(
-        started.elapsed() < Duration::from_millis(3000),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
     assert_eq!(record["state"], "finished", "{record}");
     assert_eq!(record["error_code"], "dialog_open", "{record}");
     assert_eq!(record["outcome"], "outcome_unknown", "{record}");
@@ -129,21 +120,19 @@ fn a_click_that_opens_a_dialog_ends_its_operation_and_is_sent_once() {
     assert!(elapsed < QUICK, "{elapsed:?}");
     let text = blocked.ok("get_text", json!({"pageId":page,"selector":"#s"}));
     assert_eq!(text, "Deleted", "{text}");
-    let next = uuid::Uuid::new_v4().to_string();
-    blocked.ok(
-        "actions.perform",
-        json!({"pageId":page,"operation_id":next,
-            "action":{"kind":"click","target":{"query":{"kind":"css","selector":"#plain"}}},
-            "options":{"expect":{"kind":"text","target":status,"value":"Plain"},"timeout_ms":8000}}),
+    let (next, _) = blocked.act(
+        &page,
+        json!({"kind":"click","target":css("#plain")}),
+        Some(shows("#s", "Plain")),
+        8000,
     );
-    let record = blocked.ok("operations.wait", json!({"id":next,"timeout_ms":9000}));
-    assert_eq!(record["outcome"], "verified_complete", "{record}");
+    assert_eq!(next["outcome"], "verified_complete", "{next}");
     let clicks = blocked.ok(
         "eval",
         json!({"pageId":page,"function":true,"code":"()=>window.clicks"}),
     );
     assert_eq!(clicks, 1, "{clicks}");
-    let stored = blocked.ok("operations.get", json!({"id":operation}));
+    let stored = blocked.ok("operations.get", json!({"id":record["id"]}));
     assert_eq!(stored["error_code"], "dialog_open", "{stored}");
     blocked.finish();
 }
@@ -175,17 +164,10 @@ fn a_navigation_the_page_started_is_named_when_it_stalls_and_a_new_one_recovers_
     }
     blocked.title(&other, UNAFFECTED);
     let navigate = |blocked: &mut Blocked, page: &str| {
-        let operation = uuid::Uuid::new_v4().to_string();
-        let url = format!("{}/", blocked.origin);
-        let started = Instant::now();
-        blocked.ok(
-            "actions.perform",
-            json!({"pageId":page,"operation_id":operation,
-                "action":{"kind":"navigate","url":url},"options":{"timeout_ms":8000}}),
-        );
-        let record = blocked.ok("operations.wait", json!({"id":operation,"timeout_ms":8000}));
+        let action = json!({"kind":"navigate","url":format!("{}/", blocked.origin)});
+        let (record, elapsed) = blocked.act(page, action, None, 8000);
         assert_eq!(record["outcome"], "verified_complete", "{record}");
-        assert!(started.elapsed() < Duration::from_millis(8000));
+        assert!(elapsed < Duration::from_millis(8000), "{elapsed:?}");
     };
     navigate(&mut blocked, &page);
     blocked.title(&page, QUICK);

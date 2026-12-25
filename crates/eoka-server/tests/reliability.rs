@@ -9,14 +9,7 @@ use serde_json::json;
 #[tokio::test]
 #[ignore = "requires Chrome; pagination and target identity"]
 async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
-    let browser = Browser::launch()
-        .config({
-            let mut c = BrowserConfig::default();
-            c.launch.headless = true;
-            c
-        })
-        .await
-        .unwrap();
+    let browser = Browser::launch().await.unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<label>Name<input id=name required readonly aria-invalid=true></label>'+Array.from({length:250},(_,i)=>`<button id=b${i}>Button ${i}</button>`).join('');document.querySelector('#name').focus()").discard().await.unwrap();
     let agent = AgentSession::default();
@@ -100,14 +93,7 @@ async fn pagination_filters_state_and_readers_preserve_scoped_targets() {
 #[tokio::test]
 #[ignore = "requires Chrome; honest action outcomes"]
 async fn verify_is_default_and_timeout_preserves_diagnostics_without_input_values() {
-    let browser = Browser::launch()
-        .config({
-            let mut c = BrowserConfig::default();
-            c.launch.headless = true;
-            c
-        })
-        .await
-        .unwrap();
+    let browser = Browser::launch().await.unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<button id=go>Save</button><label>Name<input disabled></label>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
     let agent = AgentSession::default();
@@ -158,7 +144,6 @@ async fn a_capture_stuck_on_a_hidden_tab_is_finished_by_the_next_server_capture(
     let browser = Browser::launch()
         .config({
             let mut c = BrowserConfig::default();
-            c.launch.headless = true;
             c.cdp_timeout = std::time::Duration::from_secs(3);
             c
         })

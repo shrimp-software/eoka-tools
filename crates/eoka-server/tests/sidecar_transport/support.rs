@@ -159,14 +159,10 @@ pub(crate) fn launch(server: &mut Sidecar, profile: &Path) -> String {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn browser_pid(profile: &Path) -> i32 {
-    let link = std::fs::read_link(profile.join("SingletonLock")).unwrap();
-    link.to_string_lossy()
-        .rsplit('-')
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap()
+pub(crate) fn browser_pid(profile: &Path) -> Option<i32> {
+    let link = std::fs::read_link(profile.join("SingletonLock")).ok()?;
+    let pid = link.to_string_lossy().rsplit('-').next()?.parse();
+    Some(pid.unwrap())
 }
 
 #[expect(unsafe_code, reason = "kill with signal 0 only probes")]
@@ -182,27 +178,21 @@ pub(crate) fn assert_process_gone(pid: i32) {
     }
 }
 
-pub(crate) fn fixture_server() -> std::net::SocketAddr {
-    const PAGE: &str = "<!doctype html><title>fixture</title><h1>Heading</h1>\
-        <input id=name aria-label=Name><select id=pick><option value=a>A<option value=b>B</select>\
-        <button id=go onclick=\"document.getElementById('status').textContent='clicked'\">Go</button>\
-        <p id=status></p><a id=link href=/next>Next</a><iframe id=inner srcdoc='<p>inner</p>'></iframe>";
+pub(crate) fn serve(
+    page: impl Fn(&str) -> (&'static str, String) + Send + Sync + 'static,
+) -> std::net::SocketAddr {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
+    let page = std::sync::Arc::new(page);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
+            let page = page.clone();
             std::thread::spawn(move || {
                 let mut request = [0u8; 4096];
                 let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                let head = String::from_utf8_lossy(&request[..read]).to_string();
-                let (kind, body) = if head.starts_with("GET /data") {
-                    ("text/plain", "ok")
-                } else if head.starts_with("GET /api/items") {
-                    ("application/json", r#"{"items":[{"id":1}],"page":1}"#)
-                } else {
-                    ("text/html", PAGE)
-                };
+                let head = String::from_utf8_lossy(&request[..read]);
+                let (kind, body) = page(head.split_whitespace().nth(1).unwrap_or("/"));
                 let _ = stream.write_all(
                     format!(
                         "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -214,6 +204,21 @@ pub(crate) fn fixture_server() -> std::net::SocketAddr {
         }
     });
     address
+}
+
+pub(crate) fn fixture_server() -> std::net::SocketAddr {
+    const PAGE: &str = "<!doctype html><title>fixture</title><h1>Heading</h1>\
+        <input id=name aria-label=Name><select id=pick><option value=a>A<option value=b>B</select>\
+        <button id=go onclick=\"document.getElementById('status').textContent='clicked'\">Go</button>\
+        <p id=status></p><a id=link href=/next>Next</a><iframe id=inner srcdoc='<p>inner</p>'></iframe>";
+    serve(|path| match path {
+        "/data" => ("text/plain", "ok".into()),
+        items if items.starts_with("/api/items") => (
+            "application/json",
+            r#"{"items":[{"id":1}],"page":1}"#.into(),
+        ),
+        _ => ("text/html", PAGE.into()),
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -245,12 +250,8 @@ pub(crate) fn assert_png_dimensions(
     page: &str,
     expected: (u32, u32),
 ) {
-    use base64::Engine;
     let response = server.request(id, "screenshot", json!({"pageId":page,"inline":true}));
-    let png = base64::engine::general_purpose::STANDARD
-        .decode(response["result"]["dataBase64"].as_str().unwrap())
-        .unwrap();
-    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let png = png(&response);
     assert_eq!(&png[12..16], b"IHDR");
     assert_eq!(
         (
@@ -259,34 +260,6 @@ pub(crate) fn assert_png_dimensions(
         ),
         expected,
     );
-}
-
-pub(crate) fn stalling_server() -> std::net::SocketAddr {
-    const PAGE: &str = "<!doctype html><title>fixture</title><input id=name>\
-        <button id=go>Go</button><p id=status></p>";
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut request = [0u8; 4096];
-                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                if String::from_utf8_lossy(&request[..read]).starts_with("GET /hang") {
-                    std::thread::sleep(Duration::from_secs(600));
-                    return;
-                }
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PAGE}",
-                        PAGE.len()
-                    )
-                    .as_bytes(),
-                );
-            });
-        }
-    });
-    address
 }
 
 #[derive(Default)]
@@ -323,38 +296,6 @@ impl Inbox {
     }
 }
 
-pub(crate) fn two_fixture_pages(
-    server: &mut Sidecar,
-    profile: &Path,
-    origin: &str,
-) -> (String, String) {
-    launch(server, profile);
-    let mut open = |id: u64| {
-        let response = server.request(id, "browser.new_page", json!({"url":format!("{origin}/")}));
-        response["result"]["pageId"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{response}"))
-            .to_owned()
-    };
-    (open(3), open(4))
-}
-
-pub(crate) fn server_wait(
-    inbox: &mut Inbox,
-    server: &mut Sidecar,
-    id: u64,
-    operation: &str,
-) -> Value {
-    inbox
-        .timed(
-            server,
-            id,
-            "operations.wait",
-            json!({"id":operation,"timeout_ms":30_000}),
-        )
-        .0
-}
-
 pub(crate) const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 pub(crate) fn png(reply: &Value) -> Vec<u8> {
@@ -370,15 +311,6 @@ pub(crate) fn png(reply: &Value) -> Vec<u8> {
     bytes
 }
 
-pub(crate) fn visibility(server: &mut Sidecar, id: u64, page: &str) -> Value {
-    let seen = server.request(
-        id,
-        "eval",
-        json!({"pageId":page,"function":true,"code":"()=>({now:document.visibilityState,changes:window.visibilityChanges})"}),
-    );
-    seen["result"].clone()
-}
-
 pub(crate) const QUICK: Duration = Duration::from_millis(2000);
 pub(crate) const UNAFFECTED: Duration = Duration::from_millis(1000);
 
@@ -388,29 +320,12 @@ pub(crate) fn blocked_fixture() -> std::net::SocketAddr {
         document.getElementById('s').textContent='Deleted'\">Delete</button>\
         <button id=plain onclick=\"document.getElementById('s').textContent='Plain'\">Plain</button>\
         <p id=s></p>";
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut request = [0u8; 4096];
-                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                if String::from_utf8_lossy(&request[..read]).starts_with("GET /hang") {
-                    std::thread::sleep(Duration::from_secs(600));
-                    return;
-                }
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PAGE}",
-                        PAGE.len()
-                    )
-                    .as_bytes(),
-                );
-            });
+    serve(|path| {
+        if path == "/hang" {
+            std::thread::sleep(Duration::from_secs(600));
         }
-    });
-    address
+        ("text/html", PAGE.into())
+    })
 }
 
 pub(crate) struct Blocked {
@@ -418,37 +333,31 @@ pub(crate) struct Blocked {
     pub(crate) inbox: Inbox,
     pub(crate) origin: String,
     pub(crate) next: u64,
-    pub(crate) _root: TempDir,
+    pub(crate) root: TempDir,
 }
 
 impl Blocked {
-    pub(crate) fn start(hello: Option<Value>) -> Self {
+    pub(crate) fn current() -> Self {
         let (root, state, scratch) = directories();
         let mut server = Sidecar::start(&state, &scratch);
-        if let Some(hello) = hello {
-            let greeting = server.request(900, "server.hello", hello);
-            assert_eq!(
-                greeting["result"]["protocol"],
-                json!(PROTOCOL_VERSION),
-                "{greeting}"
-            );
-            assert!(greeting["result"]["capabilities"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("pageBlockers")));
-        }
+        let greeting = server.request(900, "server.hello", json!({"protocol":PROTOCOL_VERSION}));
+        assert_eq!(
+            greeting["result"]["protocol"],
+            json!(PROTOCOL_VERSION),
+            "{greeting}"
+        );
+        assert!(greeting["result"]["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("pageBlockers")));
         launch(&mut server, &root.path().join("profile"));
         Self {
             server,
             inbox: Inbox::default(),
             origin: format!("http://{}", blocked_fixture()),
             next: 1000,
-            _root: root,
+            root,
         }
-    }
-
-    pub(crate) fn current() -> Self {
-        Self::start(Some(json!({"protocol":PROTOCOL_VERSION})))
     }
 
     pub(crate) fn serving(fixture: std::net::SocketAddr) -> Self {
@@ -568,11 +477,7 @@ impl Blocked {
     }
 
     pub(crate) fn page(&mut self) -> String {
-        let url = format!("{}/", self.origin);
-        self.ok("browser.new_page", json!({"url":url}))["pageId"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        self.page_at("/")
     }
 
     pub(crate) fn open_alert(&mut self, page: &str) {
@@ -658,34 +563,14 @@ let from=null;handle.addEventListener('mousedown',event=>{from=event.clientX});
 document.addEventListener('mouseup',event=>{if(from!==null&&Math.abs(event.clientX-from)>20)dragged.textContent='dragged';from=null});
 window.later=after=>setTimeout(()=>{late.innerHTML='<button id=arrived onclick="outcome.textContent=`arrived`">Arrived</button>'},after);
 </script>"#;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut request = [0u8; 4096];
-                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                let still = String::from_utf8_lossy(&request[..read]).starts_with("GET /still");
-                let body = PAGE.replace(
-                    "STILL",
-                    if still {
-                        "window.requestAnimationFrame=()=>0;"
-                    } else {
-                        ""
-                    },
-                );
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                );
-            });
-        }
-    });
-    address
+    serve(|path| {
+        let still = if path == "/still" {
+            "window.requestAnimationFrame=()=>0;"
+        } else {
+            ""
+        };
+        ("text/html", PAGE.replace("STILL", still))
+    })
 }
 
 pub(crate) fn css(selector: &str) -> Value {
@@ -705,42 +590,6 @@ pub(crate) fn tab_ids(tabs: &Value) -> Vec<String> {
         .flatten()
         .filter_map(|tab| tab["id"].as_str().map(str::to_owned))
         .collect()
-}
-
-pub(crate) fn open_over(server: &mut Sidecar, behind: &str, url: &str) -> String {
-    let code = format!("()=>({OPEN_FRONT})({})", json!(url));
-    let added = server.request(
-        900,
-        "exec",
-        json!({"pageId":behind,"function":true,"code":code}),
-    );
-    assert!(added.get("result").is_some(), "{added}");
-    let before = tab_ids(&server.request(901, "browser.tabs", json!({}))["result"]);
-    let operation = uuid::Uuid::new_v4().to_string();
-    let admitted = server.request(
-        902,
-        "actions.perform",
-        json!({"pageId":behind,"operation_id":operation,
-            "action":{"kind":"click","target":css("#front-link")},
-            "options":{"expect":shows("#front-status","opened"),"timeout_ms":8000}}),
-    );
-    assert!(admitted.get("result").is_some(), "{admitted}");
-    let record = server.request(
-        903,
-        "operations.wait",
-        json!({"id":operation,"timeout_ms":13_000}),
-    );
-    assert_eq!(record["result"]["outcome"], "verified_complete", "{record}");
-    for id in 904..954 {
-        let opened = tab_ids(&server.request(id, "browser.tabs", json!({}))["result"])
-            .into_iter()
-            .find(|tab| !before.contains(tab));
-        if let Some(front) = opened {
-            return front;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    panic!("the link opened no tab");
 }
 
 pub(crate) fn popup(tabs: &mut Blocked, opener: &str, path: &str) -> String {
@@ -843,29 +692,8 @@ pub(crate) fn leave_fixture() -> std::net::SocketAddr {
         <a id=summary href=/summary>Summary</a><script>note.addEventListener('input',()=>{\
         window.onbeforeunload=e=>{e.preventDefault();e.returnValue=''}})</script>";
     const SUMMARY: &str = "<!doctype html><title>summary</title><h1>Summary</h1>";
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut request = [0u8; 4096];
-                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                let page = if String::from_utf8_lossy(&request[..read]).starts_with("GET /summary")
-                {
-                    SUMMARY
-                } else {
-                    LEAVE
-                };
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
-                        page.len()
-                    )
-                    .as_bytes(),
-                );
-            });
-        }
-    });
-    address
+    serve(|path| {
+        let page = if path == "/summary" { SUMMARY } else { LEAVE };
+        ("text/html", page.into())
+    })
 }
