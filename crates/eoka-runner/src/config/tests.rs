@@ -340,7 +340,7 @@ fn actions_take_exactly_one_key() {
     let error = parse_error(
         "  - wait_for_email:\n      imap: { host: h, username: u, password: p }\n      action: { open_link: { new_tab: true } }\n",
     );
-    assert!(error.contains("open_link takes no keys"), "{error}");
+    assert!(error.contains("`open_link` takes no keys"), "{error}");
 }
 
 #[test]

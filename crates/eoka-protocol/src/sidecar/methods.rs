@@ -3,13 +3,9 @@ use super::*;
 pub fn validate_safe_numbers(value: &Value) -> Result<(), ServerError> {
     match value {
         Value::Number(number) => {
-            let unsafe_integer = number.as_u64().is_some_and(|n| n > MAX_SAFE_INTEGER)
-                || number
-                    .as_i64()
-                    .is_some_and(|n| n < -(MAX_SAFE_INTEGER as i64))
-                || number
-                    .as_f64()
-                    .is_some_and(|n| n.fract() == 0.0 && n.abs() > MAX_SAFE_INTEGER as f64);
+            let unsafe_integer = number
+                .as_f64()
+                .is_some_and(|n| n.fract() == 0.0 && n.abs() > MAX_SAFE_INTEGER as f64);
             if unsafe_integer {
                 return Err(ServerError::invalid_params(
                     "integer exceeds JavaScript's exact safe integer range",
@@ -43,14 +39,12 @@ fn constrain_integers(value: &mut Value) {
             if integer {
                 let (rust_minimum, rust_maximum) =
                     match object.get("format").and_then(Value::as_str) {
-                        Some("int8") => (f64::from(i8::MIN), f64::from(i8::MAX)),
-                        Some("int16") => (f64::from(i16::MIN), f64::from(i16::MAX)),
                         Some("int32") => (f64::from(i32::MIN), f64::from(i32::MAX)),
                         Some("uint8") => (0.0, f64::from(u8::MAX)),
                         Some("uint16") => (0.0, f64::from(u16::MAX)),
                         Some("uint32") => (0.0, f64::from(u32::MAX)),
                         Some("uint") => (0.0, (usize::MAX as f64).min(MAX_SAFE_INTEGER as f64)),
-                        Some("uint64" | "uint128") => (0.0, MAX_SAFE_INTEGER as f64),
+                        Some("uint64") => (0.0, MAX_SAFE_INTEGER as f64),
                         _ => (-(MAX_SAFE_INTEGER as f64), MAX_SAFE_INTEGER as f64),
                     };
                 let maximum = object
@@ -217,25 +211,18 @@ pub fn catalog_request(
     Ok((page_id, request))
 }
 
-#[expect(clippy::expect_used, reason = "checked to be an object above")]
+#[expect(
+    clippy::expect_used,
+    reason = "every operation input is an object schema"
+)]
 fn catalog_params_schema(operation: &crate::OperationSpec) -> Value {
-    let page_id = json!({
-        "type": "object",
-        "properties": {"pageId": {"type": "string"}},
-        "required": ["pageId"],
-    });
     let mut input = crate::input_schema_for_operation(operation);
     constrain_integers(&mut input);
-    let plain_object = input["type"] == "object"
-        && ["oneOf", "anyOf", "allOf", "$ref"]
-            .iter()
-            .all(|key| input.get(key).is_none());
-    if !plain_object {
-        return json!({"allOf": [input, page_id]});
-    }
-    let object = input.as_object_mut().expect("checked above");
+    let object = input
+        .as_object_mut()
+        .expect("operation inputs are object schemas");
     let properties = object.entry("properties").or_insert_with(|| json!({}));
-    properties["pageId"] = page_id["properties"]["pageId"].clone();
+    properties["pageId"] = json!({"type": "string"});
     match object.entry("required").or_insert_with(|| json!([])) {
         Value::Array(required) => required.push(json!("pageId")),
         _ => unreachable!("JSON schema `required` is an array"),
