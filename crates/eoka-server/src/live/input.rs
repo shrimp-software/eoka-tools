@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const MAX_PASTE_CHARS: usize = 2_000;
@@ -42,7 +42,7 @@ pub struct Mouse {
     delta_y: f64,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 enum MouseKind {
     #[serde(rename = "mousePressed")]
     Pressed,
@@ -54,7 +54,7 @@ enum MouseKind {
     Wheel,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum MouseButton {
     #[default]
@@ -96,25 +96,11 @@ fn coordinate(value: f64) -> Option<f64> {
 
 impl Mouse {
     pub fn command(&self) -> Option<Value> {
-        let kind = match self.kind {
-            MouseKind::Pressed => "mousePressed",
-            MouseKind::Released => "mouseReleased",
-            MouseKind::Moved => "mouseMoved",
-            MouseKind::Wheel => "mouseWheel",
-        };
-        let button = match self.button {
-            MouseButton::None => "none",
-            MouseButton::Left => "left",
-            MouseButton::Middle => "middle",
-            MouseButton::Right => "right",
-            MouseButton::Back => "back",
-            MouseButton::Forward => "forward",
-        };
         let mut params = json!({
-            "type": kind,
+            "type": self.kind,
             "x": coordinate(self.x)?,
             "y": coordinate(self.y)?,
-            "button": button,
+            "button": self.button,
             "buttons": self.buttons & 0x1f,
             "modifiers": self.modifiers & 0x0f,
             "pointerType": "mouse",

@@ -276,18 +276,9 @@ async fn viewer(socket: WebSocketStream<TcpStream>, shared: &Shared) {
     page.mark_unchanged();
     loop {
         let outgoing = tokio::select! {
-            changed = frames.changed() => match changed {
-                Ok(()) => frame_message(shared),
-                Err(_) => break,
-            },
-            changed = status.changed() => match changed {
-                Ok(()) => Some(status_message(shared)),
-                Err(_) => break,
-            },
-            changed = page.changed() => match changed {
-                Ok(()) => Some(status_message(shared)),
-                Err(_) => break,
-            },
+            _ = frames.changed() => frame_message(shared),
+            _ = status.changed() => Some(status_message(shared)),
+            _ = page.changed() => Some(status_message(shared)),
             message = incoming.next() => match message {
                 Some(Ok(Message::Text(text))) => {
                     handle(shared, text.as_str()).await;
