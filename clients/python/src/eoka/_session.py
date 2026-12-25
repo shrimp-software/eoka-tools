@@ -5,7 +5,7 @@ import re
 import uuid
 from typing import Any
 
-from ._codes import Code, ErrorClass
+from ._codes import Code
 from ._errors import EokaError, OperationError, RequestState, coded
 from ._records import OperationRecord, decode
 from ._transport import Transport
@@ -68,23 +68,18 @@ class Session:
         self.track(asyncio.get_running_loop().create_task(cancel()))
 
 
-def operation_failure(error: BaseException, operation_id: str, record: OperationRecord | None = None) -> OperationError:
+def operation_failure(error: EokaError, operation_id: str, record: OperationRecord | None = None) -> OperationError:
     if isinstance(error, OperationError) and error.operation_id == operation_id:
         return error
-    if isinstance(error, EokaError):
-        failure = OperationError(
-            error.error_class,
-            error.message,
-            operation_id=operation_id,
-            record=record,
-            code=error.code,
-            data=error.data,
-            request_state=error.request_state,
-        )
-    else:
-        failure = OperationError(ErrorClass.OPERATION, str(error), operation_id=operation_id, record=record, request_state=RequestState.MAY_HAVE_BEEN_SENT)
-    failure.__cause__ = error
-    return failure
+    return OperationError(
+        error.error_class,
+        error.message,
+        operation_id=operation_id,
+        record=record,
+        code=error.code,
+        data=error.data,
+        request_state=error.request_state,
+    )
 
 
 def unsent_operation(code: Code, message: str, operation_id: str) -> OperationError:

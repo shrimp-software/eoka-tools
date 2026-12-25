@@ -118,9 +118,7 @@ def render_class(name: str, module: str, used: set[str]) -> list[str]:
         "",
         "    def __init__(self, *args: object, **kwargs: object) -> None:",
         *docstring(init, "        "),
-        f"        raise TypeError({init.body[-1].exc.args[0].value!r})"
-        if isinstance(init.body[-1], ast.Raise) and isinstance(init.body[-1].exc, ast.Call) and isinstance(init.body[-1].exc.args[0], ast.Constant)
-        else "        raise TypeError",
+        f"        {ast.unparse(init.body[-1])}",
         "",
         "    @classmethod",
         f"    def _wrap(cls, inner: {module}.{name}, runner: Runner) -> {name}:",
@@ -159,8 +157,6 @@ def render_class(name: str, module: str, used: set[str]) -> list[str]:
             rendered = member(item, used)
             if rendered is not None:
                 lines += rendered + [""]
-    if name == "Page":
-        used.add("ops")
     return lines
 
 

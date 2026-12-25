@@ -17,7 +17,7 @@ from enum import Enum
 from pathlib import Path
 
 from ._codes import Code
-from ._errors import EokaError, RequestState, coded
+from ._errors import EokaError, coded
 from ._release import SERVER_SHA256
 from ._transport import MAX_MESSAGE_BYTES
 from ._version import __version__
@@ -106,7 +106,7 @@ def _verified(path: Path, want: str) -> bool:
         return False
 
 
-def ensure_server_binary(base_url: str = RELEASE_BASE_URL) -> str:
+def ensure_server_binary() -> str:
     suffix = asset_suffix()
     asset = f"eoka-server-{suffix}"
     destination = cache_root() / "eoka" / f"eoka-server-{__version__}-{suffix}"
@@ -118,7 +118,7 @@ def ensure_server_binary(base_url: str = RELEASE_BASE_URL) -> str:
         _mark_used(record)
         _prune_unused_servers(destination, suffix)
         return str(destination)
-    release = f"{base_url}/v{__version__}"
+    release = f"{RELEASE_BASE_URL}/v{__version__}"
     if want is None:
         want = _checksum(_fetch(f"{release}/SHA256SUMS"), asset)
     data = _fetch(f"{release}/{asset}")
@@ -167,9 +167,8 @@ def _prune_unused_servers(keep: Path, suffix: str) -> None:
 
 
 class ServerProcess:
-    def __init__(self, process: asyncio.subprocess.Process, path: str) -> None:
+    def __init__(self, process: asyncio.subprocess.Process) -> None:
         self.process = process
-        self.path = path
         self.stderr_tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
         self._drain: asyncio.Task[None] | None = None
         if process.stderr is not None:
@@ -225,7 +224,5 @@ async def spawn(path: str) -> ServerProcess:
         else:
             process = await asyncio.create_subprocess_exec(path, stdin=pipe, stdout=pipe, stderr=pipe, limit=MAX_MESSAGE_BYTES + 1, start_new_session=True)
     except OSError as error:
-        raise EokaError(
-            Code.LAUNCH_FAILED.error_class, f"starting {path} failed: {error}", code=Code.LAUNCH_FAILED, request_state=RequestState.NOT_SENT
-        ) from error
-    return ServerProcess(process, path)
+        raise launch_error(f"starting {path} failed: {error}") from error
+    return ServerProcess(process)
