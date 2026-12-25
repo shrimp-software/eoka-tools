@@ -496,6 +496,7 @@ pub struct HeldKeyArgs {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 #[serde(rename_all = "lowercase")]
 pub enum MouseButton {
     Left,
@@ -514,7 +515,10 @@ pub struct MouseButtonArgs {
     #[cfg_attr(feature = "clap", arg(value_parser = coordinate, allow_negative_numbers = true, help = "Viewport Y in CSS pixels"))]
     #[schemars(description = "Viewport vertical coordinate in CSS pixels.")]
     pub y: f64,
-    #[cfg_attr(feature = "clap", arg(skip = MouseButton::Left))]
+    #[cfg_attr(
+        feature = "clap",
+        arg(long, value_enum, default_value = "left", help = "Mouse button")
+    )]
     #[schemars(description = "Mouse button to hold or release.")]
     pub button: MouseButton,
 }

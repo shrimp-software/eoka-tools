@@ -2,7 +2,6 @@ use serde_json::Value;
 use std::path::Path;
 use tack_core::{ExecutionEngine, RuntimeLimits};
 use tack_runtime_quickjs::QuickJsRuntime;
-use tokio::io::AsyncReadExt;
 
 use eoka_sdk::EokaClient;
 use eoka_tack::{EokaToolFilter, EokaToolSet};
@@ -19,7 +18,7 @@ pub async fn run_code_command(
     raw_json: bool,
     filter: EokaToolFilter,
 ) -> Result<Response, String> {
-    let source = resolve_source(inline_code, file).await?;
+    let source = crate::batch::read_source("code", inline_code, file)?;
     let mut limits = RuntimeLimits::default();
     if let Some(timeout_ms) = timeout_ms {
         limits.timeout_ms = timeout_ms;
@@ -43,31 +42,5 @@ pub async fn run_code_command(
             || "Code execution failed".to_string(),
             |error| error.message,
         ))
-    }
-}
-
-async fn resolve_source(inline_code: Option<&str>, file: Option<&Path>) -> Result<String, String> {
-    match (inline_code, file) {
-        (Some(_), Some(_)) => {
-            Err("Pass code inline, with --file, or through stdin, not more than one".to_string())
-        }
-        (Some(code), None) => Ok(code.to_string()),
-        (None, Some(path)) => std::fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read code file '{}': {}", path.display(), e)),
-        (None, None) => {
-            let mut source = String::new();
-            tokio::io::stdin()
-                .read_to_string(&mut source)
-                .await
-                .map_err(|e| e.to_string())?;
-            if source.trim().is_empty() {
-                Err(
-                    "No code provided. Pass inline code, --file, or pipe code through stdin"
-                        .to_string(),
-                )
-            } else {
-                Ok(source)
-            }
-        }
     }
 }

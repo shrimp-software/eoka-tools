@@ -205,9 +205,9 @@ async fn main() {
             return finish(&response, json_mode || *raw_json);
         }
         Command::Tools {
-            action: ToolsAction::Manifest { all, json },
+            action: ToolsAction::Manifest { all },
         } => {
-            print_tools_manifest(*all, *json || json_mode);
+            print_tools_manifest(*all, json_mode);
             return;
         }
         Command::Batch { input, file, bail } => {

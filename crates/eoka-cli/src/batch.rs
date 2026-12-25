@@ -3,7 +3,7 @@ use std::io::Read;
 use serde_json::{json, Value};
 
 use eoka_protocol::LaunchSpec;
-use eoka_protocol::{Request, Response};
+use eoka_protocol::{DetailCode, Request, Response};
 
 pub(crate) async fn run_batch(
     session_name: &str,
@@ -12,15 +12,12 @@ pub(crate) async fn run_batch(
     file: Option<&std::path::Path>,
     bail: bool,
 ) -> Result<Response, String> {
-    let requests =
-        match read_batch_source(input, file).and_then(|source| parse_batch_requests(&source)) {
-            Ok(requests) => requests,
-            Err(message) => {
-                return Ok(Response::err_detail(
-                    eoka_protocol::ErrorDetail::new("invalid_input", message).explained(),
-                ))
-            }
-        };
+    let requests = match read_source("batch JSON", input, file)
+        .and_then(|source| parse_batch_requests(&source))
+    {
+        Ok(requests) => requests,
+        Err(message) => return Ok(Response::coded(DetailCode::InvalidInput, message)),
+    };
     let mut responses = Vec::with_capacity(requests.len());
     let mut first_error = None;
     let mut shutdown_daemon = false;
@@ -57,16 +54,17 @@ pub(crate) async fn run_batch(
     })
 }
 
-fn read_batch_source(
+pub(crate) fn read_source(
+    what: &str,
     input: Option<&str>,
     file: Option<&std::path::Path>,
 ) -> Result<String, String> {
     if let (Some(_), Some(_)) = (input, file) {
-        return Err("Pass the batch inline or with --file, not both".into());
+        return Err(format!("Pass the {what} inline or with --file, not both"));
     }
     if let Some(path) = file {
         return std::fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read batch file '{}': {}", path.display(), e));
+            .map_err(|e| format!("Failed to read {what} file '{}': {}", path.display(), e));
     }
     if let Some(input) = input {
         return Ok(input.to_string());
@@ -75,9 +73,11 @@ fn read_batch_source(
     let mut source = String::new();
     std::io::stdin()
         .read_to_string(&mut source)
-        .map_err(|e| format!("Failed to read batch JSON from stdin: {e}"))?;
+        .map_err(|e| format!("Failed to read the {what} from stdin: {e}"))?;
     if source.trim().is_empty() {
-        return Err("Batch JSON is empty. Pass JSON as an argument, via --file, or stdin.".into());
+        return Err(format!(
+            "The {what} is empty. Pass it as an argument, via --file, or stdin."
+        ));
     }
     Ok(source)
 }
@@ -242,8 +242,12 @@ mod tests {
 
     #[test]
     fn a_batch_comes_inline_or_from_a_file_not_both() {
-        let error =
-            read_batch_source(Some("[]"), Some(std::path::Path::new("steps.json"))).unwrap_err();
+        let error = read_source(
+            "batch",
+            Some("[]"),
+            Some(std::path::Path::new("steps.json")),
+        )
+        .unwrap_err();
         assert!(error.contains("not both"), "{error}");
     }
 

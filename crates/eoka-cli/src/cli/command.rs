@@ -43,7 +43,6 @@ pub enum Command {
     Reload,
     #[command(about = "Accessibility tree with @eN refs")]
     Snapshot(eoka_protocol::SnapshotArgs),
-    #[command(about = "Inspect page context and interactive elements with indices")]
     #[command(about = "Take screenshot")]
     Screenshot(eoka_protocol::ScreenshotArgs),
     #[command(about = "Record the current tab to an MP4 file")]
@@ -119,11 +118,11 @@ pub enum Command {
     )]
     Key(eoka_protocol::KeyArgs),
     #[command(about = "Press and hold a mouse button at viewport coordinates")]
-    MouseDown(MouseButtonPress),
+    MouseDown(eoka_protocol::MouseButtonArgs),
     #[command(about = "Move the mouse to viewport coordinates")]
     MouseMove(eoka_protocol::MouseMoveArgs),
     #[command(about = "Release a held mouse button at viewport coordinates")]
-    MouseUp(MouseButtonPress),
+    MouseUp(eoka_protocol::MouseButtonArgs),
     #[command(about = "Press and hold a keyboard key")]
     KeyDown(eoka_protocol::HeldKeyArgs),
     #[command(about = "Release a held keyboard key")]
@@ -143,15 +142,8 @@ pub enum Command {
             help = "JSON array of arguments passed to the function"
         )]
         args: String,
-        #[arg(
-            long,
-            help = "Evaluate CODE unchanged in global scope and return display text"
-        )]
-        raw: bool,
-        #[arg(help = eoka_protocol::CODE_HELP)]
-        code: Option<String>,
-        #[arg(short, long, help = "Read JavaScript from a file")]
-        file: Option<PathBuf>,
+        #[command(flatten)]
+        script: eoka_protocol::ScriptArgs,
         #[arg(long, help = "Run without returning a result")]
         no_return: bool,
         #[arg(
@@ -159,8 +151,6 @@ pub enum Command {
             help = "Fail when the JSON result exceeds this many bytes (at most 1 MiB)"
         )]
         max_size: Option<usize>,
-        #[arg(long, help = "Do not await a returned promise; requires --raw")]
-        no_await: bool,
     },
     #[command(about = "List frame IDs, URLs and names in the active page")]
     Frames,
