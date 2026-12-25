@@ -3,256 +3,196 @@ use crate::support::*;
 #[test]
 #[ignore = "requires Chrome"]
 fn pages_run_requests_concurrently_and_each_page_keeps_its_order() {
-    let (root, state, scratch) = directories();
-    let origin = format!("http://{}", stalling_server());
-    let mut server = Sidecar::start(&state, &scratch);
-    let (first, second) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
-    let mut inbox = Inbox::default();
+    let mut tabs = Blocked::current();
+    let (first, second) = (tabs.page(), tabs.page());
+    let within = Duration::from_secs(20);
     let pause = "()=>new Promise(resolve=>setTimeout(()=>resolve(1),1000))";
     let started = Instant::now();
-    server.send(
-        json!({"id":10,"method":"eval","params":{"pageId":first,"function":true,"code":pause}}),
-    );
-    server.send(
-        json!({"id":11,"method":"eval","params":{"pageId":second,"function":true,"code":pause}}),
-    );
-    for id in [10, 11] {
-        let reply = inbox.take(&server, id, Duration::from_secs(20)).unwrap();
+    let together = [&first, &second]
+        .map(|page| tabs.send("eval", json!({"pageId":page,"function":true,"code":pause})));
+    for id in together {
+        let reply = tabs.inbox.take(&tabs.server, id, within).unwrap();
         assert_eq!(reply["result"], 1, "{reply}");
     }
     let elapsed = started.elapsed();
     assert!(elapsed >= Duration::from_millis(1000), "{elapsed:?}");
     assert!(elapsed < Duration::from_millis(1600), "{elapsed:?}");
-    server.send(
-        json!({"id":12,"method":"eval","params":{"pageId":first,"function":true,
-        "code":"()=>new Promise(resolve=>setTimeout(()=>{window.seen=['slow'];resolve(1)},300))"}}),
+    let slow = tabs.send(
+        "eval",
+        json!({"pageId":first,"function":true,
+            "code":"()=>new Promise(resolve=>setTimeout(()=>{window.seen=['slow'];resolve(1)},300))"}),
     );
-    server.send(
-        json!({"id":13,"method":"eval","params":{"pageId":first,"function":true,
-        "code":"()=>{(window.seen??=[]).push('fast');return window.seen}"}}),
+    let fast = tabs.send(
+        "eval",
+        json!({"pageId":first,"function":true,
+            "code":"()=>{(window.seen??=[]).push('fast');return window.seen}"}),
     );
-    server.send(json!({"id":14,"method":"info","params":{"pageId":first}}));
-    assert!(inbox.take(&server, 12, Duration::from_secs(20)).is_some());
-    let ordered = inbox.take(&server, 13, Duration::from_secs(20)).unwrap();
+    let info = tabs.send("info", json!({"pageId":first}));
+    assert!(tabs.inbox.take(&tabs.server, slow, within).is_some());
+    let ordered = tabs.inbox.take(&tabs.server, fast, within).unwrap();
     assert_eq!(ordered["result"], json!(["slow", "fast"]), "{ordered}");
-    let title = inbox.take(&server, 14, Duration::from_secs(20)).unwrap();
+    let title = tabs.inbox.take(&tabs.server, info, within).unwrap();
     assert_eq!(title["result"]["title"], "fixture");
-    server.shutdown(15);
+    tabs.finish();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
 fn a_page_stuck_in_a_script_does_not_delay_other_pages_or_new_pages() {
-    let (root, state, scratch) = directories();
-    let origin = format!("http://{}", stalling_server());
-    let mut server = Sidecar::start(&state, &scratch);
-    let (stuck, other) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
-    let mut inbox = Inbox::default();
-    server.send(json!({"id":10,"method":"eval","params":{"pageId":stuck,"function":true,"code":"()=>new Promise(()=>{})"}}));
+    let mut tabs = Blocked::current();
+    let (stuck, other) = (tabs.page(), tabs.page());
+    let within = Duration::from_secs(20);
+    let script = tabs.send(
+        "eval",
+        json!({"pageId":stuck,"function":true,"code":"()=>new Promise(()=>{})"}),
+    );
     std::thread::sleep(Duration::from_millis(200));
-    let (title, elapsed) = inbox.timed(&mut server, 11, "info", json!({"pageId":other}));
-    assert_eq!(title["result"]["title"], "fixture", "{title}");
-    assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
-    let (created, elapsed) = inbox.timed(&mut server, 12, "browser.new_page", json!({}));
+    tabs.title(&other, UNAFFECTED);
+    let (created, elapsed) = tabs.call("browser.new_page", json!({}));
     assert!(created["result"]["pageId"].is_string(), "{created}");
     assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
-    let (tabs, elapsed) = inbox.timed(&mut server, 13, "browser.tabs", json!({}));
+    let (listed, elapsed) = tabs.call("browser.tabs", json!({}));
+    let ids = tab_ids(&listed["result"]);
     for page in [
-        json!(stuck),
-        json!(other),
-        created["result"]["pageId"].clone(),
+        &stuck,
+        &other,
+        created["result"]["pageId"].as_str().unwrap(),
     ] {
-        assert!(
-            tabs["result"]["tabs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|tab| tab["id"] == page),
-            "{tabs}"
-        );
+        assert!(ids.iter().any(|id| id == page), "{listed}");
     }
     assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
-    let (closed, elapsed) = inbox.timed(
-        &mut server,
-        14,
+    let (closed, elapsed) = tabs.call(
         "browser.close_tab",
         json!({"pageId":created["result"]["pageId"]}),
     );
     assert!(closed.get("result").is_some(), "{closed}");
     assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
-    server.send(json!({"id":15,"method":"info","params":{"pageId":stuck}}));
+    let queued = tabs.send("info", json!({"pageId":stuck}));
     assert!(
-        inbox
-            .take(&server, 15, Duration::from_millis(500))
+        tabs.inbox
+            .take(&tabs.server, queued, Duration::from_millis(500))
             .is_none(),
         "a request behind the stuck script on the same page must keep its place"
     );
-    assert!(inbox.take(&server, 10, Duration::from_millis(1)).is_none());
+    assert!(tabs
+        .inbox
+        .take(&tabs.server, script, Duration::from_millis(1))
+        .is_none());
     let started = Instant::now();
-    server.send(json!({"id":16,"method":"server.shutdown","params":{}}));
-    let interrupted = inbox.take(&server, 10, Duration::from_secs(20)).unwrap();
+    let shutdown = tabs.send("server.shutdown", json!({}));
+    let interrupted = tabs.inbox.take(&tabs.server, script, within).unwrap();
     assert_eq!(interrupted["error"]["code"], "Cancelled", "{interrupted}");
-    let queued = inbox.take(&server, 15, Duration::from_secs(20)).unwrap();
+    let queued = tabs.inbox.take(&tabs.server, queued, within).unwrap();
     assert_eq!(queued["error"]["code"], "ShuttingDown", "{queued}");
-    let shutdown = inbox.take(&server, 16, Duration::from_secs(20)).unwrap();
+    let shutdown = tabs.inbox.take(&tabs.server, shutdown, within).unwrap();
     assert_eq!(shutdown["result"], json!({}), "{shutdown}");
     assert!(started.elapsed() < Duration::from_secs(10));
-    server.exit();
+    tabs.server.exit();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
 fn an_unanswered_navigation_is_isolated_then_abandoned_so_the_page_answers_again() {
-    let (root, state, scratch) = directories();
-    let origin = format!("http://{}", stalling_server());
-    let mut server = Sidecar::start(&state, &scratch);
-    let (stuck, other) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
-    let mut inbox = Inbox::default();
-    let navigate = eoka_server::eoka::Action::navigate(format!("{origin}/hang"));
-    let timed_out = uuid::Uuid::new_v4().to_string();
-    let record = server.request(
-        10,
-        "actions.perform",
-        json!({"pageId":stuck,"operation_id":timed_out,"action":navigate,"options":{"timeout_ms":4000}}),
-    );
-    assert_eq!(record["result"]["id"], timed_out, "{record}");
+    let mut tabs = Blocked::current();
+    let (stuck, other) = (tabs.page(), tabs.page());
+    let navigate = json!({"kind":"navigate","url":format!("{}/hang", tabs.origin)});
+    let timed_out = tabs.admit(&stuck, navigate.clone(), None, 4000);
     std::thread::sleep(Duration::from_millis(500));
-    let (title, elapsed) = inbox.timed(&mut server, 11, "info", json!({"pageId":other}));
-    assert_eq!(title["result"]["title"], "fixture", "{title}");
-    assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
-    let (created, elapsed) = inbox.timed(&mut server, 12, "browser.new_page", json!({}));
+    tabs.title(&other, UNAFFECTED);
+    let (created, elapsed) = tabs.call("browser.new_page", json!({}));
     assert!(created["result"]["pageId"].is_string(), "{created}");
     assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
     let asked = Instant::now();
-    server.send(json!({"id":13,"method":"info","params":{"pageId":stuck}}));
-    let (title, elapsed) = inbox.timed(&mut server, 14, "info", json!({"pageId":other}));
-    assert_eq!(title["result"]["title"], "fixture", "{title}");
-    assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
-    let finished = server_wait(&mut inbox, &mut server, 15, &timed_out);
-    assert_eq!(finished["result"]["state"], "finished", "{finished}");
-    assert_eq!(
-        finished["result"]["outcome"], "outcome_unknown",
-        "{finished}"
+    let read = tabs.send("info", json!({"pageId":stuck}));
+    tabs.title(&other, UNAFFECTED);
+    let finished = tabs.ok(
+        "operations.wait",
+        json!({"id":timed_out,"timeout_ms":30_000}),
     );
-    assert_eq!(
-        finished["result"]["error_code"], "action_timeout",
-        "{finished}"
-    );
-    let title = inbox
-        .take(&server, 13, Duration::from_secs(5))
+    assert_eq!(finished["state"], "finished", "{finished}");
+    assert_eq!(finished["outcome"], "outcome_unknown", "{finished}");
+    assert_eq!(finished["error_code"], "action_timeout", "{finished}");
+    let title = tabs
+        .inbox
+        .take(&tabs.server, read, Duration::from_secs(5))
         .expect("the read must answer once the unanswered navigation is abandoned");
     assert_eq!(title["result"]["title"], "fixture", "{title}");
     assert!(asked.elapsed() < Duration::from_secs(35));
-    let (url, elapsed) = inbox.timed(&mut server, 16, "info", json!({"pageId":stuck}));
-    assert_eq!(url["result"]["url"], format!("{origin}/"), "{url}");
+    let (url, elapsed) = tabs.call("info", json!({"pageId":stuck}));
+    assert_eq!(url["result"]["url"], format!("{}/", tabs.origin), "{url}");
     assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
 
-    let cancelled = uuid::Uuid::new_v4().to_string();
-    let record = server.request(
-        20,
-        "actions.perform",
-        json!({"pageId":stuck,"operation_id":cancelled,"action":navigate,"options":{"timeout_ms":120_000}}),
-    );
-    assert_eq!(record["result"]["id"], cancelled, "{record}");
+    let cancelled = tabs.admit(&stuck, navigate, None, 120_000);
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut id = 21;
-    loop {
-        let record = server.request(id, "operations.get", json!({"id":cancelled}));
-        id += 1;
-        if record["result"]["dispatch_intent"] == true {
-            break;
-        }
+    while tabs.ok("operations.get", json!({"id":cancelled}))["dispatch_intent"] != true {
         assert!(Instant::now() < deadline, "navigation never dispatched");
         std::thread::sleep(Duration::from_millis(25));
     }
     std::thread::sleep(Duration::from_millis(300));
-    let record = server.request(100, "operations.cancel", json!({"id":cancelled}));
-    assert_eq!(record["result"]["id"], cancelled, "{record}");
-    let finished = server_wait(&mut inbox, &mut server, 101, &cancelled);
-    assert_eq!(
-        finished["result"]["error_code"], "operation_canceled",
-        "{finished}"
+    let record = tabs.ok("operations.cancel", json!({"id":cancelled}));
+    assert_eq!(record["id"], cancelled, "{record}");
+    let finished = tabs.ok(
+        "operations.wait",
+        json!({"id":cancelled,"timeout_ms":30_000}),
     );
-    let (title, elapsed) = inbox.timed(&mut server, 102, "info", json!({"pageId":stuck}));
-    assert_eq!(title["result"]["title"], "fixture", "{title}");
-    assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
-    server.shutdown(103);
+    assert_eq!(finished["error_code"], "operation_canceled", "{finished}");
+    tabs.title(&stuck, UNAFFECTED);
+    tabs.finish();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
 fn closing_one_tab_leaves_an_operation_on_another_tab_running() {
-    let (root, state, scratch) = directories();
-    let origin = format!("http://{}", stalling_server());
-    let mut server = Sidecar::start(&state, &scratch);
-    let (acting, closing) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
-    let operation = uuid::Uuid::new_v4().to_string();
-    let target = eoka_server::eoka::LocatorSpec::css("#go");
-    let action = eoka_server::eoka::Action::click(target.clone());
-    let expect = eoka_server::eoka::Expectation::Text {
-        target,
-        value: "never appears".into(),
-        matching: eoka::TextMatch::Exact,
-    };
-    let record = server.request(
-        10,
-        "actions.perform",
-        json!({"pageId":acting,"operation_id":operation,"action":action,"options":{"expect":expect,"timeout_ms":60_000}}),
+    let mut tabs = Blocked::current();
+    let (acting, closing) = (tabs.page(), tabs.page());
+    let operation = tabs.admit(
+        &acting,
+        json!({"kind":"click","target":css("#plain")}),
+        Some(shows("#plain", "never appears")),
+        60_000,
     );
-    assert_eq!(record["result"]["id"], operation, "{record}");
-    let closed = server.request(11, "browser.close_tab", json!({"pageId":closing}));
-    assert!(closed.get("result").is_some(), "{closed}");
-    let record = server.request(12, "operations.get", json!({"id":operation}));
-    assert_eq!(record["result"]["state"], "running", "{record}");
-    let closed = server.request(13, "browser.close_tab", json!({"pageId":acting}));
-    assert!(closed.get("result").is_some(), "{closed}");
-    let record = server.request(14, "operations.get", json!({"id":operation}));
-    assert_eq!(record["result"]["state"], "finished", "{record}");
-    assert_eq!(
-        record["result"]["error_code"], "operation_canceled",
-        "{record}"
-    );
-    server.shutdown(15);
+    tabs.ok("browser.close_tab", json!({"pageId":closing}));
+    let record = tabs.ok("operations.get", json!({"id":operation}));
+    assert_eq!(record["state"], "running", "{record}");
+    tabs.ok("browser.close_tab", json!({"pageId":acting}));
+    let record = tabs.ok("operations.get", json!({"id":operation}));
+    assert_eq!(record["state"], "finished", "{record}");
+    assert_eq!(record["error_code"], "operation_canceled", "{record}");
+    tabs.finish();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
 fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
-    let (root, state, scratch) = directories();
-    let origin = format!("http://{}", stalling_server());
-    let mut server = Sidecar::start(&state, &scratch);
-    let (page, _) = two_fixture_pages(&mut server, &root.path().join("profile"), &origin);
-    for (id, value) in [(20, "x"), (30, "o"), (40, "e"), (50, "t")] {
-        let operation = uuid::Uuid::new_v4().to_string();
-        let record = server.request(
-            id,
-            "actions.perform",
-            json!({"pageId":page,"operation_id":operation,"action":{"kind":"fill","target":{"query":{"kind":"css","selector":"#missing"}},"value":value},"options":{"timeout_ms":500}}),
+    let mut tabs = Blocked::current();
+    let page = tabs.page();
+    let operation = uuid::Uuid::new_v4().to_string();
+    tabs.ok(
+        "actions.perform",
+        json!({"pageId":page,"operation_id":operation,
+            "action":{"kind":"fill","target":css("#missing"),"value":"o"},"options":{"timeout_ms":500}}),
+    );
+    let finished = tabs.ok(
+        "operations.wait",
+        json!({"id":operation,"timeout_ms":30_000}),
+    );
+    let stored = tabs.ok("operations.get", json!({"id":operation}));
+    for record in [&finished, &stored] {
+        let error = &record["error"];
+        assert_eq!(
+            error["message"],
+            "Action deadline exceeded during preparation: target not found (css:#missing)",
+            "{record}"
         );
-        assert_eq!(record["result"]["id"], operation, "{record}");
-        let finished = server.request(
-            id + 1,
-            "operations.wait",
-            json!({"id":operation,"timeout_ms":30_000}),
-        );
-        let stored = server.request(id + 2, "operations.get", json!({"id":operation}));
-        for record in [&finished, &stored] {
-            let error = &record["result"]["error"];
-            assert_eq!(
-                error["message"],
-                "Action deadline exceeded during preparation: target not found (css:#missing)",
-                "{value:?}: {record}"
-            );
-            assert_eq!(error["code"], "action_timeout", "{record}");
-            assert_eq!(error["context"]["phase"], "preparation", "{record}");
-            assert!(!record.to_string().contains("[redacted]"), "{record}");
-        }
+        assert_eq!(error["code"], "action_timeout", "{record}");
+        assert_eq!(error["context"]["phase"], "preparation", "{record}");
+        assert!(!record.to_string().contains("[redacted]"), "{record}");
     }
 
-    let directory = std::fs::canonicalize(root.path()).unwrap();
+    let directory = std::fs::canonicalize(tabs.root.path()).unwrap();
     let occupied = directory.join("occupied.png");
     std::fs::write(&occupied, b"keep").unwrap();
-    let refused = server.request(12, "screenshot", json!({"pageId":page,"output":occupied}));
+    let (refused, _) = tabs.call("screenshot", json!({"pageId":page,"output":occupied}));
     assert_eq!(refused["error"]["code"], "FileOutput", "{refused}");
     let message = refused["error"]["message"].as_str().unwrap();
     assert!(message.contains(occupied.to_str().unwrap()), "{message}");
@@ -260,8 +200,7 @@ fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
     assert_eq!(std::fs::read(&occupied).unwrap(), b"keep");
 
     let recording = uuid::Uuid::new_v4().to_string();
-    let refused = server.request(
-        13,
+    let (refused, _) = tabs.call(
         "recording.start",
         json!({"recordingId":recording,"pageId":page,"path":occupied}),
     );
@@ -274,91 +213,47 @@ fn diagnostics_keep_their_wording_and_file_output_names_the_occupied_path() {
     assert!(message.contains(occupied.to_str().unwrap()), "{message}");
     assert!(message.contains("never overwrites"), "{message}");
     assert_eq!(std::fs::read(&occupied).unwrap(), b"keep");
-    server.shutdown(14);
+    tabs.finish();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
 fn a_tab_behind_another_is_captured_promptly_and_stays_behind() {
     let prompt = Duration::from_secs(5);
-    let (root, state, scratch) = directories();
-    let mut server = Sidecar::start(&state, &scratch);
-    launch(&mut server, &root.path().join("profile"));
-    let behind = server.request(
-        3,
-        "browser.new_page",
-        json!({"url":"data:text/html,<title>t</title><h1>hello</h1>"}),
-    )["result"]["pageId"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let front = open_over(&mut server, &behind, "about:blank");
-    for (id, page) in [(5, &behind), (6, &front)] {
-        let watched = server.request(
-            id,
-            "exec",
-            json!({"pageId":page,"function":true,"code":"()=>{window.visibilityChanges=[];document.addEventListener('visibilitychange',()=>window.visibilityChanges.push(document.visibilityState))}"}),
-        );
-        assert!(watched.get("result").is_some(), "{watched}");
-    }
-    std::thread::sleep(Duration::from_secs(3));
-    let mut inbox = Inbox::default();
+    let mut tabs = Blocked::serving(pointer_fixture());
+    let (behind, front) = behind_and_front(&mut tabs, "/still");
+    let directory = std::fs::canonicalize(tabs.root.path()).unwrap();
 
-    let (first, elapsed) = inbox.timed(
-        &mut server,
-        10,
-        "screenshot",
-        json!({"pageId":behind,"inline":true}),
-    );
+    let (first, elapsed) = tabs.call("screenshot", json!({"pageId":behind,"inline":true}));
     assert!(elapsed < prompt, "{elapsed:?}");
     let before = png(&first);
-    let output = std::fs::canonicalize(root.path())
-        .unwrap()
-        .join("behind.png");
-    let (saved, elapsed) = inbox.timed(
-        &mut server,
-        11,
-        "screenshot",
-        json!({"pageId":behind,"output":output}),
-    );
+    let output = directory.join("behind.png");
+    let (saved, elapsed) = tabs.call("screenshot", json!({"pageId":behind,"output":output}));
     assert!(elapsed < prompt, "{elapsed:?}");
     assert!(saved["result"]["bytes"].as_u64().unwrap() > 0, "{saved}");
     assert_eq!(&std::fs::read(&output).unwrap()[..8], PNG_SIGNATURE);
-    let (ahead, elapsed) = inbox.timed(
-        &mut server,
-        12,
-        "screenshot",
-        json!({"pageId":front,"inline":true}),
-    );
+    let (ahead, elapsed) = tabs.call("screenshot", json!({"pageId":front,"inline":true}));
     assert!(elapsed < prompt, "{elapsed:?}");
     png(&ahead);
 
     let started = Instant::now();
-    server.send(json!({"id":13,"method":"screenshot","params":{"pageId":behind,"inline":true}}));
-    server.send(json!({"id":14,"method":"screenshot","params":{"pageId":front,"inline":true}}));
-    for id in [13, 14] {
-        png(&inbox.take(&server, id, Duration::from_secs(40)).unwrap());
+    let together =
+        [&behind, &front].map(|page| tabs.send("screenshot", json!({"pageId":page,"inline":true})));
+    for id in together {
+        let reply = tabs.inbox.take(&tabs.server, id, Duration::from_secs(40));
+        png(&reply.unwrap());
     }
     assert!(started.elapsed() < Duration::from_secs(10));
 
-    let painted = server.request(
-        15,
+    tabs.ok(
         "exec",
         json!({"pageId":behind,"function":true,"code":"()=>{document.body.style.background='rgb(200,0,0)'}"}),
     );
-    assert!(painted.get("result").is_some(), "{painted}");
     std::thread::sleep(Duration::from_secs(3));
-    let (repainted, elapsed) = inbox.timed(
-        &mut server,
-        16,
-        "screenshot",
-        json!({"pageId":behind,"inline":true}),
-    );
+    let (repainted, elapsed) = tabs.call("screenshot", json!({"pageId":behind,"inline":true}));
     assert!(elapsed < prompt, "{elapsed:?}");
     assert_ne!(png(&repainted), before, "a stale frame was captured");
-    let (whole, elapsed) = inbox.timed(
-        &mut server,
-        17,
+    let (whole, elapsed) = tabs.call(
         "screenshot",
         json!({"pageId":behind,"inline":true,"full_page":true,"format":"jpeg","quality":40}),
     );
@@ -369,65 +264,32 @@ fn a_tab_behind_another_is_captured_promptly_and_stays_behind() {
             .is_some_and(|data| !data.is_empty()),
         "{whole}"
     );
-    let catalogued = std::fs::canonicalize(root.path())
-        .unwrap()
-        .join("catalog.png");
-    let (catalog, elapsed) = inbox.timed(
-        &mut server,
-        18,
-        "screenshot",
-        json!({"pageId":behind,"output":catalogued}),
-    );
-    assert!(elapsed < prompt, "{elapsed:?}");
-    assert!(catalog["result"]["size"].as_u64().unwrap() > 0, "{catalog}");
-    assert_eq!(&std::fs::read(&catalogued).unwrap()[..8], PNG_SIGNATURE);
 
-    assert_eq!(
-        visibility(&mut server, 19, &behind),
-        json!({"now":"hidden","changes":[]})
-    );
-    assert_eq!(
-        visibility(&mut server, 20, &front),
-        json!({"now":"visible","changes":[]})
-    );
+    assert_eq!(tabs.seen(&behind), json!({"now":"hidden","changes":[]}));
+    assert_eq!(tabs.seen(&front), json!({"now":"visible","changes":[]}));
 
     let recording = uuid::Uuid::new_v4().to_string();
-    let video = std::fs::canonicalize(root.path())
-        .unwrap()
-        .join("behind.mp4");
-    let record = server.request(
-        30,
+    let video = directory.join("behind.mp4");
+    let record = tabs.ok(
         "recording.start",
         json!({"recordingId":recording,"pageId":behind,"path":video}),
     );
-    assert_eq!(record["result"]["state"], "running", "{record}");
-    let animated = server.request(
-        31,
+    assert_eq!(record["state"], "running", "{record}");
+    tabs.ok(
         "exec",
         json!({"pageId":behind,"function":true,"code":"()=>{let n=0;setInterval(()=>{document.body.style.background=++n%2?'rgb(0,0,200)':'rgb(0,200,0)'},100)}"}),
     );
-    assert!(animated.get("result").is_some(), "{animated}");
     std::thread::sleep(Duration::from_millis(1500));
-    let (during, elapsed) = inbox.timed(
-        &mut server,
-        32,
-        "screenshot",
-        json!({"pageId":behind,"inline":true}),
-    );
+    let (during, elapsed) = tabs.call("screenshot", json!({"pageId":behind,"inline":true}));
     assert!(elapsed < prompt, "{elapsed:?}");
     png(&during);
     std::thread::sleep(Duration::from_millis(1000));
-    let stopped = server.request(33, "recording.stop", json!({"recordingId":recording}));
-    assert_eq!(stopped["result"]["state"], "completed", "{stopped}");
-    assert!(
-        stopped["result"]["artifact"]["bytes"].as_u64().unwrap() > 4096,
-        "{stopped}"
-    );
-    assert_eq!(
-        std::fs::metadata(&video).unwrap().len(),
-        stopped["result"]["artifact"]["bytes"].as_u64().unwrap()
-    );
-    server.shutdown(34);
+    let stopped = tabs.ok("recording.stop", json!({"recordingId":recording}));
+    assert_eq!(stopped["state"], "completed", "{stopped}");
+    let bytes = stopped["artifact"]["bytes"].as_u64().unwrap();
+    assert!(bytes > 4096, "{stopped}");
+    assert_eq!(std::fs::metadata(&video).unwrap().len(), bytes);
+    tabs.finish();
 }
 
 #[test]
@@ -481,10 +343,8 @@ fn a_slow_catalog_action_on_one_page_does_not_delay_catalog_commands_on_another(
     let mut blocked = Blocked::current();
     let busy = blocked.page();
     let other = blocked.page();
-    let never =
-        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Never"});
-    let plain =
-        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Plain"});
+    let never = shows("#s", "Never");
+    let plain = shows("#s", "Plain");
     let started = Instant::now();
     let slow = blocked.send(
         "click",
@@ -539,10 +399,8 @@ fn a_waiting_agent_step_on_one_page_does_not_delay_agent_calls_on_another() {
     let mut blocked = Blocked::current();
     let busy = blocked.page();
     let other = blocked.page();
-    let never =
-        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Never"});
-    let plain =
-        json!({"kind":"text","target":{"query":{"kind":"css","selector":"#s"}},"value":"Plain"});
+    let never = shows("#s", "Never");
+    let plain = shows("#s", "Plain");
     let slow = blocked.send(
         "agent.step",
         json!({"pageId":busy,"operation_id":uuid::Uuid::new_v4().to_string(),

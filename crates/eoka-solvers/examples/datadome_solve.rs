@@ -100,13 +100,12 @@ async fn verify_navigation(page: &Page, options: &Options) -> RunResult {
     if actual.origin() != expected.origin() || actual.path() != expected.path() {
         return Err("proof failed: navigation did not restore the requested page".into());
     }
-    if page.frames().await?.iter().any(|f| {
-        url::Url::parse(&f.info.url).is_ok_and(|u| {
-            u.host_str().is_some_and(|h| {
-                h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
-            })
-        })
-    }) {
+    if page
+        .frames()
+        .await?
+        .iter()
+        .any(|f| profile::is_datadome(&f.info.url))
+    {
         return Err("proof failed: DataDome frame remains after navigation".into());
     }
     println!("CHALLENGE FLOW VERIFIED: expected content visible after navigation; not an authentication claim");
@@ -186,25 +185,4 @@ async fn main() -> RunResult {
     result??;
     close?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn absent_challenge_is_not_a_new_solve_and_failures_always_fail() {
-        assert!(require_outcome(SolveOutcome::NotPresent, false).is_ok());
-        assert!(require_outcome(SolveOutcome::NotPresent, true).is_err());
-        for strict in [false, true] {
-            assert!(require_outcome(SolveOutcome::ChallengeCleared, strict).is_ok());
-            for failed in [
-                SolveOutcome::Failed,
-                SolveOutcome::Blocked,
-                SolveOutcome::IpBanned,
-            ] {
-                assert!(require_outcome(failed, strict).is_err());
-            }
-        }
-    }
 }

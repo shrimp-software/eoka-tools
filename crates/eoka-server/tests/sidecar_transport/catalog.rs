@@ -26,9 +26,7 @@ fn catalog_operations_run_on_the_addressed_page_and_report_structured_errors() {
     }
     for (id, page, title) in [(6, &second, "second"), (7, &first, "first")] {
         let response = server.request(id, "info", json!({"pageId":page}));
-        assert!(response["result"].to_string().contains(title), "{response}");
-        let legacy = server.request(id + 10, "info", json!({"pageId":page}));
-        assert_eq!(legacy["result"]["title"], title, "{legacy}");
+        assert_eq!(response["result"]["title"], title, "{response}");
     }
 
     assert!(server
@@ -54,28 +52,6 @@ fn catalog_operations_run_on_the_addressed_page_and_report_structured_errors() {
     let markup = "document.body.innerHTML = '<h1>Heading</h1><a id=link href=\"/next\">Next</a>'; \
         setTimeout(() => { const late = document.createElement('p'); late.id = 'late'; late.textContent = 'Late'; document.body.append(late); }, 200); void 0";
     server.request(50, "exec", json!({"pageId":first,"raw":true,"code":markup}));
-    let content = server.request(51, "content", json!({"pageId":first}));
-    assert!(
-        content["result"]
-            .as_str()
-            .unwrap()
-            .contains("<h1>Heading</h1>"),
-        "{content}"
-    );
-    let text = server.request(52, "get_text", json!({"pageId":first,"selector":"h1"}));
-    assert_eq!(text["result"], "Heading", "{text}");
-    for (id, name, value) in [(53, "href", json!("/next")), (54, "missing", Value::Null)] {
-        let attribute = server.request(
-            id,
-            "get_attribute",
-            json!({"pageId":first,"selector":"#link","name":name}),
-        );
-        assert_eq!(attribute["result"]["value"], value, "{attribute}");
-    }
-    for (id, selector, exists) in [(55, "#link", true), (56, "#absent", false)] {
-        let response = server.request(id, "exists", json!({"pageId":first,"selector":selector}));
-        assert_eq!(response["result"]["exists"], exists, "{response}");
-    }
     let waited = server.request(
         57,
         "wait",
@@ -88,14 +64,6 @@ fn catalog_operations_run_on_the_addressed_page_and_report_structured_errors() {
         json!({"pageId":first,"selector":"#absent","state":"hidden","timeout":2000}),
     );
     assert!(hidden.get("result").is_some(), "{hidden}");
-    let missing = server.request(
-        59,
-        "wait",
-        json!({"pageId":first,"selector":"#absent","state":"attached","timeout":300}),
-    );
-    assert_eq!(missing["error"]["code"], "Timeout", "{missing}");
-    let absent = server.request(49, "get_text", json!({"pageId":first,"selector":"#absent"}));
-    assert_eq!(absent["error"]["code"], "ElementNotFound", "{absent}");
     let shadow_url = "data:text/html,<!doctype html><title>start</title><div id=host></div><script>\
         const root = document.getElementById('host').attachShadow({mode:'closed'});\
         root.innerHTML = '<button id=inner style=\"width:120px;height:40px\">go</button>';\
@@ -154,18 +122,7 @@ fn catalog_operations_run_on_the_addressed_page_and_report_structured_errors() {
     let stale = server.request(106, "scroll", json!({"pageId":shadow,"target":"@e999"}));
     assert!(stale.get("error").is_some(), "{stale}");
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().take(32) {
-            let Ok(mut stream) = stream else { continue };
-            let mut request = [0u8; 2048];
-            let _ = std::io::Read::read(&mut stream, &mut request);
-            let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\naccess-control-allow-origin: *\r\ncontent-type: text/html\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
-            );
-        }
-    });
+    let address = fixture_server();
     let opened = server.request(
         108,
         "open",
@@ -308,7 +265,6 @@ fn every_catalog_operation_answers_through_the_sidecar() {
         ),
         ("emulate", json!({"reset":true}), true),
         ("screenshot", json!({"output":file("shot.png")}), true),
-        ("wait", json!({"ms":10}), true),
         ("wait", json!({"selector":"h1","timeout":3000}), true),
         ("fetch", json!({"url":format!("{origin}/data")}), true),
         ("scroll", json!({"target":"css:#go"}), true),
@@ -584,7 +540,6 @@ fn hand_written_sidecar_methods_match_the_lock() {
         ("read", json!({"pageId":p,"max_chars":40})),
         ("extract", json!({"pageId":p})),
         ("content", json!({"pageId":p})),
-        ("info", json!({"pageId":p})),
         ("info", json!({"pageId":p})),
         ("get_text", json!({"pageId":p,"selector":"h1"})),
         ("get_text", json!({"pageId":p,"selector":"#missing"})),

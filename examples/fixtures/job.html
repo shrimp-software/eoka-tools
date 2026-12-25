@@ -27,10 +27,9 @@ const open=(o)=>{list.hidden=!o;combo.setAttribute('aria-expanded',String(o));};
 combo.addEventListener('focus',()=>open(true));combo.addEventListener('mousedown',()=>open(true));
 combo.addEventListener('input',()=>{open(true);for(const o of list.children)o.hidden=!o.textContent.toLowerCase().startsWith(combo.value.toLowerCase());});
 combo.addEventListener('keydown',(e)=>{if(e.key==='Enter'){const o=[...list.children].find(x=>!x.hidden);if(o){e.preventDefault();pick(o);}}});
-const pick=(o)=>{shown.textContent=o.textContent;combo.value='';combo.dataset.value=o.dataset.value;combo.required=false;open(false);};
+const pick=(o)=>{shown.textContent=o.textContent;combo.value='';combo.required=false;open(false);};
 for(const o of list.children)o.addEventListener('mousedown',(e)=>{e.preventDefault();pick(o);});
 combo.addEventListener('blur',()=>{combo.value='';open(false);});
-function submitApp(){const f=document.getElementById('application_form');if(!f.reportValidity())return;
-const data={};for(const el of f.elements){if(!el.id||el.type==='submit')continue;data[el.id]=el.dataset.value!==undefined?el.dataset.value:el.type==='file'?[...el.files].map(x=>x.name).join(','):el.type==='checkbox'?el.checked:el.value;}
-Promise.resolve(data).then(()=>{document.getElementById('app_body').hidden=true;document.getElementById('thanks').hidden=false;});}
+function submitApp(){if(!document.getElementById('application_form').reportValidity())return;
+document.getElementById('app_body').hidden=true;document.getElementById('thanks').hidden=false;}
 </script></body></html>

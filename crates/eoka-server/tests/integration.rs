@@ -1,17 +1,10 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
-use eoka_server::eoka::{Browser, BrowserConfig, Page};
+use eoka_server::eoka::{Browser, Page};
 use eoka_server::{annotate, spa};
 
 async fn open(html: &str) -> (Browser, Page) {
-    let browser = Browser::launch()
-        .config({
-            let mut c = BrowserConfig::default();
-            c.launch.headless = true;
-            c
-        })
-        .await
-        .unwrap();
+    let browser = Browser::launch().await.unwrap();
     let page = browser.new_blank_page().await.unwrap();
     page.goto(format!("data:text/html,{html}")).await.unwrap();
     (browser, page)

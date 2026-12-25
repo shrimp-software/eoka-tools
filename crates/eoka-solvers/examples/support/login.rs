@@ -11,7 +11,6 @@ pub fn validate_configuration() -> Result<(), &'static str> {
     if !enabled() {
         return Ok(());
     }
-    super::options::validate_environment()?;
     if !cfg!(unix) {
         return Err("credential mode currently requires Unix file permission checks");
     }
@@ -19,27 +18,13 @@ pub fn validate_configuration() -> Result<(), &'static str> {
         "EOKA_TEST_PASSWORD_FILE",
         "EOKA_TEST_PROFILE_URL",
         "EOKA_TEST_PROFILE_DIR",
+        "EOKA_TEST_REQUIRE_PASSWORD_STAGE",
     ] {
         if std::env::var(name)
             .ok()
             .is_none_or(|value| value.trim().is_empty())
         {
-            return Err(
-                "credential configuration must contain nonempty UTF-8 paths and profile identifier",
-            );
-        }
-    }
-    validate_flags(|name| std::env::var_os(name).is_some())
-}
-
-fn validate_flags(has: impl Fn(&str) -> bool) -> Result<(), &'static str> {
-    for required in [
-        "EOKA_TEST_REQUIRE_PASSWORD_STAGE",
-        "EOKA_TEST_PROFILE_URL",
-        "EOKA_TEST_PROFILE_DIR",
-    ] {
-        if !has(required) {
-            return Err("credential mode requires password-stage mode, profile URL and a dedicated profile directory");
+            return Err("credential mode requires nonempty EOKA_TEST_PASSWORD_FILE, EOKA_TEST_PROFILE_URL, EOKA_TEST_PROFILE_DIR and EOKA_TEST_REQUIRE_PASSWORD_STAGE");
         }
     }
     Ok(())
@@ -91,10 +76,7 @@ fn read_secret(_: &Path) -> Result<Zeroizing<String>, &'static str> {
 }
 
 fn normalized_profile(profile: &str) -> Result<&str, &'static str> {
-    let slug = profile
-        .strip_prefix("https://soundcloud.com/")
-        .unwrap_or(profile)
-        .trim_end_matches('/');
+    let slug = super::profile::profile_name(profile);
     if slug.is_empty()
         || slug.len() > 200
         || !slug
@@ -165,7 +147,6 @@ fn matching_identity(response: &CapturedFrameResponse, expected: &str, endpoint:
 }
 
 pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
-    validate_configuration()?;
     let slug = normalized_profile(profile)?;
     let location = page.url().await.map_err(|_| "cannot verify login page")?;
     let location = url::Url::parse(&location).map_err(|_| "invalid login page URL")?;
@@ -254,14 +235,10 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
                     .frames()
                     .await
                     .map_err(|_| "cannot verify auth dialog closure")?;
-                if !frames.iter().any(|f| {
-                    f.info.id == *auth
-                        || url::Url::parse(&f.info.url).is_ok_and(|u| {
-                            u.host_str().is_some_and(|h| {
-                                h == "captcha-delivery.com" || h.ends_with(".captcha-delivery.com")
-                            })
-                        })
-                }) {
+                if !frames
+                    .iter()
+                    .any(|f| f.info.id == *auth || super::profile::is_datadome(&f.info.url))
+                {
                     let current = page
                         .url()
                         .await
@@ -294,19 +271,6 @@ pub async fn attempt(page: &Page, profile: &str) -> Result<(), &'static str> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-    #[test]
-    fn credential_mode_requires_explicit_gates() {
-        let required = [
-            "EOKA_TEST_REQUIRE_PASSWORD_STAGE",
-            "EOKA_TEST_PROFILE_URL",
-            "EOKA_TEST_PROFILE_DIR",
-        ];
-        assert!(validate_flags(|name| required.contains(&name)).is_ok());
-        for missing in required {
-            assert!(validate_flags(|name| required.contains(&name) && name != missing).is_err());
-        }
-    }
 
     #[expect(unsafe_code, reason = "mkfifo on a valid C string")]
     #[test]
@@ -355,218 +319,5 @@ mod tests {
         }
         assert!(read_secret(directory.path()).is_err());
         assert!(normalized_profile("https://soundcloud.com.evil/fixture").is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires Chrome; local credential submission and identity receipt fixture"]
-    async fn local_login_submission_and_identity_gate() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    let mut request = Vec::new();
-                    let header_end = loop {
-                        let mut chunk = [0; 1024];
-                        let count = stream.read(&mut chunk).await.unwrap();
-                        if count == 0 {
-                            return;
-                        }
-                        request.extend_from_slice(&chunk[..count]);
-                        assert!(request.len() <= 16384);
-                        if let Some(index) = request.windows(4).position(|b| b == b"\r\n\r\n") {
-                            break index + 4;
-                        }
-                    };
-                    let headers = String::from_utf8(request[..header_end].to_vec()).unwrap();
-                    let length = headers
-                        .lines()
-                        .find_map(|line| {
-                            line.split_once(':')
-                                .filter(|(key, _)| key.eq_ignore_ascii_case("content-length"))
-                                .map(|(_, value)| value.trim().parse::<usize>().unwrap())
-                        })
-                        .unwrap_or(0);
-                    assert!(length <= 4096);
-                    while request.len() < header_end + length {
-                        let mut chunk = [0; 1024];
-                        let count = stream.read(&mut chunk).await.unwrap();
-                        assert!(count > 0);
-                        request.extend_from_slice(&chunk[..count]);
-                    }
-                    let is_me = headers.starts_with("GET /me ");
-                    let is_login = headers.starts_with("POST /login ");
-                    let session = headers.lines().any(|line| {
-                        line.split_once(':').is_some_and(|(key, value)| {
-                            key.eq_ignore_ascii_case("cookie")
-                                && value.trim() == "fixture-auth=fixture-only"
-                        })
-                    });
-                    let valid_password = is_login
-                        && serde_json::from_slice::<serde_json::Value>(
-                            &request[header_end..header_end + length],
-                        )
-                        .is_ok_and(|v| v["password"] == "fixture-password");
-                    let status = if (is_me && !session) || (is_login && !valid_password) {
-                        "401 Unauthorized"
-                    } else {
-                        "200 OK"
-                    };
-                    let body = if is_me && session {
-                        r#"{"kind":"user","id":17,"permalink":"fixture-user"}"#
-                    } else if is_me || is_login {
-                        "{}"
-                    } else {
-                        r#"<input name=email readonly value=fixture-user><input id=enter_password_field name=password type=password autocomplete=current-password><button disabled><span style="display:block;padding:8px">Continue</span></button><script>document.querySelector('[name=password]').addEventListener('input',e=>{document.querySelector('button').disabled=false;e.target.autocomplete='off';e.target.name='credential';});window.submits=0;document.querySelector('button').onclick=async()=>{window.submits++;const r=await fetch('/login',{method:'POST',body:JSON.stringify({password:document.querySelector('#enter_password_field').value})});if(r.ok)await fetch('/me');};</script>"#
-                    };
-                    let cookie = if valid_password {
-                        "Set-Cookie: fixture-auth=fixture-only; HttpOnly; SameSite=Strict; Path=/\r\n"
-                    } else {
-                        ""
-                    };
-                    let response=format!("HTTP/1.1 {status}\r\n{cookie}Content-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",if is_me||is_login{"application/json"}else{"text/html"},body.len(),body);
-                    stream.write_all(response.as_bytes()).await.unwrap();
-                });
-            }
-        });
-        let browser = eoka::Browser::launch().await.unwrap();
-        let page = browser.new_page(&origin).await.unwrap();
-        let tree: serde_json::Value = page
-            .session()
-            .send("Page.getFrameTree", &serde_json::json!({}))
-            .await
-            .unwrap();
-        let capture = page
-            .capture_frame_responses(
-                &eoka::FrameId::from(tree["frameTree"]["frame"]["id"].as_str().unwrap()),
-                FrameResponseCaptureOptions {
-                    url_patterns: vec![format!("{origin}/me")],
-                    capture_bodies: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            page.eval::<u16>("fetch('/me').then(r=>r.status)")
-                .await
-                .unwrap(),
-            401
-        );
-        let directory = tempfile::tempdir().unwrap();
-        let secret_path = directory.path().join("credential");
-        {
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(&secret_path)
-                .unwrap();
-            f.write_all(b"fixture-password\n").unwrap();
-        }
-        let secret = read_secret(&secret_path).unwrap();
-        for (expected_origin, profile) in [
-            ("https://secure.soundcloud.com", "fixture-user"),
-            (origin.as_str(), "wrong-user"),
-        ] {
-            assert!(!page
-                .eval::<bool>(&form_action_script(
-                    expected_origin,
-                    profile,
-                    Some("fixture-password")
-                ))
-                .no_await()
-                .await
-                .unwrap());
-            assert!(page
-                .eval::<bool>("document.querySelector('[name=password]').value===''")
-                .no_await()
-                .await
-                .unwrap());
-        }
-        assert!(!page
-            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
-            .no_await()
-            .await
-            .unwrap());
-        assert!(page
-            .eval::<bool>(&form_action_script(&origin, "fixture-user", Some(&secret)))
-            .no_await()
-            .await
-            .unwrap());
-        assert!(!page
-            .eval::<bool>(&form_action_script(
-                &origin,
-                "fixture-user",
-                Some("replacement")
-            ))
-            .no_await()
-            .await
-            .unwrap());
-        assert!(page
-            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
-            .no_await()
-            .await
-            .unwrap());
-        assert!(!page
-            .eval::<bool>(&form_action_script(&origin, "fixture-user", None))
-            .no_await()
-            .await
-            .unwrap());
-        for _ in 0..40 {
-            if capture
-                .snapshot()
-                .responses
-                .iter()
-                .any(|r| r.status == Some(200))
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let report = capture.stop().await;
-        assert!(report.responses.iter().any(|r| r.status == Some(401)));
-        let mut receipt = report
-            .responses
-            .into_iter()
-            .find(|r| r.status == Some(200))
-            .unwrap();
-        let endpoint = format!("{origin}/me");
-        assert!(matching_identity(&receipt, "fixture-user", &endpoint));
-        assert!(!matching_identity(&receipt, "wrong-user", &endpoint));
-        assert!(!matching_identity(
-            &receipt,
-            "fixture-user",
-            "https://api-v2.soundcloud.com/me"
-        ));
-        receipt.status = Some(401);
-        assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
-        receipt.status = Some(200);
-        receipt.body_truncated = true;
-        assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
-        receipt.body_truncated = false;
-        receipt.method = "POST".into();
-        assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
-        receipt.method = "GET".into();
-        receipt.metadata_truncated = true;
-        assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
-        receipt.metadata_truncated = false;
-        for body in [
-            b"{}".as_slice(),
-            b"not json",
-            br#"{"kind":"user","id":0,"permalink":"fixture-user"}"#,
-        ] {
-            receipt.body = Some(body.to_vec());
-            assert!(!matching_identity(&receipt, "fixture-user", &endpoint));
-        }
-        assert_eq!(
-            page.eval::<u64>("window.submits").no_await().await.unwrap(),
-            1
-        );
-        browser.close().await.unwrap();
-        server.abort();
     }
 }

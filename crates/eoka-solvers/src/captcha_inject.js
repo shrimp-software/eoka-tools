@@ -60,6 +60,10 @@
         ensureTextarea('cf-turnstile-response');
     }
 
+    function message(error) {
+        return error && error.message ? error.message : String(error);
+    }
+
     function call(fn, path) {
         const key = `${token}:${path}`;
         if (deliveredCallbacks.has(key)) return;
@@ -68,22 +72,21 @@
             fn(token);
             callbacks.push(path);
         } catch (error) {
-            errors.push(`${path}: ${error && error.message ? error.message : String(error)}`);
+            errors.push(`${path}: ${message(error)}`);
         }
     }
 
-    if (callbackExpression) {
+    function callExpression(expression, reportMissing) {
         try {
-            const fn = Function(`return (${callbackExpression})`)();
-            if (typeof fn === 'function') {
-                call(fn, callbackExpression);
-            } else {
-                errors.push(`${callbackExpression}: not a function`);
-            }
+            const fn = Function(`return (${expression})`)();
+            if (typeof fn === 'function') call(fn, expression);
+            else if (reportMissing) errors.push(`${expression}: not a function`);
         } catch (error) {
-            errors.push(`${callbackExpression}: ${error && error.message ? error.message : String(error)}`);
+            errors.push(`${expression}: ${message(error)}`);
         }
     }
+
+    if (callbackExpression) callExpression(callbackExpression, true);
 
     function shouldCallCallbackKey(key) {
         const normalized = String(key || '').toLowerCase();
@@ -98,11 +101,7 @@
         if (seen.has(root)) return;
         seen.add(root);
 
-        const keys = new Set([
-            ...Object.keys(root),
-            ...Object.getOwnPropertyNames(root),
-        ]);
-        for (const key of keys) {
+        for (const key of Object.getOwnPropertyNames(root)) {
             let value;
             try {
                 value = root[key];
@@ -125,13 +124,7 @@
     if (wants('recaptcha')) {
         for (const el of document.querySelectorAll('[data-callback]')) {
             const expression = el.getAttribute('data-callback');
-            if (!expression) continue;
-            try {
-                const fn = Function(`return (${expression})`)();
-                if (typeof fn === 'function') call(fn, expression);
-            } catch (error) {
-                errors.push(`${expression}: ${error && error.message ? error.message : String(error)}`);
-            }
+            if (expression) callExpression(expression, false);
         }
     }
     if (wants('hcaptcha') && window.___hcaptcha_cfg?.clients) {

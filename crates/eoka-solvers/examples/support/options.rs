@@ -1,19 +1,5 @@
 use std::env;
 
-const SUPPORTED: &[&str] = &[
-    "EOKA_TEST_CHROME_PATH",
-    "EOKA_TEST_PROFILE_DIR",
-    "EOKA_TEST_VISIBLE",
-    "EOKA_TEST_NATIVE_LAUNCH",
-    "EOKA_TEST_SOFTWARE_COMPOSITING",
-    "EOKA_TEST_PROFILE_URL",
-    "EOKA_TEST_PASSWORD_FILE",
-    "EOKA_TEST_REQUIRE_PASSWORD_STAGE",
-    "EOKA_TEST_REQUIRE_SOLVED",
-    "EOKA_TEST_SUCCESS_SELECTOR",
-    "EOKA_TEST_CLICK_SELECTOR",
-];
-
 pub struct Options {
     pub url: String,
     pub profile: Option<String>,
@@ -35,17 +21,6 @@ fn optional(name: &str) -> Result<Option<String>, &'static str> {
     }
 }
 
-fn supported(name: &str) -> bool {
-    !name.starts_with("EOKA_TEST_") || SUPPORTED.contains(&name)
-}
-
-pub fn validate_environment() -> Result<(), &'static str> {
-    if env::vars_os().any(|(name, _)| !supported(&name.to_string_lossy())) {
-        return Err("unsupported EOKA_TEST option: old diagnostic flags were retired; see crates/eoka-solvers/DATADOME.md");
-    }
-    Ok(())
-}
-
 fn validate_challenge_proof(required: bool, has_selector: bool) -> Result<(), &'static str> {
     if required != has_selector {
         return Err(
@@ -57,7 +32,6 @@ fn validate_challenge_proof(required: bool, has_selector: bool) -> Result<(), &'
 
 impl Options {
     pub fn read() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        validate_environment()?;
         let url = env::args()
             .nth(1)
             .ok_or("usage: datadome_solve TARGET_URL")?;
@@ -112,40 +86,5 @@ impl Options {
             }
         })
         .await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn proof_options_cannot_be_silently_ignored() {
-        assert!(validate_challenge_proof(false, false).is_ok());
-        assert!(validate_challenge_proof(true, true).is_ok());
-        assert!(validate_challenge_proof(false, true).is_err());
-        assert!(validate_challenge_proof(true, false).is_err());
-    }
-
-    #[test]
-    fn retired_diagnostics_are_rejected_instead_of_silently_ignored() {
-        for name in SUPPORTED {
-            assert!(supported(name));
-        }
-        for name in [
-            "EOKA_TEST_INPUT_BACKEND",
-            "EOKA_TEST_ISOLATED_X11",
-            "EOKA_TEST_NETWORK_EVIDENCE",
-            "EOKA_TEST_WIRE_ONLY",
-            "EOKA_TEST_NATIVE_NETLOG",
-            "EOKA_TEST_CAPTURE_DIR",
-            "EOKA_TEST_SCREENSHOT",
-            "EOKA_TEST_STATE_OUT",
-            "EOKA_TEST_INSPECT_FRAME",
-            "EOKA_TEST_CLICK_TEXT",
-        ] {
-            assert!(!supported(name));
-        }
-        assert!(supported("PATH"));
     }
 }

@@ -16,20 +16,17 @@ class DriverError(Exception):
 
 
 class EokaDriver:
-    name = "eoka"
-
-    def __init__(self, binary, headless, extra_args=(), env=None):
+    def __init__(self, binary, headless, extra_args=()):
         self.binary = str(binary)
         self.headless = headless
         self.extra_args = list(extra_args)
         self.session = f"scoreboard-{uuid.uuid4().hex[:10]}"
-        self.env = dict(os.environ if env is None else env)
 
     def _run(self, *args, timeout=60):
         mode = "--headless" if self.headless else "--headed"
         command = [self.binary, "--json", "--session", self.session, mode, *self.extra_args, *args]
         try:
-            done = subprocess.run(command, env=self.env, text=True, capture_output=True, timeout=timeout)
+            done = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired as error:
             raise DriverError(f"{args[0]} timed out") from error
         try:
@@ -59,14 +56,12 @@ class EokaDriver:
 
     def close(self):
         try:
-            subprocess.run([self.binary, "--session", self.session, "kill"], env=self.env, capture_output=True, timeout=30)
+            subprocess.run([self.binary, "--session", self.session, "kill"], capture_output=True, timeout=30)
         except subprocess.TimeoutExpired:
             pass
 
 
 class PatchrightDriver:
-    name = "patchright"
-
     def __init__(self, chrome, headless, proxy=None):
         from patchright.sync_api import sync_playwright
 
@@ -109,8 +104,6 @@ class PatchrightDriver:
 
 
 class NodriverDriver:
-    name = "nodriver"
-
     def __init__(self, chrome, headless, proxy=None):
         import nodriver
 
@@ -178,22 +171,13 @@ def playwright_proxy(url):
 
 
 def make(name, headless, args):
-    if name == "eoka":
-        extra = []
+    if name in ("eoka", "eoka-plain"):
+        extra = ["--no-stealth"] if name == "eoka-plain" else []
         if args.proxy:
             extra += ["--proxy", args.proxy]
         if args.no_sandbox:
             extra += ["--no-sandbox"]
         return EokaDriver(args.eoka, headless, extra)
-    if name == "eoka-plain":
-        extra = ["--no-stealth"]
-        if args.proxy:
-            extra += ["--proxy", args.proxy]
-        if args.no_sandbox:
-            extra += ["--no-sandbox"]
-        driver = EokaDriver(args.eoka, headless, extra)
-        driver.name = "eoka-plain"
-        return driver
     if name == "patchright":
         return PatchrightDriver(args.chrome, headless, args.proxy)
     if name == "nodriver":

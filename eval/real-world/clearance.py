@@ -57,7 +57,6 @@ def fetch_summary(code, data, ms, err):
         "looksChallenged": guess(status or 0, headers, body),
         "server": next((v for k, v in headers.items() if k.lower() == "server"), None),
         "title": body[body.find("<title"):][:120] if "<title" in body else None,
-        **({"headers": headers, "body": body[:2500]} if os.environ.get("PROBE_DUMP") else {}),
     }
 
 
