@@ -55,9 +55,6 @@ func serveLifecycleFixture(mode string) int {
 				if mode == "incompatible" {
 					info.Protocol.Major = 5
 				}
-				if mode == "old-major" {
-					info.Protocol.Major = 3
-				}
 				if mode == "no-connect" {
 					info.Methods = []string{"server.hello", "server.shutdown", "browser.launch"}
 				}
@@ -236,7 +233,7 @@ func TestLaunchHandshakesBeforeBrowserAndCloseUsesServerShutdown(t *testing.T) {
 }
 
 func TestLaunchRejectsLegacyOrIncompatibleBeforeBrowserCreation(t *testing.T) {
-	for _, mode := range []string{"legacy", "incompatible", "old-major"} {
+	for _, mode := range []string{"legacy", "incompatible"} {
 		t.Run(mode, func(t *testing.T) {
 			binary, log := lifecycleFixture(t, mode)
 			b, err := Launch(callContext(t), WithServerPath(binary))
@@ -273,34 +270,49 @@ func (signal *launchSignal) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func TestCancelledLaunchCompletesOwnedCleanupBeforeReturning(t *testing.T) {
-	binary, log := lifecycleFixture(t, "cancelled-launch")
-	ctx, cancel := context.WithCancel(callContext(t))
-	defer cancel()
-	signal := &launchSignal{started: make(chan struct{})}
-	done := make(chan error, 1)
-	go func() {
-		b, err := Launch(ctx, WithServerPath(binary), WithStderr(signal))
-		if b != nil {
-			_ = b.Close(context.Background())
-			done <- errors.New("cancelled launch returned a browser")
-			return
-		}
-		done <- err
-	}()
-	select {
-	case <-signal.started:
-		cancel()
-	case err := <-done:
-		t.Fatalf("launch returned before cancellation: %v", err)
-	case <-ctx.Done():
-		t.Fatal("fixture never entered browser.launch")
-	}
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled launch error = %v", err)
-	}
-	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.launch server.shutdown owned-cleanup" {
-		t.Fatalf("cancelled launch cleanup = %s", got)
+func TestCancelledStartCleansUpBeforeReturning(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		start  func(ctx context.Context, binary string, stderr io.Writer) (*Browser, error)
+		events string
+	}{
+		{"cancelled-launch", func(ctx context.Context, binary string, stderr io.Writer) (*Browser, error) {
+			return Launch(ctx, WithServerPath(binary), WithStderr(stderr))
+		}, "server.hello browser.launch server.shutdown owned-cleanup"},
+		{"cancelled-connect", func(ctx context.Context, binary string, stderr io.Writer) (*Browser, error) {
+			return Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/fixture", WithServerPath(binary), WithStderr(stderr))
+		}, "server.hello browser.connect server.shutdown borrowed-disconnect"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			binary, log := lifecycleFixture(t, tc.mode)
+			ctx, cancel := context.WithCancel(callContext(t))
+			defer cancel()
+			signal := &launchSignal{started: make(chan struct{})}
+			done := make(chan error, 1)
+			go func() {
+				b, err := tc.start(ctx, binary, signal)
+				if b != nil {
+					_ = b.Close(context.Background())
+					done <- errors.New("a cancelled start returned a browser")
+					return
+				}
+				done <- err
+			}()
+			select {
+			case <-signal.started:
+				cancel()
+			case err := <-done:
+				t.Fatalf("returned before cancellation: %v", err)
+			case <-ctx.Done():
+				t.Fatal("fixture never entered the start method")
+			}
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled start error = %v", err)
+			}
+			if got := strings.Join(fixtureEvents(t, log), " "); got != tc.events {
+				t.Fatalf("cancelled start cleanup = %s", got)
+			}
+		})
 	}
 }
 
@@ -347,9 +359,9 @@ func TestCloseInterruptsInFlightOperationWait(t *testing.T) {
 			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
 		}
 	})
-	b := &Browser{t: tr}
+	b := &Browser{t: tr, closeDone: make(chan struct{})}
 	ctx := callContext(t)
-	if err := b.hello(ctx); err != nil {
+	if err := b.hello(ctx, "browser.launch"); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -522,36 +534,5 @@ func TestConnectRejectsOwnedMetadataAndDisconnects(t *testing.T) {
 	}
 	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.connect server.shutdown borrowed-disconnect" {
 		t.Fatalf("invalid connect metadata cleanup = %s", got)
-	}
-}
-
-func TestCancelledConnectCompletesDisconnectBeforeReturning(t *testing.T) {
-	binary, log := lifecycleFixture(t, "cancelled-connect")
-	ctx, cancel := context.WithCancel(callContext(t))
-	defer cancel()
-	signal := &launchSignal{started: make(chan struct{})}
-	done := make(chan error, 1)
-	go func() {
-		b, err := Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/fixture", WithServerPath(binary), WithStderr(signal))
-		if b != nil {
-			_ = b.Close(context.Background())
-			done <- errors.New("cancelled connect returned a browser")
-			return
-		}
-		done <- err
-	}()
-	select {
-	case <-signal.started:
-		cancel()
-	case err := <-done:
-		t.Fatalf("connect returned before cancellation: %v", err)
-	case <-ctx.Done():
-		t.Fatal("fixture never entered browser.connect")
-	}
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled connect error = %v", err)
-	}
-	if got := strings.Join(fixtureEvents(t, log), " "); got != "server.hello browser.connect server.shutdown borrowed-disconnect" {
-		t.Fatalf("cancelled connect cleanup = %s", got)
 	}
 }

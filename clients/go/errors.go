@@ -228,7 +228,6 @@ var sdkCodeClasses = map[Code]ErrorClass{
 	CodeSessionClosed:         ClassTransport,
 	CodeDeadlineExceeded:      ClassDeadlineExceeded,
 	CodeCapabilityUnavailable: ClassCapabilityUnavailable,
-	CodeOperationRunning:      ClassOperation,
 }
 
 func launchError(cause error, format string, args ...any) *Error {

@@ -12,23 +12,29 @@ import (
 	"time"
 )
 
-func TestReliabilityRealBrowser(t *testing.T) {
+func reliabilityBrowser(t *testing.T) (context.Context, *Browser) {
+	t.Helper()
 	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
 	if serverPath == "" {
 		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
+	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = browser.Close(context.Background()) })
+	return ctx, browser
+}
+
+func TestReliabilityRealBrowser(t *testing.T) {
+	ctx, browser := reliabilityBrowser(t)
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<label>Name<input id=name oninput="events++"></label><button onclick="document.querySelector('#status').textContent='Saved '+document.querySelector('#name').value">Save</button><p id=status></p><script>window.events=0</script>`))
 	}))
 	defer fixture.Close()
-	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer browser.Close(context.Background())
 	page, err := browser.NewPage(ctx, fixture.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -154,17 +160,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 }
 
 func TestReliabilityCancelledWaitFreesThePage(t *testing.T) {
-	serverPath := os.Getenv("EOKA_RELIABILITY_SERVER")
-	if serverPath == "" {
-		t.Skip("set EOKA_RELIABILITY_SERVER and EOKA_RELIABILITY_CHROME")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	browser, err := Launch(ctx, WithServerPath(serverPath), WithExecutablePath(os.Getenv("EOKA_RELIABILITY_CHROME")), WithHeadless(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer browser.Close(context.Background())
+	ctx, browser := reliabilityBrowser(t)
 	page, err := browser.NewPage(ctx, "about:blank")
 	if err != nil {
 		t.Fatal(err)

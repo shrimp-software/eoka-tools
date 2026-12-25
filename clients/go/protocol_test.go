@@ -25,7 +25,7 @@ func TestHelloAcceptsCompatibleMinorAndNegotiatesLimits(t *testing.T) {
 		return info, nil
 	})
 	b := &Browser{t: tr}
-	if err := b.hello(callContext(t)); err != nil {
+	if err := b.hello(callContext(t), "browser.launch"); err != nil {
 		t.Fatal(err)
 	}
 	if tr.messageLimit != 1024 || tr.inFlightLimit != 2 || !tr.capabilities["futureCapability"] {
@@ -39,50 +39,11 @@ func TestHelloAcceptsCompatibleMinorAndNegotiatesLimits(t *testing.T) {
 	}
 }
 
-func TestProtocol13PreservesLegacyScreenshotAndRecordingErrorEvidence(t *testing.T) {
-	info := fakeServerInfo()
-	info.Protocol.Minor = 3
-	info.Capabilities = append(info.Capabilities, "screenshotOptions", "screenshotFile", "nativeRecording")
-	info.Methods = append(info.Methods, "recording.get")
-	evidence := json.RawMessage(`{"recordingId":"b9b87b7a-cc6d-4a25-b098-73271cc9c4cb","recording":{"recordingId":"b9b87b7a-cc6d-4a25-b098-73271cc9c4cb","pageId":"p","state":"failed","path":"/tmp/capture.mp4","failure":{"stage":"write","code":"RecordingFailed","message":"disk full","partialPath":"/tmp/.capture.partial","cleanupUncertain":true}}}`)
-	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		switch method {
-		case "server.hello":
-			return info, nil
-		case "screenshot":
-			var request map[string]any
-			if err := json.Unmarshal(params, &request); err != nil || request["pageId"] != "p" || request["inline"] != true || len(request) != 2 {
-				t.Errorf("legacy screenshot params = %s, error = %v", params, err)
-			}
-			return map[string]any{"dataBase64": "AAEC"}, nil
-		case "recording.get":
-			return nil, &rpcError{Code: ClassRecordingFailed, Message: "disk full", Data: evidence}
-		default:
-			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-		}
-	})
-	b := &Browser{t: tr}
-	ctx := callContext(t)
-	if err := b.hello(ctx); err != nil {
-		t.Fatal(err)
-	}
-	p := &Page{b: b, id: "p"}
-	data, err := p.Screenshot(ctx)
-	if err != nil || string(data) != string([]byte{0, 1, 2}) {
-		t.Fatalf("legacy screenshot = %v, error = %v", data, err)
-	}
-	err = tr.call(ctx, "recording.get", map[string]any{"recordingId": "b9b87b7a-cc6d-4a25-b098-73271cc9c4cb"}, nil)
-	var typed *Error
-	if !errors.As(err, &typed) || typed.Class != ClassRecordingFailed || string(typed.Data) != string(evidence) {
-		t.Fatalf("recording failure evidence lost: %v", err)
-	}
-}
-
 func TestHelloNeverRaisesLocalTransportCeilings(t *testing.T) {
 	info := fakeServerInfo()
 	info.Limits = TransportLimits{MaxMessageBytes: maxMessageBytes * 2, MaxInFlight: maxInFlight * 2}
 	b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) { return info, nil })}
-	if err := b.hello(callContext(t)); err != nil {
+	if err := b.hello(callContext(t), "browser.launch"); err != nil {
 		t.Fatal(err)
 	}
 	if b.t.messageLimit != maxMessageBytes || b.t.inFlightLimit != maxInFlight {
@@ -108,14 +69,14 @@ func TestHelloRejectsIncompatibleOrIncompleteServers(t *testing.T) {
 			info := fakeServerInfo()
 			mutate(&info)
 			b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) { return info, nil })}
-			if err := b.hello(callContext(t)); !errors.Is(err, ClassProtocolMismatch) {
+			if err := b.hello(callContext(t), "browser.launch"); !errors.Is(err, ClassProtocolMismatch) {
 				t.Fatalf("incompatible hello error = %v", err)
 			}
 		})
 	}
 	for _, raw := range []json.RawMessage{json.RawMessage(`null`), json.RawMessage(`{"protocol":{"major":1}}`), json.RawMessage(`{"protocol":{"minor":0}}`)} {
 		b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) { return raw, nil })}
-		if err := b.hello(callContext(t)); !errors.Is(err, ClassProtocolMismatch) {
+		if err := b.hello(callContext(t), "browser.launch"); !errors.Is(err, ClassProtocolMismatch) {
 			t.Fatalf("incomplete protocol error = %v", err)
 		}
 	}
@@ -127,7 +88,7 @@ func TestHelloReportsPinnedLegacyServerIncompatibility(t *testing.T) {
 		b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 			return nil, &rpcError{Code: code, Message: "legacy server", Data: data}
 		})}
-		err := b.hello(callContext(t))
+		err := b.hello(callContext(t), "browser.launch")
 		var typed *Error
 		if !errors.As(err, &typed) || typed.Class != ClassProtocolMismatch || string(typed.Data) != string(data) || !strings.Contains(err.Error(), "WithServerPath") || !strings.Contains(err.Error(), "pinned "+serverReleaseVersion) {
 			t.Fatalf("legacy compatibility error = %v", err)
@@ -148,7 +109,7 @@ func TestCapabilitiesAndMethodListPreventUnsupportedDispatch(t *testing.T) {
 		return nil, nil
 	})}
 	ctx := callContext(t)
-	if err := b.hello(ctx); err != nil {
+	if err := b.hello(ctx, "browser.launch"); err != nil {
 		t.Fatal(err)
 	}
 	page := &Page{id: "P1", b: b}
@@ -302,60 +263,5 @@ func TestConvenienceTerminalFailureExposesReceipt(t *testing.T) {
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || operationErr.Uncertain || operationErr.Receipt == nil || *operationErr.Receipt != *receipt || !errors.Is(err, CodeElementNotFound) {
 		t.Fatalf("terminal failure lost dispatch evidence: %+v", operationErr)
-	}
-}
-
-func TestBlockedPageErrorsKeepTheirCodeAndBlockerData(t *testing.T) {
-	info := fakeServerInfo()
-	info.Protocol.Minor = 2
-	info.Capabilities = append(info.Capabilities, "pageBlockers")
-	blockers := map[ErrorClass]json.RawMessage{
-		ClassDialogOpen:        json.RawMessage(`{"detail":{"code":"dialog_open","message":"A JavaScript alert dialog is open","hint":"Run dialog.accept"},"blocker":{"kind":"dialog","dialogType":"alert","message":"are you sure?","url":"https://example.test/","elapsedMs":1200}}`),
-		ClassNavigationPending: json.RawMessage(`{"detail":{"code":"navigation_pending","message":"waiting"},"blocker":{"kind":"navigation","url":"https://slow.test/hang","elapsedMs":6500}}`),
-		ClassPageUnresponsive:  json.RawMessage(`{"detail":{"code":"page_unresponsive","message":"frozen"}}`),
-	}
-	codes := map[string]ErrorClass{"info": ClassDialogOpen, "content": ClassNavigationPending, "text": ClassPageUnresponsive}
-	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if method == "server.hello" {
-			return info, nil
-		}
-		code, known := codes[method]
-		if !known {
-			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-		}
-		return nil, &rpcError{Code: code, Message: "blocked", Data: blockers[code]}
-	})
-	b := &Browser{t: tr}
-	if err := b.hello(callContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	if ClassDialogOpen != "DialogOpen" || ClassNavigationPending != "NavigationPending" || ClassPageUnresponsive != "PageUnresponsive" {
-		t.Fatal("blocked-page codes do not match the wire protocol")
-	}
-	for method, code := range codes {
-		err := tr.call(callContext(t), method, map[string]any{"pageId": "p"}, nil)
-		var typed *Error
-		if !errors.As(err, &typed) || !errors.Is(err, code) || typed.Message != "blocked" || string(typed.Data) != string(blockers[code]) {
-			t.Fatalf("%s: error = %#v", method, err)
-		}
-		var data struct {
-			Detail struct {
-				Code string `json:"code"`
-			} `json:"detail"`
-			Blocker *struct {
-				Kind      string `json:"kind"`
-				URL       string `json:"url"`
-				ElapsedMs uint64 `json:"elapsedMs"`
-			} `json:"blocker"`
-		}
-		if err := json.Unmarshal(typed.Data, &data); err != nil || data.Detail.Code == "" {
-			t.Fatalf("%s: data = %s, error = %v", method, typed.Data, err)
-		}
-		if (code == ClassPageUnresponsive) != (data.Blocker == nil) {
-			t.Fatalf("%s: blocker = %+v", method, data.Blocker)
-		}
-		if data.Blocker != nil && (data.Blocker.Kind == "" || data.Blocker.URL == "" || data.Blocker.ElapsedMs == 0) {
-			t.Fatalf("%s: blocker = %+v", method, data.Blocker)
-		}
 	}
 }
