@@ -174,7 +174,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: node-native-*
@@ -229,7 +229,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
       - name: Install macOS decoder
         if: matrix.platform == 'darwin-arm64'
         run: brew install ffmpeg
