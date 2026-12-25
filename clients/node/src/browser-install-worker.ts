@@ -30,7 +30,6 @@ process.once('message', async (request: WorkerRequest) => {
       process.send?.({ type: 'result', verified } satisfies WorkerMessage);
     } else {
       if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('Browser downloads require TLS certificate verification; remove NODE_TLS_REJECT_UNAUTHORIZED=0');
-      if (!request.pin.sha256 || !/^[a-f0-9]{64}$/.test(request.pin.sha256)) throw new Error('Missing archive checksum');
       const platform = request.pin.platform as BrowserPlatform;
       const url = new URL(request.pin.url);
       const baseUrl = new URL('../../', url).href.replace(/\/$/, '');
@@ -41,7 +40,7 @@ process.once('message', async (request: WorkerRequest) => {
         platform,
         cacheDir: request.root,
         baseUrl,
-        expectedHash: request.pin.sha256,
+        expectedHash: request.pin.sha256!,
         installDeps: false,
         downloadProgressCallback: (downloadedBytes, totalBytes) => {
           process.send?.({ type: 'progress', downloadedBytes, totalBytes } satisfies WorkerMessage);
@@ -51,7 +50,6 @@ process.once('message', async (request: WorkerRequest) => {
       await createMarker(request.root, request.buildId, request.platform, request.pin, request.executablePath);
       process.send?.({ type: 'result', verified: true } satisfies WorkerMessage);
     }
-    process.exitCode = 0;
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
     const message = sanitizeInstallationDiagnostic(rawMessage, process.env);

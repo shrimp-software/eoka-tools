@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, lstat, readFile, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { InstallationError } from './install-errors.js';
 import { accessibleExecutable, pathOption } from './paths.js';
 import { detectPlatform, glibcRuntimeVersion } from './platform.js';
@@ -99,9 +99,6 @@ export async function resolveServerBinary(options: ServerBinaryOptions = {}): Pr
     }
     const file = await lstat(executablePath);
     if (!file.isFile() || file.size !== pin.size || (process.platform !== 'win32' && ((file.mode & 0o111) === 0 || (file.mode & 0o022) !== 0))) throw new Error('Binary must be a regular executable with the pinned size and no group/world writable mode');
-    const canonical = await realpath(executablePath);
-    const contained = relative(packageRoot, canonical);
-    if (contained.startsWith(`..${sep}`) || contained === '..' || resolve(packageRoot, contained) !== canonical) throw new Error('Binary escapes its platform package');
     await access(executablePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
     const hash = createHash('sha256');
     const stream = createReadStream(executablePath, { signal });

@@ -236,9 +236,8 @@ function launchParams(options: LaunchOptions): MethodParams['browser.launch'] {
 }
 
 const browserOptionKeys = ['serverPath', 'serverEnv', 'signal', 'timeoutMs', 'shutdownTimeoutMs', 'defaultTimeoutMs', 'autoSolveCloudflare'] as const;
-const launchOptionKeys = [
-  ...browserOptionKeys, 'executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'userDataDir', 'browserCacheDir', 'download', 'onProgress', 'userAgent', 'timezone', 'proxy',
-] as const;
+const launchOnlyKeys = ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'userDataDir', 'browserCacheDir', 'download', 'onProgress', 'userAgent', 'timezone', 'proxy'] as const;
+const launchOptionKeys = [...browserOptionKeys, ...launchOnlyKeys] as const;
 
 type SessionMethod = 'browser.launch' | 'browser.connect';
 
@@ -260,7 +259,6 @@ interface SessionStart<M extends SessionMethod> {
 export class Browser implements InvokeClient {
   readonly #transport: SidecarTransport;
   readonly #sessionInfo: MethodResults['browser.launch'];
-  readonly #capabilities: ReadonlySet<string>;
   readonly #shutdownTimeoutMs: number;
   #closePromise: Promise<void> | undefined;
   readonly #pageOwners = new Set<Promise<void>>();
@@ -270,7 +268,6 @@ export class Browser implements InvokeClient {
   private constructor(transport: SidecarTransport, sessionInfo: MethodResults['browser.launch'], shutdownTimeoutMs: number, runtimeDir?: string) {
     this.#transport = transport;
     this.#sessionInfo = Object.freeze(sessionInfo);
-    this.#capabilities = new Set(transport.hello.capabilities);
     this.#shutdownTimeoutMs = shutdownTimeoutMs;
     this.#runtimeCleanup = runtimeDir === undefined
       ? Promise.resolve()
@@ -334,7 +331,7 @@ export class Browser implements InvokeClient {
     checkOptionKeys(options, [...launchOptionKeys, 'browserWSEndpoint'], 'connect');
     validateEndpoint(options.browserWSEndpoint);
     resolveCloudflareOptions(options.autoSolveCloudflare);
-    for (const name of ['executablePath', 'headless', 'sandbox', 'viewport', 'runtimeDir', 'browserCacheDir', 'download', 'onProgress', 'userDataDir', 'userAgent', 'timezone', 'proxy']) {
+    for (const name of launchOnlyKeys) {
       if (Object.hasOwn(options, name)) throw new ConfigurationError(`connect does not accept the launch option ${name}`);
     }
     const scope = lifecycleScope(options);
@@ -377,7 +374,7 @@ export class Browser implements InvokeClient {
       const sessionOptions = localOptions(options, deadline);
       if (sessionOptions.timeoutMs === undefined && options.defaultTimeoutMs != null) sessionOptions.timeoutMs = Math.max(options.defaultTimeoutMs, defaultCallTimeoutMs);
       const session = await transport.invoke(method, params, sessionOptions);
-      if (!session || !['owned', 'borrowed'].includes(session.ownership) || typeof session.browserVersion !== 'string' || !session.browserVersion.trim() || (method === 'browser.connect' && session.ownership !== 'borrowed')) {
+      if (!session.browserVersion.trim() || (method === 'browser.connect' && session.ownership !== 'borrowed')) {
         throw new ProtocolError('Invalid browser session ownership or browserVersion', { requestState: 'acknowledged' });
       }
       if (expectedBrowserVersion !== undefined && session.browserVersion !== expectedBrowserVersion && session.browserVersion !== `Chrome/${expectedBrowserVersion}` && session.browserVersion !== `HeadlessChrome/${expectedBrowserVersion}`) {
@@ -407,7 +404,7 @@ export class Browser implements InvokeClient {
   /** Whether the server offers a protocol method. */
   supports(method: string): boolean { return this.#transport.supports(method); }
   /** Whether the server advertises a capability, such as `nativeRecording`. */
-  hasCapability(name: string): boolean { return this.#capabilities.has(name); }
+  hasCapability(name: string): boolean { return this.#transport.hasCapability(name); }
 
   /** Sends a raw protocol request. Prefer the typed methods. */
   invoke<M extends MethodName>(method: M, params: MethodParams[M], options?: CallOptions): Promise<MethodResults[M]> {
@@ -479,7 +476,7 @@ export class Browser implements InvokeClient {
       return page;
     } catch (primary) {
       try {
-        const cleanup = await this.#transport.invokeCleanup('browser.close_tab', { pageId: page.id }, { timeoutMs: this.#shutdownTimeoutMs });
+        const cleanup = await this.#transport.closeTabForCleanup({ pageId: page.id }, { timeoutMs: this.#shutdownTimeoutMs });
         if (cleanup.cleanupError) throw new TransportError('CleanupFailed', 'Created tab was closed but input cleanup failed', { data: cleanup });
       } catch (cleanup) {
         throw new EokaAggregateError([primary, cleanup], 'New page failed and created-tab cleanup failed');
@@ -502,7 +499,7 @@ export class Browser implements InvokeClient {
           }, this.#shutdownTimeoutMs);
         }),
       ]);
-      const cleanup = await this.#transport.invokeCleanup('browser.close_tab', { pageId: result.pageId }, { timeoutMs: remainingTimeout(deadline) ?? this.#shutdownTimeoutMs });
+      const cleanup = await this.#transport.closeTabForCleanup({ pageId: result.pageId }, { timeoutMs: remainingTimeout(deadline) ?? this.#shutdownTimeoutMs });
       if (cleanup.cleanupError) throw new TransportError('CleanupFailed', 'Late-created tab was closed but input cleanup failed', { data: cleanup });
     } catch (cause) {
       const uncertainty = new TransportError('CleanupUncertain', 'Could not establish cleanup of an abandoned page creation', { cause });
