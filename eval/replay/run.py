@@ -1,10 +1,8 @@
 import argparse
-import hashlib
 import json
 import os
 import re
 import shutil
-import signal
 import statistics
 import subprocess
 import sys
@@ -17,29 +15,20 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "agent-browsing"))
 
 from fixture import Fixture, TASKS  # noqa: E402
+from harness import kill_leftovers, sha  # noqa: E402
 
-# Values the learning run typed; the saved scripts take them back as --param.
-# "answer" reads the reported value from the final page, as the agent's answer would.
-# "handback" runs only when the script stops at a dialog: the fixed commands an
-# agent would issue after reading the hint. "tail" runs after every replay,
-# for work a script cannot record (downloads). "select_tab" switches to the tab
-# whose URL contains it when the replay left another tab selected.
 SPECS = {
     "pricing": {"answer": r"Pro\s+\$(\d+)"},
     "form": {"params": {"name": "Ava Park", "email": "ava@example.test"}},
-    "tabs": {"select_tab": "/tabs/tracker", "answer": r"Tracking code:\s*(\S+)"},
+    "tabs": {"answer": r"Tracking code:\s*(\S+)"},
     "download": {"tail": [["download", "--click", "role:link:Download CSV report", "--out", "{downloads}/report.csv", "--wait"]]},
     "dynamic": {},
     "pagination": {"answer": r"Mira Chen\s+(\S+@\S+)"},
-    "dialog": {"params": {"email": "ava@example.test"}, "handback": [["dialog", "accept"], ["wait", "--text", "Subscribed ava@example.test", "--timeout", "10000"]]},
+    "dialog": {"params": {"email": "ava@example.test"}},
     "silent": {"answer": r"Total revenue:\s*(\$[\d,]+)"},
     "login": {"params": {"username": "ava", "password": "hunter2-test"}, "answer": r"Account number:\s*(\S+)"},
-    "leave": {"params": {"note": "Draft for the summary"}, "handback": [["dialog", "accept"], ["wait", "--url", "/leave/summary", "--timeout", "10000"]], "answer": r"Summary code:\s*(\S+)"},
+    "leave": {"params": {"note": "Draft for the summary"}, "answer": r"Summary code:\s*(\S+)"},
 }
-
-
-def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def eoka(binary, session, args, env, timeout=120):
@@ -51,18 +40,6 @@ def eoka(binary, session, args, env, timeout=120):
     except json.JSONDecodeError:
         reply = {"ok": False, "raw": (done.stdout + done.stderr)[-2000:]}
     return done.returncode, reply, elapsed
-
-
-def kill_leftovers(work):
-    marker = str(work).encode()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit() or int(entry.name) == os.getpid():
-            continue
-        try:
-            if marker in (entry / "cmdline").read_bytes() or marker in (entry / "environ").read_bytes():
-                os.kill(int(entry.name), signal.SIGKILL)
-        except (OSError, PermissionError):
-            continue
 
 
 def replay(args, fixture, task, repetition):
@@ -94,22 +71,10 @@ def replay(args, fixture, task, repetition):
         failed = data.get("failed_step") or {}
         failed_code = (failed.get("error") or {}).get("code")
         commands.append({"command": "script run", "exit_code": code, "seconds": round(script_s, 3)})
-        follow = []
-        if failed_code == "dialog_open":
-            follow += spec.get("handback", [])
-        follow += spec.get("tail", [])
-        for command in follow:
+        for command in spec.get("tail", []):
             filled = [part.format(downloads=downloads) for part in command]
             code_f, reply_f, seconds = eoka(args.eoka, session, filled, env)
             commands.append({"command": " ".join(filled[:2]), "exit_code": code_f, "ok": reply_f.get("ok"), "seconds": round(seconds, 3)})
-        if spec.get("select_tab"):
-            _, viewed, seconds = eoka(args.eoka, session, ["view"], env)
-            tabs = (viewed.get("data") or {}).get("tabs", [])
-            wanted = next((tab for tab in tabs if spec["select_tab"] in tab.get("url", "")), None)
-            if wanted and not wanted.get("selected"):
-                commands.append({"command": "view", "seconds": round(seconds, 3)})
-                code_t, reply_t, seconds = eoka(args.eoka, session, ["tab", "switch", wanted["id"]], env)
-                commands.append({"command": "tab switch", "exit_code": code_t, "ok": reply_t.get("ok"), "seconds": round(seconds, 3)})
         answer = ""
         read_s = 0.0
         if spec.get("answer"):

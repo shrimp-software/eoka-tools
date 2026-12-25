@@ -11,10 +11,6 @@ def _rate(bucket):
     return f"{bucket['pass']}/{bucket['scored']}"
 
 
-def _configs(record):
-    return list(record["totals"].keys())
-
-
 def render_totals(record):
     lines = ["config                     detectors  protected  errors"]
     for key, cell in record["totals"].items():
@@ -66,7 +62,7 @@ def render_run(record):
             out.append(f"- **{driver}**: passes only headless on {', '.join(bucket['headless_only'])}")
         if bucket["other"]:
             out.append(f"- **{driver}**: other differences: {', '.join(bucket['other'])}")
-    configs = _configs(record)
+    configs = list(record["totals"])
     out += ["", "## Sites", "", "| site | vendor | " + " | ".join(configs) + " |", "|---|---|" + "---|" * len(configs)]
     cells = {}
     order = []

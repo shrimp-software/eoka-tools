@@ -3,7 +3,6 @@ import json
 import os
 import platform
 import subprocess
-import sys
 import time
 import traceback
 from datetime import datetime, timezone
@@ -11,6 +10,7 @@ from pathlib import Path
 
 import classify
 import drivers
+import summary
 
 ROOT = Path(__file__).resolve().parent
 POLL_SECONDS = 2.5
@@ -95,7 +95,6 @@ def run(args):
     output.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run_record = {
-        "schema": 1,
         "started_at": started_at,
         "runner": args.runner_label or f"{platform.system()}-{platform.machine()}",
         "chrome": chrome_version(args.chrome),
@@ -140,8 +139,6 @@ def run(args):
         history.parent.mkdir(parents=True, exist_ok=True)
         with history.open("a") as handle:
             handle.write(json.dumps(slim(run_record), separators=(",", ":")) + "\n")
-    import summary
-
     (output / "summary.md").write_text(summary.render_run(run_record))
     print(summary.render_totals(run_record))
     return run_record
@@ -153,9 +150,9 @@ def totals(results):
         key = f"{entry['driver']}/{entry['mode']}"
         cell = table.setdefault(key, {})
         bucket = cell.setdefault(entry["kind"], {"pass": 0, "scored": 0, "errors": 0})
-        if classify.counts_as_scored(entry):
+        if entry.get("verdict") not in ("error", "unreadable"):
             bucket["scored"] += 1
-            bucket["pass"] += int(classify.counts_as_pass(entry))
+            bucket["pass"] += int(entry.get("verdict") == "pass")
         else:
             bucket["errors"] += 1
     return table
@@ -192,5 +189,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(ROOT))
     main()

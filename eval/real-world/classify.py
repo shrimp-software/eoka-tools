@@ -65,19 +65,16 @@ def block_signals(snapshot):
     return sorted(set(signals))
 
 
-def classify_protected(snapshot, site=None):
-    if not snapshot:
-        return {"verdict": "error", "reason": "no snapshot"}
+def classify_protected(snapshot):
     status = snapshot.get("status") or 0
     signals = block_signals(snapshot)
     length = snapshot.get("text_length") or 0
-    minimum = (site or {}).get("min_text", MIN_TEXT)
     if signals:
         verdict = "blocked" if status >= 400 else "challenge"
         return {"verdict": verdict, "reason": ",".join(signals), "signals": signals}
     if status >= 400:
         return {"verdict": "blocked", "reason": f"http {status}", "signals": []}
-    if length < minimum:
+    if length < MIN_TEXT:
         return {"verdict": "empty", "reason": f"{length} chars of text", "signals": []}
     return {"verdict": "pass", "reason": "", "signals": []}
 
@@ -119,15 +116,6 @@ def detector_rebrowser(snapshot):
     return {"verdict": "pass" if red == 0 else "fail", "score": {"red": red, "green": green}}
 
 
-def detector_areyouheadless(snapshot):
-    text = (snapshot.get("text") or "").lower()
-    if "you are not chrome headless" in text:
-        return {"verdict": "pass", "score": {}}
-    if "you are chrome headless" in text:
-        return {"verdict": "fail", "score": {}}
-    return None
-
-
 def detector_deviceandbrowserinfo(snapshot):
     text = (snapshot.get("text") or "").lower()
     if "you are human" in text:
@@ -158,7 +146,6 @@ DETECTORS = {
     "sannysoft": detector_sannysoft,
     "creepjs": detector_creepjs,
     "rebrowser": detector_rebrowser,
-    "areyouheadless": detector_areyouheadless,
     "deviceandbrowserinfo": detector_deviceandbrowserinfo,
     "browserscan": detector_browserscan,
     "fingerprint": detector_fingerprint,
@@ -166,8 +153,6 @@ DETECTORS = {
 
 
 def classify_detector(snapshot, site):
-    if not snapshot:
-        return {"verdict": "error", "reason": "no snapshot"}
     signals = block_signals(snapshot)
     if signals:
         return {"verdict": "challenge", "reason": ",".join(signals), "signals": signals}
@@ -180,18 +165,10 @@ def classify_detector(snapshot, site):
 def classify(snapshot, site):
     if site.get("detector"):
         return classify_detector(snapshot, site)
-    return classify_protected(snapshot, site)
+    return classify_protected(snapshot)
 
 
 def settled(result, site):
     if site.get("detector"):
         return result["verdict"] in ("pass", "fail")
     return result["verdict"] == "pass"
-
-
-def counts_as_pass(result):
-    return result.get("verdict") == "pass"
-
-
-def counts_as_scored(result):
-    return result.get("verdict") not in ("error", "unreadable")
