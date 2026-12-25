@@ -370,7 +370,7 @@ async fn stopping_one_target_leaves_other_targets_running() {
     let manager = OperationManager::default();
     let mut receivers = Vec::new();
     for (id, target) in [("first", "a"), ("second", "b"), ("third", "a")] {
-        receivers.push((id, manager.register(id, target).unwrap()));
+        receivers.push((id, manager.register(id, target)));
     }
     let signalled = |receivers: &[(&str, watch::Receiver<bool>)]| -> Vec<String> {
         receivers
@@ -498,13 +498,6 @@ fn interrupted_targets_are_remembered_until_their_input_is_released() {
     assert!(!manager.note_interrupted("a", true));
     assert!(manager.note_interrupted("a", false));
     assert!(!manager.note_interrupted("a", false));
-    assert!(!manager.inner.halts_on_dialog.load(Ordering::Acquire));
-    manager.halt_on_dialog();
-    assert!(manager.inner.halts_on_dialog.load(Ordering::Acquire));
-    assert!(!OperationManager::default()
-        .inner
-        .halts_on_dialog
-        .load(Ordering::Acquire));
 }
 
 #[test]
@@ -574,7 +567,7 @@ async fn running_operation(manager: &OperationManager) -> (Arc<Store>, String) {
     let store = manager.store().await.unwrap().clone();
     let id = uuid::Uuid::new_v4().to_string();
     store.admit(record(&store, &id), vec![]).await.unwrap();
-    manager.register(&id, "target").unwrap();
+    manager.register(&id, "target");
     (store, id)
 }
 

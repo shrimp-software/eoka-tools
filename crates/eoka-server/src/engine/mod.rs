@@ -489,9 +489,7 @@ impl Engine {
 
     async fn action_command(&mut self, envelope: ActionCommandArgs) -> Answer {
         let command = envelope.command.as_str();
-        if (!crate::operations::commands::is_action(command) && command != "download_start")
-            || command == "action_perform"
-        {
+        if !crate::operations::commands::is_action(command) && command != "download_start" {
             return Err(ServerError::coded(
                 eoka_protocol::DetailCode::UnknownCommand,
                 "Invalid convenience action",
