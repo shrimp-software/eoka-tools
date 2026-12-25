@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{oneshot, OwnedSemaphorePermit};
+use tokio::sync::OwnedSemaphorePermit;
 
 pub(super) struct AuxiliaryPage(Option<Page>);
 
@@ -103,7 +103,6 @@ pub(super) struct Transfer {
     pub expected_bytes: Option<u64>,
     pub start_timeout: Duration,
     pub permit: OwnedSemaphorePermit,
-    pub dispatched: Option<oneshot::Sender<()>>,
     pub action_status: ActionStatus,
 }
 
@@ -143,9 +142,6 @@ impl Transfer {
                 Some(self.job.snapshot().id),
             )
             .await);
-        }
-        if let Some(dispatched) = self.dispatched.take() {
-            let _ = dispatched.send(());
         }
         let restore = self.native.stop().await;
         let auxiliary_cleanup = if let Some(mut auxiliary) = self.auxiliary.take() {
@@ -243,7 +239,6 @@ impl Transfer {
                 _ = cancellation.changed() => continue,
                 result = &mut trigger, if trigger_result.is_none() => {
                     trigger_result = Some(result);
-                    if let Some(dispatched) = self.dispatched.take() { let _ = dispatched.send(()); }
                     continue;
                 },
                 () = tokio::time::sleep_until(deadline), if guid.is_none() => {
@@ -346,7 +341,7 @@ impl Transfer {
                                 "Chrome interrupted or canceled the download",
                             ))
                         }
-                        NativeDownloadState::Completed if verification.is_none() => {
+                        NativeDownloadState::Completed => {
                             self.job
                                 .update(|record| record.state = DownloadState::Verifying)
                                 .await?;
@@ -383,7 +378,7 @@ impl Transfer {
                                 )
                             }));
                         }
-                        NativeDownloadState::InProgress | NativeDownloadState::Completed | _ => {}
+                        NativeDownloadState::InProgress | _ => {}
                     }
                 }
                 DownloadEvent::Progress(_) | _ => {}
