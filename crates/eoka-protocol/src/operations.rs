@@ -139,6 +139,14 @@ impl OperationRecord {
             _ => OperationStatus::OutcomeUnknown,
         }
     }
+
+    pub fn error_detail(&self) -> Option<crate::ErrorDetail> {
+        self.error.clone().or_else(|| {
+            self.error_code.as_ref().map(|code| {
+                crate::ErrorDetail::new(code, "Historical operation detail unavailable")
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]

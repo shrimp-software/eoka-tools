@@ -422,9 +422,9 @@ function toLiveView(view: MethodResults['live.start']): LiveView {
 
 const turnstileTimeout = bundle.methods['captcha.turnstile'].params.properties.timeout_ms;
 
-function solveDeadline(value: number, name: string): number {
-  if (!Number.isInteger(value) || value < turnstileTimeout.minimum || value > turnstileTimeout.maximum) {
-    throw new ConfigurationError(`${name} must be an integer between ${turnstileTimeout.minimum} and ${turnstileTimeout.maximum} milliseconds`, { requestState: 'not_sent' });
+function boundedTimeout(value: number, range: { minimum: number; maximum: number }): number {
+  if (!Number.isInteger(value) || value < range.minimum || value > range.maximum) {
+    throw new ConfigurationError(`timeoutMs must be an integer between ${range.minimum} and ${range.maximum} milliseconds`, { requestState: 'not_sent' });
   }
   return value;
 }
@@ -441,24 +441,14 @@ function textLocator(text: string, exact: boolean | undefined): LocatorObject {
 }
 
 function rejectUnknownActionOptions(options: object, operationId: string, extra: readonly string[] = []): void {
-  if (options !== null && typeof options === 'object' && Object.hasOwn(options, 'actionOptions')) {
-    throw new ConfigurationError('actionOptions was removed in 0.31.0: pass expect, timeoutMs, missingTargetMs, destination and waitForTarget directly in the options.', { operationId, requestState: 'not_sent' });
-  }
   checkOptionKeys(options, [...actionOptionKeys, ...extra], 'action', operationId);
-}
-
-function namedTimeout(value: unknown, name: string, operationId?: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > maximumTimer) {
-    throw new ConfigurationError(`${name} must be a number of milliseconds from 1 to ${maximumTimer}; leave it out for the default`, { operationId, requestState: 'not_sent' });
-  }
-  return Math.ceil(value);
 }
 
 function wireOptions(options: PerformOptions, timeoutMs: number | undefined, missingTargetMs: number | undefined): ActionOptions | undefined {
   const wire: ActionOptions = {};
   if (options.expect != null) wire.expect = wireExpectation(options.expect);
-  if (timeoutMs !== undefined) wire.timeout_ms = namedTimeout(timeoutMs, 'timeoutMs');
-  if (missingTargetMs !== undefined) wire.missing_target_ms = namedTimeout(missingTargetMs, 'missingTargetMs');
+  if (timeoutMs !== undefined) wire.timeout_ms = positiveTimeout(timeoutMs);
+  if (missingTargetMs !== undefined) wire.missing_target_ms = positiveTimeout(missingTargetMs, 'missingTargetMs');
   if (options.destination !== undefined) wire.destination = options.destination;
   if (options.waitForTarget !== undefined) wire.wait_for_target = options.waitForTarget;
   return Object.keys(wire).length === 0 ? undefined : wire;
@@ -598,7 +588,7 @@ export class Page implements InvokeClient {
   private async verified(action: Action, options: PerformOptions = {}, extra: readonly string[] = []): Promise<Receipt> {
     options ??= {};
     const id = options.operationId ?? randomUUID();
-    if (options !== null && typeof options === 'object') rejectUnknownActionOptions(options, id, extra);
+    rejectUnknownActionOptions(options, id, extra);
     const budget = actionBudget(options);
     const deadline = performance.now() + budget.localMs;
     const operation = await this.cancelOnAbort(id, options.signal, () => this.start(action, options, id, budget.actionMs, options.missingTargetMs, budget.localMs));
@@ -878,7 +868,7 @@ export class Page implements InvokeClient {
   }
 
   private async wait(condition: { selector: string; state: 'attached' } | { text: string } | { expect: WireExpectation }, options: PageWaitOptions = {}): Promise<void> {
-    const { serverMs = defaultWaitMs, call } = serverWait(options, 'waitTimeoutMs');
+    const { serverMs = defaultWaitMs, call } = serverWait(options);
     checkOptionKeys(options, callOptionKeys, 'wait');
     if (call.timeoutMs === undefined) call.timeoutMs = serverMs + serverGraceMs;
     await this.invoke('wait', { ...condition, pageId: this.id, timeout: serverMs }, call);
@@ -924,7 +914,7 @@ export class Page implements InvokeClient {
     selector: string,
     options: { frameId?: string } & CallOptions = {},
   ): Promise<ShadowClickResult> {
-    const { serverMs: resolveTimeoutMs, call: callOptions } = serverWait(options, 'resolveTimeoutMs');
+    const { serverMs: resolveTimeoutMs, call: callOptions } = serverWait(options);
     checkOptionKeys(options, ['frameId', ...callOptionKeys], 'clickShadow');
     const { frameId } = options;
     const click = await this.invoke('click_shadow', {
@@ -938,10 +928,9 @@ export class Page implements InvokeClient {
 
   /** Passes a Cloudflare Turnstile challenge on this page, if there is one. Best effort; not a general CAPTCHA solver. */
   async solveTurnstile(options: SolveTurnstileOptions = {}): Promise<TurnstileResult> {
-    if (Object.hasOwn(options, 'solveTimeoutMs')) serverWait(options, 'solveTimeoutMs');
     checkOptionKeys(options, callOptionKeys, 'solveTurnstile');
-    const solveMs = solveDeadline(options.timeoutMs ?? turnstileTimeout.default, 'timeoutMs');
-    const { call } = serverWait(options, 'solveTimeoutMs');
+    const solveMs = boundedTimeout(options.timeoutMs ?? turnstileTimeout.default, turnstileTimeout);
+    const { call } = serverWait(options);
     const solved = await this.invoke('captcha.turnstile', { pageId: this.id, timeout_ms: solveMs }, { ...call, timeoutMs: solveMs + serverGraceMs });
     return { clicks: solved.clicks, elapsedMs: solved.elapsed_ms };
   }
@@ -957,7 +946,7 @@ export class Page implements InvokeClient {
     if (enterprisePayload !== undefined) params.enterprisePayload = enterprisePayload;
     if (apiDomain !== undefined) params.apiDomain = apiDomain;
     if (callback !== undefined) params.callback = callback;
-    const { serverMs, call } = serverWait(localOptions, 'solveTimeoutMs');
+    const { serverMs, call } = serverWait(localOptions);
     if (serverMs !== undefined) {
       if (serverMs > maximumCaptchaSolveMs) throw new ConfigurationError(`timeoutMs must be at most ${maximumCaptchaSolveMs}`, { requestState: 'not_sent' });
       params.timeoutMs = serverMs;
@@ -1056,7 +1045,7 @@ export class Page implements InvokeClient {
   /** An agent view of the page: its controls with stable refs, for `step`. */
   async observe(options: AgentObserveOptions = {}): Promise<AgentObservation> {
     const { maxControls, cursor, role, name } = options;
-    const { serverMs, call: localOptions } = serverWait(options, 'observationTimeoutMs');
+    const { serverMs, call: localOptions } = serverWait(options);
     checkOptionKeys(options, ['cursor', 'role', 'name', 'maxControls', ...callOptionKeys], 'observe');
     const params: MethodParams['agent.observe'] = { pageId: this.id };
     if (cursor !== undefined) params.cursor = cursor;
@@ -1071,13 +1060,13 @@ export class Page implements InvokeClient {
   async step(action: AgentAction, options: AgentStepOptions = {}): Promise<AgentStepResult> {
     const { operationId = randomUUID(), maxControls, actionTimeoutMs, expect, mode, destination } = options;
     try {
-      const { serverMs, call } = serverWait(options, 'observationTimeoutMs');
+      const { serverMs, call } = serverWait(options);
       checkOptionKeys(options, ['maxControls', 'actionTimeoutMs', 'expect', 'mode', 'destination', ...callOptionKeys], 'step', operationId);
       const params: MethodParams['agent.step'] = { pageId: this.id, action: wireAgentAction(withFillValue(action)), operation_id: operationId };
       if (expect !== undefined) params.expect = wireExpectation(expect);
       if (mode !== undefined) params.mode = mode;
       if (destination !== undefined) params.destination = destination;
-      if (actionTimeoutMs !== undefined) params.action_timeout_ms = namedTimeout(actionTimeoutMs, 'actionTimeoutMs', operationId);
+      if (actionTimeoutMs !== undefined) params.action_timeout_ms = positiveTimeout(actionTimeoutMs, 'actionTimeoutMs', operationId);
       if (serverMs !== undefined) params.timeout_ms = serverMs;
       if (maxControls !== undefined) params.max_controls = maxControls;
       return toStepResult(await this.cancelOnAbort(operationId, options.signal, () => this.invoke('agent.step', params, { ...call, operationId })));
@@ -1108,7 +1097,7 @@ export class Page implements InvokeClient {
    */
   async runScript(yaml: string, options: ScriptRunOptions = {}): Promise<ScriptRunResult> {
     const { params: values } = options;
-    const { serverMs, call: localOptions } = serverWait(options, 'runTimeoutMs');
+    const { serverMs, call: localOptions } = serverWait(options);
     checkOptionKeys(options, ['params', ...callOptionKeys], 'runScript');
     const params: MethodParams['script.run'] = { pageId: this.id, yaml };
     if (values !== undefined) params.params = values;
@@ -1155,10 +1144,7 @@ export class Page implements InvokeClient {
    */
   async waitForHandback(options: HandbackWaitOptions = {}): Promise<LiveView> {
     checkOptionKeys(options, callOptionKeys, 'waitForHandback');
-    const waitMs = options.timeoutMs ?? handoffWait.default;
-    if (!Number.isInteger(waitMs) || waitMs < handoffWait.minimum || waitMs > handoffWait.maximum) {
-      throw new ConfigurationError(`timeoutMs must be an integer between ${handoffWait.minimum} and ${handoffWait.maximum} milliseconds`, { requestState: 'not_sent' });
-    }
+    const waitMs = boundedTimeout(options.timeoutMs ?? handoffWait.default, handoffWait);
     const view = await this.invoke('live.wait', { pageId: this.id, timeout_ms: waitMs }, { ...options, timeoutMs: waitMs + serverGraceMs });
     return toLiveView(view);
   }

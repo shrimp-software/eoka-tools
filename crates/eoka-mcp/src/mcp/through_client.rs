@@ -1,4 +1,4 @@
-use super::surface::{call, connect, text, Client};
+use super::surface::{call, connect, serve, text, Client};
 use super::EokaServer;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -737,45 +737,21 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     finish(client).await;
 }
 
-async fn login_site() -> (String, tokio::task::JoinHandle<()>) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let served = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut chunk = [0u8; 1024];
-                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    match stream.read(&mut chunk).await {
-                        Ok(0) | Err(_) => return,
-                        Ok(read) => request.extend_from_slice(&chunk[..read]),
-                    }
-                }
-                let request = String::from_utf8_lossy(&request).into_owned();
-                let path = request.split_whitespace().nth(1).unwrap_or("/");
-                let body = if path.starts_with("/login.html") {
-                    "<title>Log in</title><label>Email<input id=email></label><button onclick=\"remembered.value = 'yes'\">Remember me</button><input type=hidden id=remembered value=no><button onclick=\"setTimeout(() => location.href = '/account.html?u=' + encodeURIComponent(email.value) + '&r=' + remembered.value, 50)\">Log in</button>"
-                } else if path.starts_with("/account.html") {
-                    "<title>Account</title><h1 id=who></h1><script>const query = new URLSearchParams(location.search); who.textContent = query.get('u') + ' ' + query.get('r')</script>"
-                } else {
-                    "<title>Shop</title><h1>Shop</h1><a href=\"/login.html\">Sign in</a>"
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    (origin, served)
+fn login_site(path: &str) -> (&'static str, &'static str) {
+    let body = if path.starts_with("/login.html") {
+        "<title>Log in</title><label>Email<input id=email></label><button onclick=\"remembered.value = 'yes'\">Remember me</button><input type=hidden id=remembered value=no><button onclick=\"setTimeout(() => location.href = '/account.html?u=' + encodeURIComponent(email.value) + '&r=' + remembered.value, 50)\">Log in</button>"
+    } else if path.starts_with("/account.html") {
+        "<title>Account</title><h1 id=who></h1><script>const query = new URLSearchParams(location.search); who.textContent = query.get('u') + ' ' + query.get('r')</script>"
+    } else {
+        "<title>Shop</title><h1>Shop</h1><a href=\"/login.html\">Sign in</a>"
+    };
+    ("text/html; charset=utf-8", body)
 }
 
 #[tokio::test]
 #[ignore = "requires Chrome; an MCP click without expect is saved and replayed"]
 async fn mcp_clicks_without_an_expectation_are_saved_and_replayed() {
-    let (origin, served) = login_site().await;
+    let (origin, served) = serve(login_site).await;
     let client = connect(EokaServer::listing(false)).await;
     let home = format!("{origin}/");
     done(&client, "navigate", json!({"url": home})).await;
@@ -832,7 +808,7 @@ async fn mcp_clicks_without_an_expectation_are_saved_and_replayed() {
 #[tokio::test]
 #[ignore = "requires Chrome; a kept MCP script is listed on navigate and runs by name"]
 async fn a_kept_script_is_offered_by_navigate_and_runs_by_name() {
-    let (origin, served) = login_site().await;
+    let (origin, served) = serve(login_site).await;
     let client = connect(EokaServer::listing(false)).await;
     let login = format!("{origin}/login.html");
     done(&client, "navigate", json!({"url": login})).await;

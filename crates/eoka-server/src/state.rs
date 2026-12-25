@@ -161,7 +161,6 @@ impl AppState {
         request: eoka_protocol::Request,
         spoken: Option<&str>,
     ) -> Result<crate::engine::Begun, ServerError> {
-        self.page(page_id)?;
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
         let engine = engine.get_or_insert_with(|| {
@@ -308,15 +307,7 @@ impl AppState {
         .hint(BROWSER_LOST_HINT)
         .explained();
         detail.context = error.detail().context;
-        if error
-            .data
-            .as_ref()
-            .is_none_or(|data| data.receipt.is_none())
-        {
-            error.code = eoka_protocol::sidecar::ErrorCode::for_detail(&detail.code);
-        }
-        error.message.clone_from(&detail.message);
-        error.data.get_or_insert_with(Default::default).detail = Some(detail);
+        crate::engine::replace_detail(&mut error, detail);
         error.data.get_or_insert_with(Default::default).cdp = None;
         error
     }

@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -15,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fixture import Fixture, TASKS
+from harness import kill_leftovers, sha
 
 ROOT = Path(__file__).resolve().parent
 SURFACES = ["tool", "skill", "mcp"]
@@ -42,10 +42,6 @@ class Version:
 
 def call(command, env=None, stdin=None, timeout=60):
     return subprocess.run(command, env=env, input=stdin, text=True, capture_output=True, timeout=timeout)
-
-
-def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def parse_version(text):
@@ -91,8 +87,8 @@ def tool_calls(events):
         if message.get("role") != "assistant":
             continue
         for item in message.get("content", []):
-            if item.get("type") in ("toolCall", "tool_call", "tool_use"):
-                calls.append({"name": item.get("name") or item.get("toolName"), "input": item.get("arguments", item.get("input"))})
+            if item.get("type") == "toolCall":
+                calls.append({"name": item.get("name"), "input": item.get("arguments")})
     return calls
 
 
@@ -100,7 +96,7 @@ def tool_output(events):
     chunks = []
     for event in events:
         message = event.get("message", {}) if event.get("type") == "message_end" else {}
-        if message.get("role") in ("toolResult", "tool"):
+        if message.get("role") == "toolResult":
             chunks.append(json.dumps(message.get("content", "")))
     return "\n".join(chunks)
 
@@ -114,18 +110,6 @@ def longest_repeat(calls):
         longest = max(longest, streak)
         previous = key
     return longest
-
-
-def kill_leftovers(work):
-    marker = str(work).encode()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit() or int(entry.name) == os.getpid():
-            continue
-        try:
-            if marker in (entry / "cmdline").read_bytes() or marker in (entry / "environ").read_bytes():
-                os.kill(int(entry.name), signal.SIGKILL)
-        except (OSError, PermissionError):
-            continue
 
 
 class Runner:

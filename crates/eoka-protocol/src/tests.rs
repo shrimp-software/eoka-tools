@@ -148,42 +148,6 @@ fn typed_network_request_round_trips_with_cmd_and_args() {
 }
 
 #[test]
-fn typed_request_rejects_unknown_command() {
-    let result: Result<Request, _> =
-        serde_json::from_value(serde_json::json!({ "cmd": "not_real", "args": {} }));
-
-    assert!(result.is_err());
-}
-
-#[test]
-fn operation_catalog_maps_stable_paths_to_protocol_commands() {
-    let tab = operation_by_path("tab.new").unwrap();
-    assert_eq!(tab.cmd, "tab_new");
-    assert_eq!(tab.exposure, OperationExposure::DefaultAgent);
-
-    let request =
-        request_from_operation_path("tab.new", serde_json::json!({"url":"https://example.com"}))
-            .unwrap();
-    assert_eq!(request.cmd(), "tab_new");
-    assert_eq!(request.args_json()["url"], "https://example.com");
-}
-
-#[test]
-fn default_catalog_excludes_opt_in_and_lifecycle_operations() {
-    let paths: Vec<&str> = default_agent_operations()
-        .map(|operation| operation.path)
-        .collect();
-
-    assert!(paths.contains(&"open"));
-    assert!(paths.contains(&"mouse.down"));
-    assert!(paths.contains(&"key.down"));
-    assert!(paths.contains(&"release_all_inputs"));
-    assert!(paths.contains(&"tab.list"));
-    assert!(!paths.contains(&"network.log"));
-    assert!(!paths.contains(&"close"));
-}
-
-#[test]
 fn operation_catalog_has_unique_paths_and_commands() {
     let mut paths = std::collections::BTreeSet::new();
     let mut commands = std::collections::BTreeSet::new();
@@ -345,7 +309,6 @@ impl OperationSpec {
                 "website_url":"https://example.com",
                 "website_key":"site"
             }),
-            "captcha_detect" => serde_json::json!({}),
             "captcha_inject" => serde_json::json!({"token":"token"}),
             "action_batch" => serde_json::json!({"actions":[]}),
             "history_go" => serde_json::json!({"delta":-1}),

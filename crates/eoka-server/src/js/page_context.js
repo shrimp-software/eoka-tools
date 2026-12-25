@@ -31,7 +31,6 @@
         let result = '';
         for (const node of nodes(root, NodeFilter.SHOW_TEXT)) {
             if (++visited > 10000 || performance.now() > deadline) { truncated = true; break; }
-            if (node.nodeType !== Node.TEXT_NODE) continue;
             const parent = parentOf(node);
             if (!parent || !visible(parent)) continue;
             result += ' ' + clip(node.textContent, limit - result.length + 1);

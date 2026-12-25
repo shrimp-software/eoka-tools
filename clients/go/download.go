@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const serverReleaseVersion = "0.64.3"
+const serverReleaseVersion = "0.64.4"
 
 const defaultReleaseBaseURL = "https://github.com/shrimp-software/eoka-tools/releases/download"
 
@@ -24,25 +24,13 @@ var releaseBaseURL = defaultReleaseBaseURL
 var userCacheDir = os.UserCacheDir
 
 func assetSuffixFor(goos, goarch string) (string, error) {
-	switch goos {
-	case "linux":
-		if goarch != "amd64" && goarch != "arm64" {
-			return "", launchError(nil, "no prebuilt eoka-server binary for linux/%s", goarch)
-		}
-		return "linux-" + goarch, nil
-	case "darwin":
-		if goarch != "amd64" && goarch != "arm64" {
-			return "", launchError(nil, "no prebuilt eoka-server binary for darwin/%s", goarch)
-		}
-		return "darwin-" + goarch, nil
-	case "windows":
-		if goarch != "amd64" {
-			return "", launchError(nil, "no prebuilt eoka-server binary for windows/%s", goarch)
-		}
+	switch goos + "/" + goarch {
+	case "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64":
+		return goos + "-" + goarch, nil
+	case "windows/amd64":
 		return "windows-amd64.exe", nil
-	default:
-		return "", launchError(nil, "no prebuilt eoka-server binary for %s/%s", goos, goarch)
 	}
+	return "", launchError(nil, "no prebuilt eoka-server binary for %s/%s", goos, goarch)
 }
 
 func releaseAssetURL(path string) string {

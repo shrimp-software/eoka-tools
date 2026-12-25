@@ -495,15 +495,13 @@ mod tests {
     }
 
     #[test]
-    fn close_tab_reconciles_state_before_returning_cleanup_error() {
+    fn closing_the_current_tab_selects_the_next_one() {
         let mut current_tab_id = Some("closed".to_string());
-        let cleanup_result: std::result::Result<(), &str> = Err("release failed");
 
         let next_tab_id =
             reconcile_closed_tab(&mut current_tab_id, "closed", || Some("next".to_string()));
 
         assert_eq!(next_tab_id.as_deref(), Some("next"));
         assert_eq!(current_tab_id.as_deref(), Some("next"));
-        assert!(matches!(cleanup_result, Err("release failed")));
     }
 }

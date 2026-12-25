@@ -81,7 +81,7 @@ fn lock_path(session: &str) -> PathBuf {
     runtime_dir().join(format!("eoka-{session}.lock"))
 }
 
-fn log_path(session: &str) -> PathBuf {
+pub fn log_path(session: &str) -> PathBuf {
     runtime_dir().join(format!("eoka-{session}.log"))
 }
 
@@ -96,12 +96,12 @@ pub fn ensure_runtime_dir() -> io::Result<()> {
     secure_private_dir(&runtime_dir())
 }
 
-#[cfg(unix)]
 fn secure_private_dir(path: &Path) -> io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path)?;
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_dir() {
         return Err(io::Error::new(
@@ -109,30 +109,20 @@ fn secure_private_dir(path: &Path) -> io::Result<()> {
             format!("Runtime path {} is not a real directory", path.display()),
         ));
     }
-    if metadata.uid() != effective_uid() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "Runtime directory {} belongs to another user",
-                path.display()
-            ),
-        ));
-    }
-    if metadata.mode() & 0o077 != 0 {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn secure_private_dir(path: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(path)?;
-    let metadata = std::fs::symlink_metadata(path)?;
-    if !metadata.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("Runtime path {} is not a real directory", path.display()),
-        ));
+    #[cfg(unix)]
+    {
+        if metadata.uid() != effective_uid() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "Runtime directory {} belongs to another user",
+                    path.display()
+                ),
+            ));
+        }
+        if metadata.mode() & 0o077 != 0 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+        }
     }
     Ok(())
 }
@@ -447,6 +437,7 @@ mod lock_tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_lock_whose_file_was_replaced_is_not_held() {
         let directory =
@@ -454,13 +445,10 @@ mod lock_tests {
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("eoka-x.lock");
         let first = lock_at(&path).unwrap().unwrap();
-        #[cfg(unix)]
-        {
-            std::fs::remove_file(&path).unwrap();
-            let second = lock_at(&path).unwrap().unwrap();
-            assert!(lock_at(&path).unwrap().is_none());
-            drop(second);
-        }
+        std::fs::remove_file(&path).unwrap();
+        let second = lock_at(&path).unwrap().unwrap();
+        assert!(lock_at(&path).unwrap().is_none());
+        drop(second);
         drop(first);
         std::fs::remove_dir_all(directory).unwrap();
     }

@@ -12,9 +12,6 @@ func ownProcessGroup(cmd *exec.Cmd) {
 }
 
 func killProcessTree(cmd *exec.Cmd) {
-	if cmd.Process == nil {
-		return
-	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Process.Kill()
 }

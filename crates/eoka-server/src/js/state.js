@@ -327,14 +327,13 @@ function (options) {
         const row = cells(value, '', 0, new Map());
         if (row.size < 3 || row.size > 80) continue;
         const shownKeys = [...row.keys()].filter((key) => visible(row.get(key), true));
-        if (shownKeys.length >= 3) candidates.push({ name: path, row, shownKeys });
+        if (shownKeys.length >= 3) candidates.push({ row, shownKeys });
     }
     const best = Math.max(0, ...candidates.map((candidate) => candidate.shownKeys.length));
     const entity = candidates.filter((candidate) => candidate.shownKeys.length >= best * 0.8).sort((a, b) => a.row.size - b.row.size)[0];
     return {
         groups: groups.map(({ score, ...group }) => group),
         entity: entity && {
-            name: entity.name,
             fields: Object.fromEntries(entity.row),
             shown: distinctKeys(entity.row, [...entity.row.keys()].filter((key) => !imagery(key) && (entity.shownKeys.includes(key) || linkish(key)))),
         },

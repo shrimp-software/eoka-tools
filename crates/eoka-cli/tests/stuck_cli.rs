@@ -289,7 +289,7 @@ fn download_queries_answer_while_another_command_runs() {
     let site = Site::start(route);
     let session = session("stuck-downloads");
     session.run(&["open", &site.url("/")]);
-    let busy = session
+    let mut busy = session
         .command(&["eval", "() => new Promise(done => setTimeout(done, 4000))"])
         .stdout(Stdio::null())
         .spawn()
@@ -299,7 +299,6 @@ fn download_queries_answer_while_another_command_runs() {
     assert!(output.status.success(), "{response}");
     assert_eq!(response["data"], serde_json::json!([]), "{response}");
     assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
-    let mut busy = busy;
     busy.wait().unwrap();
 }
 

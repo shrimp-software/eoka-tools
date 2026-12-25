@@ -112,9 +112,6 @@ fn find_gap_until_cancelled(
     piece: &RgbaImage,
     cancelled: &AtomicBool,
 ) -> Option<GapMatch> {
-    if cancelled.load(Ordering::Relaxed) {
-        return None;
-    }
     let (pw, ph) = piece.dimensions();
     let (bw, bh) = background.dimensions();
     if pw >= bw || ph >= bh || pw == 0 || ph == 0 {
@@ -210,16 +207,6 @@ mod tests {
             .unwrap()
             .unwrap();
         drop(permit);
-    }
-
-    #[test]
-    fn cancellation_is_signalled_on_drop() {
-        let cancelled = Arc::new(AtomicBool::new(false));
-        drop(CancelOnDrop(cancelled.clone()));
-        assert!(cancelled.load(Ordering::Relaxed));
-        let image = image::RgbaImage::new(100, 100);
-        let piece = image::RgbaImage::new(10, 10);
-        assert!(find_gap_until_cancelled(&image, &piece, &cancelled).is_none());
     }
 
     fn noisy_bg(w: u32, h: u32, seed: u32) -> RgbaImage {

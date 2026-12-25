@@ -3,6 +3,7 @@ mod files;
 mod worker;
 
 use crate::engine::state::BrowserState;
+use crate::operations::store::timestamp as now;
 use eoka::Page;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{
@@ -12,7 +13,7 @@ use eoka_protocol::{
 use files::{Destination, Publication};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
 use worker::Trigger;
 
@@ -312,7 +313,6 @@ impl DownloadManager {
                 failure("invalid_input", "timeout_ms must be between 1 and 86400000").into(),
             );
         }
-        self.restore().await?;
         let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
         loop {
             self.restore().await?;
@@ -368,17 +368,6 @@ impl DownloadManager {
         args: DownloadStartArgs,
         selector: Option<eoka::LocatorSpec>,
     ) -> Result<DownloadRecord, ErrorDetail> {
-        if let Some(record) = self.existing(&args).await? {
-            return Ok(record);
-        }
-        args.validate()
-            .map_err(|message| failure("invalid_input", message))?;
-        if !browser.can_download() {
-            return Err(failure(
-                "download_unsupported",
-                "Only Eoka-owned Chrome supports downloads",
-            ));
-        }
         let trigger = if let Some(url) = &args.url {
             let parsed = url::Url::parse(url)
                 .map_err(|_| failure("invalid_input", "Invalid download URL"))?;
@@ -493,7 +482,6 @@ impl DownloadManager {
                 match browser.new_blank_page().await {
                     Ok(page) => page,
                     Err(error) => {
-                        destination.retained_path();
                         return Err(failure("download_setup_failed", error.to_string()));
                     }
                 }
@@ -507,27 +495,13 @@ impl DownloadManager {
                     if let Some(auxiliary) = auxiliary.as_mut() {
                         let _ = auxiliary.close().await;
                     }
-                    destination.retained_path();
                     return Err(failure("download_setup_failed", error.to_string()));
                 }
             };
             let record = DownloadRecord {
-                native_guid: None,
-                native_complete: false,
-                sha256: None,
-                id,
-                tab_id: source.target_id().into(),
-                state: DownloadState::Pending,
                 output: destination.output.to_string_lossy().into_owned(),
-                published_path: None,
                 staging_path: Some(destination.staging.to_string_lossy().into_owned()),
-                received_bytes: 0,
-                total_bytes: None,
-                suggested_filename: None,
-                source_url: args.url.as_deref().map(redact_url),
-                created_at_ms: now(),
-                updated_at_ms: now(),
-                error: None,
+                ..pending.clone()
             };
             journal.save(record.clone()).await.map_err(|_| {
                 failure(
@@ -546,7 +520,6 @@ impl DownloadManager {
                 let mut jobs = crate::sync::lock(&self.inner.jobs);
                 jobs.push_back(job.clone());
             }
-            let (dispatched, _dispatched_rx) = tokio::sync::oneshot::channel();
             let context = worker::Transfer {
                 job: job.clone(),
                 native,
@@ -557,7 +530,6 @@ impl DownloadManager {
                 expected_bytes: args.expect_bytes,
                 start_timeout: Duration::from_millis(args.start_timeout_ms),
                 permit,
-                dispatched: Some(dispatched),
                 action_status: ActionStatus::NotAttempted,
             };
             tokio::spawn(context.run());
@@ -711,14 +683,6 @@ pub fn error_with_record(record: DownloadRecord, mut error: ErrorDetail) -> Answ
         .action_status
         .get_or_insert(ActionStatus::MayHaveExecuted);
     Err(ServerError::from(error).with_result(serde_json::to_value(record)?))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u128::from(u64::MAX)) as u64
 }
 
 fn redact_url(value: &str) -> String {

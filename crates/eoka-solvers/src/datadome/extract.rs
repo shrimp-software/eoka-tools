@@ -8,7 +8,6 @@ use crate::datadome::SolveError;
 type Result<T> = std::result::Result<T, SolveError>;
 
 const MAX_ENCODED_IMAGE: usize = 3 * 1024 * 1024;
-const MAX_ENCODED_TOTAL: usize = 6 * 1024 * 1024;
 
 #[derive(Clone, Copy, Deserialize)]
 pub struct Rect {
@@ -127,15 +126,6 @@ pub async fn extract(page: &Page, frame_id: &eoka::FrameId) -> Result<Option<Ext
     );
     if let Some(error) = payload.error {
         return Err(SolveError::Puzzle(error));
-    }
-    if payload.imgs.len() > 8
-        || payload
-            .imgs
-            .iter()
-            .any(|i| i.data_url.len() > MAX_ENCODED_IMAGE)
-        || payload.imgs.iter().map(|i| i.data_url.len()).sum::<usize>() > MAX_ENCODED_TOTAL
-    {
-        return Err(SolveError::Puzzle("image payload budget exceeded".into()));
     }
     let largest = |accept: fn(f64) -> bool| {
         payload

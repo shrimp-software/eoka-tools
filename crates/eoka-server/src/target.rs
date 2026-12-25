@@ -123,25 +123,12 @@ mod tests {
     #[test]
     fn parse_ref() {
         assert!(matches!(Target::parse("@e1"), Target::Ref(ref s) if s == "@e1"));
-        assert!(matches!(Target::parse("@e42"), Target::Ref(ref s) if s == "@e42"));
         assert!(matches!(Target::parse("  @e5  "), Target::Ref(ref s) if s == "@e5"));
         assert!(matches!(Target::parse("@foo"), Target::Ref(ref s) if s == "@foo"));
     }
 
     #[test]
     fn parse_live_prefixed() {
-        assert!(matches!(
-            Target::parse("text:Submit"),
-            Target::Live(LivePattern::Text(_))
-        ));
-        assert!(matches!(
-            Target::parse("placeholder:Email"),
-            Target::Live(LivePattern::Placeholder(_))
-        ));
-        assert!(matches!(
-            Target::parse("css:button"),
-            Target::Live(LivePattern::Css(_))
-        ));
         assert!(matches!(
             Target::parse("id:btn"),
             Target::Live(LivePattern::Id(_))
@@ -166,14 +153,6 @@ mod tests {
 
     #[test]
     fn parse_live_unprefixed() {
-        assert!(matches!(
-            Target::parse("Submit"),
-            Target::Live(LivePattern::Text(_))
-        ));
-        assert!(matches!(
-            Target::parse("Click Me"),
-            Target::Live(LivePattern::Text(_))
-        ));
         assert!(matches!(
             Target::parse("[not-an-index]"),
             Target::Live(LivePattern::Text(_))

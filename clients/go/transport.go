@@ -17,15 +17,12 @@ import (
 
 const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
-const maxRequestID int64 = 1<<53 - 1
 const defaultCallTimeout = 120 * time.Second
 const cancelRequestTimeout = 5 * time.Second
 
 // ErrClosed matches every error from a session that has ended: after Close,
 // or when eoka-server exited or sent a malformed reply. Start a new Browser.
 var ErrClosed = errors.New("eoka: session closed")
-
-var errTransportClosed = ErrClosed
 
 type transportFailure struct {
 	err error
@@ -172,7 +169,7 @@ func (t *transport) handleLine(line []byte) bool {
 		return false
 	}
 	var resp rpcResponse
-	if err := json.Unmarshal(envelope["id"], &resp.ID); err != nil || resp.ID <= 0 || resp.ID > maxRequestID {
+	if err := json.Unmarshal(envelope["id"], &resp.ID); err != nil || resp.ID <= 0 {
 		t.fail(errors.New("eoka: invalid response ID from eoka-server"))
 		return false
 	}
@@ -223,21 +220,13 @@ func (t *transport) writeLoop() {
 			return
 		case request := <-t.writes:
 			t.mu.Lock()
-			if t.closeErr != nil {
-				t.mu.Unlock()
-				return
-			}
 			if t.pending[request.id] != request.call {
 				t.mu.Unlock()
 				continue
 			}
 			request.call.sent = true
 			t.mu.Unlock()
-			n, err := t.w.Write(request.data)
-			if err == nil && n != len(request.data) {
-				err = io.ErrShortWrite
-			}
-			if err != nil {
+			if _, err := t.w.Write(request.data); err != nil {
 				t.fail(fmt.Errorf("eoka: writing request to eoka-server: %w", err))
 				return
 			}
@@ -276,7 +265,7 @@ func (t *transport) closed() error {
 }
 
 func (t *transport) shutdown() {
-	t.fail(errTransportClosed)
+	t.fail(ErrClosed)
 }
 
 func (t *transport) requireCapability(capability string) error {
@@ -331,10 +320,6 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 			t.mu.Unlock()
 			return &notSent{err}
 		}
-	}
-	if t.nextID.Load() >= maxRequestID {
-		t.mu.Unlock()
-		return &notSent{codedError(CodeInternal, "safe request IDs exhausted; restart the sidecar explicitly")}
 	}
 	id := t.nextID.Add(1)
 	call := &pendingCall{response: make(chan *rpcResponse, 1)}

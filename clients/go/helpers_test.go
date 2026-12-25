@@ -12,8 +12,6 @@ import (
 
 var expectSaved = ExpectText(CSS("#status"), "Saved")
 
-var expectText = ActionOptions{Expect: expectSaved}
-
 func discard(_ Receipt, err error) error { return err }
 
 func verifiedRecord(id, targetID string) map[string]any {
@@ -45,7 +43,7 @@ func newFakeTransport(t *testing.T, handle fakeHandler) *transport {
 
 func newFakeBrowser(t *testing.T, handle fakeHandler) *Browser {
 	t.Helper()
-	b := &Browser{t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+	b := &Browser{closeDone: make(chan struct{}), t: newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		switch method {
 		case "server.hello":
 			return fakeServerInfo(), nil
@@ -57,7 +55,7 @@ func newFakeBrowser(t *testing.T, handle fakeHandler) *Browser {
 	})}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := b.hello(ctx); err != nil {
+	if err := b.hello(ctx, "browser.launch"); err != nil {
 		t.Fatalf("fake server handshake: %v", err)
 	}
 	return b
@@ -89,10 +87,8 @@ func fakeServerInfo() ServerInfo {
 	}
 }
 
-func runFakeServer(r io.Reader, w io.Writer, handle fakeHandler) {
-	if closer, ok := w.(io.Closer); ok {
-		defer closer.Close()
-	}
+func runFakeServer(r io.Reader, w io.WriteCloser, handle fakeHandler) {
+	defer w.Close()
 	br := bufio.NewReaderSize(r, 64*1024)
 	var writeMu sync.Mutex
 	for {

@@ -121,7 +121,6 @@ pub fn is_action(cmd: &str) -> bool {
             | "forward"
             | "reload"
             | "history_go"
-            | "action_perform"
     )
 }
 

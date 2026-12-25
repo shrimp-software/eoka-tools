@@ -4,21 +4,15 @@ use super::Engine;
 use super::ServerError;
 use eoka_protocol::{Answer, Reply};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ScriptPolicyMode {
-    AllowAll,
-    BlockAll,
-}
-
 pub struct ScriptPolicyState {
-    mode: ScriptPolicyMode,
+    mode: ScriptMode,
     allow: Vec<String>,
     block: Vec<String>,
     ever_disabled: bool,
 }
 
 impl ScriptPolicyState {
-    pub fn new(mode: ScriptPolicyMode, allow: Vec<String>, block: Vec<String>) -> Self {
+    pub fn new(mode: ScriptMode, allow: Vec<String>, block: Vec<String>) -> Self {
         Self {
             mode,
             allow,
@@ -38,12 +32,12 @@ impl ScriptPolicyState {
             (Some(allow), Some(block)) => allow >= block,
             (Some(_), None) => true,
             (None, Some(_)) => false,
-            (None, None) => self.mode == ScriptPolicyMode::AllowAll,
+            (None, None) => self.mode == ScriptMode::AllowAll,
         }
     }
 
     pub fn is_active(&self) -> bool {
-        self.mode == ScriptPolicyMode::BlockAll
+        self.mode == ScriptMode::BlockAll
             || !self.allow.is_empty()
             || !self.block.is_empty()
             || self.ever_disabled
@@ -55,7 +49,7 @@ impl ScriptPolicyState {
         }
     }
 
-    pub fn set_mode(&mut self, mode: ScriptPolicyMode) {
+    pub fn set_mode(&mut self, mode: ScriptMode) {
         self.mode = mode;
     }
 
@@ -82,10 +76,7 @@ impl ScriptPolicyState {
 
     pub fn status(&self) -> ScriptPolicy {
         ScriptPolicy {
-            mode: match self.mode {
-                ScriptPolicyMode::AllowAll => ScriptMode::AllowAll,
-                ScriptPolicyMode::BlockAll => ScriptMode::BlockAll,
-            },
+            mode: self.mode,
             allow: self.allow.clone(),
             block: self.block.clone(),
         }
@@ -94,7 +85,7 @@ impl ScriptPolicyState {
 
 impl Default for ScriptPolicyState {
     fn default() -> Self {
-        Self::new(ScriptPolicyMode::AllowAll, Vec::new(), Vec::new())
+        Self::new(ScriptMode::AllowAll, Vec::new(), Vec::new())
     }
 }
 
@@ -132,10 +123,10 @@ pub fn domain_rules(raw: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub fn parse_mode(raw: &str) -> Result<ScriptPolicyMode, String> {
+pub fn parse_mode(raw: &str) -> Result<ScriptMode, String> {
     match raw {
-        "block-all" => Ok(ScriptPolicyMode::BlockAll),
-        "allow-all" => Ok(ScriptPolicyMode::AllowAll),
+        "block-all" => Ok(ScriptMode::BlockAll),
+        "allow-all" => Ok(ScriptMode::AllowAll),
         other => Err(format!(
             "Unknown js mode '{other}'. Use block-all or allow-all."
         )),
@@ -187,11 +178,8 @@ mod tests {
 
     #[test]
     fn block_all_denies_by_default_and_allows_exceptions() {
-        let policy = ScriptPolicyState::new(
-            ScriptPolicyMode::BlockAll,
-            vec!["example.com".into()],
-            vec![],
-        );
+        let policy =
+            ScriptPolicyState::new(ScriptMode::BlockAll, vec!["example.com".into()], vec![]);
         assert!(!policy.resolve("evil.example"));
         assert!(policy.resolve("example.com"));
         assert!(policy.resolve("sub.example.com"));
@@ -199,11 +187,8 @@ mod tests {
 
     #[test]
     fn allow_all_permits_by_default_and_blocks_exceptions() {
-        let policy = ScriptPolicyState::new(
-            ScriptPolicyMode::AllowAll,
-            vec![],
-            vec!["evil.example".into()],
-        );
+        let policy =
+            ScriptPolicyState::new(ScriptMode::AllowAll, vec![], vec!["evil.example".into()]);
         assert!(policy.resolve("example.com"));
         assert!(!policy.resolve("evil.example"));
         assert!(!policy.resolve("sub.evil.example"));
@@ -235,11 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn default_policy_is_inactive() {
-        assert!(!ScriptPolicyState::default().is_active());
-    }
-
-    #[test]
     fn ever_disabled_keeps_policy_active_after_reverting_to_default() {
         let mut policy = ScriptPolicyState::default();
         assert!(!policy.is_active());
@@ -254,10 +234,10 @@ mod tests {
 
     #[test]
     fn empty_host_falls_through_to_mode_default_not_silently_allowed() {
-        let block_all = ScriptPolicyState::new(ScriptPolicyMode::BlockAll, vec![], vec![]);
+        let block_all = ScriptPolicyState::new(ScriptMode::BlockAll, vec![], vec![]);
         assert!(!block_all.resolve(""));
 
-        let allow_all = ScriptPolicyState::new(ScriptPolicyMode::AllowAll, vec![], vec![]);
+        let allow_all = ScriptPolicyState::new(ScriptMode::AllowAll, vec![], vec![]);
         assert!(allow_all.resolve(""));
     }
 

@@ -32,9 +32,6 @@ pub async fn read_frame<R: AsyncBufRead + Unpin>(reader: &mut R) -> std::io::Res
             "connection closed mid-message"
         }));
     }
-    if line.last() == Some(&b'\r') {
-        line.pop();
-    }
     serde_json::from_slice(&line)
         .map(Some)
         .map_err(std::io::Error::other)

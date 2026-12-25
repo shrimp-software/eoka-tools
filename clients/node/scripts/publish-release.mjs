@@ -48,7 +48,6 @@ async function publish(env, scratch) {
   }
 }
 
-// npm acknowledges a publish before the packument and tarball are served.
 async function awaitRegistry({ timeoutMs = 900000, intervalMs = 15000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (const item of ordered) {

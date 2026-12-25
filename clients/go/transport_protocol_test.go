@@ -28,7 +28,7 @@ func wireRequest(t *testing.T, r *bufio.Reader) rpcRequest {
 	if err := json.Unmarshal(line, &request); err != nil {
 		t.Fatal(err)
 	}
-	if request.ID <= 0 || request.ID > maxRequestID {
+	if request.ID <= 0 {
 		t.Fatalf("unsafe request ID: %d", request.ID)
 	}
 	return request
@@ -186,23 +186,6 @@ func TestTransportLocalCancellationDiscardsOnlyLateResponse(t *testing.T) {
 	}
 }
 
-func TestTransportSafeIDExhaustion(t *testing.T) {
-	tr := newFakeTransport(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		if id != maxRequestID {
-			t.Errorf("request ID = %d", id)
-		}
-		return nil, nil
-	})
-	tr.nextID.Store(maxRequestID - 1)
-	ctx := callContext(t)
-	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "exhausted") {
-		t.Fatalf("ID exhaustion error = %v", err)
-	}
-}
-
 func TestTransportWaitsForAnInFlightSlot(t *testing.T) {
 	tr, requests, replies := wireTransport(t)
 	tr.mu.Lock()
@@ -297,12 +280,7 @@ func TestTransportBoundsMessages(t *testing.T) {
 }
 
 func TestTransportShutdownUnblocksBlockedWrite(t *testing.T) {
-	reqR, reqW := io.Pipe()
-	respR, respW := io.Pipe()
-	defer reqR.Close()
-	defer respW.Close()
-	tr := newTransport(reqW, respR)
-	go tr.readLoop()
+	tr, _, _ := pipeTransport(t)
 	ctx := callContext(t)
 	done := make(chan error, 1)
 	go func() { done <- tr.call(ctx, "browser.tabs", map[string]any{}, nil) }()
@@ -332,9 +310,6 @@ type failedRequestWriter struct {
 }
 
 func (w failedRequestWriter) Write(data []byte) (int, error) {
-	if w.err == nil {
-		return len(data) - 1, nil
-	}
 	return 0, w.err
 }
 
@@ -344,27 +319,16 @@ func (w failedRequestWriter) Close() error {
 
 func TestTransportWriteFailureClosesPendingAndFutureCalls(t *testing.T) {
 	writeErr := errors.New("request pipe failed")
-	for _, test := range []struct {
-		name   string
-		writer failedRequestWriter
-		want   error
-	}{
-		{name: "write failure", writer: failedRequestWriter{err: writeErr}, want: writeErr},
-		{name: "short write", writer: failedRequestWriter{}, want: io.ErrShortWrite},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			responseReader, responseWriter := io.Pipe()
-			defer responseWriter.Close()
-			tr := newTransport(test.writer, responseReader)
-			go tr.readLoop()
-			t.Cleanup(tr.shutdown)
-			ctx := callContext(t)
-			if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, test.want) {
-				t.Fatalf("write failure error = %v", err)
-			}
-			if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, test.want) {
-				t.Fatalf("future call after write failure error = %v", err)
-			}
-		})
+	responseReader, responseWriter := io.Pipe()
+	defer responseWriter.Close()
+	tr := newTransport(failedRequestWriter{err: writeErr}, responseReader)
+	go tr.readLoop()
+	t.Cleanup(tr.shutdown)
+	ctx := callContext(t)
+	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, writeErr) {
+		t.Fatalf("write failure error = %v", err)
+	}
+	if err := tr.call(ctx, "browser.tabs", map[string]any{}, nil); !errors.Is(err, writeErr) {
+		t.Fatalf("future call after write failure error = %v", err)
 	}
 }

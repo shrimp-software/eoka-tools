@@ -4,6 +4,7 @@ use serde_json::json;
 use std::{fmt::Write, time::Duration};
 
 const SCRIPT: &str = include_str!("js/page_context.js");
+const WORLD: &str = "eoka-context";
 const MAX_FRAMES: usize = 8;
 const FRAME_TEXT: usize = 1000;
 
@@ -56,37 +57,40 @@ async fn top_context(page: &Page) -> Option<PageContext> {
     let top = sessions
         .iter()
         .find(|frame| frame.info.parent_id.is_none())?;
-    serde_json::from_value(isolated_eval(top).await?).ok()
+    serde_json::from_value(isolated_eval(top, WORLD, SCRIPT).await.ok()?).ok()
 }
 
-async fn isolated_eval(frame: &FrameSession) -> Option<serde_json::Value> {
+pub(crate) async fn isolated_eval(
+    frame: &FrameSession,
+    world_name: &str,
+    expression: &str,
+) -> eoka::Result<serde_json::Value> {
     let session = frame.session();
     let world: serde_json::Value = session
         .send(
             "Page.createIsolatedWorld",
-            &json!({"frameId": frame.info.id, "worldName": "eoka-context"}),
+            &json!({"frameId": frame.info.id, "worldName": world_name}),
         )
-        .await
-        .ok()?;
+        .await?;
     let reply: serde_json::Value = session
         .send(
             "Runtime.evaluate",
             &json!({
-                "expression": SCRIPT,
+                "expression": expression,
                 "contextId": world["executionContextId"],
                 "returnByValue": true,
             }),
         )
-        .await
-        .ok()?;
+        .await?;
     if reply.get("exceptionDetails").is_some() {
-        return None;
+        return Ok(serde_json::Value::Null);
     }
-    Some(reply["result"]["value"].clone())
+    Ok(reply["result"]["value"].clone())
 }
 
 async fn frame_context(frame: FrameSession) -> Option<FrameContext> {
-    let mut context: FrameContext = serde_json::from_value(isolated_eval(&frame).await?).ok()?;
+    let mut context: FrameContext =
+        serde_json::from_value(isolated_eval(&frame, WORLD, SCRIPT).await.ok()?).ok()?;
     if context.text_excerpt.chars().count() > FRAME_TEXT {
         context.text_excerpt = context.text_excerpt.chars().take(FRAME_TEXT).collect();
         context.truncated = true;

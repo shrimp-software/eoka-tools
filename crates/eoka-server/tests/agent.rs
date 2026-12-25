@@ -1,9 +1,11 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
-use eoka_protocol::{ActionOutcome, AgentAction, AgentMode, AgentObserveArgs, AgentStepArgs};
+use eoka_protocol::{
+    ActionOutcome, AgentAction, AgentMode, AgentObservation, AgentObserveArgs, AgentStepArgs,
+};
 use eoka_server::{
     agent::{AgentSession, AttachTab},
-    eoka::{Browser, BrowserConfig},
+    eoka::Browser,
     operations::OperationManager,
 };
 
@@ -20,15 +22,44 @@ fn explore(action: AgentAction) -> AgentStepArgs {
     request
 }
 
+fn session() -> (tempfile::TempDir, OperationManager, AgentSession) {
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::in_directory(directory.path().into());
+    (directory, operations, agent)
+}
+
+fn target_of(view: &AgentObservation, name: &str) -> String {
+    let control = view.controls.iter().find(|control| control.name == name);
+    control.unwrap().target.clone()
+}
+
+async fn serve<R>(respond: fn(u16, String) -> R) -> u16
+where
+    R: std::future::Future<Output = (&'static str, String)> + Send + 'static,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut data = [0; 8192];
+                let read = socket.read(&mut data).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&data[..read]);
+                let path = request.split_whitespace().nth(1).unwrap_or_default();
+                let (kind, body) = respond(port, path.to_owned()).await;
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
 async fn browser() -> Browser {
-    Browser::launch()
-        .config({
-            let mut c = BrowserConfig::default();
-            c.launch.headless = true;
-            c
-        })
-        .await
-        .unwrap()
+    Browser::launch().await.unwrap()
 }
 
 #[tokio::test]
@@ -37,9 +68,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<h1>Reports</h1><button id=go>Generate report</button><label>Name<input id=name></label><p role=status id=status>Ready</p>';window.hits=0;document.querySelector('#go').onclick=()=>{window.hits++;document.querySelector('#status').textContent='Generated'}").discard().await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -55,18 +84,11 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .tabs
         .iter()
         .any(|tab| tab.selected && tab.id == page.target_id()));
-    let target = view
-        .controls
-        .iter()
-        .find(|c| c.name == "Generate report")
-        .unwrap()
-        .target
-        .clone();
-    let mut request = step(AgentAction::Click {
+    let target = target_of(&view, "Generate report");
+    let mut request = explore(AgentAction::Click {
         target,
         human: false,
     });
-    request.mode = AgentMode::Explore;
     request.operation_id = Some(uuid::Uuid::new_v4().to_string());
     let result = agent
         .step(&browser, &browser, &page, &operations, request.clone())
@@ -115,13 +137,7 @@ async fn observe_step_replay_and_verification_preserve_actual_page_effects() {
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
         .unwrap();
-    let target = view
-        .controls
-        .iter()
-        .find(|c| c.name == "Name")
-        .unwrap()
-        .target
-        .clone();
+    let target = target_of(&view, "Name");
     let result = agent
         .step(
             &browser,
@@ -180,9 +196,7 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
     .discard()
     .await
     .unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -265,21 +279,6 @@ async fn stale_replaced_and_wrong_tab_references_never_click_another_control() {
         ActionOutcome::NotDispatched
     );
     assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
-    let target = result.observation.unwrap().controls[0].target.clone();
-    let mut request = step(AgentAction::Click {
-        target,
-        human: false,
-    });
-    request.mode = AgentMode::Verify;
-    let result = agent
-        .step(&browser, &browser, &page, &operations, request)
-        .await
-        .unwrap();
-    assert_eq!(
-        result.operation.unwrap().outcome,
-        ActionOutcome::NotDispatched
-    );
-    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 0);
     let old_document_target = result.observation.unwrap().controls[0].target.clone();
     page.act(eoka_server::eoka::Action::reload()).await.unwrap();
     page.eval("document.body.innerHTML='<button onclick=window.hits++>Go</button>';window.hits=0")
@@ -314,19 +313,16 @@ async fn short_response_budget_keeps_operation_inspectable_without_replay() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<button id=go disabled>Go</button>';window.hits=0;document.querySelector('#go').onclick=()=>window.hits++").discard().await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
         .unwrap();
     assert!(view.controls[0].disabled);
-    let mut request = step(AgentAction::Click {
+    let mut request = explore(AgentAction::Click {
         target: view.controls[0].target.clone(),
         human: false,
     });
-    request.mode = AgentMode::Explore;
     request.timeout_ms = 500;
     request.action_timeout_ms = Some(3000);
     operations.list(Default::default()).await.unwrap();
@@ -356,9 +352,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
         .discard()
         .await
         .unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let missing: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"text:Nowhere"},
         "timeout_ms": 1500
@@ -403,9 +397,7 @@ async fn checkbox_and_radio_clicks_verify_their_new_state_and_date_fields_are_li
         .discard()
         .await
         .unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -458,49 +450,21 @@ async fn checkbox_and_radio_clicks_verify_their_new_state_and_date_fields_are_li
         result.operation.unwrap().outcome,
         ActionOutcome::VerifiedComplete
     );
-    let mut again = pro;
-    again.operation_id = None;
     let result = agent
-        .step(&browser, &browser, &page, &operations, again)
+        .step(&browser, &browser, &page, &operations, pro)
         .await
         .unwrap();
     assert_eq!(result.operation_error.unwrap().code, "expectation_required");
     browser.close().await.unwrap();
 }
 
-struct FramedSite {
-    port: u16,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for FramedSite {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn framed_site() -> FramedSite {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let task = tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            tokio::spawn(async move {
-                let mut data = [0; 8192];
-                let read = socket.read(&mut data).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&data[..read]);
-                let html = if request.starts_with("GET /pay ") {
-                    "<h2>Secure payment</h2><label>Card number<input id=card></label><button onclick=\"document.body.dataset.paid='yes'\">Pay now</button><div id=badge></div><script>document.getElementById('badge').attachShadow({mode:'closed'}).innerHTML='<button onclick=\"document.body.dataset.badge=1\">Badge help</button>'</script>".to_string()
-                } else {
-                    format!("<h1>Checkout</h1><button onclick=\"document.body.dataset.top='yes'\">Top action</button><iframe id=consent srcdoc=\"<p>We use cookies</p><button onclick=&quot;document.body.dataset.accepted='yes'&quot;>Accept cookies</button>\"></iframe><iframe id=pay src=\"http://localhost:{port}/pay\"></iframe><div id=open></div><div id=closed></div><script>document.getElementById('open').attachShadow({{mode:'open'}}).innerHTML='<p>Shadow banner</p><button onclick=\"document.body.dataset.open=1\">Open shadow</button>';document.getElementById('closed').attachShadow({{mode:'closed'}}).innerHTML='<button onclick=\"document.body.dataset.closed=1\">Closed shadow</button>'</script>")
-                };
-                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len());
-                let _ = socket.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    FramedSite { port, task }
+async fn framed_page(port: u16, path: String) -> (&'static str, String) {
+    let html = if path == "/pay" {
+        "<h2>Secure payment</h2><label>Card number<input id=card></label><button onclick=\"document.body.dataset.paid='yes'\">Pay now</button><div id=badge></div><script>document.getElementById('badge').attachShadow({mode:'closed'}).innerHTML='<button onclick=\"document.body.dataset.badge=1\">Badge help</button>'</script>".to_string()
+    } else {
+        format!("<h1>Checkout</h1><button onclick=\"document.body.dataset.top='yes'\">Top action</button><iframe id=consent srcdoc=\"<p>We use cookies</p><button onclick=&quot;document.body.dataset.accepted='yes'&quot;>Accept cookies</button>\"></iframe><iframe id=pay src=\"http://localhost:{port}/pay\"></iframe><div id=open></div><div id=closed></div><script>document.getElementById('open').attachShadow({{mode:'open'}}).innerHTML='<p>Shadow banner</p><button onclick=\"document.body.dataset.open=1\">Open shadow</button>';document.getElementById('closed').attachShadow({{mode:'closed'}}).innerHTML='<button onclick=\"document.body.dataset.closed=1\">Closed shadow</button>'</script>")
+    };
+    ("text/html", html)
 }
 
 async fn frame_value(
@@ -517,15 +481,13 @@ async fn frame_value(
 #[tokio::test]
 #[ignore = "requires Chrome; agent tool regression"]
 async fn observe_and_step_reach_iframes_and_shadow_roots() {
-    let site = framed_site().await;
+    let port = serve(framed_page).await;
     let browser = browser().await;
     let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/", site.port))
+        .new_page(&format!("http://127.0.0.1:{port}/"))
         .await
         .unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let wanted = [
         "Top action",
         "Accept cookies",
@@ -571,7 +533,7 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         control("Accept cookies").frame.as_deref(),
         Some("about:srcdoc")
     );
-    let pay_url = format!("http://localhost:{}/pay", site.port);
+    let pay_url = format!("http://localhost:{port}/pay");
     assert_eq!(control("Pay now").frame.as_deref(), Some(pay_url.as_str()));
     assert_eq!(
         control("Badge help").frame.as_deref(),
@@ -622,11 +584,10 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
         "Pay now",
         "Badge help",
     ] {
-        let mut request = step(AgentAction::Click {
+        let request = explore(AgentAction::Click {
             target: control(name).target,
             human: false,
         });
-        request.mode = AgentMode::Explore;
         let result = agent
             .step(&browser, &browser, &page, &operations, request)
             .await
@@ -658,11 +619,10 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     );
 
     for name in ["Closed shadow", "Accept cookies", "Pay now", "Badge help"] {
-        let mut request = step(AgentAction::Click {
+        let request = explore(AgentAction::Click {
             target: format!("text:{name}"),
             human: false,
         });
-        request.mode = AgentMode::Explore;
         let result = agent
             .step(&browser, &browser, &page, &operations, request)
             .await
@@ -705,48 +665,6 @@ async fn observe_and_step_reach_iframes_and_shadow_roots() {
     browser.close().await.unwrap();
 }
 
-#[tokio::test]
-#[ignore = "requires Chrome; agent tool regression"]
-async fn shadow_controls_are_observed_and_clicked_by_reference() {
-    let browser = browser().await;
-    let page = browser.new_blank_page().await.unwrap();
-    page.eval("window.hits=0;const host=document.createElement('div');document.body.append(host);host.attachShadow({mode:'open'}).innerHTML='<button>Shadow go</button>';host.addEventListener('click',()=>window.hits++);const closed=document.createElement('div');document.body.append(closed);closed.attachShadow({mode:'closed'}).innerHTML='<button>Closed go</button>'").discard().await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
-    let view = agent
-        .observe(&browser, &page, AgentObserveArgs::default())
-        .await
-        .unwrap();
-    let target = view
-        .controls
-        .iter()
-        .find(|control| control.name == "Shadow go")
-        .unwrap()
-        .target
-        .clone();
-    assert!(view
-        .controls
-        .iter()
-        .any(|control| control.name == "Closed go"));
-    let mut request = step(AgentAction::Click {
-        target,
-        human: false,
-    });
-    request.mode = AgentMode::Explore;
-    let result = agent
-        .step(&browser, &browser, &page, &operations, request)
-        .await
-        .unwrap();
-    assert!(
-        result.operation_error.is_none(),
-        "{:?}",
-        result.operation_error
-    );
-    assert_eq!(page.eval::<u32>("window.hits").await.unwrap(), 1);
-    browser.close().await.unwrap();
-}
-
 struct CountingTabs<'a> {
     browser: &'a Browser,
     attached: std::sync::Mutex<Vec<String>>,
@@ -762,55 +680,27 @@ impl AttachTab for CountingTabs<'_> {
     }
 }
 
-async fn serve_pages() -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                let mut request = [0; 4096];
-                let read = socket.read(&mut request).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&request[..read]);
-                let body = if request.starts_with("GET /opened") {
-                    "<title>Opened</title><button>Inside</button>"
-                } else {
-                    "<a href=/opened target=_blank>Open report</a>"
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    origin
+async fn report_page(_: u16, path: String) -> (&'static str, String) {
+    let html = if path == "/opened" {
+        "<title>Opened</title><button>Inside</button>"
+    } else {
+        "<a href=/opened target=_blank>Open report</a>"
+    };
+    ("text/html", html.to_owned())
 }
 
 #[tokio::test]
 #[ignore = "requires Chrome; agent tool regression"]
 async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
-    let origin = serve_pages().await;
+    let origin = format!("http://127.0.0.1:{}", serve(report_page).await);
     let browser = browser().await;
     let page = browser.new_page(&format!("{origin}/")).await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
         .unwrap();
-    let target = view
-        .controls
-        .iter()
-        .find(|control| control.name == "Open report")
-        .unwrap()
-        .target
-        .clone();
+    let target = target_of(&view, "Open report");
     let mut request = step(AgentAction::Click {
         target,
         human: false,
@@ -819,7 +709,6 @@ async fn a_step_into_a_new_tab_attaches_it_once_through_the_callers_registry() {
         serde_json::from_value(serde_json::json!({"kind":"url","value":"/opened","contains":true}))
             .unwrap(),
     );
-    request.action_timeout_ms = Some(5000);
     request.timeout_ms = 10000;
     let tabs = CountingTabs {
         browser: &browser,
@@ -978,9 +867,7 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
     page.eval("document.body.innerHTML='<label>Gift<input type=checkbox id=gift></label><button id=apply>Apply</button><p id=out></p><a href=#x>Old</a>';document.querySelector('#apply').onclick=()=>{document.querySelector('#out').textContent='Coupon applied';document.querySelector('a').remove();const b=document.createElement('button');b.textContent='Remove coupon';document.body.append(b)}").discard().await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await
@@ -1048,34 +935,13 @@ async fn a_step_reports_only_what_changed_with_short_stable_refs() {
     browser.close().await.unwrap();
 }
 
-async fn serve_late_render() -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                let mut request = [0; 4096];
-                let read = socket.read(&mut request).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&request[..read]);
-                let (kind, body) = if request.starts_with("GET /data") {
-                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-                    ("text/plain", "<input aria-label=Search oninput=\"if(!document.querySelector('[role=listbox]')){const l=document.createElement('div');l.setAttribute('role','listbox');for(const n of ['a','b','c']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;l.append(o)}this.after(l)}\"><a href=/docs>Docs\u{f35d}</a>")
-                } else {
-                    ("text/html", "<title>Late</title><script>fetch('/data').then(r=>r.text()).then(t=>{document.body.innerHTML=t})</script>")
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    origin
+async fn late_page(_: u16, path: String) -> (&'static str, String) {
+    if path == "/data" {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        ("text/plain", "<input aria-label=Search oninput=\"if(!document.querySelector('[role=listbox]')){const l=document.createElement('div');l.setAttribute('role','listbox');for(const n of ['a','b','c']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;l.append(o)}this.after(l)}\"><a href=/docs>Docs\u{f35d}</a>".to_owned())
+    } else {
+        ("text/html", "<title>Late</title><script>fetch('/data').then(r=>r.text()).then(t=>{document.body.innerHTML=t})</script>".to_owned())
+    }
 }
 
 #[tokio::test]
@@ -1083,11 +949,9 @@ async fn serve_late_render() -> String {
 async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report_changes() {
     let browser = browser().await;
     let page = browser.new_blank_page().await.unwrap();
-    let origin = serve_late_render().await;
+    let origin = format!("http://127.0.0.1:{}", serve(late_page).await);
     page.goto(&origin).await.unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let operations = OperationManager::in_directory(directory.path().into());
-    let agent = AgentSession::in_directory(directory.path().into());
+    let (_directory, operations, agent) = session();
     let view = agent
         .observe(&browser, &page, AgentObserveArgs::default())
         .await

@@ -32,9 +32,7 @@ class Destination(StrEnum):
     """This tab or one new tab the action opened. The server's default."""
 
 
-def _mode(value: InputMode | None) -> str | None:
-    if value is None:
-        return None
+def _mode(value: InputMode) -> str:
     try:
         return str(InputMode(value))
     except ValueError:

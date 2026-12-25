@@ -4,7 +4,6 @@ import { InstallationError } from './install-errors.js';
 
 export const platformIds: readonly PlatformId[] = ['linux-x64-gnu', 'linux-arm64-gnu', 'darwin-x64', 'darwin-arm64', 'win32-x64'];
 /** A platform the SDK ships Chrome and eoka-server for, such as `linux-x64-gnu`. */
-/** A platform with a prebuilt eoka-server package. */
 export type PlatformId = 'linux-x64-gnu' | 'linux-arm64-gnu' | 'darwin-x64' | 'darwin-arm64' | 'win32-x64';
 
 /** The platform for an OS, architecture and glibc version. */
@@ -46,12 +45,7 @@ function taskkill(pid: number): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     const killer = spawn(join(root, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { shell: false, stdio: 'ignore', windowsHide: true });
     const timer = setTimeout(() => {
-      try {
-        killer.kill('SIGKILL');
-      } catch (cause) {
-        reject(cause);
-        return;
-      }
+      killer.kill('SIGKILL');
       reject(new Error('Owned-process-tree termination command exceeded its deadline'));
     }, 1000);
     killer.once('error', cause => {

@@ -162,9 +162,9 @@ def parse_locator(line: str) -> Locator:
     raise invalid(f"locator {line!r} has no known prefix; write css:, text:, role:, label:, placeholder: or id: before the value")
 
 
-def to_locator(target: Locator | str, what: str = "target") -> Locator:
+def to_locator(target: Locator | str) -> Locator:
     if isinstance(target, Locator):
         return target
     if isinstance(target, str):
         return parse_locator(target)
-    raise invalid(f"{what} must be a Locator or a one-line locator string such as 'css:#save', got {type(target).__name__}")
+    raise invalid(f"target must be a Locator or a one-line locator string such as 'css:#save', got {type(target).__name__}")

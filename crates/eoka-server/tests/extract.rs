@@ -1,19 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
 
 use eoka_protocol::{ExtractArgs, ReadArgs};
-use eoka_server::eoka::{Browser, BrowserConfig};
+use eoka_server::eoka::{Browser, Page};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-struct Site {
-    port: u16,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
 
 const PRICES: &str = "<table><caption>Plans</caption><tr><th>Plan</th><th>Price</th></tr><tr><td><a href=/basic>Basic</a></td><td>$5</td></tr><tr><td><a href=/pro>Pro</a></td><td>$15</td></tr><tr><td><a href=/team>Team</a></td><td>$40</td></tr></table>";
 
@@ -37,10 +26,10 @@ fn top(port: u16) -> String {
     )
 }
 
-async fn site() -> Site {
+async fn site() -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let task = tokio::spawn(async move {
+    tokio::spawn(async move {
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
             tokio::spawn(async move {
@@ -67,21 +56,20 @@ async fn site() -> Site {
             });
         }
     });
-    Site { port, task }
+    port
 }
 
-async fn browser() -> Browser {
-    Browser::launch()
-        .config({
-            let mut config = BrowserConfig::default();
-            config.launch.headless = true;
-            config
-        })
+async fn open(path: &str) -> (Browser, Page) {
+    let port = site().await;
+    let browser = Browser::launch().await.unwrap();
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{port}{path}"))
         .await
-        .unwrap()
+        .unwrap();
+    (browser, page)
 }
 
-async fn settled(page: &eoka_server::eoka::Page) {
+async fn settled(page: &Page) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let frames = page.frames().await.unwrap();
@@ -103,12 +91,7 @@ fn position(text: &str, needle: &str) -> usize {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn read_covers_iframes_and_shadow_roots_in_document_order() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/").await;
     settled(&page).await;
     let read = eoka_server::extract::read(&page, ReadArgs::default())
         .await
@@ -185,12 +168,7 @@ async fn read_covers_iframes_and_shadow_roots_in_document_order() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn extract_finds_tables_in_iframes_and_lists_in_closed_shadow_roots() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/").await;
     settled(&page).await;
     let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
         .await
@@ -230,12 +208,7 @@ async fn extract_finds_tables_in_iframes_and_lists_in_closed_shadow_roots() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn read_keeps_display_contents_wrappers_slotted_content_and_framesets() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/wrapped").await;
     let text = eoka_server::extract::read(
         &page,
         ReadArgs {
@@ -264,8 +237,8 @@ async fn read_keeps_display_contents_wrappers_slotted_content_and_framesets() {
         .text;
     position(&article, "A paragraph inside a display contents wrapper");
 
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/frames", site.port))
+    page.eval("location.href='/frames'")
+        .discard()
         .await
         .unwrap();
     settled(&page).await;
@@ -282,12 +255,7 @@ async fn read_keeps_display_contents_wrappers_slotted_content_and_framesets() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn extract_keeps_every_column_of_a_table_with_a_full_width_row() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/wrapped").await;
     let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
         .await
         .unwrap();
@@ -313,12 +281,7 @@ async fn extract_keeps_every_column_of_a_table_with_a_full_width_row() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn extract_reads_the_records_a_page_embeds_and_shows() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/state", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/state").await;
     let schema = serde_json::json!({"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "price": {"type": "number"}, "in_stock": {"type": "boolean"}, "url": {"type": "string"}}}});
     let extracted = eoka_server::extract::extract(
         &page,
@@ -344,12 +307,7 @@ async fn extract_reads_the_records_a_page_embeds_and_shows() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn a_schema_names_the_item_by_its_only_heading() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/product", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/product").await;
     let schema = serde_json::json!({"type": "object", "properties": {"name": {"type": "string"}, "price": {"type": "number"}}});
     let extracted = eoka_server::extract::extract(
         &page,
@@ -366,12 +324,7 @@ async fn a_schema_names_the_item_by_its_only_heading() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn a_selector_that_is_not_css_is_invalid_input() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/wrapped", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/wrapped").await;
     let read = eoka_server::extract::read(
         &page,
         ReadArgs {
@@ -399,12 +352,7 @@ async fn a_selector_that_is_not_css_is_invalid_input() {
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
 async fn read_keeps_backticks_inside_code() {
-    let site = site().await;
-    let browser = browser().await;
-    let page = browser
-        .new_page(&format!("http://127.0.0.1:{}/code", site.port))
-        .await
-        .unwrap();
+    let (_browser, page) = open("/code").await;
     let text = eoka_server::extract::read(
         &page,
         ReadArgs {

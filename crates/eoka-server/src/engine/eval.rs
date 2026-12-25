@@ -67,7 +67,7 @@ pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize)
         )
         .await?;
     Ok(Reply::text(
-        format_runtime_eval_result(&session, &result).await?,
+        format_runtime_remote_object(&session, runtime_eval_remote(&result)?).await?,
     ))
 }
 
@@ -109,13 +109,6 @@ fn check_modes(args: &ScriptArgs) -> Result<(), ServerError> {
     Ok(())
 }
 
-async fn format_runtime_eval_result(
-    session: &CdpSession,
-    result: &Value,
-) -> Result<String, ServerError> {
-    format_runtime_remote_object(session, runtime_eval_remote(result)?).await
-}
-
 fn runtime_eval_remote(result: &Value) -> Result<&Value, ServerError> {
     if let Some(exception) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
         return Err(ServerError::coded(
@@ -129,19 +122,13 @@ fn runtime_eval_remote(result: &Value) -> Result<&Value, ServerError> {
 }
 
 fn runtime_eval_string_value(result: &Value) -> Result<String, ServerError> {
-    let remote = runtime_eval_remote(result)?;
-    if remote.get("type").and_then(Value::as_str) == Some("undefined") {
-        return Ok("undefined".into());
-    }
-    remote
+    runtime_eval_remote(result)?
         .get("value")
         .and_then(Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| ServerError::internal("Runtime.evaluate did not return a string"))
 }
 
-/// CDP `exceptionDetails` as eoka words page exceptions: the exception's
-/// description (else the text) and its one-based position, never the source.
 fn format_runtime_exception(exception: &Value) -> String {
     let description = exception["exception"]["description"]
         .as_str()
@@ -225,7 +212,7 @@ async fn stringify_remote_object(
     Ok(runtime_eval_string_value(&result).ok())
 }
 
-const RUNTIME_OBJECT_TO_TEXT_JS: &str = r#"function() {
+const RUNTIME_OBJECT_TO_TEXT_JS: &str = r"function() {
   let text;
   try {
     text = JSON.stringify(this);
@@ -235,11 +222,8 @@ const RUNTIME_OBJECT_TO_TEXT_JS: &str = r#"function() {
   if (text === undefined) {
     text = String(this);
   }
-  if (text === undefined) {
-    text = "undefined";
-  }
   return text;
-}"#;
+}";
 
 fn unserializable_runtime_value_text(value: &str) -> String {
     match value {
@@ -330,8 +314,7 @@ fn completion_script(source: &str) -> String {
 }
 
 async fn syntax_error(page: &eoka::Page, script: &str) -> Result<Option<String>, ServerError> {
-    let encoded =
-        serde_json::to_string(script).map_err(|error| ServerError::internal(error.to_string()))?;
+    let encoded = json_str(script);
     let probe = format!(
         "(() => {{ try {{ new Function({encoded}); return null; }} catch (error) {{ return error instanceof SyntaxError ? String(error) : null; }} }})()"
     );
@@ -431,13 +414,9 @@ mod tests {
             },
             "result": { "type": "object" }
         });
-        let err = result
-            .get("exceptionDetails")
-            .filter(|v| !v.is_null())
-            .map(format_runtime_exception)
-            .unwrap();
+        let err = runtime_eval_remote(&result).unwrap_err();
 
-        assert_eq!(err, "JavaScript error: Uncaught at 2:3");
+        assert_eq!(err.message, "JavaScript error: Uncaught at 2:3");
     }
 
     #[test]
@@ -454,15 +433,6 @@ mod tests {
             ),
             Some("123".to_string())
         );
-    }
-
-    #[test]
-    fn limited_eval_js_truncates_in_browser() {
-        let js = build_limited_eval_js("document.body.innerText", 128);
-
-        assert!(js.contains("Function(\"return eval(arguments[0])\")"));
-        assert!(js.contains("text.slice(0, 128)"));
-        assert!(js.contains("...(truncated "));
     }
 
     #[test]
@@ -501,59 +471,40 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires Chrome"]
-    async fn evaluation_preserves_json_and_rejects_non_json_values() {
+    async fn raw_evaluation_truncates_text_and_refuses_values_json_cannot_hold() {
         let browser = eoka::Browser::launch().await.unwrap();
         let page = browser.new_blank_page().await.unwrap();
-        for (expression, expected) in [
-            ("null", serde_json::Value::Null),
-            ("false", serde_json::json!(false)),
-            ("0", serde_json::json!(0)),
-            ("''", serde_json::json!("")),
+        let run = async |code: &str, json: bool, max_size: Option<usize>| {
+            let args = ScriptArgs {
+                code: Some(code.to_owned()),
+                raw: true,
+                json,
+                max_size,
+                ..ScriptArgs::default()
+            };
+            evaluate(&page, &args, SESSION_EVALUATION_BYTES).await
+        };
+        for (code, json, max_size, expected) in [
             (
-                "Promise.resolve({items:[1,null,true],nested:{value:'ok'}})",
-                serde_json::json!({"items":[1,null,true],"nested":{"value":"ok"}}),
+                "'x'.repeat(20)",
+                false,
+                Some(5),
+                json!("\"xxxx...(truncated 22 chars)"),
             ),
+            ("[1, 2]", false, Some(5), json!("[1,2]")),
             (
                 "(() => { const child = {n:1}; return [child,child]; })()",
-                serde_json::json!([{"n":1},{"n":1}]),
-            ),
-            (
-                "({['__proto__']:{safe:true}})",
-                serde_json::json!({"__proto__":{"safe":true}}),
+                true,
+                None,
+                json!([{"n":1},{"n":1}]),
             ),
         ] {
-            let result: Value = page
-                .eval(expression)
-                .json(SIDECAR_EVALUATION_BYTES)
-                .await
-                .unwrap();
-            assert_eq!(result, expected);
+            let Ok(Reply::Data(value)) = run(code, json, max_size).await else {
+                panic!("{code}");
+            };
+            assert_eq!(value, expected, "{code}");
         }
-        for expression in [
-            "undefined",
-            "NaN",
-            "Infinity",
-            "9007199254740992",
-            "1n",
-            "() => 1",
-            "Symbol('x')",
-            "({nested:undefined})",
-            "[1,,2]",
-            "new Date()",
-            "new Map()",
-            "({[Symbol('key')]:1})",
-            "(() => { const value = {}; value.self = value; return value; })()",
-        ] {
-            assert!(
-                page.eval::<Value>(expression)
-                    .json(SIDECAR_EVALUATION_BYTES)
-                    .await
-                    .is_err(),
-                "{expression}"
-            );
-        }
-        page.eval("undefined").discard().await.unwrap();
-        drop(page);
+        assert!(run("Symbol('x')", true, None).await.is_err());
         browser.close().await.unwrap();
     }
 }

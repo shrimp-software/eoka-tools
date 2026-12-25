@@ -84,14 +84,7 @@ impl Store {
 
     #[cfg_attr(unix, expect(unsafe_code, reason = "geteuid has no preconditions"))]
     fn open_sync(path: &Path) -> Result<Arc<Self>> {
-        let mut directory = std::fs::DirBuilder::new();
-        directory.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            directory.mode(0o700);
-        }
-        directory.create(path)?;
+        crate::file_policy::create_private_dir(path)?;
         let metadata = std::fs::symlink_metadata(path)?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(anyhow!("State directory must be a real directory"));

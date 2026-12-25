@@ -205,21 +205,10 @@ fn camel(name: &str) -> String {
 }
 
 fn factory(name: &str) -> String {
-    let words = words(name);
-    let joined: String = words
-        .iter()
-        .enumerate()
-        .map(|(i, word)| {
-            if i == 0 {
-                word.clone()
-            } else {
-                capitalized(word)
-            }
-        })
-        .collect();
+    let joined: String = words(name).iter().map(|word| capitalized(word)).collect();
     if joined.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        format!("{joined}Api")
+        format!("{}Api", camel(name))
     } else {
-        format!("api{}", capitalized(&joined))
+        format!("api{joined}")
     }
 }

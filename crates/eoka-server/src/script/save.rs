@@ -290,11 +290,6 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
             action[key] = Value::String(format!("${{{name}}}"));
         }
     }
-    if !inline {
-        for param in params.0.iter().filter(|param| !param.value.is_empty()) {
-            replace_value(&mut options, &param.value, &format!("${{{}}}", param.name));
-        }
-    }
     tidy(&mut action);
     tidy(&mut options);
     let mut perform = json!({ "action": action });

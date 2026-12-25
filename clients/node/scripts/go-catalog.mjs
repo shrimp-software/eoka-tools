@@ -1,14 +1,10 @@
-const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid", "csp", "spa", "ms", "ts"].map(word => [word, word === "ms" ? "MS" : word.toUpperCase()]));
-const keepCase = new Set(["ms", "ts"]);
+import { declareType, nullable } from "./catalog-types.mjs";
+
+const initialisms = new Map(["url", "id", "cdp", "js", "ip", "http", "json", "dom", "html", "api", "uuid", "csp", "spa", "ms"].map(word => [word, word.toUpperCase()]));
 
 export function goName(raw) {
   const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1_$2").split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return words.map(word => {
-    const lower = word.toLowerCase();
-    if (initialisms.has(lower) && !keepCase.has(lower)) return initialisms.get(lower);
-    if (lower === "ms") return "MS";
-    return word[0].toUpperCase() + word.slice(1);
-  }).join("");
+  return words.map(word => initialisms.get(word.toLowerCase()) ?? word[0].toUpperCase() + word.slice(1)).join("");
 }
 
 const comment = (text, indent = "") => {
@@ -32,41 +28,8 @@ const sentence = text => {
 
 const handWritten = Object.fromEntries([["ActionResult", "OperationRecord"], ["ActionReceipt", "Receipt"], ...["ErrorDetail", "AgentObservation", "AgentControl", "ScreenshotClip", "ScriptFailedStep", "ScriptRunResult", "ScriptSaveResult", "ScriptStepSummary", "ScriptTrace"].map(name => [name, name])].map(([schema, go]) => [schema, `eoka.${go}`]));
 
-export function generateGoOperations({ bundle, catalog, goPascal, reserved, header }) {
+export function generateGoOperations({ bundle, catalog, reserved, header }) {
   const types = new Map();
-  const order = [];
-
-  function nullable(schema) {
-    if (Array.isArray(schema.type) && schema.type.includes("null")) {
-      const rest = schema.type.filter(type => type !== "null");
-      return { ...schema, type: rest.length === 1 ? rest[0] : rest };
-    }
-    const variants = schema.anyOf ?? schema.oneOf;
-    if (variants?.length === 2 && variants.some(variant => variant.type === "null")) {
-      return variants.find(variant => variant.type !== "null");
-    }
-    return undefined;
-  }
-
-  function declare(preferred, fallbackPrefix, render) {
-    let name = goName(preferred);
-    if (reserved.has(name)) name = `Op${name}`;
-    const body = render(name);
-    const existing = types.get(name);
-    if (existing === undefined) {
-      types.set(name, body);
-      order.push(name);
-      return name;
-    }
-    if (existing === body) return name;
-    const alternative = `${fallbackPrefix}${name}`;
-    if (!types.has(alternative)) {
-      const renamed = render(alternative);
-      types.set(alternative, renamed);
-      order.push(alternative);
-    }
-    return alternative;
-  }
 
   function goType(schema, root, context) {
     if (schema === true || schema === undefined || schema === null) return "json.RawMessage";
@@ -114,28 +77,17 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
         const fallback = `the ${JSON.stringify(name)} field${context.input ? (optional ? "; leave it unset for the server default" : "; required") : (optional ? "; absent when the server omits it" : "")}`;
         return { field: goName(name), type, tag, description: description ?? fallback };
       });
-    return declare(title, context.prefix, name => {
+    const declared = goName(title);
+    return declareType(types, reserved.has(declared) ? `Op${declared}` : declared, context.prefix, name => {
       const lines = [`// ${name} is ${schema.description ? sentence(schema.description) : `part of ${context.input ? "the " + context.method + " operation's input" : "an operation's result"}`}.`, `type ${name} struct {`];
-      const sections = [];
-      for (const field of fields) {
-        if (field.description || sections.length === 0) sections.push([]);
-        sections.at(-1).push(field);
-      }
-      for (const section of sections) {
-        const nameWidth = Math.max(...section.map(field => field.field.length));
-        const typeWidth = Math.max(...section.map(field => field.type.length));
-        for (const field of section) {
-          if (field.description) lines.push(comment(`${field.field} is ${sentence(field.description)}.`, "\t"));
-          lines.push(`\t${field.field.padEnd(nameWidth)} ${field.type.padEnd(typeWidth)} ${field.tag}`);
-        }
-      }
+      for (const field of fields) lines.push(comment(`${field.field} is ${sentence(field.description)}.`, "\t"), `\t${field.field} ${field.type} ${field.tag}`);
       lines.push("}");
       return lines.join("\n");
     });
   }
 
   const methods = catalog.map(method => {
-    const name = goPascal(method);
+    const name = goName(method);
     const { params, result } = bundle.methods[method];
     const hasInput = Object.keys(params.properties ?? {}).some(key => key !== "pageId");
     const input = hasInput ? struct(`${name}Input`, { ...params, description: undefined }, params, { method, input: true, prefix: name }) : undefined;
@@ -144,7 +96,7 @@ export function generateGoOperations({ bundle, catalog, goPascal, reserved, head
     return { method, name, input, output };
   });
 
-  const typeBlock = order.map(name => types.get(name)).join("\n\n");
+  const typeBlock = [...types.values()].join("\n\n");
   const methodBlock = methods.map(({ method, name, input, output }) => {
     const signature = input === undefined ? "ctx context.Context" : `ctx context.Context, input ${input}`;
     const params = input === undefined ? "nil" : "params";

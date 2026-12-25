@@ -95,7 +95,7 @@ export class Operation {
 
   /** Waits for the operation to end (or `timeoutMs` to pass) and returns its record. */
   async wait(options: WaitOptions = {}): Promise<OperationRecord> {
-    const { serverMs, call } = serverWait(options, 'waitTimeoutMs');
+    const { serverMs, call } = serverWait(options);
     checkOptionKeys(options, callOptionKeys, 'operation wait', this.id);
     const params: MethodParams['operations.wait'] = { id: this.id };
     if (serverMs !== undefined) params.timeout_ms = serverMs;

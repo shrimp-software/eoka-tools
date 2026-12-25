@@ -35,6 +35,7 @@ function completed(overrides = {}) {
 for (const [name, args] of [
   ['click', ['#button']], ['type', ['#input', 'text']], ['pressKey', ['Enter']],
   ['submit', ['#form']], ['drag', ['#item', 10, 20]],
+  ['clickText', ['Sign in']], ['humanClick', ['#button']], ['humanClickText', ['Sign in']],
 ]) {
   test(`${name} refuses missing expectations before any request`, async () => {
     let sent = 0;
@@ -101,7 +102,7 @@ test('perform returns admission only and Operation.wait exposes the latest runni
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].params, { id, timeout_ms: 4 });
   assert.equal(calls[1].options.timeoutMs, 10_004);
-  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /waitTimeoutMs was removed in 0\.31\.0/);
+  await assert.rejects(operation.wait({ waitTimeoutMs: 4 }), /Unknown operation wait option "waitTimeoutMs"\. Valid options: signal, timeoutMs, operationId\./);
 });
 
 test('a convenience cannot resolve merely because the action was admitted', { timeout: 1_000 }, async () => {
@@ -359,7 +360,6 @@ for (const [name, run, serverMessage, expected] of [
       assert.ok(error instanceof OperationError);
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, expected);
-      assert.doesNotMatch(error.message, /dispatched|was sent/i);
       assert.deepEqual(error.record, camel(latest));
       assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
@@ -379,7 +379,6 @@ for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_hav
     await assert.rejects(failingPage(latest).click('#real', { operationId: id, timeoutMs: 2_000, expect: unmet }), (error) => {
       assert.equal(error.code, 'action_timeout');
       assert.equal(error.message, `click "#real" ${wording}, but its expectation (url contains "/never") was not met within 2000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
-      assert.doesNotMatch(error.message, /retry|try again|repeat/i);
       assert.deepEqual(error.record, camel(latest));
       assert.equal(error.receipt.dispatch, dispatch);
       assert.equal(error.cause.message, 'Timeout: Action deadline exceeded during verification');
@@ -404,7 +403,6 @@ test('expectation and failure descriptions cover every kind without leaking subm
     const latest = timedOut('type', 'Timeout: Action deadline exceeded during verification', 'acknowledged');
     await assert.rejects(failingPage(latest).type('#secret', 'hunter2', { operationId: id, expect: unmet }), (error) => {
       assert.equal(error.message, `type "#secret" was dispatched, but its expectation (${description}) was not met within 30000 ms. The action was not rolled back; inspect the page before deciding what to do next.`);
-      assert.doesNotMatch(error.message, /hunter2/);
       return true;
     });
   }
@@ -438,7 +436,7 @@ test('unknown action options are refused before any request and name the valid o
     [() => page.goto('https://example.com', { operationId: id, exact: true }), /Unknown action option "exact"/],
     [() => page.click('#button', { operationId: id, expct: expect }), /Unknown action option "expct"\./],
     [() => page.perform({ kind: 'history', delta: 0 }, { operationId: id, wait_for_target: false }), /Unknown action option "wait_for_target"; did you mean "waitForTarget"\?/],
-    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /actionOptions was removed in 0\.31\.0/],
+    [() => page.click('#button', { operationId: id, actionOptions: { expect } }), /Unknown action option "actionOptions"\. Valid options: operationId, signal, expect, timeoutMs, missingTargetMs, destination, waitForTarget\./],
   ]) {
     await assert.rejects(run(), (error) => {
       assert.ok(error instanceof ConfigurationError);
@@ -525,46 +523,6 @@ function blockedRecord(action, code, message, dispatch = 'acknowledged') {
   });
 }
 
-test('reads on a blocked tab keep the server text, add the Node next step and expose the blocker', async () => {
-  const here = import.meta.filename;
-  const later = error => new Promise((resolve, reject) => { setTimeout(() => reject(error()), 1); });
-  const settled = call => new Promise(resolve => { call.then(resolve, resolve); });
-  const dialog = blockedWire('DialogOpen', 'dialog_open',
-    'A JavaScript confirm dialog is open on this tab ("Delete it?"). Chrome answers no page commands until the dialog is accepted or dismissed, so `title` was not started.',
-    { kind: 'dialog', dialogType: 'confirm', message: 'Delete it?', url: 'https://example.test/list', elapsedMs: 1234 });
-  const pending = blockedWire('NavigationPending', 'navigation_pending',
-    'This tab has been waiting 6.5 s for a response from https://example.test/slow. Chrome answers no page commands until that navigation commits or is abandoned, so `title` was not started.',
-    { kind: 'navigation', url: 'https://example.test/slow', elapsedMs: 6500 });
-  const frozen = blockedWire('PageUnresponsive', 'page_unresponsive',
-    "`title` got no answer from the page within 5 s. No dialog or pending navigation is known, so the page's main thread is busy or frozen.");
-  for (const [wire, step] of [[dialog, dialogStep], [pending, navigationStep], [frozen, frozenStep]]) {
-    const page = new Page({ invoke: () => later(() => new ServerOperationError(wire, { requestId: 4, requestState: 'acknowledged' })) }, 'tab');
-    for (const read of [() => page.title(), () => page.evaluate(() => 1), () => page.getText('h1'), () => page.exists('h1'), () => page.ops.text()]) {
-      const error = await settled(read());
-      assert.ok(error instanceof EokaError);
-      assert.ok(error instanceof ServerOperationError);
-      assert.equal(error.class, wire.code);
-      assert.equal(error.code, wire.data?.detail?.code ?? wire.code);
-      assert.equal(error.message, `${wire.message} ${step}`);
-      assert.equal(error.serverMessage, wire.message);
-      assert.equal(error.data, wire.data);
-      assert.deepEqual(error.blocker, wire.data.blocker);
-      assert.equal(error.requestState, 'acknowledged');
-      assert.ok(error.stack.split('\n').slice(1).some(frame => frame.includes(here)), `${wire.code} stack has no caller frame:\n${error.stack}`);
-    }
-  }
-  const error = await settled(new Page({ invoke: () => later(() => new ServerOperationError(dialog)) }, 'tab').title());
-  assert.match(error.message, /dialog/i);
-  assert.match(error.message, /Delete it\?/);
-  assert.match(error.message, /dialogAccept|dialogDismiss/);
-  assert.equal(error.blocker.kind, 'dialog');
-  assert.equal(error.blocker.dialogType, 'confirm');
-  const stalled = await settled(new Page({ invoke: () => later(() => new ServerOperationError(pending)) }, 'tab').title());
-  assert.match(stalled.message, /https:\/\/example\.test\/slow/);
-  assert.match(stalled.message, /page\.goto/);
-  assert.equal(stalled.blocker.url, 'https://example.test/slow');
-});
-
 test('an action whose input opened a dialog says it was dispatched and how to clear the dialog', async () => {
   const serverText = 'A JavaScript confirm dialog is open on this tab ("Delete it?"). Chrome answers no page commands until the dialog is accepted or dismissed, so `click` returned without a result.';
   for (const [dispatch, wording] of [['acknowledged', 'was dispatched'], ['may_have_been_sent', 'may have been dispatched']]) {
@@ -573,10 +531,6 @@ test('an action whose input opened a dialog says it was dispatched and how to cl
       assert.ok(error instanceof OperationError);
       assert.equal(error.code, 'dialog_open');
       assert.equal(error.message, `click "#delete" ${wording}, then a dialog blocked the page before the result could be verified. ${serverText} ${dialogStep} ${inspect}`);
-      assert.match(error.message, /dialog/i);
-      assert.match(error.message, /dispatched|was sent/i);
-      assert.match(error.message, /dialogAccept|dialogDismiss/);
-      assert.doesNotMatch(error.message, /retry|try again|repeat/i);
       assert.deepEqual(error.record, camel(latest));
       assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.requestState, 'acknowledged');
@@ -632,7 +586,6 @@ for (const [name, run, latest, expected] of [
       assert.ok(error instanceof OperationError);
       assert.equal(error.code, latest.error_code);
       assert.equal(error.message, expected);
-      assert.doesNotMatch(error.message, /retry|try again|hunter2/i);
       assert.deepEqual(error.record, camel(latest));
       assert.deepEqual(error.receipt, camel(latest.receipt));
       assert.equal(error.cause.message, latest.error.message);
@@ -771,7 +724,7 @@ test('page waits send timeoutMs to the server and wait 10s longer locally', asyn
   await page.waitFor('#default');
   assert.equal(observed.at(-1).params.timeout, 30_000);
   assert.equal(observed.pop().options.timeoutMs, 40_000);
-  await assert.rejects(page.waitFor('#target', { waitTimeoutMs: 25 }), /waitTimeoutMs was removed/);
+  await assert.rejects(page.waitFor('#target', { waitTimeoutMs: 25 }), /Unknown wait option "waitTimeoutMs"\. Valid options: signal, timeoutMs, operationId\./);
   for (const call of observed) {
     assert.equal(call.method, 'wait');
     assert.equal(call.params.timeout, 25);

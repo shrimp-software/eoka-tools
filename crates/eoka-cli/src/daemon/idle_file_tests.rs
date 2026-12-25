@@ -33,7 +33,7 @@ async fn delayed_idle_file_operation_keeps_commands_and_shutdown_serviceable() {
             let daemon = tokio::task::spawn_local(async move {
                 super::run(
                     &daemon_name,
-                    super::headless_launch(),
+                    eoka_protocol::LaunchSpec::launch(true),
                     Duration::from_mins(30),
                 )
                 .await

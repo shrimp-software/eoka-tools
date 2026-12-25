@@ -6,8 +6,8 @@ const annotations = new Set([
   "minProperties", "maxProperties",
 ]);
 const structural = new Set([
-  "$ref", "$defs", "definitions", "type", "enum", "const", "anyOf", "oneOf",
-  "allOf", "properties", "required", "additionalProperties", "items", "prefixItems",
+  "$ref", "$defs", "type", "enum", "const", "anyOf", "oneOf",
+  "allOf", "properties", "required", "additionalProperties", "items",
 ]);
 const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const own = (value, key) => Object.hasOwn(value, key);
@@ -73,33 +73,23 @@ export function schemaDeclarations(root, name) {
   const declarations = [];
   const definitions = new Map();
   const symbols = new Set([name]);
-  for (const namespace of ["$defs", "definitions"]) {
-    const entries = root?.[namespace];
-    if (entries === undefined) continue;
-    if (entries === null || typeof entries !== "object" || Array.isArray(entries)) {
-      throw new Error(`${name}.${namespace}: expected schema definitions`);
-    }
-    for (const [key, schema] of sortedEntries(entries)) {
-      const suffix = key.replace(/[^A-Za-z0-9_$]/g, (character) => `_u${character.codePointAt(0).toString(16)}_`);
-      const symbol = `${name}__${suffix}`;
-      if (symbols.has(symbol)) throw new Error(`${name}: definition name collision at ${key}`);
-      symbols.add(symbol);
-      definitions.set(`#/${namespace}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`, { symbol, schema });
-    }
+  for (const [key, schema] of sortedEntries(root.$defs ?? {})) {
+    const suffix = key.replace(/[^A-Za-z0-9_$]/g, (character) => `_u${character.codePointAt(0).toString(16)}_`);
+    const symbol = `${name}__${suffix}`;
+    if (symbols.has(symbol)) throw new Error(`${name}: definition name collision at ${key}`);
+    symbols.add(symbol);
+    definitions.set(`#/$defs/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`, { symbol, schema });
   }
 
   function convert(schema, path) {
     if (schema === true) return "unknown";
     if (schema === false) return "never";
-    if (schema === null || typeof schema !== "object" || Array.isArray(schema)) {
-      throw new Error(`${path}: expected a JSON Schema object or boolean`);
-    }
     for (const keyword of Object.keys(schema)) {
       if (!annotations.has(keyword) && !structural.has(keyword)) {
         throw new Error(`${path}: unsupported JSON Schema keyword ${keyword}`);
       }
     }
-    if (path !== name && (own(schema, "$defs") || own(schema, "definitions"))) {
+    if (path !== name && own(schema, "$defs")) {
       throw new Error(`${path}: nested schema definitions are unsupported`);
     }
     const parts = [];
@@ -112,13 +102,9 @@ export function schemaDeclarations(root, name) {
       }
     }
     if (own(schema, "const")) parts.push(literal(schema.const));
-    if (own(schema, "enum")) {
-      if (!Array.isArray(schema.enum) || schema.enum.length === 0) throw new Error(`${path}: invalid enum`);
-      parts.push(union(schema.enum.map(literal)));
-    }
+    if (own(schema, "enum")) parts.push(union(schema.enum.map(literal)));
     for (const key of ["anyOf", "oneOf", "allOf"]) {
       if (!own(schema, key)) continue;
-      if (!Array.isArray(schema[key]) || schema[key].length === 0) throw new Error(`${path}: invalid ${key}`);
       const values = schema[key].map((item, index) => convert(item, `${path}.${key}[${index}]`));
       const discriminated = Object.keys(schema[key][0]?.properties ?? {}).some((field) =>
         schema[key].every((item) => own(item?.properties?.[field] ?? {}, "const")));
@@ -138,13 +124,12 @@ export function schemaDeclarations(root, name) {
     const literalOnly = (own(schema, "const") || own(schema, "enum"))
       && (Array.isArray(schema.type) ? schema.type.every(scalar) : !own(schema, "type") || scalar(schema.type));
     if (!literalOnly && Array.isArray(schema.type)) {
-      if (schema.type.length === 0) throw new Error(`${path}: empty type union`);
       parts.push(union(schema.type.map((type) => primitive({ ...schema, type }, path))));
     } else if (!literalOnly && own(schema, "type")) {
       parts.push(primitive(schema, path));
     } else if (own(schema, "properties") || own(schema, "additionalProperties") || own(schema, "required")) {
       parts.push(object(schema, path));
-    } else if (own(schema, "items") || own(schema, "prefixItems")) {
+    } else if (own(schema, "items")) {
       parts.push(array(schema, path));
     }
     return parts.length === 0 ? "unknown" : parts.length === 1 ? parts[0] : `(${parts.join(" & ")})`;
@@ -165,14 +150,7 @@ export function schemaDeclarations(root, name) {
 
   function object(schema, path) {
     const properties = schema.properties ?? {};
-    if (properties === null || typeof properties !== "object" || Array.isArray(properties)) {
-      throw new Error(`${path}: invalid properties`);
-    }
-    const required = schema.required ?? [];
-    if (!Array.isArray(required) || required.some((key) => typeof key !== "string")) {
-      throw new Error(`${path}: invalid required properties`);
-    }
-    const requiredKeys = new Set(required);
+    const requiredKeys = new Set(schema.required ?? []);
     const fields = new Map(Object.entries(properties));
     for (const key of requiredKeys) if (!fields.has(key)) fields.set(key, true);
     const additional = schema.additionalProperties ?? true;
@@ -190,25 +168,7 @@ export function schemaDeclarations(root, name) {
   }
 
   function array(schema, path) {
-    if (Array.isArray(schema.items)) throw new Error(`${path}: draft-07 tuple items are unsupported; use prefixItems`);
-    const item = convert(schema.items ?? true, `${path}.items`);
-    if (!own(schema, "prefixItems")) return `Array<${item}>`;
-    if (!Array.isArray(schema.prefixItems)) throw new Error(`${path}: invalid prefixItems`);
-    const minimum = schema.minItems ?? 0;
-    const maximum = schema.maxItems ?? Infinity;
-    if (!Number.isSafeInteger(minimum) || minimum < 0 || maximum < minimum) throw new Error(`${path}: invalid tuple bounds`);
-    if (minimum > schema.prefixItems.length) throw new Error(`${path}: tuple minItems exceeds prefix length`);
-    const prefix = schema.prefixItems.slice(0, maximum).map((entry, index) => {
-      const type = convert(entry, `${path}.prefixItems[${index}]`);
-      return index < minimum ? type : `(${type})?`;
-    });
-    if (schema.items !== false) {
-      if (Number.isFinite(maximum) && maximum > prefix.length) {
-        throw new Error(`${path}: bounded tuple tail is unsupported`);
-      }
-      if (!Number.isFinite(maximum)) prefix.push(`...Array<${item}>`);
-    }
-    return `[${prefix.join(", ")}]`;
+    return `Array<${convert(schema.items ?? true, `${path}.items`)}>`;
   }
 
   declarations.push(`export type ${name} = ${convert(root, name)};`);
@@ -245,9 +205,6 @@ function typeDoc(name, schema) {
 }
 
 export function generateProtocol(bundle) {
-  if (!bundle || typeof bundle !== "object" || !bundle.methods || !bundle.types || !bundle.protocolVersion) {
-    throw new Error("Expected canonical schema_bundle with protocolVersion, methods and types");
-  }
   const lines = [];
   const symbols = new Set(["MethodParams", "MethodResults", "MethodName", "ProtocolRequest", "ProtocolSuccessResponse", "ProtocolErrorResponse", "ProtocolResponse", "protocolVersion", "methodNames"]);
   function emit(schema, name) {
@@ -263,9 +220,7 @@ export function generateProtocol(bundle) {
   }
   for (const [name, schema] of sortedEntries(bundle.types)) emit(schema, name);
   const methods = sortedEntries(bundle.methods);
-  if (methods.length === 0) throw new Error("The sidecar method registry is empty");
   const entries = methods.map(([method, schemas]) => {
-    if (!schemas || !own(schemas, "params") || !own(schemas, "result")) throw new Error(`Missing method schemas: ${method}`);
     const name = methodName(method);
     const params = `Method${name}Params`;
     const result = `Method${name}Result`;
@@ -273,7 +228,6 @@ export function generateProtocol(bundle) {
     emit(schemas.result, result);
     return { method, params, result };
   });
-  if (!symbols.has("ServerError")) throw new Error("Canonical types must include ServerError");
   lines.push("/** The params of every protocol method, by method name. */", "export type MethodParams = {");
   for (const { method, params } of entries) lines.push(`  ${JSON.stringify(method)}: ${params};`);
   lines.push("};", "", "/** The result of every protocol method, by method name. */", "export type MethodResults = {");

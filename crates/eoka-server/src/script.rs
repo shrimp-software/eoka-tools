@@ -35,22 +35,16 @@ pub fn refused(code: &str, message: impl Into<String>) -> ServerError {
 }
 
 pub fn answer(recorder: &std::sync::Mutex<Recorder>, cmd: &str, args: &Value) -> Option<Answer> {
-    let mut recorder = recorder
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut recorder = crate::sync::lock(recorder);
     Some(match cmd {
         "script_show" => Reply::json(recorder.trace()),
         "script_clear" => Reply::json(ScriptClearResult {
             cleared: recorder.clear(),
         }),
         "script_save" => {
-            let arguments = if args.is_null() {
-                serde_json::json!({})
-            } else {
-                args.clone()
-            };
-            let options: ScriptSaveArgs = match serde_json::from_value(arguments) {
+            let options: ScriptSaveArgs = match serde_json::from_value(args.clone()) {
                 Ok(options) => options,
+                Err(_) if args.is_null() => ScriptSaveArgs::default(),
                 Err(error) => return Some(Err(refused("invalid_input", error.to_string()))),
             };
             save(&recorder.steps(), &options, Remedies::new(None))

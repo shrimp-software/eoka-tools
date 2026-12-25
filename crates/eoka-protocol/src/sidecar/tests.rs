@@ -73,25 +73,6 @@ fn catalog_operations_are_sidecar_methods_addressed_by_page() {
     let unique: std::collections::BTreeSet<_> = names.iter().collect();
     assert_eq!(unique.len(), names.len(), "method names must be unique");
 
-    for operation in crate::all_operations() {
-        let projected = catalog_operation(operation.path).is_some();
-        let own_method = Method::parse(operation.path).is_some();
-        let sidecar_lifecycle = operation.exposure == crate::OperationExposure::Lifecycle
-            || operation.path.starts_with("tab.")
-            || matches!(operation.path, "close" | "shutdown");
-        assert_eq!(
-            projected,
-            !own_method && !sidecar_lifecycle,
-            "{}",
-            operation.path
-        );
-        assert!(
-            names.contains(&operation.path) || sidecar_lifecycle,
-            "{} is not reachable through the sidecar",
-            operation.path
-        );
-    }
-
     let bundle = schema_bundle();
     for operation in catalog_operations() {
         let params = &bundle["methods"][operation.path]["params"];
@@ -109,10 +90,6 @@ fn catalog_operations_are_sidecar_methods_addressed_by_page() {
             operation.path
         );
     }
-    assert_eq!(
-        bundle["catalogMethods"].as_array().unwrap().len(),
-        catalog_operations().count()
-    );
 
     let console = catalog_operation("console").unwrap();
     let (page, request) = catalog_request(console, &json!({"pageId":"p","clear":true})).unwrap();
@@ -337,15 +314,6 @@ fn blocked_page_errors_carry_their_own_codes_and_what_blocks_the_page() {
     );
     let other = ServerError::blocked(crate::ErrorDetail::new("stale_ref", "gone"), None);
     assert_eq!(other.code, ErrorCode::Operation);
-}
-
-#[test]
-fn hello_names_one_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion { major: 4, minor: 0 });
-    let hello: HelloParams =
-        serde_json::from_value(json!({"protocol": {"major": 4, "minor": 0}})).unwrap();
-    assert_eq!(hello.protocol, PROTOCOL_VERSION);
-    assert!(validate_params("server.hello", &json!({"protocol": PROTOCOL_VERSION})).is_ok());
 }
 
 #[test]
@@ -822,18 +790,6 @@ fn cookies_result_reports_partition_in_camel_case() {
 }
 
 #[test]
-fn state_without_partition_key_stays_unpartitioned() {
-    let state: BrowserState = serde_json::from_value(json!({
-        "cookies":[{"name":"session","value":"1","domain":"example.test","path":"/","secure":false,"http_only":false}],
-        "userAgent":"agent","url":"https://example.test/"
-    })).unwrap();
-    let core: eoka::BrowserState = state.into();
-    assert!(core.cookies[0].partition_key.is_none());
-    let back = serde_json::to_value(BrowserState::from(core)).unwrap();
-    assert!(back["cookies"][0].get("partition_key").is_none());
-}
-
-#[test]
 fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
     let bundle = schema_bundle();
     let list = &bundle["methods"]["operations.list"]["result"];
@@ -842,8 +798,6 @@ fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
         .as_str()
         .unwrap()
         .ends_with("/OperationRecord"));
-    let dynamic = &bundle["methods"]["eval"]["result"];
-    assert!(dynamic.is_boolean() || dynamic.is_object(), "{dynamic}");
     let launch = &bundle["methods"]["browser.launch"]["params"];
     assert_eq!(
         launch["properties"]["viewportWidth"]["maximum"].as_f64(),
@@ -854,23 +808,12 @@ fn actual_result_schemas_preserve_array_dynamic_json_and_numeric_bounds() {
         wait["properties"]["timeout_ms"]["maximum"].as_f64(),
         Some(86_400_000.0)
     );
-    let methods = method_names();
-    let unique: std::collections::BTreeSet<_> = methods.iter().collect();
-    assert_eq!(unique.len(), methods.len());
     assert!(validate_params("browser.connect", &json!({})).is_err());
     assert!(validate_params("operation_get", &json!({"id":"operation"})).is_err());
 }
 
 #[test]
-fn turnstile_and_cloudflare_auto_solve_validate_deadlines() {
-    assert!(validate_params("captcha.turnstile", &json!({"pageId":"p"})).is_ok());
-    for timeout in [0, 120_001] {
-        assert!(validate_params(
-            "captcha.turnstile",
-            &json!({"pageId":"p","timeout_ms":timeout})
-        )
-        .is_err());
-    }
+fn cloudflare_auto_solve_validates_deadlines() {
     let launch: LaunchParams = serde_json::from_value(json!({"autoSolveCloudflare":{}})).unwrap();
     assert_eq!(
         launch

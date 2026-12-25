@@ -68,9 +68,8 @@ function schemaErrors(all: NonNullable<ValidateFunction['errors']>): string {
     return variant === undefined || !wrongKind.has(variant);
   });
   for (const error of all) {
-    if ((error.keyword === 'anyOf' || error.keyword === 'oneOf') && unions.has(error.schemaPath)) {
-      const union = unions.get(error.schemaPath);
-      if (union === undefined) continue;
+    const union = unions.get(error.schemaPath);
+    if ((error.keyword === 'anyOf' || error.keyword === 'oneOf') && union !== undefined) {
       const options = (error.parentSchema as Record<string, unknown[]> | undefined)?.[error.keyword]?.length ?? 0;
       if (union.kinds.length >= options) lines.add(`${union.at.slice(1).replaceAll('/', '.')} must be one of ${union.kinds.map(kind => JSON.stringify(kind)).join(', ')}`);
     }
@@ -318,9 +317,8 @@ export class SidecarTransport implements InvokeClient {
     this.rejectPending(new TransportError('Closed', 'Sidecar transport is being disposed'));
   }
 
-  invokeCleanup(method: 'browser.close_tab', params: MethodParams['browser.close_tab'], options: { timeoutMs?: number } = {}): Promise<MethodResults['browser.close_tab']> {
-    if (method !== 'browser.close_tab') return Promise.reject(new ConfigurationError('Only exact-tab cleanup is permitted during disposal', { requestState: 'not_sent' }));
-    return this.request(method, params, options, undefined, true);
+  closeTabForCleanup(params: MethodParams['browser.close_tab'], options: { timeoutMs?: number } = {}): Promise<MethodResults['browser.close_tab']> {
+    return this.request('browser.close_tab', params, options, undefined, true);
   }
 
   private validate(key: string, root: object, value: unknown): void {

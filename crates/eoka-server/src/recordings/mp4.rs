@@ -68,6 +68,14 @@ impl Reader<'_> {
         Ok(u64::from_be_bytes(self.bytes(position, end).await?))
     }
 
+    async fn uint(&mut self, position: u64, end: u64, wide: bool) -> Result<u64> {
+        if wide {
+            self.u64(position, end).await
+        } else {
+            Ok(u64::from(self.u32(position, end).await?))
+        }
+    }
+
     async fn header(&mut self, position: u64, end: u64) -> Result<BoxHeader> {
         let bytes = self.bytes::<8>(position, end).await?;
         let short = u32::from_be_bytes(bytes[..4].try_into().unwrap());
@@ -517,7 +525,6 @@ async fn inspect_fragment(
     let mut tfhd_seen = false;
     let mut decode = None;
     let mut origin = None;
-    let first_ordinal = add(timeline.samples, 1)?;
     let mut runs = 0;
     let mut data_start = None;
     let mut data_end = None;
@@ -684,11 +691,7 @@ async fn inspect_fragment(
                         fragment: moof.start,
                         ordinal: 0,
                         composition,
-                        origin: if add(timeline.samples, 1)? == first_ordinal {
-                            origin
-                        } else {
-                            None
-                        },
+                        origin: origin.take(),
                         sync: sample_flags & 0x01010000 == 0
                             && sample_flags & 0x03000000 == 0x02000000,
                     })?;
@@ -775,17 +778,9 @@ async fn inspect_index(
                 let mut previous_offset = None;
                 for _ in 0..count {
                     let time_position = field;
-                    let time = if wide == 8 {
-                        reader.u64(field, header.end).await?
-                    } else {
-                        u64::from(reader.u32(field, header.end).await?)
-                    };
+                    let time = reader.uint(field, header.end, wide == 8).await?;
                     field += wide;
-                    let offset = if wide == 8 {
-                        reader.u64(field, header.end).await?
-                    } else {
-                        u64::from(reader.u32(field, header.end).await?)
-                    };
+                    let offset = reader.uint(field, header.end, wide == 8).await?;
                     field += wide;
                     let is_boundary = timeline
                         .boundary

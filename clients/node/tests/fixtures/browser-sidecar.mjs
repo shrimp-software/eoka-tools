@@ -12,7 +12,6 @@ const reply = (id, result) => process.stdout.write(`${JSON.stringify({ id, resul
 const fail = (id, message) => process.stdout.write(`${JSON.stringify({ id, error: { code: 'Internal', message } })}\n`);
 let borrowed = false;
 let record;
-let closing = false;
 log({ event: 'spawn', pid: process.pid, temp: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP } });
 if (mode === 'stubborn-cleanup' || mode === 'failed-session-stubborn') {
   setInterval(() => {}, 1000);
@@ -21,9 +20,6 @@ let runtimeDir;
 process.on('exit', () => log({ event: 'exit', runtimeExists: runtimeDir !== undefined && existsSync(runtimeDir) }));
 
 const input = createInterface({ input: process.stdin });
-input.on('close', () => {
-  if (!closing) log({ event: 'eof-cleanup', ownership: borrowed ? 'borrowed' : 'owned' });
-});
 input.on('line', line => {
   const request = JSON.parse(line);
   log({ event: 'request', ...request });
@@ -66,10 +62,7 @@ input.on('line', line => {
       break;
     case 'browser.new_page':
       if (mode === 'pending-creation') break;
-      setTimeout(() => {
-        log({ event: 'tab-created', pageId: 'created-tab' });
-        reply(id, { pageId: 'created-tab' });
-      }, mode === 'delayed-creation' ? 150 : 0);
+      setTimeout(() => reply(id, { pageId: 'created-tab' }), mode === 'delayed-creation' ? 150 : 0);
       break;
     case 'browser.tabs':
       if (mode === 'pending-tabs') break;
@@ -130,7 +123,6 @@ input.on('line', line => {
       break;
     case 'server.shutdown':
     case 'browser.close':
-      closing = true;
       if (mode === 'stubborn-cleanup' || mode === 'failed-session-stubborn') break;
       setTimeout(() => {
         log({ event: 'cleanup', ownership: borrowed ? 'borrowed' : 'owned' });

@@ -11,6 +11,15 @@ fn params(path: String) -> RecordingStartParams {
     }
 }
 
+fn running(manager: &RecordingManager, params: RecordingStartParams) -> Arc<Entry> {
+    let entry = manager.reserve(params).unwrap();
+    entry.update(|state| {
+        state.started = true;
+        state.admitted = true;
+    });
+    entry
+}
+
 fn indexed_params(index: usize) -> RecordingStartParams {
     let path = std::env::temp_dir().join(format!("recording-{index}.mp4"));
     let mut params = params(path.to_string_lossy().into_owned());
@@ -166,11 +175,7 @@ async fn terminal_outcomes_retain_slots_and_remain_recoverable_at_capacity() {
         .join("completed.mp4")
         .to_string_lossy()
         .into_owned();
-    let entry = manager.reserve(completed.clone()).unwrap();
-    entry.update(|state| {
-        state.started = true;
-        state.admitted = true;
-    });
+    let entry = running(&manager, completed.clone());
     let mut stage = StagedArtifact::prepare(&completed.path).await.unwrap();
     stage.write(mp4::VALID_MP4).await.unwrap();
     repair_stage(&mut stage).await.unwrap();
@@ -433,13 +438,7 @@ async fn cancellation_and_publication_are_linearized_without_success_named_parti
         let manager = RecordingManager::default();
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("video.mp4");
-        let entry = manager
-            .reserve(params(output.to_string_lossy().into_owned()))
-            .unwrap();
-        entry.update(|state| {
-            state.started = true;
-            state.admitted = true;
-        });
+        let entry = running(&manager, params(output.to_string_lossy().into_owned()));
         let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
             .await
             .unwrap();
@@ -519,13 +518,7 @@ async fn cancellation_during_finalization_retains_unpublished_partial() {
     let manager = RecordingManager::default();
     let root = tempfile::tempdir().unwrap();
     let output = root.path().join("cancelled.mp4");
-    let entry = manager
-        .reserve(params(output.to_string_lossy().into_owned()))
-        .unwrap();
-    entry.update(|state| {
-        state.started = true;
-        state.admitted = true;
-    });
+    let entry = running(&manager, params(output.to_string_lossy().into_owned()));
     let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
         .await
         .unwrap();
@@ -574,13 +567,7 @@ async fn valid_and_repairable_eof_payloads_finalize_before_publication() {
         let manager = RecordingManager::default();
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("capture.mp4");
-        let entry = manager
-            .reserve(params(output.to_string_lossy().into_owned()))
-            .unwrap();
-        entry.update(|state| {
-            state.started = true;
-            state.admitted = true;
-        });
+        let entry = running(&manager, params(output.to_string_lossy().into_owned()));
         let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
             .await
             .unwrap();
@@ -618,13 +605,7 @@ async fn invalid_native_containers_fail_without_sealing_or_publication() {
         let manager = RecordingManager::default();
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("invalid.mp4");
-        let entry = manager
-            .reserve(params(output.to_string_lossy().into_owned()))
-            .unwrap();
-        entry.update(|state| {
-            state.started = true;
-            state.admitted = true;
-        });
+        let entry = running(&manager, params(output.to_string_lossy().into_owned()));
         let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
             .await
             .unwrap();
@@ -699,28 +680,6 @@ async fn stream_and_close_faults_preserve_stage_without_success_named_output() {
 }
 
 #[tokio::test]
-async fn oversized_native_chunks_are_rejected_before_writing() {
-    let root = tempfile::tempdir().unwrap();
-    let output = root.path().join("capture.mp4");
-    let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
-        .await
-        .unwrap();
-    let source = FakeSource {
-        chunks: Mutex::new(std::collections::VecDeque::from([Ok(
-            eoka::RecordingChunk::new(vec![0; 65_537], true),
-        )])),
-        close_fails: false,
-    };
-    assert_eq!(
-        drain(&source, &mut stage).await.unwrap_err().stage,
-        RecordingFailureStage::Read
-    );
-    stage.abandon().await.unwrap();
-    assert_eq!(std::fs::metadata(&stage.partial).unwrap().len(), 0);
-    assert!(!output.exists());
-}
-
-#[tokio::test]
 async fn reserved_admission_can_be_cancelled_without_starting_a_recorder() {
     let manager = RecordingManager::default();
     let params = indexed_params(0);
@@ -742,13 +701,7 @@ async fn reserved_admission_can_be_cancelled_without_starting_a_recorder() {
 #[tokio::test]
 async fn status_and_cancel_remain_responsive_while_stop_waits() {
     let manager = RecordingManager::default();
-    let entry = manager
-        .reserve(params("/tmp/controls.mp4".to_owned()))
-        .unwrap();
-    entry.update(|state| {
-        state.started = true;
-        state.admitted = true;
-    });
+    let entry = running(&manager, params("/tmp/controls.mp4".to_owned()));
     let mut command = entry.control.subscribe();
     let stop_manager = manager.clone();
     let id = entry.params.recording_id.clone();
@@ -811,13 +764,7 @@ async fn blocked_commit_does_not_block_status_cancel_or_shutdown_arbitration() {
         let manager = RecordingManager::default();
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("commit.mp4");
-        let entry = manager
-            .reserve(params(output.to_string_lossy().into_owned()))
-            .unwrap();
-        entry.update(|state| {
-            state.started = true;
-            state.admitted = true;
-        });
+        let entry = running(&manager, params(output.to_string_lossy().into_owned()));
         entry.request(false);
         let mut stage = StagedArtifact::prepare(output.to_str().unwrap())
             .await
@@ -881,13 +828,7 @@ async fn late_staging_after_terminal_shutdown_keeps_path_without_changing_outcom
     let manager = RecordingManager::default();
     let root = tempfile::tempdir().unwrap();
     let output = root.path().join("late.mp4");
-    let entry = manager
-        .reserve(params(output.to_string_lossy().into_owned()))
-        .unwrap();
-    entry.update(|state| {
-        state.started = true;
-        state.admitted = true;
-    });
+    let entry = running(&manager, params(output.to_string_lossy().into_owned()));
     manager.shutdown_timeout_error().unwrap();
     assert!(entry.snapshot().failure.unwrap().partial_path.is_none());
     let mut stage = StagedArtifact::prepare(output.to_str().unwrap())

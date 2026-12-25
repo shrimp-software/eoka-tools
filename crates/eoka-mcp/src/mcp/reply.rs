@@ -5,8 +5,6 @@ use serde_json::Value;
 use super::blocked;
 use super::error::internal;
 
-const EXPECT_REQUIRED_HINT: &str = "Add expect with what the action should change, for example {\"kind\":\"url\",\"value\":\"/submit\",\"contains\":true}. If the result is unknown, use the click tool without expect.";
-const EXPECT_SATISFIED_HINT: &str = "This expect was already true before the action, so it cannot prove the action worked. Use a condition that is false now, or omit expect if the result is unknown.";
 const UNVERIFIED_NOTE: &str = "The action ran, but its result was not verified because no expect was given. Read the page with agent_observe to see what happened. Do not repeat the action unless the page shows it failed.";
 
 pub(super) fn text_ok(text: impl Into<String>) -> Result<CallToolResult, ErrorData> {
@@ -197,7 +195,7 @@ pub(super) fn action(answer: Answer, unverified: bool) -> Result<CallToolResult,
     sent(if unverified {
         as_unverified_success(response)
     } else {
-        with_action_hint(response)
+        response
     })
 }
 
@@ -221,57 +219,9 @@ fn as_unverified_success(mut response: Response) -> Response {
     response
 }
 
-pub(super) fn new_operation_id() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-fn action_hint(message: &str) -> Option<&'static str> {
-    if message.contains("expectation_required") {
-        Some(EXPECT_REQUIRED_HINT)
-    } else if message.contains("expectation_already_satisfied") {
-        Some(EXPECT_SATISFIED_HINT)
-    } else {
-        None
-    }
-}
-
-fn with_action_hint(mut response: Response) -> Response {
-    let Some(hint) = response.error.as_deref().and_then(action_hint) else {
-        return response;
-    };
-    if let Some(error) = response.error.as_mut() {
-        error.push(' ');
-        error.push_str(hint);
-    }
-    if let Some(detail) = response.error_detail.as_mut() {
-        detail.message.push(' ');
-        detail.message.push_str(hint);
-    }
-    response
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn new_operation_ids_are_uuids_the_server_accepts() {
-        assert!(uuid::Uuid::parse_str(&new_operation_id()).is_ok());
-        assert_ne!(new_operation_id(), new_operation_id());
-    }
-
-    #[test]
-    fn expectation_errors_gain_a_usable_hint() {
-        let mut response = eoka_protocol::Response::err("CDP error: expectation_required: x");
-        response = with_action_hint(response);
-        assert!(response.error.unwrap().contains("without expect"));
-        let satisfied = with_action_hint(eoka_protocol::Response::err(
-            "CDP error: expectation_already_satisfied: x",
-        ));
-        assert!(satisfied.error.unwrap().contains("already true"));
-        let other = with_action_hint(eoka_protocol::Response::err("other"));
-        assert_eq!(other.error.as_deref(), Some("other"));
-    }
 
     #[test]
     fn only_clicks_and_keys_without_expect_run_unverified() {
@@ -295,21 +245,5 @@ mod tests {
         assert_eq!(unknown.data.unwrap()["status"], "outcome_unknown");
         assert!(!response("not_dispatched", false).ok);
         assert!(!response("outcome_unknown", false).ok);
-    }
-
-    #[expect(clippy::string_slice, reason = "indices come from find")]
-    #[test]
-    fn the_hint_example_is_a_valid_expectation() {
-        let start = EXPECT_REQUIRED_HINT.find('{').unwrap();
-        let end = EXPECT_REQUIRED_HINT.find('}').unwrap();
-        let parsed: eoka_protocol::Expectation =
-            serde_json::from_str(&EXPECT_REQUIRED_HINT[start..=end]).unwrap();
-        assert!(matches!(
-            parsed,
-            eoka_protocol::Expectation::Url {
-                matching: eoka_protocol::TextMatch::Contains,
-                ..
-            }
-        ));
     }
 }

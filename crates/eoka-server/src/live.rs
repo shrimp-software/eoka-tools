@@ -14,6 +14,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::operations::store::timestamp;
 use crate::sync::lock;
 use stream::{Commands, Focus};
 
@@ -38,12 +39,14 @@ pub struct ViewerStatus {
 }
 
 impl ViewerStatus {
+    fn with_human(&self) -> bool {
+        self.handoff
+            .as_ref()
+            .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+    }
+
     fn control(&self) -> bool {
-        self.control
-            || self
-                .handoff
-                .as_ref()
-                .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+        self.control || self.with_human()
     }
 
     fn end_handoff(&mut self, state: HandoffState, note: Option<String>) -> bool {
@@ -51,7 +54,7 @@ impl ViewerStatus {
             Some(handoff) if handoff.state == HandoffState::WithHuman => {
                 handoff.state = state;
                 handoff.note = note;
-                handoff.ended_at_ms = Some(now_ms());
+                handoff.ended_at_ms = Some(timestamp());
                 true
             }
             _ => false,
@@ -117,10 +120,7 @@ impl Running {
             target_id: page.target_id().to_string(),
         };
         self.focus.send_if_modified(|current| {
-            let same = current.as_ref().is_some_and(|current| {
-                current.target_id == focus.target_id
-                    && Arc::ptr_eq(&current.transport, &focus.transport)
-            });
+            let same = current.as_ref().is_some_and(|current| current.same(&focus));
             if !same {
                 *current = Some(focus);
             }
@@ -132,12 +132,6 @@ impl Running {
 #[derive(Clone, Default)]
 pub struct Live {
     running: Arc<Mutex<Option<Running>>>,
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 fn token() -> String {
@@ -155,14 +149,7 @@ fn invalid_state(message: &str) -> ServerError {
 impl Live {
     pub fn is_busy(&self) -> bool {
         lock(&self.running).as_ref().is_some_and(|running| {
-            *running.shared.viewers.borrow() > 0
-                || running
-                    .shared
-                    .status
-                    .borrow()
-                    .handoff
-                    .as_ref()
-                    .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+            *running.shared.viewers.borrow() > 0 || running.shared.status.borrow().with_human()
         })
     }
 
@@ -243,7 +230,7 @@ impl Live {
                 reason: args.reason.trim().to_owned(),
                 state: HandoffState::WithHuman,
                 note: None,
-                requested_at_ms: now_ms(),
+                requested_at_ms: timestamp(),
                 ended_at_ms: None,
             });
         });
@@ -266,12 +253,7 @@ impl Live {
         let mut status = shared.status.subscribe();
         let _ = tokio::time::timeout(
             Duration::from_millis(args.timeout_ms),
-            status.wait_for(|status| {
-                status
-                    .handoff
-                    .as_ref()
-                    .is_none_or(|handoff| handoff.state != HandoffState::WithHuman)
-            }),
+            status.wait_for(|status| !status.with_human()),
         )
         .await;
         Ok(shared.view(tab_id))

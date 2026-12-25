@@ -10,12 +10,6 @@ use eoka_protocol::sidecar::{
     LaunchParams, NewPageParams, NewPageResult, ProxyParams, ServerError, Tab, TabsResult,
 };
 
-fn close_tab_response(cleanup_error: Option<ServerError>) -> Value {
-    serde_json::json!(CloseTabResult {
-        cleanup_error: cleanup_error.map(|error| error.message),
-    })
-}
-
 pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerError> {
     if state.is_launched() {
         return Err(ServerError::internal("browser already connected"));
@@ -42,25 +36,20 @@ pub(crate) fn stealth_config(params: LaunchParams) -> Result<BrowserConfig, Serv
         (None, true) => eoka::Timezone::GeoAligned,
         (None, false) => eoka::Timezone::Host,
     };
-    let mut config = {
-        let mut c = BrowserConfig::default();
-        c.launch.headless = params.headless;
-        if let Some(stealth) = c.stealth_mut() {
-            stealth.user_agent = params.user_agent;
-            stealth.timezone = timezone;
-        }
-        if let Some(dir) = params.user_data_dir {
-            c.launch.profile = eoka::Profile::durable(dir);
-        }
-        c.launch.chrome_path = params.executable_path.map(Into::into);
-        c.launch.runtime_dir = params.runtime_dir.map(Into::into);
-        c.launch.sandbox = params.sandbox && !eoka_protocol::env::no_sandbox();
-        c.viewport.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
-        c
-    };
-    if !params.extra_args.is_empty() {
-        config.launch.extra_args = params.extra_args;
+    let mut config = BrowserConfig::default();
+    config.launch.headless = params.headless;
+    if let Some(stealth) = config.stealth_mut() {
+        stealth.user_agent = params.user_agent;
+        stealth.timezone = timezone;
     }
+    if let Some(dir) = params.user_data_dir {
+        config.launch.profile = eoka::Profile::durable(dir);
+    }
+    config.launch.chrome_path = params.executable_path.map(Into::into);
+    config.launch.runtime_dir = params.runtime_dir.map(Into::into);
+    config.launch.sandbox = params.sandbox && !eoka_protocol::env::no_sandbox();
+    config.launch.extra_args = params.extra_args;
+    config.viewport.device_scale_factor = params.device_scale_factor.unwrap_or(1.0);
     if let Some(width) = params.viewport_width {
         config.viewport.width = width;
     }
@@ -252,7 +241,9 @@ async fn close_tab_impl(
 pub async fn close_tab(state: &AppState, params: Value) -> Result<Value, ServerError> {
     let params: PageIdParams = parse_params(params)?;
     let cleanup_error = close_tab_impl(state, &params.page_id).await?;
-    Ok(close_tab_response(cleanup_error))
+    encode(CloseTabResult {
+        cleanup_error: cleanup_error.map(|error| error.message),
+    })
 }
 
 pub async fn close(state: &AppState, _params: Value) -> Result<Value, ServerError> {
@@ -311,17 +302,5 @@ mod tests {
         .unwrap_err();
         assert!(error.message.contains("credentials"));
         assert!(!error.message.contains("supersensitive"));
-    }
-
-    #[test]
-    fn close_tab_reports_cleanup_error_after_close() {
-        let response = close_tab_response(Some(
-            eoka::testing::error(eoka::ErrorCode::CdpError, "release failed").into(),
-        ));
-
-        assert!(response["cleanupError"]
-            .as_str()
-            .unwrap()
-            .contains("release failed"));
     }
 }

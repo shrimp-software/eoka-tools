@@ -128,7 +128,6 @@ async function runWorker(request: WorkerRequest, options: InstallBrowserOptions,
         child.send(request, error => { if (error) stop(error); });
       } catch (error) { stop(error); }
     })();
-    if (signal.aborted) onAbort();
   });
 }
 

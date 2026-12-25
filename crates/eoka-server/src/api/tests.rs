@@ -269,7 +269,7 @@ fn a_call_fills_path_query_body_and_tokens() {
         Ok(format!("{SITE}/api/v1/search?limit=5&page=2&q=blue+lamp"))
     );
     let product = &spec.endpoints["get_product"];
-    let filled = values(product, &args(json!({"product_id": "a/b"}))).map_err(|e| e.clone());
+    let filled = values(product, &args(json!({"product_id": "a/b"})));
     assert_eq!(
         filled.as_ref().err().map(String::as_str),
         Some("product_id must be an integer")
@@ -281,12 +281,7 @@ fn a_call_fills_path_query_body_and_tokens() {
         .iter()
         .map(|token| (token, format!("v-{}", token.name)))
         .collect();
-    let prepared = prepare(&spec, cart, &filled, &tokens).unwrap_or_else(|_| Prepared {
-        url: String::new(),
-        method: String::new(),
-        headers: Default::default(),
-        body: None,
-    });
+    let prepared = prepare(&spec, cart, &filled, &tokens).unwrap();
     assert_eq!(prepared.method, "POST");
     assert_eq!(
         prepared.body.as_deref(),
@@ -353,9 +348,7 @@ fn next_follows_each_kind_of_pagination() {
 
 #[test]
 fn kept_apis_round_trip_and_merge() {
-    let Ok(directory) = tempfile::tempdir() else {
-        return;
-    };
+    let directory = tempfile::tempdir().unwrap();
     let (spec, _) = compile("My Shop", &shop(), &clues());
     assert_eq!(
         library::keep_spec_in(directory.path(), &spec),

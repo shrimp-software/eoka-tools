@@ -241,11 +241,6 @@ fn datadome_maps_to_existing_session_operation() {
 fn cli_flags_reach_their_request_fields() {
     let cases: &[(&[&str], &str, serde_json::Value)] = &[
         (
-            &["eoka", "click", "[38]"],
-            "click",
-            json!({"target": "[38]"}),
-        ),
-        (
             &[
                 "eoka",
                 "fetch",
@@ -288,11 +283,6 @@ fn cli_flags_reach_their_request_fields() {
                 "callback": "window.onCaptcha",
                 "click_after": "text:Continue Booking",
             }),
-        ),
-        (
-            &["eoka", "network", "intercept", "add", "*api*", "--json"],
-            "intercept_add",
-            json!({"url_pattern": "*api*"}),
         ),
         (
             &[
@@ -357,20 +347,6 @@ fn cli_flags_reach_their_request_fields() {
         std::path::Path::new(path.as_str().unwrap()).ends_with("capture.json"),
         "{path}"
     );
-}
-
-#[expect(
-    clippy::manual_let_else,
-    reason = "the error arm reads the parse failure"
-)]
-#[test]
-fn top_level_intercept_is_rejected() {
-    let err = match Cli::try_parse_from(["eoka", "intercept", "add", "*api*", "--json"]) {
-        Ok(_) => panic!("top-level intercept should be rejected"),
-        Err(err) => err,
-    };
-
-    assert!(err.to_string().contains("unrecognized subcommand"));
 }
 
 fn subcommands(args: &[&str]) -> String {

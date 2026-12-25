@@ -26,17 +26,14 @@
     `;
     container.appendChild(style);
 
-    // Track label positions to avoid overlaps
     const placed = [];
 
     for (const el of data) {
-        // Border
         const box = document.createElement('div');
         box.className = '__eoka_box';
         box.style.cssText = 'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px';
         container.appendChild(box);
 
-        // Label — try top-left, top-right, bottom-left, inside top-left
         const labelW = String(el.i).length * 7 + 8;
         const labelH = 14;
         const vw = window.innerWidth, vh = window.innerHeight;

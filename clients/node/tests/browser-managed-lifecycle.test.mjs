@@ -137,7 +137,7 @@ test('missing staged server fails before installer invocation, download or runti
   assert.equal(f.requests(), 0);
   assert.deepEqual(await f.events(), []);
   assert.deepEqual(await readdir(f.runtime), []);
-  await assert.rejects(readFile(join(f.cache, 'unused')), { code: 'ENOENT' });
+  await assert.rejects(readdir(f.cache), { code: 'ENOENT' });
 });
 
 test('packaged connect never calls installer despite managed cache and Chrome environment settings', { skip: !supported }, async t => {

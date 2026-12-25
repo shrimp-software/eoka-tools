@@ -18,13 +18,6 @@ ops = importlib.import_module("eoka.ops")
 sync = importlib.import_module("eoka.sync")
 
 
-def signature(value: Any) -> str:
-    try:
-        return str(inspect.signature(value))
-    except (TypeError, ValueError):
-        return "(...)"
-
-
 def members(owner: type) -> list[str]:
     lines: list[str] = []
     if issubclass(owner, enum.Enum):
@@ -44,13 +37,13 @@ def members(owner: type) -> list[str]:
         if isinstance(value, property):
             lines.append(f"  property {name}")
         elif isinstance(value, staticmethod | classmethod):
-            lines.append(f"  {type(value).__name__} {name}{signature(value.__func__)}")
+            lines.append(f"  {type(value).__name__} {name}{inspect.signature(value.__func__)}")
         elif inspect.iscoroutinefunction(value):
-            lines.append(f"  async def {name}{signature(value)}")
+            lines.append(f"  async def {name}{inspect.signature(value)}")
         elif inspect.isfunction(value):
             if name == "__init__" and dataclasses.is_dataclass(owner):
                 continue
-            lines.append(f"  def {name}{signature(value)}")
+            lines.append(f"  def {name}{inspect.signature(value)}")
     return lines
 
 
@@ -82,9 +75,9 @@ def describe(module: Any, prefix: str) -> list[str]:
             lines.append(f"{prefix}class {name}({bases})")
             lines.extend(members(value))
         elif inspect.iscoroutinefunction(value):
-            lines.append(f"{prefix}async def {name}{signature(value)}")
+            lines.append(f"{prefix}async def {name}{inspect.signature(value)}")
         elif inspect.isfunction(value):
-            lines.append(f"{prefix}def {name}{signature(value)}")
+            lines.append(f"{prefix}def {name}{inspect.signature(value)}")
         else:
             lines.append(f"{prefix}{name} = {_name(value) if not isinstance(value, str) else repr(value) if name != '__version__' else '<version>'}")
     return lines

@@ -334,21 +334,13 @@ async fn within<T>(
 }
 
 fn build_email_criteria(filter: &EmailFilterAction) -> SearchCriteria {
-    let mut criteria = SearchCriteria::new()
-        .unseen_only(filter.unseen_only)
-        .mark_seen(filter.mark_seen);
-
-    if let Some(ref from) = filter.from {
-        criteria = criteria.from(from.clone());
+    SearchCriteria {
+        from: filter.from.clone(),
+        subject_contains: filter.subject_contains.clone(),
+        unseen_only: filter.unseen_only,
+        since_minutes: filter.since_minutes,
+        mark_seen: filter.mark_seen,
     }
-    if let Some(ref subject) = filter.subject_contains {
-        criteria = criteria.subject_contains(subject.clone());
-    }
-    if let Some(minutes) = filter.since_minutes {
-        criteria = criteria.since_minutes(minutes);
-    }
-
-    criteria
 }
 
 fn extract_email_values(

@@ -9,6 +9,7 @@ use eoka_protocol::{
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 
+use super::har::header_value;
 use super::url_matches;
 
 const DEFAULT_BODY_LIMIT: usize = 10 * 1024 * 1024;
@@ -290,14 +291,6 @@ pub(super) fn header_text(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned)
 }
 
-fn location(headers: &Map<String, Value>) -> Option<String> {
-    headers
-        .get("location")
-        .or_else(|| headers.get("Location"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Request {
@@ -458,7 +451,7 @@ impl NetworkStore {
         self.enforce_body_limit();
     }
 
-    pub(super) fn in_flight_id(&self, session_id: &str, request_id: &str) -> Option<u64> {
+    fn in_flight_id(&self, session_id: &str, request_id: &str) -> Option<u64> {
         self.in_flight
             .get(&(session_id.to_owned(), request_id.to_owned()))
             .copied()
@@ -469,14 +462,18 @@ impl NetworkStore {
         self.entries.get_mut(&id)
     }
 
-    fn latest_mut(&mut self, session_id: &str, request_id: &str) -> Option<&mut NetworkEntry> {
-        let id = self.in_flight_id(session_id, request_id).or_else(|| {
+    pub(super) fn latest_id(&self, session_id: &str, request_id: &str) -> Option<u64> {
+        self.in_flight_id(session_id, request_id).or_else(|| {
             self.entries
                 .values()
                 .rev()
                 .find(|entry| entry.session_id == session_id && entry.request_id == request_id)
                 .map(|entry| entry.id)
-        })?;
+        })
+    }
+
+    fn latest_mut(&mut self, session_id: &str, request_id: &str) -> Option<&mut NetworkEntry> {
+        let id = self.latest_id(session_id, request_id)?;
         self.entries.get_mut(&id)
     }
 
@@ -533,7 +530,7 @@ impl NetworkStore {
             "Network.responseReceived" => event(params).map(|e: ResponseReceived| {
                 let entry = self.in_flight_mut(session_id, &e.request_id)?;
                 let response = e.response;
-                entry.redirect_url = location(&response.headers);
+                entry.redirect_url = header_value(&response.headers, "location").map(str::to_owned);
                 entry.status = response.status;
                 entry.status_text = response.status_text;
                 entry.protocol = response.protocol;
@@ -555,8 +552,8 @@ impl NetworkStore {
             "Network.responseReceivedExtraInfo" => event(params).map(|e: ExtraInfo| {
                 let entry = self.latest_mut(session_id, &e.request_id)?;
                 entry.status = entry.status.or(e.status_code);
-                if let Some(redirect) = location(&e.headers) {
-                    entry.redirect_url = Some(redirect);
+                if let Some(redirect) = header_value(&e.headers, "location") {
+                    entry.redirect_url = Some(redirect.to_owned());
                 }
                 entry.response_headers = e.headers;
                 entry.response_headers_text = e.headers_text;

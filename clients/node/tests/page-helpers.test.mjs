@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Page } from '../dist/page.js';
-import { OperationError } from '../dist/operations.js';
 
 const id = 'bb4bb8d9-5e7b-4f21-8c3e-50d0722272b1';
 const expect = { kind: 'visible', target: { query: { kind: 'css', selector: '#done' } } };
@@ -22,22 +21,6 @@ function recordingPage(result = params => completed(params.operation_id)) {
   const calls = [];
   const page = new Page({ invoke: async (method, params, options) => { calls.push({ method, params, options }); return result(params, method); } }, 'tab');
   return { page, calls };
-}
-
-for (const [name, args] of [['clickText', ['Sign in']], ['humanClick', ['#button']], ['humanClickText', ['Sign in']]]) {
-  test(`${name} refuses a missing expectation before any request`, async () => {
-    const { page, calls } = recordingPage();
-    for (const options of [{}, { expect: undefined }, { expect: null }]) {
-      await assert.rejects(page[name](...args, { operationId: id, ...options }), (error) => {
-        assert.ok(error instanceof OperationError);
-        assert.equal(error.code, 'expectation_required');
-        assert.equal(error.operationId, id);
-        assert.equal(error.requestState, 'not_sent');
-        return true;
-      });
-    }
-    assert.equal(calls.length, 0);
-  });
 }
 
 test('text and human conveniences send the same actions as the Go SDK and keep operation ids', async () => {
@@ -64,16 +47,6 @@ test('text and human conveniences send the same actions as the Go SDK and keep o
   ]);
   assert.equal(calls[6].params.options.timeout_ms, 90_000);
   assert.ok(!('exact' in calls[1].params.options));
-});
-
-test('a human fill that the server cannot verify is a rejection, not a resolved receipt', async () => {
-  const { page } = recordingPage(params => ({ ...completed(params.operation_id), outcome: 'outcome_unknown', receipt: undefined, error_code: 'action_timeout' }));
-  await assert.rejects(page.humanFill('#name', 'Ada', { operationId: id }), (error) => {
-    assert.ok(error instanceof OperationError);
-    assert.equal(error.code, 'action_timeout');
-    assert.equal(error.operationId, id);
-    return true;
-  });
 });
 
 test('low-level input primitives address this page, default to the left button and pass call options', async () => {

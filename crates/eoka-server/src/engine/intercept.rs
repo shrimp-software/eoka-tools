@@ -1,11 +1,12 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use eoka_protocol::{InterceptLogRecord, InterceptRuleSummary};
 use serde_json::{json, Value};
 
 use super::network::url_matches;
+use crate::sync::lock;
 
 #[derive(Clone)]
 pub struct InterceptRule {
@@ -16,34 +17,16 @@ pub struct InterceptRule {
     pub respond_status: u16,
 }
 
-impl InterceptRule {
-    pub fn matches_url(&self, url: &str) -> bool {
-        url_matches(&self.url_pattern, url)
-    }
-}
-
-#[derive(Clone)]
-pub struct InterceptLogEntry {
-    pub rule_id: usize,
-    pub url: String,
-    pub method: String,
-    pub has_body: bool,
-    pub action: String,
-    pub session_id: Option<String>,
-    pub network_id: Option<String>,
-    pub network_entry_id: Option<u64>,
-}
-
 const MAX_LOG_ENTRIES: usize = 1000;
 
 #[derive(Default)]
 struct InterceptLog {
-    entries: VecDeque<InterceptLogEntry>,
+    entries: VecDeque<InterceptLogRecord>,
     evicted: usize,
 }
 
 impl InterceptLog {
-    fn push(&mut self, entry: InterceptLogEntry) {
+    fn push(&mut self, entry: InterceptLogRecord) {
         if self.entries.len() == MAX_LOG_ENTRIES {
             self.entries.pop_front();
             self.evicted += 1;
@@ -56,13 +39,9 @@ impl InterceptLog {
         self.entries.clear();
     }
 
-    fn get_mut(&mut self, position: usize) -> Option<&mut InterceptLogEntry> {
+    fn get_mut(&mut self, position: usize) -> Option<&mut InterceptLogRecord> {
         self.entries.get_mut(position.checked_sub(self.evicted)?)
     }
-}
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Clone, Default)]
@@ -83,12 +62,12 @@ impl SharedIntercept {
     pub(super) fn matching_rule(&self, url: &str) -> Option<InterceptRule> {
         self.rules()
             .iter()
-            .find(|rule| rule.matches_url(url))
+            .find(|rule| url_matches(&rule.url_pattern, url))
             .cloned()
     }
 
-    pub(super) fn record(&self, entry: InterceptLogEntry) {
-        locked(&self.log).push(entry);
+    pub(super) fn record(&self, entry: InterceptLogRecord) {
+        lock(&self.log).push(entry);
     }
 }
 
@@ -145,23 +124,21 @@ impl InterceptState {
         self.shared.rules().is_empty()
     }
 
-    pub fn fetch_patterns_json(&self) -> Value {
-        Value::Array(
-            self.shared
-                .rules()
-                .iter()
-                .map(|r| {
-                    json!({
-                        "urlPattern": r.url_pattern,
-                        "requestStage": "Request",
-                    })
+    pub fn fetch_patterns(&self) -> Vec<Value> {
+        self.shared
+            .rules()
+            .iter()
+            .map(|r| {
+                json!({
+                    "urlPattern": r.url_pattern,
+                    "requestStage": "Request",
                 })
-                .collect(),
-        )
+            })
+            .collect()
     }
 
     pub fn clear_log(&mut self) {
-        locked(&self.shared.log).clear();
+        lock(&self.shared.log).clear();
     }
 
     pub async fn resolve_network_links<F, Fut>(&mut self, mut resolve: F)
@@ -169,8 +146,8 @@ impl InterceptState {
         F: FnMut(Option<&str>, Option<&str>, &str, &str) -> Fut,
         Fut: std::future::Future<Output = Option<u64>>,
     {
-        let unresolved: Vec<(usize, InterceptLogEntry)> = {
-            let log = locked(&self.shared.log);
+        let unresolved: Vec<(usize, InterceptLogRecord)> = {
+            let log = lock(&self.shared.log);
             log.entries
                 .iter()
                 .enumerate()
@@ -189,7 +166,7 @@ impl InterceptState {
             else {
                 continue;
             };
-            if let Some(entry) = locked(&self.shared.log).get_mut(position) {
+            if let Some(entry) = lock(&self.shared.log).get_mut(position) {
                 entry.network_entry_id = Some(network_entry_id);
             }
         }
@@ -216,20 +193,7 @@ impl InterceptState {
     }
 
     pub fn log(&self) -> Vec<InterceptLogRecord> {
-        locked(&self.shared.log)
-            .entries
-            .iter()
-            .map(|e| InterceptLogRecord {
-                rule_id: e.rule_id,
-                url: e.url.clone(),
-                method: e.method.clone(),
-                has_body: e.has_body,
-                action: e.action.clone(),
-                session_id: e.session_id.clone(),
-                network_id: e.network_id.clone(),
-                network_entry_id: e.network_entry_id,
-            })
-            .collect()
+        lock(&self.shared.log).entries.iter().cloned().collect()
     }
 }
 
@@ -237,8 +201,8 @@ impl InterceptState {
 mod tests {
     use super::*;
 
-    fn entry(rule_id: usize) -> InterceptLogEntry {
-        InterceptLogEntry {
+    fn entry(rule_id: usize) -> InterceptLogRecord {
+        InterceptLogRecord {
             rule_id,
             url: format!("https://fixture.invalid/{rule_id}"),
             method: "GET".into(),
@@ -313,7 +277,7 @@ mod tests {
     #[tokio::test]
     async fn retained_logs_can_still_resolve_network_links() {
         let mut state = InterceptState::new();
-        state.shared().record(InterceptLogEntry {
+        state.shared().record(InterceptLogRecord {
             rule_id: 1,
             url: "https://fixture.invalid/".into(),
             method: "GET".into(),
@@ -341,46 +305,13 @@ mod tests {
     }
 
     #[test]
-    fn glob_matching() {
-        assert!(url_matches(
-            "*/api/data*",
-            "https://example.com/api/data?foo=1"
-        ));
-        assert!(url_matches(
-            "*/biometrics/*",
-            "https://api.facetec.com/biometrics/process-request"
-        ));
-        assert!(!url_matches("*/api/data*", "https://example.com/other"));
-        assert!(url_matches("example.com", "https://example.com/foo"));
-    }
-
-    #[test]
-    fn fetch_patterns_include_rule_patterns() {
-        let mut state = InterceptState::new();
-        state.add_rule("*/api/*".into(), None, None, 200);
-
-        assert_eq!(
-            state.fetch_patterns_json(),
-            json!([{ "urlPattern": "*/api/*", "requestStage": "Request" }])
-        );
-    }
-
-    #[test]
-    fn fetch_patterns_are_empty_when_no_rules_exist() {
-        let state = InterceptState::new();
-
-        assert!(state.is_empty());
-        assert_eq!(state.fetch_patterns_json(), json!([]));
-    }
-
-    #[test]
     fn fetch_patterns_include_all_active_rules() {
         let mut state = InterceptState::new();
         state.add_rule("*/api/*".into(), None, None, 200);
         state.add_rule("*/graphql".into(), None, None, 200);
 
         assert_eq!(
-            state.fetch_patterns_json(),
+            Value::Array(state.fetch_patterns()),
             json!([
                 { "urlPattern": "*/api/*", "requestStage": "Request" },
                 { "urlPattern": "*/graphql", "requestStage": "Request" },

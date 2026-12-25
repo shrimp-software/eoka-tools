@@ -64,8 +64,7 @@ class Expectation:
             case "download_started":
                 return "a download starts"
             case _:
-                pass
-        return self.kind
+                return self.kind
 
 
 def _targeted(kind: str, target: Locator | str, **fields: Any) -> Expectation:

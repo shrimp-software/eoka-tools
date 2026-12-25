@@ -214,13 +214,6 @@ fn recover_file(
     {
         return Err(anyhow!("Artifact digest changed"));
     }
-    if source == output
-        && (!evidence.publish_intent
-            || evidence.device != Some(device)
-            || evidence.inode != Some(inode))
-    {
-        return Err(anyhow!("Existing output is not the published artifact"));
-    }
     if output.symlink_metadata().is_ok() {
         let (out_hash, out_dev, out_inode) =
             super::files::verify(output, evidence.received, evidence.total, evidence.expected)

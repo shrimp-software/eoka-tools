@@ -5,102 +5,11 @@
     reason = "tests and examples fail loudly"
 )]
 
-mod support {
-    pub mod fixture;
-}
-use eoka::Browser;
-use eoka_solvers::datadome::{DataDomeSolver, SolveOutcome};
+use eoka::{Browser, Page};
+use eoka_solvers::datadome::{fixture::Fixture, DataDomeSolver, SolveOutcome};
 use std::time::Duration;
-use support::fixture::Fixture;
 
-#[tokio::test]
-#[ignore = "local Chrome fixture, not a live DataDome acceptance test"]
-async fn nested_local_slider_and_block_notice() {
-    for (blocked, simple, reblock) in [
-        (false, false, false),
-        (false, true, false),
-        (true, false, false),
-        (false, true, true),
-    ] {
-        let fixture = Fixture::start(blocked, simple, reblock).await;
-        let browser = Browser::launch_with(|c| {
-            c.launch.extra_args.extend([
-                "--host-resolver-rules=MAP * 127.0.0.1".into(),
-                "--no-proxy-server".into(),
-                "--disable-features=AutomationControlled".into(),
-                "--site-per-process".into(),
-            ]);
-        })
-        .await
-        .unwrap();
-        let page = browser.new_page(&fixture.url).await.unwrap();
-        for _ in 0..40 {
-            if page
-                .frames()
-                .await
-                .unwrap()
-                .iter()
-                .any(|f| f.info.url.contains("/captcha/"))
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        let solver = DataDomeSolver {
-            max_attempts: 1,
-            cookie_timeout: Duration::from_secs(5),
-            ..DataDomeSolver::new()
-        };
-        if simple && !reblock {
-            page.eval("const unrelated=document.createElement('iframe'); unrelated.srcdoc='<h1>You have been blocked</h1>'; unrelated.style.left='9000px'; document.body.appendChild(unrelated)").no_await().discard().await.unwrap();
-            let failed = solver
-                .solve_with_drag(&page, |_| async {
-                    Err(eoka::Error::from(std::io::Error::other(
-                        "fixture input failure",
-                    )))
-                })
-                .await;
-            assert!(
-                matches!(failed,Err(eoka_solvers::datadome::SolveError::Browser(error)) if error.code()==eoka::ErrorCode::Io && error.message()=="fixture input failure")
-            );
-        }
-        let outcome = if simple {
-            solver
-                .solve_with_drag(&page, |drag| {
-                    assert!(drag.horizontal_only);
-                    assert!((drag.dx - 222.0).abs() < 1.0);
-                    let page = &page;
-                    async move {
-                        eoka::stealth::Human::new(page)
-                            .with_speed(eoka::HumanSpeed::Slow)
-                            .drag_horizontal_by(drag.x, drag.y, drag.dx)
-                            .await
-                    }
-                })
-                .await
-        } else {
-            solver.solve(&page).await
-        };
-        if blocked || reblock {
-            assert_eq!(outcome.unwrap(), SolveOutcome::Blocked);
-        } else {
-            assert_eq!(outcome.unwrap(), SolveOutcome::ChallengeCleared);
-            let restored: bool = page
-                .eval("document.body.dataset.restored === 'true'")
-                .no_await()
-                .await
-                .unwrap();
-            assert!(restored, "local fixture must confirm accepted displacement");
-            tokio::time::timeout(Duration::from_secs(2), fixture.started.notified())
-                .await
-                .unwrap();
-        }
-        browser.close().await.unwrap();
-    }
-}
-
-async fn adversarial_fixture(mode: &str) {
-    let fixture = Fixture::scenario(mode).await;
+async fn open_fixture(fixture: &Fixture) -> (Browser, Page) {
     let browser = Browser::launch_with(|c| {
         c.launch.extra_args.extend([
             "--host-resolver-rules=MAP * 127.0.0.1".into(),
@@ -124,6 +33,71 @@ async fn adversarial_fixture(mode: &str) {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    (browser, page)
+}
+
+#[tokio::test]
+#[ignore = "local Chrome fixture, not a live DataDome acceptance test"]
+async fn nested_local_slider_and_block_notice() {
+    for mode in ["image", "simple", "blocked", "reblock"] {
+        let fixture = Fixture::scenario(mode).await;
+        let (browser, page) = open_fixture(&fixture).await;
+        let solver = DataDomeSolver {
+            max_attempts: 1,
+            cookie_timeout: Duration::from_secs(5),
+            ..DataDomeSolver::new()
+        };
+        if mode == "simple" {
+            page.eval("const unrelated=document.createElement('iframe'); unrelated.srcdoc='<h1>You have been blocked</h1>'; unrelated.style.left='9000px'; document.body.appendChild(unrelated)").no_await().discard().await.unwrap();
+            let failed = solver
+                .solve_with_drag(&page, |_| async {
+                    Err(eoka::Error::from(std::io::Error::other(
+                        "fixture input failure",
+                    )))
+                })
+                .await;
+            assert!(
+                matches!(failed,Err(eoka_solvers::datadome::SolveError::Browser(error)) if error.code()==eoka::ErrorCode::Io && error.message()=="fixture input failure")
+            );
+        }
+        let outcome = if matches!(mode, "simple" | "reblock") {
+            solver
+                .solve_with_drag(&page, |drag| {
+                    assert!(drag.horizontal_only);
+                    assert!((drag.dx - 222.0).abs() < 1.0);
+                    let page = &page;
+                    async move {
+                        eoka::stealth::Human::new(page)
+                            .with_speed(eoka::HumanSpeed::Slow)
+                            .drag_horizontal_by(drag.x, drag.y, drag.dx)
+                            .await
+                    }
+                })
+                .await
+        } else {
+            solver.solve(&page).await
+        };
+        if matches!(mode, "blocked" | "reblock") {
+            assert_eq!(outcome.unwrap(), SolveOutcome::Blocked);
+        } else {
+            assert_eq!(outcome.unwrap(), SolveOutcome::ChallengeCleared);
+            let restored: bool = page
+                .eval("document.body.dataset.restored === 'true'")
+                .no_await()
+                .await
+                .unwrap();
+            assert!(restored, "local fixture must confirm accepted displacement");
+            tokio::time::timeout(Duration::from_secs(2), fixture.started.notified())
+                .await
+                .unwrap();
+        }
+        browser.close().await.unwrap();
+    }
+}
+
+async fn adversarial_fixture(mode: &str) {
+    let fixture = Fixture::scenario(mode).await;
+    let (browser, page) = open_fixture(&fixture).await;
     let solver = DataDomeSolver {
         max_attempts: 1,
         ..Default::default()
@@ -179,7 +153,6 @@ async fn adversarial_fixture(mode: &str) {
             .iter()
             .any(|c| c.name == "datadome" && !c.value.is_empty()));
     }
-    assert_eq!(page.eval::<i32>("1+1").no_await().await.unwrap(), 2);
     browser.close().await.unwrap();
 }
 

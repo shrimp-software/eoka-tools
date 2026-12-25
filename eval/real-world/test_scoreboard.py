@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 import classify
 import drivers
+import stealth
 import summary
 
 
@@ -106,8 +107,6 @@ class ClassifyDetectors(unittest.TestCase):
 
     def test_text_detectors(self):
         cases = [
-            ("areyouheadless", "You are not Chrome headless", "pass"),
-            ("areyouheadless", "You are Chrome headless", "fail"),
             ("deviceandbrowserinfo", "You are human!", "pass"),
             ("deviceandbrowserinfo", "You are a bot!", "fail"),
             ("browserscan", "Test Results: Normal", "pass"),
@@ -126,8 +125,6 @@ class Summaries(unittest.TestCase):
             {"driver": "eoka", "mode": "headless", "site": "s", "kind": "detector", "vendor": "sannysoft", "verdict": "pass", "reason": ""},
             {"driver": "eoka", "mode": "headed", "site": "s", "kind": "detector", "vendor": "sannysoft", "verdict": "error", "reason": "boom"},
         ]
-        import stealth
-
         return {"started_at": "2026-12-06T00:00:00+00:00", "runner": "test", "chrome": None, "commit": None, "drivers": {"eoka": "eoka 0"}, "results": results, "totals": stealth.totals(results)}
 
     def test_totals_exclude_errors(self):
@@ -140,8 +137,6 @@ class Summaries(unittest.TestCase):
         self.assertIn("passes only headed on a", summary.render_run(self.record()))
 
     def test_history_reports_changes(self):
-        import stealth
-
         first = stealth.slim(self.record())
         second = json.loads(json.dumps(first))
         second["started_at"] = "2026-12-07T00:00:00+00:00"

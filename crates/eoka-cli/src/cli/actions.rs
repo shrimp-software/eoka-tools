@@ -53,8 +53,6 @@ pub enum ToolsAction {
     Manifest {
         #[arg(long, help = "Include tools hidden from the default agent exposure")]
         all: bool,
-        #[arg(long, help = "Print raw {\"tools\": [...]} JSON")]
-        json: bool,
     },
 }
 
@@ -133,18 +131,6 @@ pub struct SolveArgs {
     pub inject_callback: Option<String>,
     #[arg(long, help = "Target to click after injecting")]
     pub click_after: Option<String>,
-}
-
-#[derive(Clone, Args)]
-pub struct MouseButtonPress {
-    #[command(flatten)]
-    pub position: eoka_protocol::MouseButtonArgs,
-    #[arg(
-        long,
-        default_value = "left",
-        help = "left, middle, right, back or forward"
-    )]
-    pub button: String,
 }
 
 #[derive(Clone, Subcommand)]

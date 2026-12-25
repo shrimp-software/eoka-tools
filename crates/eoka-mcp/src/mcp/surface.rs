@@ -98,13 +98,8 @@ fn tool_lines(tools: &[Tool]) -> Vec<String> {
     lines
 }
 
-async fn listed(include_opt_in: bool) -> Vec<Tool> {
-    let listing = if include_opt_in {
-        super::routes::Listing::parse("all")
-    } else {
-        super::routes::Listing::parse("")
-    };
-    let client = connect(EokaServer::with(listing)).await;
+async fn listed(tools: &str) -> Vec<Tool> {
+    let client = connect(EokaServer::with(super::routes::Listing::parse(tools))).await;
     let tools = client.list_all_tools().await.unwrap();
     let _ = client.cancel().await;
     tools
@@ -113,9 +108,9 @@ async fn listed(include_opt_in: bool) -> Vec<Tool> {
 #[cfg(all(feature = "anti-captcha", feature = "datadome"))]
 #[tokio::test]
 async fn the_tool_list_a_client_sees_is_locked() {
-    let every = tool_lines(&listed(true).await);
+    let every = tool_lines(&listed("all").await);
     assert_locked("tools.jsonl", &(every.join("\n") + "\n"));
-    let default = listed(false).await;
+    let default = listed("").await;
     for line in tool_lines(&default) {
         assert!(
             every.contains(&line),
@@ -151,7 +146,7 @@ async fn listing_picks_core_standard_all_or_named_tools() {
 
 #[tokio::test]
 async fn tools_from_plugins_left_out_of_the_build_are_not_listed() {
-    let every = listed(true).await;
+    let every = listed("all").await;
     let listed_as = |name: &str| every.iter().any(|tool| tool.name == name);
     assert_eq!(listed_as("solve_captcha"), cfg!(feature = "anti-captcha"));
     assert_eq!(listed_as("captcha_datadome"), cfg!(feature = "datadome"));
@@ -160,7 +155,22 @@ async fn tools_from_plugins_left_out_of_the_build_are_not_listed() {
 
 const PAGE: &str = "<!doctype html><title>Fixture</title><h1 id=\"h\">Heading</h1><p>Body text</p><a href=\"/next\">Next</a><button id=\"b\">Press</button><input id=\"i\" placeholder=\"Name\"><select id=\"s\"><option>a</option><option>b</option></select><script>localStorage.setItem('k','v');sessionStorage.setItem('s','t');document.cookie='c=1; path=/';console.log('hello');</script>";
 
-async fn fixture() -> (String, tokio::task::JoinHandle<()>) {
+fn fixture_route(path: &str) -> (&'static str, &'static str) {
+    if path.starts_with("/data") {
+        ("application/json", "{\"ok\":true}")
+    } else if path.starts_with("/file") {
+        (
+            "application/octet-stream\r\nContent-Disposition: attachment; filename=\"file.bin\"",
+            "fixture download",
+        )
+    } else {
+        ("text/html; charset=utf-8", PAGE)
+    }
+}
+
+pub(super) async fn serve(
+    route: fn(&str) -> (&'static str, &'static str),
+) -> (String, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -177,16 +187,7 @@ async fn fixture() -> (String, tokio::task::JoinHandle<()>) {
                 }
                 let request = String::from_utf8_lossy(&request).into_owned();
                 let path = request.split_whitespace().nth(1).unwrap_or("/");
-                let (kind, body) = if path.starts_with("/data") {
-                    ("application/json", "{\"ok\":true}")
-                } else if path.starts_with("/file") {
-                    (
-                        "application/octet-stream\r\nContent-Disposition: attachment; filename=\"file.bin\"",
-                        "fixture download",
-                    )
-                } else {
-                    ("text/html; charset=utf-8", PAGE)
-                };
+                let (kind, body) = route(path);
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -198,17 +199,6 @@ async fn fixture() -> (String, tokio::task::JoinHandle<()>) {
     (origin, served)
 }
 
-fn is_uuid(candidate: &str) -> bool {
-    candidate.len() == 36
-        && candidate.char_indices().all(|(index, character)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                character == '-'
-            } else {
-                character.is_ascii_hexdigit()
-            }
-        })
-}
-
 fn without_identifiers(text: &str) -> String {
     let characters: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -217,7 +207,7 @@ fn without_identifiers(text: &str) -> String {
         let window: String = characters[index..(index + 36).min(characters.len())]
             .iter()
             .collect();
-        if is_uuid(&window) {
+        if window.len() == 36 && uuid::Uuid::try_parse(&window).is_ok() {
             out.push_str("<uuid>");
             index += 36;
             let digits = characters[index..]
@@ -332,7 +322,7 @@ fn without_elapsed(text: &str) -> String {
 #[tokio::test]
 #[ignore = "requires Chrome; records what every engine-backed MCP tool replies"]
 async fn every_mcp_tool_answers() {
-    let (origin, served) = fixture().await;
+    let (origin, served) = serve(fixture_route).await;
     let scratch = std::env::temp_dir().join(format!("eoka-mcp-surface-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     let scratch_text = scratch.to_string_lossy().into_owned();

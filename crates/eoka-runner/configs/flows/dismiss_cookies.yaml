@@ -18,5 +18,3 @@ actions:
         - "Got it"
         - "Agree"
         - "Allow All"
-  - wait:
-      ms: 300

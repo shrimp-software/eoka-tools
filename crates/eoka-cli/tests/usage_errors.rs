@@ -4,24 +4,14 @@
     reason = "tests and examples fail loudly"
 )]
 
-use std::process::Command;
+mod support;
 
 fn eoka(arguments: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_eoka"))
+    support::eoka()
         .args(arguments)
         .env("HOME", std::env::temp_dir())
         .output()
         .unwrap()
-}
-
-fn reply(output: &std::process::Output) -> serde_json::Value {
-    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
-        panic!(
-            "{error}: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        )
-    })
 }
 
 #[test]
@@ -39,7 +29,7 @@ fn agent_mode_reports_usage_errors_as_json() {
     ] {
         let output = eoka(arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
-        let reply = reply(&output);
+        let reply = support::parse(arguments, &output);
         assert_eq!(reply["ok"], false);
         assert_eq!(reply["error_detail"]["code"], "invalid_input");
     }

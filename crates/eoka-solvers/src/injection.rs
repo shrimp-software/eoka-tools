@@ -71,10 +71,12 @@ mod tests {
 
     #[test]
     fn normalizes_supported_kinds() {
-        assert_eq!(
-            parse_captcha_inject_kind("recaptcha_v2_enterprise").unwrap(),
-            CaptchaInjectionKind::Recaptcha
-        );
+        for kind in ["recaptcha_v2", "recaptcha_v2_enterprise", "recaptcha_v3"] {
+            assert_eq!(
+                parse_captcha_inject_kind(kind).unwrap(),
+                CaptchaInjectionKind::Recaptcha
+            );
+        }
         assert_eq!(
             parse_captcha_inject_kind("hcaptcha").unwrap(),
             CaptchaInjectionKind::Hcaptcha

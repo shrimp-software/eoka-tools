@@ -1,4 +1,3 @@
-import hashlib
 import html
 import json
 import re
@@ -163,5 +162,4 @@ class Fixture:
         else:
             path = downloads / "report.csv"
             success = effects == 1 and path.is_file() and path.read_bytes() == REPORT
-        return {"success": success, "valid": not self.non_browser_requests[run], "non_browser_requests": self.non_browser_requests[run], "side_effects": effects, "duplicate_effects": max(0, effects - 1), "events": events,
-                "expected_download_sha256": hashlib.sha256(REPORT).hexdigest() if task == "download" else None}
+        return {"success": success, "valid": not self.non_browser_requests[run], "non_browser_requests": self.non_browser_requests[run], "side_effects": effects, "duplicate_effects": max(0, effects - 1), "events": events}

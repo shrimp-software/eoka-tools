@@ -203,9 +203,6 @@ fn har_content(entry: &NetworkEntry) -> Value {
 
 fn har_time(entry: &NetworkEntry) -> String {
     let secs = entry.wall_time.unwrap_or_default();
-    if secs == 0.0 {
-        return "1970-01-01T00:00:00.000Z".to_string();
-    }
     let millis = (secs * 1000.0).round() as i64;
     let whole = millis.div_euclid(1000);
     let ms = millis.rem_euclid(1000);
@@ -229,7 +226,10 @@ pub(super) fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String
     crate::saved_state::write_private_atomic(path, &json).map_err(|e| e.to_string())
 }
 
-fn header_value<'a>(headers: &'a Map<String, Value>, lowercase_name: &str) -> Option<&'a str> {
+pub(super) fn header_value<'a>(
+    headers: &'a Map<String, Value>,
+    lowercase_name: &str,
+) -> Option<&'a str> {
     headers
         .get(lowercase_name)
         .or_else(|| {

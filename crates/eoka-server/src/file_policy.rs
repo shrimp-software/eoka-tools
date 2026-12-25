@@ -64,7 +64,7 @@ pub fn roots() -> Option<&'static [PathBuf]> {
     ROOTS.get().map(Vec::as_slice)
 }
 
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
+pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

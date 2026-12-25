@@ -1,4 +1,5 @@
 use super::*;
+use crate::saved_state::web_origin;
 
 pub(super) struct LoadStatePlan {
     path: String,
@@ -10,10 +11,6 @@ impl LoadStatePlan {
     pub(super) fn new(args: &LoadStateArgs) -> Result<Self, ServerError> {
         let saved = read_saved_state_file(&args.path)?;
         let navigate = !args.no_navigate && !saved.url.is_empty();
-        if navigate {
-            crate::url_policy::ensure_url_allowed(&saved.url)
-                .map_err(crate::url_policy::blocked)?;
-        }
         Ok(Self {
             path: args.path.clone(),
             saved,
@@ -57,6 +54,21 @@ impl Engine {
     }
 }
 
+impl BrowserState {
+    pub(super) async fn hydrate(
+        &mut self,
+        saved: &SavedState,
+    ) -> Result<crate::saved_state::StorageRestoreReport, ServerError> {
+        let tab = if saved.url.is_empty() {
+            self.ensure_blank_tab().await?
+        } else {
+            self.ensure_tab(&saved.url).await?
+        };
+        let _ = wait_for_stable(&tab.page).await;
+        Ok(restore_state_and_maybe_reload(&tab, saved, state_url_can_reload(&saved.url)).await?)
+    }
+}
+
 pub(super) async fn restore_state_and_maybe_reload(
     tab: &crate::tabs::Tab,
     saved: &SavedState,
@@ -78,28 +90,6 @@ pub(super) async fn page_url_can_reload_state(page: &eoka::Page) -> bool {
 
 pub(super) fn state_url_can_reload(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
-}
-
-#[expect(
-    clippy::string_slice,
-    reason = "indices come from find on ASCII delimiters"
-)]
-pub(super) fn web_origin(url: &str) -> Option<String> {
-    let scheme_end = url.find("://")?;
-    let scheme = url[..scheme_end].to_lowercase();
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
-    let rest = &url[scheme_end + 3..];
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    if authority_end == 0 {
-        return None;
-    }
-    Some(format!(
-        "{}://{}",
-        scheme,
-        rest[..authority_end].to_lowercase()
-    ))
 }
 
 pub(super) fn same_web_origin(left: &str, right: &str) -> bool {
@@ -207,10 +197,6 @@ pub(super) fn state_should_prime_open(saved: &SavedState, url: &str) -> bool {
 }
 
 pub(super) fn build_storage_seed_js(saved: &SavedState) -> Option<String> {
-    if saved.local_storage.is_empty() && saved.session_storage.is_empty() {
-        return None;
-    }
-
     let origin = web_origin(&saved.url)?;
     let local = serde_json::to_string(&saved.local_storage).ok()?;
     let session = serde_json::to_string(&saved.session_storage).ok()?;
@@ -265,18 +251,8 @@ impl super::scope::PageScope {
             ));
         }
 
-        let cookie = {
-            let mut built = eoka::SessionCookie::default();
-            built.name = name.to_string();
-            built.value = value.to_string();
-            built.domain = domain;
-            built.path = path.to_string();
-            built.secure = false;
-            built.http_only = false;
-            built.same_site = None;
-            built.expires = None;
-            built
-        };
+        let mut cookie = eoka::SessionCookie::new(name, value, domain);
+        cookie.path = path.to_string();
         tab.page.set_cookies([cookie]).await?;
         Ok(Reply::text(format!("Set cookie: {name}={value}")))
     }

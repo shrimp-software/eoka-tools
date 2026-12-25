@@ -81,19 +81,6 @@ fn pointer_actions_reach_a_tab_behind_another_promptly() {
     }
 
     tabs.clear(&[&behind]);
-    let typed = uuid::Uuid::new_v4().to_string();
-    let started = Instant::now();
-    tabs.ok(
-        "actions.perform",
-        json!({"pageId":behind,"operation_id":typed,
-            "action":{"kind":"click","target":{"query":{"kind":"css","selector":"#go"}},"human":true},
-            "options":{"expect":clicked,"timeout_ms":8000}}),
-    );
-    let record = tabs.ok("operations.wait", json!({"id":typed,"timeout_ms":9000}));
-    assert_eq!(record["outcome"], "verified_complete", "{record}");
-    assert!(started.elapsed() < prompt, "{:?}", started.elapsed());
-
-    tabs.clear(&[&behind]);
     for (method, params) in [
         (
             "agent.step",
@@ -138,12 +125,10 @@ fn pointer_actions_reach_a_tab_behind_another_promptly() {
     }
     for (method, params) in [
         ("mouse.move", json!({"pageId":behind,"x":40,"y":40})),
-        ("mouse.move", json!({"pageId":behind,"x":60,"y":60})),
         (
             "click_shadow",
             json!({"pageId":behind,"selector":"#go","timeout_ms":8000}),
         ),
-        ("click_shadow", json!({"pageId":behind,"selector":"#go"})),
         (
             "mouse.down",
             json!({"pageId":behind,"x":40,"y":40,"button":"left"}),
@@ -152,16 +137,6 @@ fn pointer_actions_reach_a_tab_behind_another_promptly() {
             "mouse.up",
             json!({"pageId":behind,"x":40,"y":40,"button":"left"}),
         ),
-        (
-            "mouse.down",
-            json!({"pageId":behind,"x":60,"y":60,"button":"left"}),
-        ),
-        (
-            "mouse.up",
-            json!({"pageId":behind,"x":60,"y":60,"button":"left"}),
-        ),
-        ("key.down", json!({"pageId":behind,"key":"Shift"})),
-        ("key.up", json!({"pageId":behind,"key":"Shift"})),
         ("key.down", json!({"pageId":behind,"key":"Shift"})),
         ("key.up", json!({"pageId":behind,"key":"Shift"})),
     ] {

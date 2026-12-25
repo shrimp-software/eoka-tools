@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::ServerError;
+use crate::saved_state::write_private_atomic;
 use eoka_protocol::DetailCode;
 
 pub const HOST_FLAG: &str = "--chrome-host";
@@ -65,14 +66,7 @@ fn internal(error: &dyn std::fmt::Display) -> ServerError {
 }
 
 fn private_directory(path: &Path) -> Result<(), ServerError> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(path)?;
+    crate::file_policy::create_private_dir(path)?;
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(internal(&format!("{} is not a directory", path.display())));
@@ -83,19 +77,6 @@ fn private_directory(path: &Path) -> Result<(), ServerError> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
-}
-
-fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
-    let staged = path.with_extension("tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    std::io::Write::write_all(&mut options.open(&staged)?, contents.as_bytes())?;
-    std::fs::rename(staged, path)
 }
 
 pub struct HostLock(std::fs::File);
@@ -188,7 +169,7 @@ async fn connect_to(
 
 fn start_host(flavor: &Flavor, directory: &Path) -> Result<std::process::Child, ServerError> {
     let flavor_json = serde_json::to_string(flavor).map_err(|error| internal(&error))?;
-    write_private(&directory.join("flavor.json"), &flavor_json)?;
+    write_private_atomic(&directory.join("flavor.json"), flavor_json.as_bytes())?;
     let log = std::fs::File::create(directory.join("host.log"))?;
     let program = HOST_PROGRAM
         .get()
@@ -233,7 +214,7 @@ pub async fn run_host(directory: &Path) -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("launched Chrome has no DevTools endpoint"))?
         .to_owned();
     let endpoint_path = directory.join("endpoint");
-    write_private(&endpoint_path, &endpoint)?;
+    write_private_atomic(&endpoint_path, endpoint.as_bytes())?;
     eprintln!("[eoka] shared Chrome ready (pid {})", std::process::id());
     let mut idle_since = None;
     loop {

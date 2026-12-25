@@ -127,42 +127,16 @@ fn sidecar_steps_are_recorded_saved_and_replayed() {
     server.shutdown(29);
 }
 
-fn serve(listener: std::net::TcpListener, page: impl Fn(&str) -> String + Send + Sync + 'static) {
-    let page = std::sync::Arc::new(page);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let page = page.clone();
-            std::thread::spawn(move || {
-                let mut request = [0u8; 4096];
-                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
-                let head = String::from_utf8_lossy(&request[..read]).to_string();
-                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                let body = page(&path);
-                let _ = std::io::Write::write_all(
-                    &mut stream,
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                );
-            });
-        }
-    });
-}
-
 fn checkout_servers() -> (String, String) {
-    let shop = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let auth = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let shop_url = format!("http://127.0.0.1:{}", shop.local_addr().unwrap().port());
-    let login_url = format!(
-        "http://localhost:{}/login",
-        auth.local_addr().unwrap().port()
-    );
+    let auth = serve(|_| {
+        ("text/html", "<!doctype html><label>Email <input id=email></label><label>Password <input id=password type=password></label>\
+         <button onclick=\"parent.postMessage(document.getElementById('email').value + '/' + document.getElementById('password').value, '*')\">Sign in</button>"
+            .into())
+    });
+    let login_url = format!("http://localhost:{}/login", auth.port());
     let embedded = login_url.clone();
-    serve(shop, move |path| {
-        if path.starts_with("/coupon") {
+    let shop = serve(move |path| {
+        let page = if path.starts_with("/coupon") {
             "<!doctype html><label>Coupon code <input id=code></label>".into()
         } else {
             format!(
@@ -171,14 +145,10 @@ fn checkout_servers() -> (String, String) {
                  <iframe id=login src='{embedded}?state=abc'></iframe>\
                  <script>addEventListener('message', event => {{ const result = document.getElementById('result'); result.dataset.creds = event.data; result.textContent = 'signed in'; }});</script>"
             )
-        }
+        };
+        ("text/html", page)
     });
-    serve(auth, |_| {
-        "<!doctype html><label>Email <input id=email></label><label>Password <input id=password type=password></label>\
-         <button onclick=\"parent.postMessage(document.getElementById('email').value + '/' + document.getElementById('password').value, '*')\">Sign in</button>"
-            .into()
-    });
-    (format!("{shop_url}/checkout"), login_url)
+    (format!("http://{shop}/checkout"), login_url)
 }
 
 fn control(view: &Value, name: &str) -> Value {

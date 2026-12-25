@@ -241,6 +241,6 @@ async def test_a_server_on_path_must_match_the_pinned_version(fake: Fake, monkey
         await launch(auto_download=False)
     assert caught.value.code == Code.PROTOCOL_MISMATCH
     assert f"not the pinned {eoka.__version__}" in str(caught.value)
-    fake.env("EOKA_FAKE_VERSION", eoka.__version__)
+    monkeypatch.setenv("EOKA_FAKE_VERSION", eoka.__version__)
     async with launch(auto_download=False) as browser:
         assert browser.server_info.server_version == eoka.__version__

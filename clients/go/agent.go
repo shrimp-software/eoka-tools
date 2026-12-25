@@ -337,7 +337,7 @@ func (p *Page) AgentStep(ctx context.Context, request AgentStepRequest) (AgentSt
 		request.OperationID = NewOperationID()
 	}
 	result.OperationID = request.OperationID
-	if err := p.admitOperation(ctx, request.OperationID); err != nil {
+	if err := p.admitOperation(request.OperationID); err != nil {
 		return result, err
 	}
 	params, err := structParams(request)

@@ -2,19 +2,12 @@ use std::path::{Path, PathBuf};
 
 use eoka_protocol::{ApiList, ApiSpec};
 
-use crate::script::library::{keep_in, key};
-
-const EXTENSION: &str = "yaml";
+use crate::script::library::{keep_in, key, site, EXTENSION};
 
 pub fn directory() -> Result<PathBuf, String> {
     crate::operations::store::state_directory()
         .map(|state| state.join("apis"))
         .map_err(|error| format!("No API library: {error}"))
-}
-
-fn site(url: &str) -> Option<String> {
-    let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
-    Some(host.strip_prefix("www.").map(str::to_owned).unwrap_or(host))
 }
 
 pub fn keep_spec_in(directory: &Path, spec: &ApiSpec) -> Result<String, String> {

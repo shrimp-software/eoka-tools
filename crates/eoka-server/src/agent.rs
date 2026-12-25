@@ -1188,11 +1188,7 @@ impl AgentSession {
                 (record, Some(detail), status)
             }
             Some(Ok(Ok(record))) => {
-                let error = record.error.clone().or_else(|| {
-                    record.error_code.as_ref().map(|code| {
-                        ErrorDetail::new(code, "Historical operation detail unavailable")
-                    })
-                });
+                let error = record.error_detail();
                 let status = record.status();
                 (Some(record), error, status)
             }

@@ -37,7 +37,6 @@ export interface ChromeRelease {
 export interface ReleaseManifest {
   readonly schemaVersion: 1;
   readonly sdkVersion: string;
-  readonly installerVersion: string;
   readonly server: ServerRelease;
   readonly chrome: ChromeRelease;
 }
@@ -71,7 +70,7 @@ export function validateReleaseManifest(value: unknown): ReleaseManifest {
     const chrome = metadata(manifest.chrome);
     const servers = metadata(server.platforms);
     const browsers = metadata(chrome.platforms);
-    if (manifest.schemaVersion !== 1 || !exactNpmVersion(manifest.sdkVersion) || manifest.installerVersion !== '3.2.4' || !exactNpmVersion(server.version) || server.protocolVersion !== `${protocolVersion.major}.${protocolVersion.minor}` || typeof chrome.buildId !== 'string' || !/^\d+\.\d+\.\d+\.\d+$/.test(chrome.buildId)) throw new Error('Incompatible release versions');
+    if (manifest.schemaVersion !== 1 || !exactNpmVersion(manifest.sdkVersion) || !exactNpmVersion(server.version) || server.protocolVersion !== `${protocolVersion.major}.${protocolVersion.minor}` || typeof chrome.buildId !== 'string' || !/^\d+\.\d+\.\d+\.\d+$/.test(chrome.buildId)) throw new Error('Incompatible release versions');
     if (Object.keys(servers).length !== platformIds.length || Object.keys(browsers).length !== platformIds.length) throw new Error('Incomplete platform mapping');
     for (const id of platformIds) {
       const pin = metadata(servers[id]);

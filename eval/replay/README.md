@@ -169,6 +169,7 @@ did not abandon it with a recorded navigation.
 - **Replay answers are read with fixed patterns.** The agent reads and reports
   the answer; the harness extracts it from `eoka text` with one regular
   expression per task. A caller of a saved script owns that read.
-- **Hand-backs cost model calls.** The fixed follow-ups for dialog, leave, tabs
-  and download stand in for what an agent would do after reading the result.
-  Counting them as zero model calls is optimistic by at least one call each.
+- **Follow-ups cost model calls.** The fixed follow-up for download (and, in the
+  2026-12-07 run, those for dialog, leave and tabs, since removed from `run.py`)
+  stands in for what an agent would do after reading the result. Counting it as
+  zero model calls is optimistic by at least one call.

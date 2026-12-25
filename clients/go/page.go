@@ -3,7 +3,6 @@ package eoka
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -383,17 +382,8 @@ func functionCall(function string, arguments []any) map[string]any {
 // Fetch runs fetch(url) inside the page and returns the whole text response,
 // up to 16 MiB. Use FetchBounded for large or untrusted responses.
 func (p *Page) Fetch(ctx context.Context, url string, options FetchOptions) (FetchResponse, error) {
-	params := fetchParams(url, options)
-	params["max_body"] = maxFetchBytes
-	var response struct {
-		URL         string            `json:"url"`
-		Status      int               `json:"status"`
-		Headers     map[string]string `json:"headers"`
-		Body        string            `json:"body"`
-		Truncated   bool              `json:"truncated"`
-		BodyOmitted *string           `json:"bodyOmitted"`
-	}
-	if err := p.call(ctx, opFetch, params, &response); err != nil {
+	response, err := p.FetchBounded(ctx, url, options, maxFetchBytes)
+	if err != nil {
 		return FetchResponse{}, err
 	}
 	if response.Truncated {
@@ -458,11 +448,7 @@ func (p *Page) SolveCaptcha(ctx context.Context, options CaptchaOptions) (Captch
 		"timeoutMs":   serverWait(ctx, cmp.Or(options.Timeout, maxCaptchaSolve)).Milliseconds(),
 	}
 	if len(options.EnterprisePayload) != 0 {
-		var payload any
-		if err := json.Unmarshal(options.EnterprisePayload, &payload); err != nil {
-			return CaptchaInjection{}, &notSent{sdkError(CodeInvalidParams.Class(), CodeInvalidParams, err, "EnterprisePayload is not valid JSON")}
-		}
-		params["enterprisePayload"] = payload
+		params["enterprisePayload"] = options.EnterprisePayload
 	}
 	if options.APIDomain != "" {
 		params["apiDomain"] = options.APIDomain
@@ -493,23 +479,13 @@ func (p *Page) RestoreState(ctx context.Context, state BrowserState) error {
 
 // Screenshot captures the viewport as PNG.
 func (p *Page) Screenshot(ctx context.Context) ([]byte, error) {
-	var res struct {
-		DataBase64 string `json:"dataBase64"`
-	}
-	if err := p.call(ctx, opScreenshot, map[string]any{"inline": true}, &res); err != nil {
-		return nil, err
-	}
-	data, err := base64.StdEncoding.DecodeString(res.DataBase64)
-	if err != nil {
-		return nil, sdkError(ClassProtocol, CodeDecodeFailed, err, "decoding screenshot data")
-	}
-	return data, nil
+	return p.ScreenshotWith(ctx, ScreenshotOptions{})
 }
 
 // MouseDown presses button (MouseButtonLeft when empty) at x, y. It is a raw
 // input primitive with no verification.
 func (p *Page) MouseDown(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, opMouseDown, map[string]any{"x": x, "y": y, "button": orLeft(button)}, nil)
+	return p.call(ctx, opMouseDown, map[string]any{"x": x, "y": y, "button": cmp.Or(button, MouseButtonLeft)}, nil)
 }
 
 // MouseMove moves the pointer to x, y.
@@ -519,14 +495,7 @@ func (p *Page) MouseMove(ctx context.Context, x, y float64) error {
 
 // MouseUp releases button (MouseButtonLeft when empty) at x, y.
 func (p *Page) MouseUp(ctx context.Context, x, y float64, button MouseButton) error {
-	return p.call(ctx, opMouseUp, map[string]any{"x": x, "y": y, "button": orLeft(button)}, nil)
-}
-
-func orLeft(button MouseButton) MouseButton {
-	if button == "" {
-		return MouseButtonLeft
-	}
-	return button
+	return p.call(ctx, opMouseUp, map[string]any{"x": x, "y": y, "button": cmp.Or(button, MouseButtonLeft)}, nil)
 }
 
 // KeyDown presses key without releasing it.
@@ -595,27 +564,20 @@ func (p *Page) FetchBounded(ctx context.Context, url string, options FetchOption
 	if maxBytes < 0 || maxBytes > maxFetchBytes {
 		return response, invalidArgument("fetch maxBytes must be between 0 and %d", maxFetchBytes)
 	}
-	params := fetchParams(url, options)
-	params["max_body"] = maxBytes
-	err := p.call(ctx, opFetch, params, &response)
+	params, err := structParams(fetchParams(options))
+	if err != nil {
+		return response, err
+	}
+	params["url"], params["max_body"] = url, maxBytes
+	err = p.call(ctx, opFetch, params, &response)
 	return response, err
 }
 
-func fetchParams(url string, options FetchOptions) map[string]any {
-	params := map[string]any{"url": url}
-	if options.Method != "" {
-		params["method"] = options.Method
-	}
-	if len(options.Headers) != 0 {
-		params["headers"] = options.Headers
-	}
-	if options.Body != "" {
-		params["body"] = options.Body
-	}
-	if options.Redirect != "" {
-		params["redirect"] = options.Redirect
-	}
-	return params
+type fetchParams struct {
+	Method   string            `json:"method,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Body     string            `json:"body,omitempty"`
+	Redirect string            `json:"redirect,omitempty"`
 }
 
 // FrameInfo is one frame of a page, from Page.Frames.
@@ -710,28 +672,22 @@ type PageRead struct {
 // shadow DOM included. It is the cheapest way to read an article, docs or
 // a results page.
 func (p *Page) Read(ctx context.Context, opts ReadOptions) (PageRead, error) {
-	params := map[string]any{}
-	if opts.Selector != "" {
-		params["selector"] = opts.Selector
-	}
-	if opts.Full {
-		params["full"] = true
-	}
-	if opts.NoLinks {
-		params["no_links"] = true
-	}
-	if opts.Images {
-		params["images"] = true
-	}
-	if opts.MaxChars != 0 {
-		params["max_chars"] = opts.MaxChars
-	}
-	if opts.Offset != 0 {
-		params["offset"] = opts.Offset
-	}
 	var read PageRead
-	err := p.call(ctx, opRead, params, &read)
+	params, err := structParams(readParams(opts))
+	if err != nil {
+		return read, err
+	}
+	err = p.call(ctx, opRead, params, &read)
 	return read, err
+}
+
+type readParams struct {
+	Selector string `json:"selector,omitempty"`
+	Full     bool   `json:"full,omitempty"`
+	NoLinks  bool   `json:"no_links,omitempty"`
+	Images   bool   `json:"images,omitempty"`
+	MaxChars int    `json:"max_chars,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
 }
 
 // ExtractOptions narrows Page.Extract. The zero value returns up to five
@@ -801,26 +757,20 @@ type PageExtract struct {
 // labelled fields and JSON-LD, without a model. A Schema is filled from them
 // by matching property names to columns and fields.
 func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (PageExtract, error) {
-	params := map[string]any{}
-	if opts.Selector != "" {
-		params["selector"] = opts.Selector
-	}
-	if opts.Schema != nil {
-		params["schema"] = opts.Schema
-	}
-	if opts.Full {
-		params["full"] = true
-	}
-	if opts.Images {
-		params["images"] = true
-	}
-	if opts.MaxGroups != 0 {
-		params["max_groups"] = opts.MaxGroups
-	}
-	if opts.MaxRows != 0 {
-		params["max_rows"] = opts.MaxRows
-	}
 	var extracted PageExtract
-	err := p.call(ctx, opExtract, params, &extracted)
+	params, err := structParams(extractParams(opts))
+	if err != nil {
+		return extracted, err
+	}
+	err = p.call(ctx, opExtract, params, &extracted)
 	return extracted, err
+}
+
+type extractParams struct {
+	Selector  string         `json:"selector,omitempty"`
+	Schema    map[string]any `json:"schema,omitzero"`
+	Full      bool           `json:"full,omitempty"`
+	Images    bool           `json:"images,omitempty"`
+	MaxGroups int            `json:"max_groups,omitempty"`
+	MaxRows   int            `json:"max_rows,omitempty"`
 }

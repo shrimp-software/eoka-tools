@@ -115,7 +115,6 @@ fn listing(command: &Command) -> String {
         let rows: Vec<String> = names
             .iter()
             .filter_map(|name| command.find_subcommand(name))
-            .filter(|sub| !sub.is_hide_set())
             .map(|sub| {
                 format!(
                     "  {:<20}{}\n",
@@ -125,9 +124,7 @@ fn listing(command: &Command) -> String {
                 )
             })
             .collect();
-        if !rows.is_empty() {
-            text.push_str(&format!("{section}:\n{}\n", rows.concat()));
-        }
+        text.push_str(&format!("{section}:\n{}\n", rows.concat()));
     }
     text
 }
@@ -154,7 +151,7 @@ mod tests {
         }
         for name in listed {
             assert!(
-                command.find_subcommand(name).is_some() || name == "tack" || name == "captcha",
+                command.find_subcommand(name).is_some(),
                 "help section names {name}, which is not a command"
             );
         }

@@ -60,9 +60,9 @@ func TestChecksumFor(t *testing.T) {
 	}
 }
 
-func newFakeReleaseServer(t *testing.T, assetName, assetBody string) (*httptest.Server, *int) {
+func newFakeReleaseServer(t *testing.T, assetName, assetBody, checksummedBody string) (*httptest.Server, *int) {
 	t.Helper()
-	sum := sha256.Sum256([]byte(assetBody))
+	sum := sha256.Sum256([]byte(checksummedBody))
 	checksums := fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), assetName)
 
 	hits := 0
@@ -103,7 +103,7 @@ func TestEnsureServerBinaryDownloadsAndCaches(t *testing.T) {
 	assetName := "eoka-server-" + suffix
 	body := "#!/bin/sh\necho fake-eoka-server\n"
 
-	srv, hits := newFakeReleaseServer(t, assetName, body)
+	srv, hits := newFakeReleaseServer(t, assetName, body, body)
 	withFakeReleaseServer(t, srv)
 	withCacheDir(t, t.TempDir())
 
@@ -160,19 +160,7 @@ func TestEnsureServerBinaryChecksumMismatch(t *testing.T) {
 		t.Skipf("no prebuilt eoka-server binary for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	assetName := "eoka-server-" + suffix
-	wrongSum := "0000000000000000000000000000000000000000000000000000000000000000"[:64]
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch filepath.Base(r.URL.Path) {
-		case "SHA256SUMS":
-			_, _ = w.Write([]byte(wrongSum + "  " + assetName + "\n"))
-		case assetName:
-			_, _ = w.Write([]byte("not what the checksum says"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
+	srv, _ := newFakeReleaseServer(t, assetName, "not what the checksum says", "the released binary")
 	withFakeReleaseServer(t, srv)
 	withCacheDir(t, t.TempDir())
 
@@ -299,7 +287,7 @@ func TestEnsureServerBinaryRemovesServersUnusedForAWeek(t *testing.T) {
 	if err != nil {
 		t.Skipf("no prebuilt eoka-server binary for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
-	srv, _ := newFakeReleaseServer(t, "eoka-server-"+suffix, "#!/bin/sh\n")
+	srv, _ := newFakeReleaseServer(t, "eoka-server-"+suffix, "#!/bin/sh\n", "#!/bin/sh\n")
 	withFakeReleaseServer(t, srv)
 	cache := t.TempDir()
 	withCacheDir(t, cache)

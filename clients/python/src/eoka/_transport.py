@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
@@ -51,12 +50,10 @@ class Transport:
     reader: asyncio.StreamReader
     writer: Writer
     default_timeout: float | None = DEFAULT_CALL_TIMEOUT
-    on_failure: Callable[[EokaError], None] | None = None
     methods: frozenset[str] | None = None
     capabilities: frozenset[str] = frozenset()
     message_limit: int = MAX_MESSAGE_BYTES
     in_flight_limit: int = MAX_IN_FLIGHT
-    lose_reply: Callable[[str], bool] | None = None
     _pending: dict[int, _Pending] = field(default_factory=dict[int, "_Pending"])
     _abandoned: set[int] = field(default_factory=set[int])
     _next_id: int = 0
@@ -117,8 +114,6 @@ class Transport:
                         self.fail(failure)
                         raise failure from error
                 reply = await asyncio.shield(pending.future)
-                if self.lose_reply is not None and self.lose_reply(method):
-                    await asyncio.sleep(limit if limit is not None else 3600)
         except TimeoutError as error:
             sent = pending is not None and pending.sent
             self._abandon(request_id, pending)
@@ -134,8 +129,6 @@ class Transport:
             self._abandon(request_id, pending)
             if pending is not None and pending.sent and not isinstance(error, EokaError):
                 self._cancel_on_server(request_id, method)
-            if isinstance(error, EokaError) and pending is not None and not pending.sent and error.request_state != RequestState.NOT_SENT:
-                raise self._unsent(error) from error
             raise
         if "error" in reply:
             raw = reply["error"]
@@ -179,8 +172,7 @@ class Transport:
             self._abandoned.add(request_id)
         else:
             self._free_slot()
-        if not pending.future.done():
-            pending.future.cancel()
+        pending.future.cancel()
 
     def _free_slot(self) -> None:
         async def notify() -> None:
@@ -209,9 +201,8 @@ class Transport:
             return
         self._closed = error
         for pending in self._pending.values():
-            if not pending.future.done():
-                pending.future.set_exception(error)
-                pending.future.exception()
+            pending.future.set_exception(error)
+            pending.future.exception()
         self._pending.clear()
         self._abandoned.clear()
         self._free_slot()
@@ -219,8 +210,6 @@ class Transport:
             self.writer.close()
         except (OSError, RuntimeError):
             pass
-        if self.on_failure is not None:
-            self.on_failure(error)
 
     def shutdown(self) -> None:
         self.fail(EokaError(ErrorClass.TRANSPORT, "the session is closed; start a new Browser", code=Code.SESSION_CLOSED, request_state=RequestState.NOT_SENT))
@@ -268,8 +257,7 @@ class Transport:
         pending = self._pending.pop(request_id, None)
         if pending is not None and pending.sent:
             self._free_slot()
-            if not pending.future.done():
-                pending.future.set_result(envelope)
+            pending.future.set_result(envelope)
             return None
         if request_id in self._abandoned:
             self._abandoned.discard(request_id)

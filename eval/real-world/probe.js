@@ -24,10 +24,8 @@
     url: location.href,
     title: document.title || '',
     status: typeof nav.responseStatus === 'number' ? nav.responseStatus : null,
-    ready_state: document.readyState,
     text: text.slice(0, 8000),
     text_length: text.length,
-    html_length: html.length,
     markers: markers.filter((m) => lower.includes(m.toLowerCase())),
     frames: Array.from(document.querySelectorAll('iframe')).map((f) => f.src || '').filter(Boolean).slice(0, 20),
     sannysoft: location.hostname === 'bot.sannysoft.com'

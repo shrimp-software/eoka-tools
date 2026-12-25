@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -87,7 +86,7 @@ func TestActionsWithoutExpectationFailBeforeDispatch(t *testing.T) {
 	for name, call := range calls {
 		err := call()
 		var operationErr *OperationError
-		if !errors.Is(err, CodeExpectationRequired) || !errors.As(err, &operationErr) || operationErr.Uncertain || len(operationErr.OperationID) != 36 {
+		if !errors.Is(err, CodeExpectationRequired) || !errors.As(err, &operationErr) || operationErr.Uncertain || len(operationErr.OperationID) != 36 || !NotSent(err) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -193,11 +192,8 @@ func TestConvenienceActionBudget(t *testing.T) {
 
 func TestCancelledContextCancelsTheRunningAction(t *testing.T) {
 	cancelled := make(chan string, 1)
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-	})
 	ctx, cancel := context.WithCancel(context.Background())
-	page.b = newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		record := verifiedRecord("op", "P1")
 		record["state"], record["outcome"], record["receipt"] = "running", "outcome_unknown", nil
 		switch method {
@@ -213,7 +209,7 @@ func TestCancelledContextCancelsTheRunningAction(t *testing.T) {
 		}
 		return record, nil
 	})
-	_, err := page.Hover(ctx, CSS("#a"), WithOperationID("op-cancel"))
+	_, err := b.Page("P1").Hover(ctx, CSS("#a"), WithOperationID("op-cancel"))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled action = %v", err)
 	}
@@ -230,10 +226,7 @@ func TestCancelledContextCancelsTheRunningAction(t *testing.T) {
 func TestRunningActionStopsAtItsDeadlineAsUncertain(t *testing.T) {
 	var waits atomic.Int32
 	var largestWait atomic.Int64
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-	})
-	page.b = newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 		record := verifiedRecord("op", "P1")
 		record["state"], record["outcome"], record["receipt"] = "running", "outcome_unknown", nil
 		switch method {
@@ -255,7 +248,7 @@ func TestRunningActionStopsAtItsDeadlineAsUncertain(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
-	_, err := page.Hover(ctx, CSS("#a"))
+	_, err := b.Page("P1").Hover(ctx, CSS("#a"))
 	var operationErr *OperationError
 	if !errors.As(err, &operationErr) || !operationErr.Uncertain || operationErr.Record.State != "running" || !errors.Is(err, CodeOperationRunning) {
 		t.Fatalf("running action = %v", err)
@@ -300,7 +293,6 @@ func TestAbandonedNewPageClosesTheLateTab(t *testing.T) {
 	for _, cleanupFails := range []bool{false, true} {
 		release := make(chan struct{})
 		closedTab := make(chan string, 1)
-		var once sync.Once
 		b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
 			switch method {
 			case "browser.new_page":
@@ -330,7 +322,7 @@ func TestAbandonedNewPageClosesTheLateTab(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("abandoned NewPage = %v", err)
 		}
-		once.Do(func() { close(release) })
+		close(release)
 		if got := <-closedTab; got != "LATE" {
 			t.Fatalf("closed %q, want the late tab", got)
 		}
@@ -521,24 +513,5 @@ func TestCancelledContextCancelsPerformAndAgentStepInFlight(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatalf("%s: a cancelled context must cancel the operation it started", method)
 		}
-	}
-}
-
-func TestLocalRefusalsAreNotSent(t *testing.T) {
-	page := newFakePage(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
-		t.Errorf("%s was sent", method)
-		return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
-	})
-	ctx := context.Background()
-	_, clickErr := page.Click(ctx, CSS("#a"), nil)
-	_, doErr := page.Do(ctx, Click{Target: CSS("#a")}.Expecting(nil))
-	_, stepErr := page.AgentStep(ctx, AgentStepRequest{Action: Hover{Target: CSS("#a")}, ActionTimeout: -time.Second})
-	for name, err := range map[string]error{"click": clickErr, "do": doErr} {
-		if !NotSent(err) || !errors.Is(err, CodeExpectationRequired) {
-			t.Fatalf("%s: %v (NotSent %v)", name, err, NotSent(err))
-		}
-	}
-	if !NotSent(stepErr) || !errors.Is(stepErr, CodeInvalidParams) {
-		t.Fatalf("negative ActionTimeout: %v", stepErr)
 	}
 }

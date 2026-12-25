@@ -86,10 +86,6 @@ class RecordingState(StrEnum):
     """The recording failed; ``failure`` says where."""
 
 
-def _millis(value: int | None) -> datetime | None:
-    return None if value is None else datetime.fromtimestamp(value / 1000, tz=UTC)
-
-
 @dataclass(frozen=True, slots=True)
 class ProtocolVersion:
     """A sidecar protocol version."""
@@ -261,7 +257,7 @@ class OperationRecord:
     @property
     def finished_at(self) -> datetime | None:
         """When the operation ended, in UTC, or None while it runs."""
-        return _millis(self.finished_at_ms)
+        return None if self.finished_at_ms is None else datetime.fromtimestamp(self.finished_at_ms / 1000, tz=UTC)
 
 
 @dataclass(frozen=True, slots=True)

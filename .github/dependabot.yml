@@ -23,8 +23,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Only versions published at least a week ago: most hijacked releases
-    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
       default-days: 7
     commit-message:
@@ -38,8 +36,6 @@ updates:
     directory: /clients/node
     schedule:
       interval: weekly
-    # Only versions published at least a week ago: most hijacked releases
-    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
       default-days: 7
     commit-message:
@@ -60,8 +56,6 @@ updates:
     directory: /clients/go
     schedule:
       interval: weekly
-    # Only versions published at least a week ago: most hijacked releases
-    # are yanked within days, and these updates merge and ship unreviewed.
     cooldown:
       default-days: 7
     commit-message:

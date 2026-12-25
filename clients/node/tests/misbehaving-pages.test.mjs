@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Browser, EokaError } from '../dist/index.js';
 import {
-  closeQuietly, describeOutcome, descendants, goneWithin, killSurvivors, launchBrowser, launchOptions, rejection, resolution, settle, skipRealBrowser, startFixture,
+  closeQuietly, describeOutcome, descendants, goneWithin, killSurvivors, launchBrowser, launchOptions, memoized, rejection, resolution, settle, skipRealBrowser, startFixture,
 } from './fixtures/eval-support.mjs';
 
 const sleepOneSecond = '()=>new Promise(r=>setTimeout(()=>r(1),1000))';
@@ -344,7 +344,6 @@ describe('K16: acting on one page while another page was opened after it', { ski
     },
   };
   const stages = new Map();
-  const results = new Map();
   let fixture;
 
   async function run(name) {
@@ -353,15 +352,7 @@ describe('K16: acting on one page while another page was opened after it', { ski
     const visibility = await settle(async () => await Promise.all([stage.a.evaluate(visibilityReport), stage.b.evaluate(visibilityReport)]), 5000);
     return { ...result, visibility };
   }
-
-  function resultOf(name) {
-    if (!results.has(name)) {
-      const pending = run(name);
-      pending.catch(() => {});
-      results.set(name, pending);
-    }
-    return results.get(name);
-  }
+  const resultOf = memoized(run);
 
   function describeAction(outcome) {
     return describeOutcome(outcome.state === 'resolved' && typeof outcome.value === 'object' ? { ...outcome, value: `outcome ${outcome.value?.outcome}` } : outcome);

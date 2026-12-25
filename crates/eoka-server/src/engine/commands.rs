@@ -417,27 +417,23 @@ impl super::scope::PageScope {
                 "spa-navigate needs a path, such as /settings",
             ));
         }
-        let result = async {
-            let tab = self.require_tab()?;
-            let current = tab.page.url().await?;
-            if let Ok(base) = url::Url::parse(&current) {
-                if let Ok(target) = base.join(path) {
-                    if target.origin() != base.origin() {
-                        return Err(ServerError::invalid_params(format!(
-                            "spa-navigate stays on the page's origin {}; use open for {}",
-                            base.origin().ascii_serialization(),
-                            target.origin().ascii_serialization()
-                        )));
-                    }
+        let tab = self.require_tab()?;
+        let current = tab.page.url().await?;
+        if let Ok(base) = url::Url::parse(&current) {
+            if let Ok(target) = base.join(path) {
+                if target.origin() != base.origin() {
+                    return Err(ServerError::invalid_params(format!(
+                        "spa-navigate stays on the page's origin {}; use open for {}",
+                        base.origin().ascii_serialization(),
+                        target.origin().ascii_serialization()
+                    )));
                 }
             }
-            let info = crate::spa::detect_router(&tab.page).await?;
-            crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
-            let _ = wait_for_stable(&tab.page).await;
-            Ok::<_, ServerError>(tab.page.url().await?)
         }
-        .await;
-        let url = result?;
+        let info = crate::spa::detect_router(&tab.page).await?;
+        crate::spa::spa_navigate(&tab.page, &info.router_type, path).await?;
+        let _ = wait_for_stable(&tab.page).await;
+        let url = tab.page.url().await?;
         Ok(Reply::text(format!("SPA navigated to: {url}")))
     }
 }

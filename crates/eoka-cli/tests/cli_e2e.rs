@@ -42,6 +42,13 @@ fn succeeds(session: &Session, args: &[&str]) {
 }
 
 #[test]
+fn cdp_url_reports_the_browser_it_was_given_on_another_host() {
+    let url = "wss://browser.example/devtools/browser/abc";
+    let session = Session::agent("cdp-url").flags(&["--cdp", url]);
+    assert_eq!(session.run(&["cdp-url"]), json!(url));
+}
+
+#[test]
 fn tools_manifest_matches_protocol_catalog() {
     let session = Session::new("eoka-manifest-test");
     let (output, actual, _) = session.output(&["tools", "manifest", "--json"]);
