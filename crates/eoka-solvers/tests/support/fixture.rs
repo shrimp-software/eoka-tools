@@ -58,19 +58,6 @@ fn images() -> (String, String) {
 }
 
 impl Fixture {
-    pub async fn start(blocked: bool, simple: bool, reblock: bool) -> Self {
-        Self::scenario(if blocked {
-            "blocked"
-        } else if reblock {
-            "reblock"
-        } else if simple {
-            "simple"
-        } else {
-            "image"
-        })
-        .await
-    }
-
     pub async fn scenario(mode: &str) -> Self {
         assert!([
             "blocked",

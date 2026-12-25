@@ -149,7 +149,7 @@ impl DataDomeSolver {
         match detect::detect(page).await? {
             Detection::NotPresent => return Ok(SolveOutcome::NotPresent),
             Detection::IpBanned => return Ok(SolveOutcome::IpBanned),
-            Detection::EmbeddedChallenge | Detection::Slider => {}
+            Detection::Slider => {}
         }
         let baseline: HashSet<_> = page
             .cookies()
@@ -274,7 +274,6 @@ async fn observe(
         .cookies()
         .await?
         .iter()
-        .filter(|cookie| cookie.name == "datadome")
         .any(|c| is_new_datadome_cookie(&cookie_key(c), baseline));
     let frames = page.frames().await?;
     let challenge_present = frames
@@ -317,7 +316,6 @@ async fn observe(
     })
 }
 
-/// `frame`'s ancestors from its parent to the root, then `frame` itself.
 fn lineage(frames: &[eoka::FrameSession], frame: &eoka::FrameId) -> Vec<eoka::FrameId> {
     let mut chain = vec![frame.clone()];
     while let Some(parent) = chain
@@ -325,13 +323,8 @@ fn lineage(frames: &[eoka::FrameSession], frame: &eoka::FrameId) -> Vec<eoka::Fr
         .and_then(|id| frames.iter().find(|f| f.info.id == *id))
         .and_then(|f| f.info.parent_id.clone())
     {
-        if chain.contains(&parent) {
-            break;
-        }
         chain.push(parent);
     }
-    chain.remove(0);
-    chain.push(frame.clone());
     chain
 }
 

@@ -333,11 +333,7 @@ async fn datadome_cli_preserves_owned_session_and_reports_outcomes() {
         ("reblock", "blocked"),
         ("timeout", "datadome_timeout"),
     ] {
-        let fixture = if mode == "image" {
-            Fixture::start(false, false, false).await
-        } else {
-            Fixture::scenario(mode).await
-        };
+        let fixture = Fixture::scenario(mode).await;
         cli.ok(&["open", &fixture.url]).await;
         if pid.is_empty() {
             pid = std::fs::read_to_string(cli.pid_path()).unwrap();

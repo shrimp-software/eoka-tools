@@ -10,7 +10,6 @@ const LOAD_POLL: Duration = Duration::from_millis(50);
 pub enum Detection {
     NotPresent,
     Slider,
-    EmbeddedChallenge,
     IpBanned,
 }
 
@@ -42,8 +41,8 @@ fn classify_embedded<'a>(urls: impl Iterator<Item = &'a str>) -> Detection {
     for url in urls {
         match classify_url(url) {
             Detection::IpBanned => return Detection::IpBanned,
-            Detection::Slider => result = Detection::EmbeddedChallenge,
-            _ => {}
+            Detection::Slider => result = Detection::Slider,
+            Detection::NotPresent => {}
         }
     }
     result
@@ -114,7 +113,7 @@ mod tests {
                 ]
                 .into_iter()
             ),
-            Detection::EmbeddedChallenge
+            Detection::Slider
         );
     }
 

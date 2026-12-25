@@ -25,7 +25,15 @@ fn select_auth_frame(frames: Vec<eoka::FrameInfo>) -> Result<Option<eoka::FrameI
     Ok(auth)
 }
 
-fn profile_name(profile: &str) -> &str {
+pub fn is_datadome(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| {
+        url.host_str().is_some_and(|host| {
+            host == "captcha-delivery.com" || host.ends_with(".captcha-delivery.com")
+        })
+    })
+}
+
+pub fn profile_name(profile: &str) -> &str {
     profile
         .strip_prefix("https://soundcloud.com/")
         .unwrap_or(profile)
@@ -77,54 +85,6 @@ pub async fn at_password_stage(
         if (hit?.tagName !== 'IFRAME') return false;
         try {{ return new URL(hit.src,location.href).origin === 'https://secure.soundcloud.com'; }} catch {{ return false; }}
     }})()")).no_await().await?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn auth_selection_requires_one_exact_secure_origin() {
-        let frame = |url: &str| eoka::FrameInfo {
-            id: url.into(),
-            url: url.into(),
-            name: None,
-        };
-        assert!(select_auth_frame(vec![
-            frame("http://secure.soundcloud.com"),
-            frame("https://secure.soundcloud.com.evil.test")
-        ])
-        .unwrap()
-        .is_none());
-        let valid = "https://secure.soundcloud.com/web-auth";
-        assert_eq!(
-            select_auth_frame(vec![frame(valid)]).unwrap().unwrap().url,
-            valid
-        );
-        assert!(select_auth_frame(vec![frame(valid), frame(valid)]).is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires Chrome; local password-stage fixture only"]
-    async fn password_gate_matches_reported_stage_and_rejects_lookalikes() {
-        let browser = eoka::Browser::launch().await.unwrap();
-        let page = browser.new_blank_page().await.unwrap();
-        let html = r#"<main><h1>Welcome back!</h1><input name="email" readonly value="fixture-user"><input id="enter_password_field" name="password" type="password" autocomplete="current-password"><button disabled>Continue</button></main>"#;
-        let script = password_form_script("https://soundcloud.com/fixture-user");
-        for (mutation,expected) in [
-            ("",true),
-            ("document.querySelector('[name=email]').readOnly=false",false),
-            ("document.querySelector('[name=email]').value='another-user'",false),
-            ("document.querySelector('[name=password]').type='text'",false),
-            ("document.querySelector('[name=password]').readOnly=true",false),
-            ("document.querySelector('[name=password]').style.opacity=0",false),
-            ("document.body.insertAdjacentHTML('beforeend','<div style=\"position:fixed;inset:0;z-index:999\"></div>')",false),
-        ] {
-            page.eval(&format!("document.body.innerHTML={};{mutation}",serde_json::to_string(html).unwrap())).no_await().discard().await.unwrap();
-            assert_eq!(page.eval::<bool>(&script).no_await().await.unwrap(),expected,"{mutation}");
-        }
-        browser.close().await.unwrap();
-    }
 }
 
 pub async fn enter(

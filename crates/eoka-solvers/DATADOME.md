@@ -11,8 +11,7 @@ Image-puzzle matching remains synthetic-test-only.
 
 ## CLI: continue in the existing session
 
-Install the updated CLI with `mise run install-cli`. This crate requires published
-Eoka 0.5.13 or later; no sibling checkout is needed.
+Install the updated CLI with `mise run install-cli`; no sibling checkout is needed.
 
 ```sh
 eoka --session demo open https://example.com/protected
@@ -208,18 +207,9 @@ mise run drift
 mise run release-check
 ```
 
-Chrome tests use local fixtures: nested image/simple sliders, delayed re-blocking,
-password guards and a dummy credential POST followed by a `fixture-only` cookie
-and authenticated identity check. The opt-in `test-fixtures` feature exposes the
+Chrome tests use local fixtures: nested image/simple sliders, delayed re-blocking
+and the example's guarded click. The opt-in `test-fixtures` feature exposes the
 shared synthetic fixture for CLI integration tests; it is not enabled for normal
 CLI builds. CLI tests additionally verify owned/borrowed session continuity,
 interception, no-op/block/ban/failure/timeout outcomes and client disconnect.
 Fixture success is not live acceptance proof.
-
-## Retired investigation code
-
-The X11 input backend, no-CDP control, cookie tracing, broad response/body dumps,
-native-NetLog switch and screenshot/state-export switches were removed from this
-example after investigation. Their old environment flags now fail explicitly
-rather than being silently ignored. Eoka's reusable response-capture and state
-APIs remain intact.
