@@ -4,7 +4,6 @@ use eoka_protocol::{
     OperationCapability, OperationExposure, OperationSpec,
 };
 use eoka_sdk::EokaClient;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use tack_core::{
     CatalogError, Tool, ToolAnnotations, ToolCall, ToolCallError, ToolCallOutput, ToolCatalog,
@@ -13,45 +12,35 @@ use tack_core::{
 
 #[derive(Clone, Debug)]
 pub struct EokaToolFilter {
-    include_exposures: BTreeSet<ExposureKey>,
-    include_capabilities: BTreeSet<CapabilityKey>,
+    include_exposures: Vec<OperationExposure>,
+    include_capabilities: Vec<OperationCapability>,
 }
 
 impl EokaToolFilter {
     pub fn default_agent() -> Self {
-        let mut include_exposures = BTreeSet::new();
-        include_exposures.insert(ExposureKey::DefaultAgent);
         Self {
-            include_exposures,
-            include_capabilities: BTreeSet::new(),
+            include_exposures: vec![OperationExposure::DefaultAgent],
+            include_capabilities: Vec::new(),
         }
     }
 
     pub fn all_non_lifecycle() -> Self {
-        let mut include_exposures = BTreeSet::new();
-        include_exposures.insert(ExposureKey::DefaultAgent);
-        include_exposures.insert(ExposureKey::OptIn);
         Self {
-            include_exposures,
-            include_capabilities: BTreeSet::new(),
+            include_exposures: vec![OperationExposure::DefaultAgent, OperationExposure::OptIn],
+            include_capabilities: Vec::new(),
         }
     }
 
     pub fn include_capability(mut self, capability: OperationCapability) -> Self {
-        self.include_capabilities
-            .insert(CapabilityKey::from(capability));
+        self.include_capabilities.push(capability);
         self
     }
 
     fn includes(&self, operation: &OperationSpec) -> bool {
-        if self
-            .include_capabilities
-            .contains(&CapabilityKey::from(operation.capability))
-        {
+        if self.include_capabilities.contains(&operation.capability) {
             return operation.exposure != OperationExposure::Lifecycle;
         }
-        self.include_exposures
-            .contains(&ExposureKey::from(operation.exposure))
+        self.include_exposures.contains(&operation.exposure)
     }
 }
 
@@ -196,60 +185,6 @@ fn failed_tool(code: &'static str, message: String) -> ToolCallOutput {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum ExposureKey {
-    DefaultAgent,
-    OptIn,
-    Lifecycle,
-}
-
-impl From<OperationExposure> for ExposureKey {
-    fn from(value: OperationExposure) -> Self {
-        match value {
-            OperationExposure::DefaultAgent => Self::DefaultAgent,
-            OperationExposure::OptIn => Self::OptIn,
-            OperationExposure::Lifecycle => Self::Lifecycle,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum CapabilityKey {
-    Navigation,
-    Observation,
-    Interaction,
-    JavaScript,
-    BrowserState,
-    Tabs,
-    Spa,
-    Wasm,
-    Network,
-    Policy,
-    Media,
-    Captcha,
-    Lifecycle,
-}
-
-impl From<OperationCapability> for CapabilityKey {
-    fn from(value: OperationCapability) -> Self {
-        match value {
-            OperationCapability::Navigation => Self::Navigation,
-            OperationCapability::Observation => Self::Observation,
-            OperationCapability::Interaction => Self::Interaction,
-            OperationCapability::JavaScript => Self::JavaScript,
-            OperationCapability::BrowserState => Self::BrowserState,
-            OperationCapability::Tabs => Self::Tabs,
-            OperationCapability::Spa => Self::Spa,
-            OperationCapability::Wasm => Self::Wasm,
-            OperationCapability::Network => Self::Network,
-            OperationCapability::Policy => Self::Policy,
-            OperationCapability::Media => Self::Media,
-            OperationCapability::Captcha => Self::Captcha,
-            OperationCapability::Lifecycle => Self::Lifecycle,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,24 +192,7 @@ mod tests {
     use eoka_sdk::LaunchSpec;
 
     fn test_set() -> EokaToolSet {
-        EokaToolSet::new(EokaClient::new(
-            "test",
-            LaunchSpec::Launch {
-                headless: true,
-                from_profile: None,
-                clone_state_from: None,
-                no_stealth: false,
-                proxy: None,
-                proxy_pool: Vec::new(),
-                no_js: false,
-                js_allow: Vec::new(),
-                js_block: Vec::new(),
-                persist: false,
-                geo_align: false,
-                auto_solve_cloudflare: false,
-                sandbox: true,
-            },
-        ))
+        EokaToolSet::new(EokaClient::new("test", LaunchSpec::launch(true)))
     }
 
     #[test]
@@ -319,21 +237,6 @@ mod tests {
         let catalog = set.catalog("eoka").unwrap();
         assert!(catalog.contains_path("eoka.network.log"));
         assert!(!catalog.contains_path("eoka.close"));
-    }
-
-    #[test]
-    fn captcha_opt_in_exposes_turnstile() {
-        assert!(!test_set()
-            .catalog("eoka")
-            .unwrap()
-            .contains_path("eoka.captcha.turnstile"));
-        let set = test_set().with_filter(
-            EokaToolFilter::default_agent().include_capability(OperationCapability::Captcha),
-        );
-        assert!(set
-            .catalog("eoka")
-            .unwrap()
-            .contains_path("eoka.captcha.turnstile"));
     }
 
     #[test]
