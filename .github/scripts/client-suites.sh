@@ -20,7 +20,7 @@ python_suite() {
 }
 
 examples_suite() {
-  PATH="$PWD/target/debug:$PATH" xvfb-run -a sh examples/test.sh
+  EOKA_SERVER_BIN="$PWD/target/debug/eoka-server" PATH="$PWD/target/debug:$PATH" xvfb-run -a sh examples/test.sh
 }
 
 start "Node tests with native artifacts and real Chrome" \
