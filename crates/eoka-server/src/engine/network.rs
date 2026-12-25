@@ -267,16 +267,8 @@ impl NetworkRecorder {
     ) -> Option<u64> {
         let store = self.store.lock().await;
         if let (Some(session_id), Some(request_id)) = (session_id, request_id) {
-            if let Some(id) = store.in_flight_id(session_id, request_id) {
+            if let Some(id) = store.latest_id(session_id, request_id) {
                 return Some(id);
-            }
-            if let Some(entry) = store
-                .entries
-                .values()
-                .rev()
-                .find(|entry| entry.session_id == session_id && entry.request_id == request_id)
-            {
-                return Some(entry.id);
             }
         }
         store
@@ -508,11 +500,8 @@ fn replay_args(entry: &NetworkEntry, args: NetworkReplayArgs) -> Result<FetchArg
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Map, Value};
-
     use std::collections::BTreeMap;
 
-    use super::model::Applied;
     use super::*;
 
     fn sample_entry() -> NetworkEntry {
@@ -573,9 +562,16 @@ mod tests {
 
     #[test]
     fn glob_matching() {
-        assert!(url_matches("*/api/*", "https://example.com/api/data"));
+        assert!(url_matches(
+            "*/api/data*",
+            "https://example.com/api/data?foo=1"
+        ));
+        assert!(url_matches(
+            "*/biometrics/*",
+            "https://api.facetec.com/biometrics/process-request"
+        ));
+        assert!(!url_matches("*/api/data*", "https://example.com/other"));
         assert!(url_matches("example.com", "https://example.com/foo"));
-        assert!(!url_matches("*/api/*", "https://example.com/static/app.js"));
     }
 
     #[test]

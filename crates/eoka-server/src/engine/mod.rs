@@ -36,10 +36,10 @@ use storage::*;
 use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
     DeleteCookieArgs, EmulateArgs, FakeCameraArgs, HeadersArgs, IdArgs, InterceptAddArgs,
-    LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs, NetworkShowArgs,
-    NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs, RecordingStartArgs,
-    ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs, TabIdArgs,
-    TabNewArgs, TargetArgs, TextArgs,
+    InterceptLogRecord, LoadStateArgs, NetworkExportArgs, NetworkLogArgs, NetworkRecordStartArgs,
+    NetworkShowArgs, NetworkWaitArgs, OpenArgs, PathArgs, PathStringArgs, RecordingIdArgs,
+    RecordingStartArgs, ScreenshotArgs, SetCookieArgs, SetStorageArgs, SnapshotArgs, StorageArgs,
+    TabIdArgs, TabNewArgs, TargetArgs, TextArgs,
 };
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
@@ -55,7 +55,7 @@ use crate::tabs::Tab;
 use eoka_protocol::launch_spec::LaunchSpec;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply, Request, Response, SessionHello, SessionMode};
-use intercept::{InterceptLogEntry, InterceptState, SharedIntercept};
+use intercept::{InterceptState, SharedIntercept};
 use network::{NetworkConfig, NetworkRecorder};
 use persist::{
     capture_state, ensure_console_capture, read_console_capture, restore_cookies, restore_state,

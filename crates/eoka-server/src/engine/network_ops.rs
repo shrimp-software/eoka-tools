@@ -129,20 +129,17 @@ impl Engine {
     }
 
     pub(super) async fn cmd_network_show(&mut self, args: &NetworkShowArgs) -> Answer {
-        let id = args.id;
-        let body = args.body;
-        let max_body = args.max_body;
         let Some(recorder) = self.network.as_ref() else {
-            return Err(entry_not_found(id));
+            return Err(entry_not_found(args.id));
         };
-        if body {
+        if args.body {
             recorder.settle(5000).await;
         }
         Reply::json(
             recorder
-                .show(id, body, max_body)
+                .show(args.id, args.body, args.max_body)
                 .await
-                .ok_or_else(|| entry_not_found(id))?,
+                .ok_or_else(|| entry_not_found(args.id))?,
         )
     }
 
@@ -154,13 +151,12 @@ impl Engine {
                 "Unknown network export format '{format}'; use har or json"
             )));
         }
-        let settle_ms = args.settle_ms;
         let Some(recorder) = self.network.as_ref() else {
             return Err(recorder_idle());
         };
         Reply::json(
             recorder
-                .export(std::path::Path::new(path), format, settle_ms)
+                .export(std::path::Path::new(path), format, args.settle_ms)
                 .await
                 .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?,
         )

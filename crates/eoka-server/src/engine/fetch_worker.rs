@@ -4,37 +4,24 @@ const WORKER_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Engine {
     pub(super) async fn disable_fetch_session(&mut self, session: &CdpSession) {
-        let session_id = session.session_id().to_string();
-        session
-            .transport()
-            .remove_request_route(&eoka::SessionId::from(&session_id));
+        let session_id = session.session_id();
+        session.transport().remove_request_route(session_id);
         self.settle_fetch_worker().await;
         let _ = session
             .transport()
-            .set_request_interception(&eoka::SessionId::from(&session_id), None)
+            .set_request_interception(session_id, None)
             .await;
-        self.fetch_sessions.remove(&session_id);
+        self.fetch_sessions.remove(session_id.as_str());
         if self.fetch_sessions.is_empty() {
             self.stop_fetch_worker().await;
         }
     }
 
-    pub(super) async fn disable_stale_fetch_sessions(&mut self, keep_session_id: Option<&str>) {
-        let stale: Vec<CdpSession> = self
-            .fetch_sessions
-            .iter()
-            .filter(|(id, _)| Some(id.as_str()) != keep_session_id)
-            .map(|(_, session)| session.clone())
-            .collect();
-
-        for session in stale {
+    pub(super) async fn disable_all_fetch_sessions(&mut self) {
+        let sessions: Vec<CdpSession> = self.fetch_sessions.values().cloned().collect();
+        for session in sessions {
             self.disable_fetch_session(&session).await;
         }
-    }
-
-    pub(super) async fn disable_all_fetch_sessions(&mut self) {
-        self.disable_stale_fetch_sessions(None).await;
-        self.fetch_sessions.clear();
         self.stop_fetch_worker().await;
     }
 
@@ -97,12 +84,7 @@ impl Engine {
                 intercept: self.intercept.shared(),
             }));
         }
-        let patterns = self
-            .intercept
-            .fetch_patterns_json()
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let patterns = self.intercept.fetch_patterns();
         let sender = self.fetch_worker.as_ref().unwrap().sender.clone();
         if let Err(error) = self
             .enable_fetch_session(&current, &patterns, &sender)
@@ -130,26 +112,25 @@ impl Engine {
         patterns: &[Value],
         sender: &tokio::sync::mpsc::Sender<RequestPause>,
     ) -> Result<(), ServerError> {
-        let session_id = session.session_id().to_string();
-        if !self.fetch_sessions.contains_key(&session_id) {
+        let session_id = session.session_id();
+        if !self.fetch_sessions.contains_key(session_id.as_str()) {
             session.transport().install_request_route(
-                &eoka::SessionId::from(&session_id),
+                session_id,
                 sender.clone(),
                 self.fetch_dropped.clone(),
             )?;
         }
         if let Err(error) = session
             .transport()
-            .set_request_interception(&eoka::SessionId::from(&session_id), Some(patterns.to_vec()))
+            .set_request_interception(session_id, Some(patterns.to_vec()))
             .await
         {
-            session
-                .transport()
-                .remove_request_route(&eoka::SessionId::from(&session_id));
-            self.fetch_sessions.remove(&session_id);
+            session.transport().remove_request_route(session_id);
+            self.fetch_sessions.remove(session_id.as_str());
             return Err(error.into());
         }
-        self.fetch_sessions.insert(session_id, session.clone());
+        self.fetch_sessions
+            .insert(session_id.to_string(), session.clone());
         Ok(())
     }
 
@@ -216,10 +197,9 @@ impl FetchWorker {
         let (control, settles) = tokio::sync::mpsc::unbounded_channel();
         let queue = FetchQueue {
             receiver,
-            transport: context.transport.clone(),
-            failures: context.failures.clone(),
+            context: context.clone(),
         };
-        let join = tokio::spawn(run_fetch_worker(queue, context.clone(), settles));
+        let join = tokio::spawn(run_fetch_worker(queue, settles));
         Self {
             sender,
             control,
@@ -252,7 +232,6 @@ impl FetchWorker {
 
 pub(super) async fn run_fetch_worker(
     mut queue: FetchQueue,
-    context: FetchContext,
     mut settles: tokio::sync::mpsc::UnboundedReceiver<SettleRequest>,
 ) -> FetchQueue {
     loop {
@@ -260,7 +239,7 @@ pub(super) async fn run_fetch_worker(
             biased;
             settle = settles.recv() => match settle {
                 Some(ack) => {
-                    drain_fetch_receiver(&mut queue, &context).await;
+                    drain_fetch_receiver(&mut queue).await;
                     let _ = ack.send(());
                 }
                 None => break,
@@ -269,7 +248,7 @@ pub(super) async fn run_fetch_worker(
                 Some(event) => {
                     process_owned_fetch_pause(FetchPauseOwner {
                         event: Some(event),
-                        context: context.clone(),
+                        context: queue.context.clone(),
                         dispatch: CommandDispatch::new(),
                     })
                     .await;
@@ -278,29 +257,19 @@ pub(super) async fn run_fetch_worker(
             },
         }
     }
-    drain_fetch_receiver(&mut queue, &context).await;
+    drain_fetch_receiver(&mut queue).await;
     queue
 }
 
 pub(super) struct FetchQueue {
     pub(super) receiver: tokio::sync::mpsc::Receiver<RequestPause>,
-    pub(super) transport: std::sync::Arc<eoka::cdp::Transport>,
-    pub(super) failures: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(super) context: FetchContext,
 }
 
-pub(super) fn hand_off_fetch_pause(
-    event: RequestPause,
-    transport: std::sync::Arc<eoka::cdp::Transport>,
-    failures: std::sync::Arc<std::sync::atomic::AtomicU64>,
-) {
-    failures.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+fn hand_off_fetch_pause(event: RequestPause, context: FetchContext) {
+    context.count_failure();
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(async move {
-            let context = FetchContext {
-                transport,
-                failures,
-                intercept: SharedIntercept::default(),
-            };
             continue_fetch_pause(&context, &event, &CommandDispatch::new()).await;
         });
     }
@@ -310,7 +279,7 @@ impl Drop for FetchQueue {
     fn drop(&mut self) {
         self.receiver.close();
         while let Ok(event) = self.receiver.try_recv() {
-            hand_off_fetch_pause(event, self.transport.clone(), self.failures.clone());
+            hand_off_fetch_pause(event, self.context.clone());
         }
     }
 }
@@ -328,11 +297,7 @@ impl Drop for FetchPauseOwner {
                 self.context.count_failure();
                 return;
             }
-            hand_off_fetch_pause(
-                event,
-                self.context.transport.clone(),
-                self.context.failures.clone(),
-            );
+            hand_off_fetch_pause(event, self.context.clone());
         }
     }
 }
@@ -369,7 +334,7 @@ pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
     }
 }
 
-pub(super) async fn drain_fetch_receiver(queue: &mut FetchQueue, context: &FetchContext) {
+pub(super) async fn drain_fetch_receiver(queue: &mut FetchQueue) {
     let mut batch = tokio::task::JoinSet::new();
     for _ in 0..queue.receiver.len() {
         let Ok(event) = queue.receiver.try_recv() else {
@@ -377,13 +342,13 @@ pub(super) async fn drain_fetch_receiver(queue: &mut FetchQueue, context: &Fetch
         };
         batch.spawn(process_owned_fetch_pause(FetchPauseOwner {
             event: Some(event),
-            context: context.clone(),
+            context: queue.context.clone(),
             dispatch: CommandDispatch::new(),
         }));
     }
     while let Some(result) = batch.join_next().await {
         if result.is_err() {
-            context.count_failure();
+            queue.context.count_failure();
         }
     }
 }
@@ -392,7 +357,7 @@ pub(super) async fn process_fetch_paused_event(
     context: &FetchContext,
     event: &RequestPause,
     dispatch: &CommandDispatch,
-) -> Option<InterceptLogEntry> {
+) -> Option<InterceptLogRecord> {
     let params = &event.params;
     let request_id = params
         .get("requestId")
@@ -408,7 +373,6 @@ pub(super) async fn process_fetch_paused_event(
         .get("networkId")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let session_id = event.session_id.to_string();
 
     let Some(rule) = context.intercept.matching_rule(&url) else {
         continue_fetch_pause(context, event, dispatch).await;
@@ -435,7 +399,7 @@ pub(super) async fn process_fetch_paused_event(
             let fulfilled = context
                 .transport
                 .send_to_session_with_dispatch::<_, serde_json::Value>(
-                    &eoka::SessionId::from(&session_id),
+                    &event.session_id,
                     "Fetch.fulfillRequest",
                     &json!({
                         "requestId": request_id,
@@ -469,7 +433,7 @@ pub(super) async fn process_fetch_paused_event(
         }
     };
 
-    Some(InterceptLogEntry {
+    Some(InterceptLogRecord {
         rule_id: rule.id,
         url,
         method,
@@ -479,7 +443,7 @@ pub(super) async fn process_fetch_paused_event(
         } else {
             action.to_string()
         },
-        session_id: Some(session_id),
+        session_id: Some(event.session_id.to_string()),
         network_id,
         network_entry_id: None,
     })

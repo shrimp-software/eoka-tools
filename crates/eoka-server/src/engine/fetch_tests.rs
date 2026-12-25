@@ -89,7 +89,11 @@ impl PausePeer {
         }
     }
 
-    async fn queue(&self, failures: &Arc<std::sync::atomic::AtomicU64>) -> FetchQueue {
+    async fn queue(
+        &self,
+        failures: &Arc<std::sync::atomic::AtomicU64>,
+        intercept: SharedIntercept,
+    ) -> FetchQueue {
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
         self.transport
             .install_request_route(
@@ -109,8 +113,11 @@ impl PausePeer {
         .unwrap();
         FetchQueue {
             receiver,
-            transport: self.transport.clone(),
-            failures: failures.clone(),
+            context: FetchContext {
+                transport: self.transport.clone(),
+                failures: failures.clone(),
+                intercept,
+            },
         }
     }
 
@@ -163,14 +170,11 @@ async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
             std::fs::write(&path, b"fixture").unwrap();
             let mut peer = PausePeer::start(mode).await;
             let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
-            let queue = peer.queue(&failures).await;
-            let context = FetchContext {
-                transport: peer.transport.clone(),
-                failures: failures.clone(),
-                intercept: intercept_at(respond.then_some(path)),
-            };
+            let queue = peer
+                .queue(&failures, intercept_at(respond.then_some(path)))
+                .await;
             let (stop, settles) = tokio::sync::mpsc::unbounded_channel();
-            let worker = tokio::spawn(run_fetch_worker(queue, context, settles));
+            let worker = tokio::spawn(run_fetch_worker(queue, settles));
             let first = peer.next().await;
             assert_eq!(first["params"]["requestId"], "first");
             assert_eq!(
@@ -204,7 +208,6 @@ async fn ambiguous_resolution_is_not_replayed_and_queued_pauses_progress() {
 async fn cancellation_before_resolution_dispatch_hands_off_owned_and_queued_pauses() {
     let mut peer = PausePeer::start("normal").await;
     let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let queue = peer.queue(&failures).await;
     let files = tempfile::tempdir().unwrap();
     let path = files.path().join("response");
     std::fs::write(&path, b"fixture").unwrap();
@@ -220,13 +223,9 @@ async fn cancellation_before_resolution_dispatch_hands_off_owned_and_queued_paus
     .await
     .is_ok()
     {}
-    let context = FetchContext {
-        transport: peer.transport.clone(),
-        failures: failures.clone(),
-        intercept: intercept_at(Some(path)),
-    };
+    let queue = peer.queue(&failures, intercept_at(Some(path))).await;
     let (_stop, settles) = tokio::sync::mpsc::unbounded_channel();
-    let worker = tokio::spawn(run_fetch_worker(queue, context, settles));
+    let worker = tokio::spawn(run_fetch_worker(queue, settles));
     tokio::time::timeout(
         Duration::from_secs(2),
         intercept_files::FILE_READ_STARTED.notified(),
