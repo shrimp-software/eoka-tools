@@ -8,11 +8,16 @@ pub(crate) async fn solve_captcha_command(
     session_name: &str,
     spec: LaunchSpec,
 ) -> Result<eoka_protocol::Response, String> {
-    let inject_type = if args.inject {
-        Some(captcha_inject_kind_from_solve(&args.captcha_type)?)
-    } else {
-        None
-    };
+    let inject_type = args
+        .inject
+        .then(|| eoka_solvers::parse_captcha_inject_kind(&args.captcha_type))
+        .transpose()
+        .map_err(|_| {
+            format!(
+                "--inject is not supported for captcha type '{}'. Use hcaptcha, recaptcha_v2, or recaptcha_v3.",
+                args.captcha_type
+            )
+        })?;
     let mut value = solve_captcha(args).await?;
     let Some(inject_type) = inject_type else {
         return Ok(eoka_protocol::Response::ok(value));
@@ -23,7 +28,7 @@ pub(crate) async fn solve_captcha_command(
         session_name,
         eoka_protocol::Request::CaptchaInject(eoka_protocol::CaptchaInjectArgs {
             token,
-            captcha_type: inject_type.to_string(),
+            captcha_type: inject_type.as_str().to_string(),
             callback: args.inject_callback.clone(),
             click_after: args.click_after.clone(),
         }),
@@ -39,9 +44,7 @@ pub(crate) async fn solve_captcha_command(
         ));
     }
 
-    if let Value::Object(ref mut object) = value {
-        object.insert("injected".into(), response.data.unwrap_or(Value::Null));
-    }
+    value["injected"] = response.data.unwrap_or(Value::Null);
     Ok(eoka_protocol::Response::ok(value))
 }
 
@@ -113,16 +116,6 @@ fn captcha_solution_token(value: &Value) -> Result<&str, String> {
         .ok_or_else(|| "Captcha solution contained no token to inject".into())
 }
 
-fn captcha_inject_kind_from_solve(captcha_type: &str) -> Result<&'static str, String> {
-    match captcha_type.to_lowercase().as_str() {
-        "hcaptcha" => Ok("hcaptcha"),
-        "recaptcha" | "recaptcha_v2" | "recaptcha_v2_enterprise" | "recaptcha_v3" | "recaptcha_enterprise" => Ok("recaptcha"),
-        other => Err(format!(
-            "--inject is not supported for captcha type '{other}'. Use hcaptcha, recaptcha_v2, or recaptcha_v3."
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,27 +154,6 @@ mod tests {
             }
             _ => panic!("expected captcha solve command"),
         }
-    }
-
-    #[test]
-    fn captcha_solve_inject_kind_is_limited_to_browser_token_types() {
-        assert_eq!(
-            captcha_inject_kind_from_solve("recaptcha_v2").unwrap(),
-            "recaptcha"
-        );
-        assert_eq!(
-            captcha_inject_kind_from_solve("recaptcha_v3").unwrap(),
-            "recaptcha"
-        );
-        assert_eq!(
-            captcha_inject_kind_from_solve("recaptcha_v2_enterprise").unwrap(),
-            "recaptcha"
-        );
-        assert_eq!(
-            captcha_inject_kind_from_solve("hcaptcha").unwrap(),
-            "hcaptcha"
-        );
-        assert!(captcha_inject_kind_from_solve("amazon_waf").is_err());
     }
 
     #[test]

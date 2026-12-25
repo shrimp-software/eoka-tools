@@ -152,14 +152,14 @@ async fn main() {
             )
         }
         Command::CdpUrl { port } => {
-            let port = port
-                .or_else(|| match &spec {
-                    LaunchSpec::Connect { ws_url } => parse_port_from_ws(ws_url),
-                    _ => None,
-                })
-                .unwrap_or(9222);
+            let url = match (port, spec) {
+                (Some(port), _) => eoka::cdp::discover_browser_ws("127.0.0.1", *port)
+                    .map_err(|error| error.to_string()),
+                (None, LaunchSpec::Connect { ws_url }) => Ok(ws_url),
+                (None, _) => eoka_protocol::launch_spec::auto_connect().map(|(_, url)| url),
+            };
             return report(
-                eoka::cdp::discover_browser_ws("127.0.0.1", port),
+                url,
                 json_mode,
                 meta("cdp_url"),
                 |url| json!(url),
@@ -205,9 +205,9 @@ async fn main() {
             return finish(&response, json_mode || *raw_json);
         }
         Command::Tools {
-            action: ToolsAction::Manifest { all, json },
+            action: ToolsAction::Manifest { all },
         } => {
-            print_tools_manifest(*all, *json || json_mode);
+            print_tools_manifest(*all, json_mode);
             return;
         }
         Command::Batch { input, file, bail } => {
@@ -317,28 +317,10 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
         Ok(observed) => Err(observed.error.unwrap_or_default()),
         Err(error) => Err(error.to_string()),
     };
-    let url = observed
-        .as_ref()
-        .ok()
-        .and_then(|observation| observation.page.as_ref())
-        .map(|page| page.url.clone());
-    let kept = url
-        .as_deref()
-        .map(|url| eoka_server::script::library::list(Some(url)))
-        .unwrap_or_default();
-    let apis = url
-        .as_deref()
-        .map(|url| eoka_server::api::library::list(Some(url)))
-        .unwrap_or_default();
     let session = eoka_protocol::shell_word(session);
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
     let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
-    Some(format!(
-        "{}{}{}",
-        eoka_protocol::opened_text(record, observed),
-        eoka_protocol::kept_scripts_text(&kept, &run),
-        eoka_protocol::kept_apis_text(&apis, &call)
-    ))
+    Some(eoka_server::opened_text(record, observed, &run, &call))
 }
 
 fn agent_text(cmd: &str, response: &Response) -> Option<String> {
@@ -380,7 +362,7 @@ fn response_meta(session: &str, cmd: &str) -> ResponseMeta {
         session: Some(session.to_string()),
         cmd: Some(cmd.to_string()),
         socket: Some(session::socket_path(session).to_string_lossy().to_string()),
-        log: Some(sessions::log_path(session).to_string_lossy().to_string()),
+        log: Some(session::log_path(session).to_string_lossy().to_string()),
     }
 }
 
@@ -405,7 +387,7 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
     let daemon = sessions::hello(session).await;
     let socket = session::socket_path(session);
     let pid = session::pid_path(session);
-    let log = sessions::log_path(session);
+    let log = session::log_path(session);
     let cdp = match spec {
         LaunchSpec::Reuse => json!({"mode":"reuse"}),
         LaunchSpec::Connect { ws_url } => json!({
@@ -439,14 +421,6 @@ async fn doctor_response(session: &str, spec: &LaunchSpec) -> Response {
         }
     }))
     .with_meta(response_meta(session, "doctor"))
-}
-
-fn parse_port_from_ws(ws_url: &str) -> Option<u16> {
-    let after_scheme = ws_url
-        .trim_start_matches("ws://")
-        .trim_start_matches("wss://");
-    let host_port = after_scheme.split('/').next()?;
-    host_port.rsplit(':').next()?.parse().ok()
 }
 
 fn built_manifest(include_opt_in: bool) -> Vec<ToolManifestEntry> {

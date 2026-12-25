@@ -13,6 +13,7 @@ use eoka_server::engine::blockers::{Remedies, Surface};
 use serde_json::{json, Value};
 
 use crate::cli::ScriptAction;
+use crate::command_request::absolute_path;
 
 fn failure(code: &str, message: impl Into<String>) -> Response {
     Response::err_detail(ErrorDetail::new(code, message).retryable(false))
@@ -45,7 +46,7 @@ pub fn parse_params(raw: &[String]) -> Result<BTreeMap<String, String>, String> 
             pair.split_once('=')
                 .map(|(key, value)| (key.trim().to_owned(), value.to_owned()))
                 .filter(|(key, _)| !key.is_empty())
-                .ok_or_else(|| format!("--param `{pair}` is not NAME=VALUE"))
+                .ok_or_else(|| format!("`{pair}` is not NAME=VALUE"))
         })
         .collect()
 }
@@ -101,43 +102,6 @@ fn trace_text(trace: &ScriptTrace) -> String {
             let _ = write!(text, "\n     unstable: {reason}");
         }
         text.push('\n');
-    }
-    text
-}
-
-fn observation_text(observation: &Value) -> String {
-    let mut text = String::new();
-    if let Some(page) = observation.get("page").filter(|page| !page.is_null()) {
-        let _ = writeln!(
-            text,
-            "Page: {} ({})",
-            page["url"].as_str().unwrap_or_default(),
-            page["title"].as_str().unwrap_or_default()
-        );
-    }
-    let controls = observation["controls"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if !controls.is_empty() {
-        text.push_str("Controls:\n");
-    }
-    for control in controls.iter().take(25) {
-        let _ = writeln!(
-            text,
-            "  {} {} {:?}{}",
-            control["target"].as_str().unwrap_or_default(),
-            control["role"].as_str().unwrap_or_default(),
-            control["name"].as_str().unwrap_or_default(),
-            if control["disabled"] == true {
-                " (disabled)"
-            } else {
-                ""
-            }
-        );
-    }
-    if controls.len() > 25 {
-        let _ = writeln!(text, "  ... {} more; run `view`", controls.len() - 25);
     }
     text
 }
@@ -198,8 +162,8 @@ fn failure_text(data: &Value) -> String {
             );
         }
     }
-    if data["observation"].is_object() {
-        text.push_str(&observation_text(&data["observation"]));
+    if let Ok(observation) = serde_json::from_value(data["observation"].clone()) {
+        text.push_str(&eoka_protocol::observation_text(&observation));
     } else {
         let _ = writeln!(
             text,
@@ -227,26 +191,12 @@ fn write_script(path: &Path, yaml: &str, private: bool) -> std::io::Result<()> {
     file.sync_all()
 }
 
-fn default_name(path: &Path) -> String {
-    path.file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or_else(|| eoka_server::script::DEFAULT_NAME.into())
-}
-
-fn absolute(path: &Path) -> String {
-    std::path::absolute(path)
-        .unwrap_or_else(|_| path.to_path_buf())
-        .to_string_lossy()
-        .into_owned()
-}
-
 pub fn save_request(args: &crate::cli::ScriptSave) -> Request {
     Request::ScriptSave(ScriptSaveArgs {
-        name: args
-            .name
-            .clone()
-            .or_else(|| args.path.as_deref().map(default_name)),
+        name: args.name.clone().or_else(|| {
+            let stem = args.path.as_deref()?.file_stem()?;
+            Some(stem.to_string_lossy().into_owned())
+        }),
         from_step: args.from_step,
         inline_values: args.inline_values,
         allow_unstable: args.allow_unstable,
@@ -291,7 +241,7 @@ async fn save(
                     None,
                 );
             }
-            absolute(file)
+            absolute_path(file.to_string_lossy().into_owned())
         }
         (None, Some(kept)) => kept.clone(),
         (None, None) => {
@@ -515,10 +465,17 @@ pub async fn run(
 ) -> i32 {
     let (response, code, text) = match action {
         ScriptAction::Show => match existing(session, Request::ScriptShow, spec).await {
-            Ok(data) => {
-                let trace: ScriptTrace = serde_json::from_value(data.clone()).unwrap_or_default();
-                (Response::ok(data), 0, Some(trace_text(&trace)))
-            }
+            Ok(data) => match serde_json::from_value::<ScriptTrace>(data.clone()) {
+                Ok(trace) => (Response::ok(data), 0, Some(trace_text(&trace))),
+                Err(error) => (
+                    failure(
+                        "protocol_mismatch",
+                        format!("The recorded steps could not be read: {error}"),
+                    ),
+                    1,
+                    None,
+                ),
+            },
             Err(response) => (*response, 1, None),
         },
         ScriptAction::Clear => match existing(session, Request::ScriptClear, spec).await {

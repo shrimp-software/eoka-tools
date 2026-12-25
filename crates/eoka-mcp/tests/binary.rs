@@ -43,33 +43,7 @@ fn an_unknown_argument_is_a_usage_error() {
 
 #[test]
 fn eoka_mcp_answers_the_mcp_handshake_on_stdio() {
-    let mut child = eoka_mcp()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn eoka-mcp");
-    let mut stdin = child.stdin.take().unwrap();
-    for message in [
-        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}}),
-        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
-    ] {
-        writeln!(stdin, "{message}").unwrap();
-    }
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    let mut replies = Vec::new();
-    while replies.len() < 2 {
-        line.clear();
-        assert!(
-            reader.read_line(&mut line).unwrap() > 0,
-            "eoka-mcp closed stdout"
-        );
-        replies.push(serde_json::from_str::<serde_json::Value>(&line).unwrap());
-    }
-    drop(stdin);
-    let _ = child.wait();
+    let replies = session(&mut eoka_mcp(), &[("tools/list", serde_json::json!({}))]);
     assert_eq!(
         replies[0]["result"]["serverInfo"]["version"],
         env!("CARGO_PKG_VERSION")
@@ -83,7 +57,10 @@ fn eoka_mcp_answers_the_mcp_handshake_on_stdio() {
     clippy::expect_used,
     reason = "test helper: a broken server should fail the test"
 )]
-fn session(command: &mut Command, calls: &[serde_json::Value]) -> Vec<serde_json::Value> {
+fn session(
+    command: &mut Command,
+    requests: &[(&str, serde_json::Value)],
+) -> Vec<serde_json::Value> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -91,33 +68,39 @@ fn session(command: &mut Command, calls: &[serde_json::Value]) -> Vec<serde_json
         .spawn()
         .expect("failed to spawn eoka-mcp");
     let mut stdin = child.stdin.take().unwrap();
-    let mut messages = vec![
-        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}}),
-        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-    ];
-    for (index, call) in calls.iter().enumerate() {
-        messages.push(
-            serde_json::json!({"jsonrpc":"2.0","id":index + 1,"method":"tools/call","params":call}),
-        );
-    }
-    for message in messages {
-        writeln!(stdin, "{message}").unwrap();
-    }
     let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    let mut replies = Vec::new();
-    while replies.len() <= calls.len() {
-        line.clear();
-        assert!(
-            reader.read_line(&mut line).unwrap() > 0,
-            "eoka-mcp closed stdout"
-        );
-        replies.push(serde_json::from_str::<serde_json::Value>(&line).unwrap());
-    }
+    let mut send = |message: serde_json::Value, id: Option<u64>| {
+        writeln!(stdin, "{message}").unwrap();
+        let id = id?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert!(
+                reader.read_line(&mut line).unwrap() > 0,
+                "eoka-mcp closed stdout"
+            );
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if reply["id"] == id {
+                return Some(reply);
+            }
+        }
+    };
+    let mut replies = Vec::from_iter(send(
+        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}}),
+        Some(0),
+    ));
+    send(
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        None,
+    );
+    replies.extend((1..).zip(requests).filter_map(|(id, (method, params))| {
+        send(
+            serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            Some(id),
+        )
+    }));
     drop(stdin);
-    let _ = child.kill();
     let _ = child.wait();
-    replies.sort_by_key(|reply| reply["id"].as_u64());
     replies
 }
 
@@ -145,8 +128,14 @@ fn local_files_outside_the_allowed_folder_are_refused() {
             .env_remove(eoka_protocol::env::MCP_TOOLS)
             .env_remove(eoka_protocol::env::MCP_ALL_TOOLS),
         &[
-            serde_json::json!({"name":"eval","arguments":{"file": secret}}),
-            serde_json::json!({"name":"download_start","arguments":{"url":"https://example.com/a","output": root.join("a")}}),
+            (
+                "tools/call",
+                serde_json::json!({"name":"eval","arguments":{"file": secret}}),
+            ),
+            (
+                "tools/call",
+                serde_json::json!({"name":"download_start","arguments":{"url":"https://example.com/a","output": root.join("a")}}),
+            ),
         ],
     );
     let root = dunce::canonicalize(&root).unwrap();
@@ -171,63 +160,6 @@ fn the_default_folder_is_created_under_downloads() {
         &[],
     );
     assert!(home.path().join("Downloads").join("eoka").is_dir());
-}
-
-#[cfg(unix)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test helper: a broken server should fail the test"
-)]
-fn sequential_session(
-    command: &mut Command,
-    calls: &[serde_json::Value],
-) -> Vec<serde_json::Value> {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn eoka-mcp");
-    let mut stdin = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut send = |message: serde_json::Value, id: Option<u64>| {
-        writeln!(stdin, "{message}").unwrap();
-        let id = id?;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            assert!(
-                reader.read_line(&mut line).unwrap() > 0,
-                "eoka-mcp closed stdout"
-            );
-            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if reply["id"] == id {
-                return Some(reply);
-            }
-        }
-    };
-    send(
-        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}}),
-        Some(0),
-    );
-    send(
-        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-        None,
-    );
-    let replies = (1..)
-        .zip(calls)
-        .filter_map(|(id, call)| {
-            send(
-                serde_json::json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":call}),
-                Some(id),
-            )
-        })
-        .collect();
-    drop(stdin);
-    let _ = child.kill();
-    let _ = child.wait();
-    replies
 }
 
 #[cfg(unix)]
@@ -273,11 +205,17 @@ fn a_page_cannot_save_a_download_outside_the_allowed_folder() {
     if let Some(chrome) = std::env::var_os("EOKA_TEST_CHROME_PATH") {
         command.env(eoka_protocol::env::CHROME_PATH, chrome);
     }
-    let replies = sequential_session(
+    let replies = session(
         &mut command,
         &[
-            serde_json::json!({"name":"navigate","arguments":{"url": url}}),
-            serde_json::json!({"name":"wait_ms","arguments":{"ms": 3000}}),
+            (
+                "tools/call",
+                serde_json::json!({"name":"navigate","arguments":{"url": url}}),
+            ),
+            (
+                "tools/call",
+                serde_json::json!({"name":"wait_ms","arguments":{"ms": 3000}}),
+            ),
         ],
     );
     for reply in &replies {

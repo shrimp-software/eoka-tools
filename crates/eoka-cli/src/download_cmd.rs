@@ -296,13 +296,5 @@ mod tests {
             PathBuf::from(request.output),
             std::env::current_dir().unwrap().join("file")
         );
-        for args in [
-            vec!["eoka", "download", "list"],
-            vec!["eoka", "download", "status", "job"],
-            vec!["eoka", "download", "wait", "job"],
-            vec!["eoka", "download", "cancel", "job"],
-        ] {
-            assert!(crate::cli::Cli::try_parse_from(args).is_ok());
-        }
     }
 }

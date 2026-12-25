@@ -3,10 +3,6 @@ use eoka_protocol::LaunchSpec;
 use eoka_sdk::session;
 use serde_json::{json, Value};
 
-pub(crate) fn log_path(session_name: &str) -> std::path::PathBuf {
-    session::socket_path(session_name).with_extension("log")
-}
-
 pub(crate) async fn hello(session_name: &str) -> Option<Value> {
     eoka_sdk::send_command(
         session_name,
@@ -56,7 +52,7 @@ pub(crate) async fn status(session_name: &str) -> Value {
         "responsive": hello.is_some(),
         "session": session_name,
         "socket": session::socket_path(session_name).to_string_lossy(),
-        "log": log_path(session_name).to_string_lossy(),
+        "log": session::log_path(session_name).to_string_lossy(),
         "busy": activity.map(|activity| activity["busy"].clone()),
         "queued": activity.map(|activity| activity["queued"].clone()),
         "blocker": activity.map(|activity| activity["blocker"].clone()),

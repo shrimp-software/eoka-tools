@@ -13,7 +13,7 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
-use support::Session;
+use support::{debuggable_browser, Session};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct Fixture {
@@ -134,11 +134,7 @@ impl Drop for Fixture {
 }
 
 fn session() -> Session {
-    let binary = std::env::var_os("EOKA_DOWNLOAD_TEST_BINARY")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_eoka").into());
-    let mut session = Session::new("download-test")
-        .binary(binary)
-        .flags(&["--no-geo-align"]);
+    let mut session = Session::new("download-test").flags(&["--no-geo-align"]);
     if std::env::var_os("EOKA_DOWNLOAD_TEST_HEADED").is_some() {
         session = session.flags(&["--headed"]);
     }
@@ -149,26 +145,6 @@ fn session() -> Session {
 }
 
 impl Session {
-    fn command_mode(&self, args: &[&str], json: bool) -> tokio::process::Command {
-        let mode: &[&str] = if json { &["--json"] } else { &[] };
-        let mut command = self.tokio_command(&[mode, args].concat());
-        if matches!(args.first(), Some(&"eval" | &"exec")) {
-            command.arg("--raw");
-        }
-        command
-    }
-
-    async fn call(&self, args: &[&str]) -> Value {
-        let output = tokio::time::timeout(
-            Duration::from_secs(45),
-            self.command_mode(args, true).output(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        support::parse(args, &output)
-    }
-
     async fn ok(&self, args: &[&str]) -> Value {
         let result = self.call(args).await;
         assert_eq!(result["ok"], true, "{args:?}: {result}");
@@ -210,7 +186,7 @@ async fn unavailable_page_and_targets_report_evidence_without_clicking() {
     for secret in ["INPUT_SECRET", "TEXTAREA_SECRET", "HIDDEN_SECRET"] {
         assert!(!page.to_string().contains(secret), "{page}");
     }
-    let human = cli.command_mode(&["view"], false).output().await.unwrap();
+    let human = cli.async_command(&["view"]).output().await.unwrap();
     assert!(human.status.success());
     assert!(String::from_utf8_lossy(&human.stdout).contains("\n! This transfer was deleted\n"));
     let snapshot = cli.ok(&["snapshot", "-i"]).await;
@@ -249,16 +225,13 @@ async fn unavailable_page_and_targets_report_evidence_without_clicking() {
     assert_eq!(cli.ok(&["download", "list"]).await, serde_json::json!([]));
     assert!(!cli.directory.path().join("absent.bin").exists());
     let error = cli
-        .command_mode(
-            &[
-                "download",
-                "--click",
-                "text:Download all",
-                "--out",
-                "absent.bin",
-            ],
-            false,
-        )
+        .async_command(&[
+            "download",
+            "--click",
+            "text:Download all",
+            "--out",
+            "absent.bin",
+        ])
         .output()
         .await
         .unwrap();
@@ -381,7 +354,7 @@ async fn html_attachment_diagnostics_and_wait_timeout_keep_job_identity() {
     let id = waiting["data"]["id"].as_str().unwrap();
     assert_eq!(waiting["error_detail"]["context"]["download_id"], id);
     let human = cli
-        .command_mode(&["download", "wait", id, "--timeout-ms", "10"], false)
+        .async_command(&["download", "wait", id, "--timeout-ms", "10"])
         .output()
         .await
         .unwrap();
@@ -545,7 +518,7 @@ async fn background_wait_cancel_and_destination_race() {
         "download_wait_timeout"
     );
     let mut waiter = cli
-        .command_mode(&["download", "wait", id], true)
+        .async_command(&["download", "wait", id])
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
@@ -782,7 +755,7 @@ async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_m
     );
     let id = jobs[0]["id"].as_str().unwrap();
     let mut waiter = cli
-        .command_mode(&["download", "wait", id], true)
+        .async_command(&["download", "wait", id])
         .spawn()
         .unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -836,17 +809,7 @@ async fn disconnected_clients_do_not_cancel_and_large_files_stay_out_of_daemon_m
 #[tokio::test]
 #[ignore = "requires Chrome; borrowed sessions cannot redirect browser downloads"]
 async fn borrowed_browser_download_is_rejected_without_clicking() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    let browser = eoka::Browser::launch_with(|config| {
-        config
-            .launch
-            .extra_args
-            .push(format!("--remote-debugging-port={port}"));
-    })
-    .await
-    .unwrap();
+    let (port, browser) = debuggable_browser(&[]).await;
     let fixture = Fixture::new().await;
     let page = browser.new_page(&fixture.url).await.unwrap();
     page.eval("window.clicks=0;document.addEventListener('click',()=>window.clicks++)")

@@ -354,13 +354,6 @@ fn reply_budget(request: &Request, command_limit_ms: Option<u64>) -> Duration {
     Duration::from_millis(limit.saturating_add(REPLY_MARGIN_MS))
 }
 
-fn log_path(session_name: &str) -> String {
-    session::socket_path(session_name)
-        .with_extension("log")
-        .to_string_lossy()
-        .into_owned()
-}
-
 fn session_flag(session_name: &str) -> String {
     if session_name == "default" {
         String::new()
@@ -402,7 +395,7 @@ fn silent_daemon(session_name: &str) -> Response {
         .retryable(true)
         .hint(format!(
             "Check it with `eoka {flag}status`; the daemon log is {}. If it stays silent, `eoka {flag}kill` force-stops the daemon and closes its browser, losing page state.",
-            log_path(session_name)
+            session::log_path(session_name).display()
         ))
         .context(not_attempted()),
     )
@@ -422,7 +415,7 @@ async fn daemon_activity(session_name: &str) -> (String, String) {
     let status = format!("`eoka {flag}status` shows what the session is doing");
     let last_resort = format!(
         "As a last resort `eoka {flag}kill` force-stops the daemon and closes its browser, losing page state; the daemon log is {}.",
-        log_path(session_name)
+        session::log_path(session_name).display()
     );
     let Some(hello) = session_status(session_name).await else {
         return (

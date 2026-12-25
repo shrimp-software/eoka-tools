@@ -1,6 +1,5 @@
 #![cfg(unix)]
 #![expect(
-    clippy::expect_used,
     clippy::panic,
     clippy::unwrap_used,
     reason = "tests and examples fail loudly"
@@ -11,11 +10,11 @@ mod support;
 use eoka_solvers::datadome::fixture::Fixture;
 use serde_json::Value;
 use std::{path::PathBuf, time::Duration};
-use support::Session;
+use support::{debuggable_browser, Session};
 
 fn session(label: &str, port: Option<u16>) -> Session {
     let session = Session::new(&format!("dd-cli-{label}"))
-        .flags(&["--json", "--no-geo-align"])
+        .flags(&["--no-geo-align"])
         .env(
             eoka_protocol::env::CHROME_ARGS,
             "--host-resolver-rules=MAP * 127.0.0.1:--no-proxy-server:--site-per-process",
@@ -27,29 +26,6 @@ fn session(label: &str, port: Option<u16>) -> Session {
 }
 
 impl Session {
-    fn async_command(&self, args: &[&str]) -> tokio::process::Command {
-        let mut command = self.tokio_command(args);
-        if matches!(args.first(), Some(&"eval" | &"exec")) {
-            command.arg("--raw");
-        }
-        command
-    }
-
-    async fn call(&self, args: &[&str]) -> Value {
-        let output =
-            tokio::time::timeout(Duration::from_secs(35), self.async_command(args).output())
-                .await
-                .expect("CLI deadline")
-                .unwrap();
-        let response = support::parse(args, &output);
-        assert_eq!(
-            output.status.success(),
-            response["ok"] == true,
-            "{response}"
-        );
-        response
-    }
-
     async fn ok(&self, args: &[&str]) -> Value {
         let response = self.call(args).await;
         assert_eq!(response["ok"], true, "{response}");
@@ -183,20 +159,13 @@ async fn key_types_native_text_into_top_level_and_focused_frame_inputs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "local Chrome OOPIF fixture; no live authentication"]
 async fn frame_eval_preserves_the_embedded_context_and_selected_tab() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    let browser = eoka::Browser::launch_with(|config| {
-        config.launch.extra_args.extend([
-            format!("--remote-debugging-port={port}"),
-            "--host-resolver-rules=MAP * 127.0.0.1".into(),
-            "--no-proxy-server".into(),
-            "--disable-features=AutomationControlled".into(),
-            "--site-per-process".into(),
-        ]);
-    })
-    .await
-    .unwrap();
+    let (port, browser) = debuggable_browser(&[
+        "--host-resolver-rules=MAP * 127.0.0.1",
+        "--no-proxy-server",
+        "--disable-features=AutomationControlled",
+        "--site-per-process",
+    ])
+    .await;
     let fixture = Fixture::scenario("simple").await;
     let page = browser.new_page(&fixture.url).await.unwrap();
     let other = browser.new_page("about:blank").await.unwrap();
@@ -491,14 +460,13 @@ async fn accepted_request_finishes_after_cli_disconnect_without_replay() {
         () = fixture.started.notified() => {}
         status = child.wait() => {
             let mut output = String::new();
-            for stream in [
+            for mut stream in [
                 child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin>),
                 child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin>),
             ]
             .into_iter()
             .flatten()
             {
-                let mut stream = stream;
                 tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut output)
                     .await
                     .unwrap();
@@ -549,19 +517,12 @@ async fn accepted_request_finishes_after_cli_disconnect_without_replay() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "local Chrome borrowed-session fixture"]
 async fn datadome_cli_preserves_borrowed_browser_other_tab_and_missing_target() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    let browser = eoka::Browser::launch_with(|config| {
-        config.launch.extra_args.extend([
-            format!("--remote-debugging-port={port}"),
-            "--host-resolver-rules=MAP * 127.0.0.1".into(),
-            "--no-proxy-server".into(),
-            "--site-per-process".into(),
-        ]);
-    })
-    .await
-    .unwrap();
+    let (port, browser) = debuggable_browser(&[
+        "--host-resolver-rules=MAP * 127.0.0.1",
+        "--no-proxy-server",
+        "--site-per-process",
+    ])
+    .await;
     let fixture = Fixture::scenario("simple").await;
     let page = browser.new_page(&fixture.url).await.unwrap();
     let other = browser.new_page("about:blank").await.unwrap();

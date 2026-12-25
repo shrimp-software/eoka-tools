@@ -1,12 +1,9 @@
 mod network;
 
 use crate::cli::{
-    ApiAction, CaptchaAction, Command, JsAction, LiveAction, MouseButtonPress, RecordingAction,
-    TabAction, WasmAction,
+    ApiAction, CaptchaAction, Command, JsAction, LiveAction, RecordingAction, TabAction, WasmAction,
 };
-use eoka_protocol::{
-    ActionCommandArgs, ActionSettings, MouseButton, MouseButtonArgs, Request, ScriptArgs,
-};
+use eoka_protocol::{ActionCommandArgs, ActionSettings, Request};
 use network::network_action_to_request;
 
 const STEP_SHAPES: &str = r#"A step is {"action":{"kind":"click","target":"text:Submit"},"expect":{...}}. target is a ref from view, text:..., css:... or id:....
@@ -32,15 +29,6 @@ pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
     std::process::exit(2)
 }
 
-fn mouse_button(press: MouseButtonPress) -> MouseButtonArgs {
-    let button: MouseButton = serde_json::from_value(serde_json::Value::String(press.button))
-        .unwrap_or_else(|error| usage_error(format!("Error: invalid mouse button: {error}")));
-    MouseButtonArgs {
-        button,
-        ..press.position
-    }
-}
-
 fn parse_script_arguments(raw: &str) -> Vec<serde_json::Value> {
     serde_json::from_str(raw)
         .unwrap_or_else(|error| usage_error(format!("Invalid --args: {error}")))
@@ -51,14 +39,13 @@ fn parse_headers_json(raw: &str) -> serde_json::Value {
         .unwrap_or_else(|error| usage_error(format!("Error: invalid --headers JSON: {error}")))
 }
 
-fn absolute_path(path: String) -> String {
+pub(crate) fn absolute_path(path: String) -> String {
     std::path::absolute(&path)
         .map(|path| path.to_string_lossy().to_string())
         .unwrap_or(path)
 }
 
-pub(crate) fn with_action_settings(request: Request, settings: ActionSettings) -> Request {
-    let mut request = request;
+pub(crate) fn with_action_settings(mut request: Request, settings: ActionSettings) -> Request {
     match &mut request {
         Request::AgentStep(args) => {
             if settings.operation_id.is_some() {
@@ -184,36 +171,25 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
         Command::Select(args) => Request::Select(args),
         Command::Hover(args) => Request::Hover(args),
         Command::Key(args) => Request::Key(args),
-        Command::MouseDown(press) => Request::MouseDown(mouse_button(press)),
+        Command::MouseDown(args) => Request::MouseDown(args),
         Command::MouseMove(args) => Request::MouseMove(args),
-        Command::MouseUp(press) => Request::MouseUp(mouse_button(press)),
+        Command::MouseUp(args) => Request::MouseUp(args),
         Command::KeyDown(args) => Request::KeyDown(args),
         Command::KeyUp(args) => Request::KeyUp(args),
         Command::ReleaseAllInputs => Request::ReleaseAllInputs,
         Command::Scroll(args) => Request::Scroll(args),
         Command::Eval {
             args,
-            raw,
-            code,
-            file,
+            mut script,
             no_return,
             max_size,
-            no_await,
         } => {
-            let args = ScriptArgs {
-                arguments: parse_script_arguments(&args),
-                raw,
-                code,
-                file: file.as_ref().map(|path| path.to_string_lossy().to_string()),
-                max_size,
-                no_await,
-                function: false,
-                json: false,
-            };
+            script.arguments = parse_script_arguments(&args);
+            script.max_size = max_size;
             if no_return {
-                Request::Exec(args)
+                Request::Exec(script)
             } else {
-                Request::Eval(args)
+                Request::Eval(script)
             }
         }
         Command::Exec { args, mut script } => {
@@ -312,14 +288,9 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
 mod tests;
 
 fn api_args(pairs: &[String]) -> serde_json::Map<String, serde_json::Value> {
-    pairs
-        .iter()
-        .map(|pair| match pair.split_once('=') {
-            Some((name, value)) if !name.trim().is_empty() => (
-                name.trim().to_owned(),
-                serde_json::Value::String(value.to_owned()),
-            ),
-            _ => usage_error(format!("`{pair}` is not NAME=VALUE")),
-        })
+    crate::script::parse_params(pairs)
+        .unwrap_or_else(|error| usage_error(error))
+        .into_iter()
+        .map(|(name, value)| (name, value.into()))
         .collect()
 }
