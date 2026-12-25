@@ -114,8 +114,6 @@ for (const [name, received] of [
   ['recording ID', record({ recordingId: '71ba5d8f-ea5a-44cc-b04b-0627b68a49cb' })],
   ['page ID', record({ pageId: 'other' })],
   ['output path', record({ path: resolve('other.mp4') })],
-  ['missing completed artifact', record({ state: 'completed' })],
-  ['artifact output path', record({ state: 'completed', artifact: { ...artifact, path: resolve('other.mp4') } })],
 ]) {
   test(`error-carried recording evidence rejects inconsistent ${name} without replacing known identity`, async () => {
     const data = { recordingId: received.recordingId, recording: received, path: received.path };

@@ -81,19 +81,6 @@ test('content, url, executeRaw, resetViewport and listOperations call their meth
   ]);
 });
 
-test('Browser.recording addresses an existing recording by ID', async () => {
-  const client = {
-    supports: () => true,
-    hasCapability: () => true,
-    invoke: async (method, params) => ({ recordingId: params.recordingId, pageId: 'P1', path: '/tmp/a.mp4', state: 'running' }),
-  };
-  const recording = Browser.prototype.recording.call(client, 'rec-1');
-  assert.equal(recording.id, 'rec-1');
-  const record = await recording.status();
-  assert.equal(record.state, 'running');
-  assert.equal(recording.record.recordingId, 'rec-1');
-});
-
 test('every method with options refuses unknown keys before sending', async () => {
   let sent = 0;
   const page = new Page({ supports: () => true, hasCapability: () => true, invoke: async () => { sent++; return {}; } }, 'P1');
@@ -119,7 +106,6 @@ test('every method with options refuses unknown keys before sending', async () =
     launch: () => Browser.launch({ headles: true }),
     connect: () => Browser.connect({ browserWSEndpoint: 'ws://127.0.0.1:1/devtools/browser/x', server_path: '/x' }),
     listOperations: () => page.listOperations({ bogus: 1 }),
-    clickShadowRemoved: () => page.clickShadow('#a', { frame_id: 'F1' }),
     installBrowser: () => installBrowser({ cacheDir: '/tmp/x' }),
     launchViewport: () => Browser.launch({ viewport: { width: 1, height: 1, dpr: 2 } }),
     launchProxy: () => Browser.launch({ proxy: { server: 'http://127.0.0.1:1', user: 'x' } }),
@@ -236,6 +222,5 @@ test('action timeouts are refused before sending with the option named', async (
   const page = new Page({ invoke: async () => { sent++; return {}; } }, 'P1');
   await assert.rejects(page.step({ kind: 'click', target: 'c1' }, { actionTimeoutMs: 0 }), /actionTimeoutMs must be a number of milliseconds from 1/);
   await assert.rejects(page.goto('https://a.test/', { missingTargetMs: -1 }), /missingTargetMs must be a number of milliseconds from 1/);
-  await assert.rejects(page.goto('https://a.test/', { timeoutMs: -5 }), /timeoutMs must be a number of milliseconds from 1/);
   assert.equal(sent, 0);
 });

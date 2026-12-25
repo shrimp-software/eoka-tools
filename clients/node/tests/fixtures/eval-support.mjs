@@ -31,7 +31,6 @@ const fixtureDocument = `<!doctype html><title>fixture</title>
 
 export async function startFixture(document = fixtureDocument) {
   const clicks = new Map();
-  const documents = new Map();
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture.invalid');
     const row = url.searchParams.get('row') ?? '';
@@ -41,7 +40,6 @@ export async function startFixture(document = fixtureDocument) {
       response.writeHead(204).end();
       return;
     }
-    if (url.pathname === '/') documents.set(row, (documents.get(row) ?? 0) + 1);
     response.writeHead(200, { 'content-type': 'text/html' }).end(document);
   });
   server.listen(0, '127.0.0.1');
@@ -52,11 +50,22 @@ export async function startFixture(document = fixtureDocument) {
     hangUrl: `${origin}/hang`,
     pageUrl: (row = '') => `${origin}/?row=${encodeURIComponent(row)}`,
     clicks: (row = '') => clicks.get(row) ?? 0,
-    documents: (row = '') => documents.get(row) ?? 0,
     async close() {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     },
+  };
+}
+
+export function memoized(run) {
+  const results = new Map();
+  return name => {
+    if (!results.has(name)) {
+      const pending = run(name);
+      pending.catch(() => {});
+      results.set(name, pending);
+    }
+    return results.get(name);
   };
 }
 
