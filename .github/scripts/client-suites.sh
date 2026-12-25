@@ -14,19 +14,18 @@ start() {
   pids+=("$!")
 }
 
-python_suite() {
-  python -m pip install --disable-pip-version-check -q pytest==9.2.0 -e clients/python
-  xvfb-run -a python -m pytest -q clients/python/tests/test_real_browser.py
-}
-
 examples_suite() {
   EOKA_SERVER_BIN="$PWD/target/debug/eoka-server" PATH="$PWD/target/debug:$PATH" xvfb-run -a sh examples/test.sh
 }
 
+# The examples import the Python SDK, so it is installed before any suite starts.
+python -m pip install --disable-pip-version-check -q pytest==9.2.0 -e clients/python
+
 start "Node tests with native artifacts and real Chrome" \
   xvfb-run -a mise exec -- node --test clients/node/tests/*.test.mjs
 start "Go race and real-browser tests" go -C clients/go test -race -count=1 ./...
-start "Python real-browser tests" python_suite
+start "Python real-browser tests" \
+  xvfb-run -a python -m pytest -q clients/python/tests/test_real_browser.py
 start "Example agents against local fixtures" examples_suite
 
 failed=0
