@@ -55,9 +55,19 @@ impl Site {
                     } else if path.starts_with("/slow") {
                         tokio::time::sleep(Duration::from_millis(150)).await;
                     }
-                    let body = format!("<!doctype html><title>t</title><p id=log>{path}</p>");
+                    let mut cookie = String::new();
+                    if let Some(session) = path.strip_prefix("/session/") {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        cookie = format!("Set-Cookie: session={session}; Path=/\r\n");
+                    }
+                    let sent = request
+                        .lines()
+                        .find(|line| line.to_ascii_lowercase().starts_with("cookie:"))
+                        .unwrap_or_default();
+                    let body =
+                        format!("<!doctype html><title>t</title><p id=log>{path}</p><i>{sent}</i>");
                     let response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n{cookie}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = stream.write_all(response.as_bytes()).await;
@@ -201,6 +211,37 @@ async fn parallel_fetches_are_in_flight_at_the_same_time() {
     assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a fetch ran alone");
     for (k, (ok, reply)) in replies.iter().enumerate() {
         assert!(*ok && reply.contains(&format!("k={k}<")), "{k}: {reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a fetch that changes the session keeps its place among all others"]
+async fn a_post_keeps_its_cookies_in_order_with_fetches_on_every_tab() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let first = current_tab(&client).await;
+    done(&client, "new_tab", json!({"url": site.url("/second")})).await;
+    let second = current_tab(&client).await;
+    let on = |tab: &str| ("switch_tab", json!({"tab_id": tab}));
+    let fetch =
+        |method: &str, path: String| ("fetch", json!({"url": site.url(&path), "method": method}));
+    for round in 0..3 {
+        let calls = [
+            on(&first),
+            fetch("GET", format!("/session/visitor{round}")),
+            on(&second),
+            fetch("POST", format!("/session/member{round}")),
+            on(&first),
+            fetch("GET", "/account".into()),
+        ];
+        let replies = together(&client, &calls).await;
+        let (ok, account) = replies.last().unwrap();
+        assert!(
+            *ok && account.contains(&format!("session=member{round}<")),
+            "round {round}: {account}"
+        );
     }
     done(&client, "close", json!({})).await;
 }

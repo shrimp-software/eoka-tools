@@ -176,13 +176,14 @@ tab stays usable; the record reports the outcome as unknown. A load the page
 started on its own is reported as `navigation_pending` and left to the caller.
 
 A CLI or MCP session takes commands in the order they arrive, and each one acts
-on the tab that is current at its turn. Fetches, waits and page reads (`text`,
-`read`, `extract`, `info`, `find`, `snapshot`) then run beside the commands that
-follow on other tabs, at most 32 at once. Commands on one tab never overtake each
-other; only `GET` and `HEAD` fetches overlap there. Everything else, such as
-opening pages, actions, `view` and `eval`, runs one at a time, and commands that
-touch the whole session (`close`, batches, scripts, cookies, interception, network
-recording) wait until nothing else is running. A command waits up to 5 s
+on the tab that is current at its turn. `GET` and `HEAD` fetches, waits and page
+reads (`text`, `read`, `extract`, `info`, `find`, `snapshot`) then run beside the
+commands that follow on other tabs, at most 32 at once. Commands on one tab never
+overtake each other; only `GET` and `HEAD` fetches overlap there, so wait for the
+answer of one whose cookies the next needs. Everything else, such as opening pages,
+actions, `view` and `eval`, runs one at a time, and commands that touch the whole
+session (`close`, batches, scripts, cookies, interception, network recording,
+fetches with any other method) wait until nothing else is running. A command waits up to 5 s
 (`EOKA_QUEUE_WAIT_MS`; 60 s in MCP) for its turn and is then refused with
 `daemon_busy`, naming the command it waited for and its age. `eoka status` answers at any time with
 `busy`, `queued` and `blocker`. When a caller disconnects, the daemon stops

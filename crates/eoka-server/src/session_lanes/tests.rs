@@ -44,18 +44,23 @@ fn lanes_of(cases: Vec<(&str, Value, Lane)>, apart: bool) {
 }
 
 #[test]
-fn fetches_leave_the_turn_and_only_reads_overlap() {
+fn only_fetches_that_read_overlap_and_any_other_runs_alone() {
     let get = json!({"url": "https://a.test/"});
     let head = json!({"url": "https://a.test/", "method": "head"});
-    let post = json!({"url": "https://a.test/", "method": "POST"});
     lanes_of(
         vec![
             ("fetch", get, Lane::SharedPage("tab".into())),
             ("fetch", head, Lane::SharedPage("tab".into())),
-            ("fetch", post, Lane::Page("tab".into())),
         ],
         true,
     );
+    for method in ["POST", "put", "PATCH", "DELETE", "OPTIONS", "QUERY"] {
+        let fetch = json!({"url": "https://a.test/", "method": method});
+        for tab in [Some("tab"), None] {
+            let admission = Admission::of(&request("fetch", fetch.clone()), tab);
+            assert_eq!(admission, Admission::whole_session(), "{method}");
+        }
+    }
 }
 
 #[test]

@@ -38,8 +38,7 @@ impl Admission {
             Request::Fetch(args) if reads(args.method.as_deref()) => {
                 (on(Lane::SharedPage, tab), true)
             }
-            Request::Fetch(_)
-            | Request::Wait(_)
+            Request::Wait(_)
             | Request::Text
             | Request::Read(_)
             | Request::Extract(_)
