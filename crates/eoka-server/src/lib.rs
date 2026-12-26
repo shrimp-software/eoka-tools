@@ -25,6 +25,7 @@ pub mod recordings;
 pub mod runtime;
 pub mod saved_state;
 pub mod script;
+pub mod session_lanes;
 pub mod shutdown;
 pub mod snapshot;
 pub mod spa;
