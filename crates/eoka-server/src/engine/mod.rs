@@ -113,7 +113,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
-    api_tokens: HashMap<String, String>,
+    api_tokens: api::ApiTokens,
 }
 
 impl Engine {
@@ -154,7 +154,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
-            api_tokens: HashMap::new(),
+            api_tokens: Default::default(),
         }
     }
 

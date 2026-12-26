@@ -122,6 +122,21 @@ fn later(
     Box::pin(async move { guarded(&guard, &request, work).await })
 }
 
+fn allowed(command: &str, args: &Value) -> Result<(), ServerError> {
+    crate::url_policy::ensure_args_allowed(args)
+        .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
+        .and_then(|()| crate::file_policy::ensure_request_allowed(command, args))
+}
+
+async fn call_api(
+    mut client: super::api::ApiClient,
+    arguments: Value,
+    args: eoka_protocol::ApiCallArgs,
+) -> Answer {
+    allowed("api_call", &arguments)?;
+    client.answer(&super::api::ApiCall::new(&args)?).await
+}
+
 async fn guarded(
     guard: &Guard,
     request: &Request,
@@ -189,6 +204,7 @@ impl Engine {
                 | Request::DownloadCancel(_)
                 | Request::LoadState(_)
                 | Request::CaptchaDatadome(_)
+                | Request::ApiCall(_)
         ) && !request.is_convenience_action()
         {
             return answered(self.handle_on(tab_id, request, spoken).await);
@@ -239,6 +255,14 @@ impl Engine {
                 Err(error) => answered(Err(error)),
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
+            Request::ApiCall(args) => match self.api_client() {
+                Ok(client) => {
+                    let request = Request::ApiCall(args.clone());
+                    let work = call_api(client, request.args_json(), args);
+                    later(self.guard(), request, work)
+                }
+                Err(error) => answered(Err(error)),
+            },
             Request::Open(args) => {
                 let args = self.resolve_open_url(args).await;
                 let plan = OpenPlan::new(&args).map(|mut plan| {
@@ -341,10 +365,7 @@ impl PageScope {
         if let Some(refusal) = guard.refuse(cmd, args, policy).await {
             return Err(refusal);
         }
-        let allowed = crate::url_policy::ensure_args_allowed(args)
-            .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
-            .and_then(|()| crate::file_policy::ensure_request_allowed(cmd, args));
-        let answer = match allowed {
+        let answer = match allowed(cmd, args) {
             Err(error) => Err(error),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
