@@ -38,7 +38,44 @@ impl Admission {
             Request::Fetch(args) if reads(args.method.as_deref()) => {
                 (on(Lane::SharedPage, tab), true)
             }
-            Request::Fetch(_) => (on(Lane::Page, tab), true),
+            Request::Fetch(_)
+            | Request::Wait(_)
+            | Request::Text
+            | Request::Read(_)
+            | Request::Extract(_)
+            | Request::Content
+            | Request::Info
+            | Request::GetText(_)
+            | Request::GetAttribute(_)
+            | Request::Exists(_)
+            | Request::Frames
+            | Request::Find(_)
+            | Request::Snapshot(_) => (on(Lane::Page, tab), true),
+            Request::ActionCommand(action) if action.command == "download_start" => {
+                (Lane::Barrier, false)
+            }
+            Request::Open(args) if args.load_state.is_some() => (Lane::Barrier, false),
+            Request::AgentObserve(_)
+            | Request::AgentStep(_)
+            | Request::ActionCommand(_)
+            | Request::ActionPerform(_)
+            | Request::Open(_)
+            | Request::Eval(_)
+            | Request::Exec(_)
+            | Request::FrameEval(_)
+            | Request::Screenshot(_)
+            | Request::Scroll(_)
+            | Request::ClickShadow(_)
+            | Request::MouseDown(_)
+            | Request::MouseMove(_)
+            | Request::MouseUp(_)
+            | Request::KeyDown(_)
+            | Request::KeyUp(_)
+            | Request::ReleaseAllInputs
+            | Request::Console(_)
+            | Request::Errors(_)
+            | Request::Storage(_) => (on(Lane::Page, tab), false),
+            action if action.is_convenience_action() => (on(Lane::Page, tab), false),
             Request::DialogAccept(_)
             | Request::DialogDismiss
             | Request::SessionHello

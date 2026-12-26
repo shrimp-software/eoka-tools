@@ -157,6 +157,15 @@ async fn together(client: &Client, calls: &[(&str, Value)]) -> Vec<(bool, String
     replies
 }
 
+async fn current_tab(client: &Client) -> String {
+    let tabs = done(client, "list_tabs", json!({})).await;
+    tabs.lines()
+        .find(|line| line.contains("] *"))
+        .and_then(|line| line.split(&['[', ']'][..]).nth(1))
+        .unwrap_or_else(|| panic!("no current tab in {tabs}"))
+        .to_owned()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires Chrome; fetches sent together reach the server together"]
 async fn parallel_fetches_are_in_flight_at_the_same_time() {
@@ -225,5 +234,84 @@ async fn close_sent_behind_running_calls_waits_for_them() {
     }
     assert!(!replies[4].0, "{}", replies[4].1);
     assert!(replies[4].1.contains("No tab open"), "{}", replies[4].1);
+    done(&client, "close", json!({})).await;
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+fn mixed_calls(site: &Site, tabs: &[String], seed: u64) -> Vec<(&'static str, Value)> {
+    let mut random = Random(seed);
+    (0..40)
+        .map(|step| match random.below(9) {
+            0..=2 => {
+                let tab = &tabs[random.below(tabs.len() as u64) as usize];
+                ("switch_tab", json!({"tab_id": tab}))
+            }
+            3 => ("fetch", json!({"url": site.url(&format!("/slow?{step}"))})),
+            4 => ("page_text", json!({})),
+            5 => ("wait_for_text", json!({"text": "/tab", "timeout": 5000})),
+            6 => (
+                "local_storage_get",
+                json!({"key": "never set"}),
+            ),
+            _ => (
+                "eval",
+                json!({"code": format!("() => {{ document.querySelector('#log').textContent += ' {step}'; return document.querySelector('#log').textContent }}")}),
+            ),
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; random parallel calls answer as if sent one by one"]
+async fn random_parallel_calls_answer_like_serial_calls() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/tab0")})).await;
+    let mut tabs = vec![current_tab(&client).await];
+    for tab in 1..4 {
+        let url = site.url(&format!("/tab{tab}"));
+        done(&client, "new_tab", json!({"url": url})).await;
+        tabs.push(current_tab(&client).await);
+    }
+    for seed in [7, 77, 777] {
+        let calls = mixed_calls(&site, &tabs, seed);
+        let mut runs = Vec::new();
+        for parallel in [false, true] {
+            for (index, tab) in tabs.iter().enumerate() {
+                done(&client, "switch_tab", json!({"tab_id": tab})).await;
+                let reset = format!(
+                    "() => {{ document.querySelector('#log').textContent = '/tab{index}' }}"
+                );
+                done(&client, "exec", json!({"code": reset})).await;
+            }
+            let replies = if parallel {
+                together(&client, &calls).await
+            } else {
+                let mut replies = Vec::new();
+                for (tool, arguments) in &calls {
+                    replies.push(answer(&client, tool, arguments.clone()).await);
+                }
+                replies
+            };
+            runs.push(replies);
+        }
+        for (step, (serial, parallel)) in runs[0].iter().zip(&runs[1]).enumerate() {
+            if calls[step].0 == "fetch" {
+                assert!(parallel.0 && parallel.1.contains(&format!("/slow?{step}<")));
+            } else {
+                assert_eq!(serial, parallel, "seed {seed}, {step}: {:?}", calls[step]);
+            }
+        }
+    }
     done(&client, "close", json!({})).await;
 }

@@ -70,6 +70,28 @@ fn answering_a_dialog_waits_for_nothing() {
 }
 
 #[test]
+fn reads_and_waits_leave_the_turn_and_other_page_calls_hold_it() {
+    let tab = || Lane::Page("tab".into());
+    lanes_of(
+        vec![
+            ("wait", json!({"text": "Done"}), tab()),
+            ("text", json!({}), tab()),
+            ("snapshot", json!({}), tab()),
+        ],
+        true,
+    );
+    lanes_of(
+        vec![
+            ("agent_observe", json!({}), tab()),
+            ("click", json!({"target": "Go"}), tab()),
+            ("eval", json!({"code": "1"}), tab()),
+            ("open", json!({"url": "https://a.test/"}), tab()),
+        ],
+        false,
+    );
+}
+
+#[test]
 fn session_wide_commands_run_alone() {
     for (cmd, args) in [
         ("close", json!({})),
