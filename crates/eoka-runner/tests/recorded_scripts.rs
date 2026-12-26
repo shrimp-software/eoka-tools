@@ -4,7 +4,7 @@ use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::ScriptSaveArgs;
 use eoka_runner::{Config, Params};
 use eoka_server::engine::blockers::Remedies;
-use eoka_server::script::{replayable, save, Control, Origin, Recorder};
+use eoka_server::script::{plan, replayable, save, Control, Origin, Planned, Recorder};
 
 fn backend(id: i64) -> LocatorSpec {
     LocatorSpec::new(LocatorQuery::BackendNode { id: id.into() })
@@ -212,4 +212,87 @@ fn a_step_saved_inside_an_iframe_is_a_runner_perform_with_its_frame() {
             .map(eoka::FrameId::as_str),
         Some("@frame")
     );
+}
+
+#[test]
+fn an_explicit_input_mode_survives_saving_and_the_default_stays_unwritten() {
+    use eoka::InputMode;
+
+    let modes = [
+        None,
+        Some(InputMode::Sequential),
+        Some(InputMode::Bulk),
+        Some(InputMode::Human),
+    ];
+    let mut recorder = Recorder::default();
+    recorder.record(
+        "op",
+        Some(&Origin::new("open")),
+        &Action::navigate("https://shop.test/login"),
+        &ActionOptions::default(),
+        &[],
+    );
+    for input_mode in modes {
+        let target = LocatorSpec::css("#email");
+        for action in [
+            Action::Fill {
+                target: target.clone(),
+                value: "ada".into(),
+                input_mode,
+            },
+            Action::Type {
+                target: Some(target),
+                text: "ada".into(),
+                input_mode,
+            },
+        ] {
+            recorder.record(
+                "op",
+                Some(&Origin::new("fill")),
+                &action,
+                &ActionOptions::default(),
+                &[],
+            );
+        }
+    }
+    let saved = save(
+        &recorder.steps(),
+        &ScriptSaveArgs {
+            inline_values: true,
+            ..Default::default()
+        },
+        Remedies::new(None),
+    )
+    .unwrap();
+    assert_eq!(saved.yaml.matches("input_mode").count(), 6);
+
+    let mode = |action: &Action| match action {
+        Action::Fill { input_mode, .. } | Action::Type { input_mode, .. } => *input_mode,
+        other => panic!("not a text step: {other:?}"),
+    };
+    let expected: Vec<_> = modes.into_iter().flat_map(|mode| [mode, mode]).collect();
+    let run: Vec<_> = Config::parse(&saved.yaml)
+        .unwrap()
+        .actions
+        .iter()
+        .map(|action| match action {
+            eoka_runner::Action::Perform(perform) => mode(&perform.request.action),
+            other => panic!("not a perform step: {other:?}"),
+        })
+        .collect();
+    assert_eq!(run, expected);
+    let replayed: Vec<_> = plan(
+        &saved.yaml,
+        &std::collections::BTreeMap::new(),
+        Remedies::new(None),
+    )
+    .unwrap()
+    .steps
+    .iter()
+    .filter_map(|step| match step {
+        Planned::Perform(request, ..) => Some(mode(&request.action)),
+        Planned::Goto(_) => None,
+    })
+    .collect();
+    assert_eq!(replayed, expected);
 }
