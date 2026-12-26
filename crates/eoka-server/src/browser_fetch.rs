@@ -2,7 +2,7 @@ use eoka::{Browser, BrowserContext, FetchRequest, FetchResponse, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, ChallengeVendor, ErrorDetail, FetchArgs, FetchedResponse, Reply};
 
-use crate::clearance::{self, Refresh};
+use crate::clearance::{self, Refresh, Site};
 
 #[derive(Clone, Copy)]
 pub struct Network<'a> {
@@ -99,14 +99,18 @@ pub async fn fetch(network: Network<'_>, args: FetchArgs) -> Answer {
             ),
         ));
     }
-    let generation = Refresh::generation();
+    let tabs = network.browser.map(|browser| Tabs {
+        browser,
+        context: network.context,
+    });
+    let site = tabs.map(|tabs| Site::of(tabs, &request.url));
+    let generation = site.as_ref().and_then(Site::generation);
     let mut result = send(sender, &request).await?;
-    if let (Some(vendor), Some(browser)) = (clearance::challenge(&result), network.browser) {
-        let tabs = Tabs {
-            browser,
-            context: network.context,
-        };
-        result = cleared(sender, tabs, &request, vendor, &result, generation).await?;
+    if let (Some(vendor), Some(tabs), Some(site)) = (clearance::challenge(&result), tabs, &site) {
+        let landed = Site::of(tabs, &result.url);
+        let seen = generation.filter(|_| landed.same_as(site));
+        let refresh = landed.refresh(seen).await;
+        result = cleared(sender, tabs, &request, vendor, &result, refresh).await?;
     }
     if !args.body_only {
         return Reply::json(result);
@@ -148,16 +152,24 @@ pub struct Tabs<'a> {
     pub context: Option<&'a BrowserContext>,
 }
 
+impl Tabs<'_> {
+    pub fn have_their_own_windows(self) -> bool {
+        match self.context {
+            Some(context) => context.timezone().is_some(),
+            None => self.browser.owns_process(),
+        }
+    }
+}
+
 async fn cleared(
     sender: Sender<'_>,
     tabs: Tabs<'_>,
     request: &FetchRequest,
     vendor: ChallengeVendor,
     challenged: &FetchedResponse,
-    generation: Option<u64>,
+    mut refresh: Refresh<'_>,
 ) -> Result<FetchedResponse, ServerError> {
     let url = &challenged.url;
-    let mut refresh = Refresh::begin(generation).await;
     if refresh.raced() {
         let waited = send(sender, request).await?;
         if clearance::challenge(&waited).is_none() {
