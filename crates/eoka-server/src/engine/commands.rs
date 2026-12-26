@@ -220,7 +220,7 @@ impl super::scope::PageScope {
     pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Answer {
         let tab = self.require_tab()?;
         if args.interactive {
-            let (_, observation) = self.agent.labels(&tab.page).await?;
+            let observation = self.agent.list(&tab.page).await?;
             return Ok(Reply::text(eoka_protocol::observation_text(&observation)));
         }
         Ok(Reply::text(self.agent.snapshot(&tab.page, args.all).await?))
@@ -234,10 +234,9 @@ impl super::scope::PageScope {
         }
         let tab = self.require_tab()?;
         let page = &tab.page;
-        let (labels, observation) = self.agent.labels(page).await?;
-        let boxes = annotate::boxes(page, &labels).await;
+        let (controls, labels, observation) = self.agent.labelled(page).await?;
         let mut result = super::page_ops::publish_screenshot(&capture, async {
-            Ok(annotate::annotated_screenshot(page, &boxes).await?)
+            Ok(annotate::annotated_screenshot(page, &controls, &labels).await?)
         })
         .await?;
         let list = controls_text(observation, |_| true);
@@ -304,7 +303,7 @@ impl super::scope::PageScope {
             ));
         }
         let tab = self.require_tab()?;
-        let (_, observation) = self.agent.labels(&tab.page).await?;
+        let observation = self.agent.list(&tab.page).await?;
         let found = controls_text(observation, |control| {
             control.name.to_lowercase().contains(&needle)
         });

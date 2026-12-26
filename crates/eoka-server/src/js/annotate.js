@@ -1,42 +1,39 @@
-(() => {
-    const data = /*ELEM_DATA*/;
+function (labels) {
+    document.getElementById('__eoka_overlay')?.remove();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const data = labels.map(([index, label]) => {
+        const { left, top, right, bottom, width, height } = this.elements[index].getBoundingClientRect();
+        return { label, left, top, right, bottom, width, height };
+    }).filter(at => at.width >= 2 && at.height >= 2
+        && at.right > 0 && at.bottom > 0 && at.left < vw && at.top < vh
+    ).sort((a, b) => a.top - b.top || a.left - b.left).map(at => ({
+        i: at.label,
+        x: Math.trunc(at.left),
+        y: Math.trunc(at.top),
+        w: Math.trunc(at.width),
+        h: Math.trunc(at.height),
+    }));
+    if (!data.length) return false;
     const container = document.createElement('div');
     container.id = '__eoka_overlay';
+    container.style.zoom = 1 / (document.documentElement.currentCSSZoom || 1);
 
-    const style = document.createElement('style');
-    style.textContent = `
-        .__eoka_label {
-            position: fixed;
-            z-index: 2147483647;
-            background: rgba(220, 38, 38, 0.9);
-            color: white;
-            font: bold 10px/12px monospace;
-            padding: 1px 3px;
-            border-radius: 2px;
-            pointer-events: none;
-            white-space: nowrap;
-        }
-        .__eoka_box {
-            position: fixed;
-            z-index: 2147483646;
-            border: 1.5px solid rgba(220, 38, 38, 0.7);
-            pointer-events: none;
-            border-radius: 1px;
-        }
-    `;
-    container.appendChild(style);
+    const LABEL = 'position:fixed;z-index:2147483647;background:rgba(220,38,38,0.9);color:white;'
+        + 'font:bold 10px/12px monospace;padding:1px 3px;border-radius:2px;pointer-events:none;'
+        + 'white-space:nowrap;text-shadow:0 0 2px rgba(0,0,0,0.8);';
+    const BOX = 'position:fixed;z-index:2147483646;border:1.5px solid rgba(220,38,38,0.7);'
+        + 'pointer-events:none;border-radius:1px;';
 
     const placed = [];
 
     for (const el of data) {
         const box = document.createElement('div');
         box.className = '__eoka_box';
-        box.style.cssText = 'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px';
+        box.style.cssText = BOX + 'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px';
         container.appendChild(box);
 
         const labelW = String(el.i).length * 7 + 8;
         const labelH = 14;
-        const vw = window.innerWidth, vh = window.innerHeight;
         const clampX = v => Math.max(0, Math.min(v, vw - labelW));
         const clampY = v => Math.max(0, Math.min(v, vh - labelH));
         const candidates = [
@@ -66,10 +63,11 @@
 
         const label = document.createElement('div');
         label.className = '__eoka_label';
-        label.style.cssText = 'left:' + bestX + 'px;top:' + bestY + 'px;text-shadow:0 0 2px rgba(0,0,0,0.8)';
+        label.style.cssText = LABEL + 'left:' + bestX + 'px;top:' + bestY + 'px';
         label.textContent = String(el.i);
         container.appendChild(label);
     }
 
-    document.body.appendChild(container);
-})()
+    document.documentElement.appendChild(container);
+    return true;
+}

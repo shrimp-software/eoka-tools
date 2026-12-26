@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 use crate::snapshot::{FrameRef, MAX_FRAMES};
 
 const SCRIPT: &str = include_str!("js/controls.js");
+const DRAW_LABELS: &str = include_str!("js/annotate.js");
+const PICK: &str = "function (indexes) { return indexes.map((index) => this.elements[index]); }";
 const WORLD: &str = "eoka-view";
 const CLOSED_ROUNDS: usize = 8;
 const CLOSED_HOSTS: usize = 256;
@@ -269,6 +271,14 @@ fn result(reply: &Value) -> Result<&Value> {
     Ok(&reply["result"])
 }
 
+fn serialized_ids(array: &Value) -> Option<Vec<i64>> {
+    array["deepSerializedValue"]["value"]
+        .as_array()?
+        .iter()
+        .map(|node| node["value"]["backendNodeId"].as_i64().filter(|id| *id > 0))
+        .collect()
+}
+
 fn object_id(reply: &Value) -> Result<String> {
     result(reply)?["objectId"]
         .as_str()
@@ -418,14 +428,28 @@ impl Source {
     }
 
     async fn backend_ids(&self, indexes: &[usize]) -> Result<Vec<i64>> {
-        let picked = self
-            .call(
-                "function (indexes) { return indexes.map((index) => this.elements[index]); }",
-                &[json!(indexes)],
-                false,
+        let reply: Value = self
+            .session
+            .send(
+                "Runtime.callFunctionOn",
+                &json!({
+                    "objectId": self.capture,
+                    "functionDeclaration": PICK,
+                    "arguments": [{ "value": indexes }],
+                    "serializationOptions": {
+                        "serialization": "deep",
+                        "maxDepth": 1,
+                        "additionalParameters": { "maxNodeDepth": 0, "includeShadowTree": "none" },
+                    },
+                    "objectGroup": self.group,
+                }),
             )
             .await?;
-        let elements = self.items(&picked).await?;
+        let picked = result(&reply)?;
+        if let Some(ids) = serialized_ids(picked).filter(|ids| ids.len() == indexes.len()) {
+            return Ok(ids);
+        }
+        let elements = self.items(picked).await?;
         if elements.len() != indexes.len() {
             bail!("stale_reference: page elements changed; observe again");
         }
@@ -491,6 +515,26 @@ impl Controls {
             tree.push('\n');
         }
         Ok(tree)
+    }
+
+    pub async fn draw_labels(&self, labels: &[(usize, String)]) -> Result<bool> {
+        let Some(main) = self
+            .sources
+            .iter()
+            .position(|source| source.frame.info.parent_id.is_none())
+        else {
+            return Ok(false);
+        };
+        let labels: Vec<(usize, &str)> = labels
+            .iter()
+            .filter_map(|(position, label)| Some((self.nodes.get(*position)?, label)))
+            .filter(|(node, _)| node.source == main)
+            .map(|(node, label)| (node.index, label.as_str()))
+            .collect();
+        let drawn = self.sources[main]
+            .call(DRAW_LABELS, &[json!(labels)], true)
+            .await?;
+        Ok(drawn["value"] == true)
     }
 
     pub async fn position_of(&self, frame_id: Option<&str>, backend: i64) -> Result<Option<usize>> {
