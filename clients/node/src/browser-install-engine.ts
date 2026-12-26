@@ -11,6 +11,8 @@ import { processTree, type PlatformId } from './platform.js';
 import type { BrowserInstallation, InstallBrowserOptions } from './browser-install.js';
 import type { WorkerMessage, WorkerRequest } from './browser-install-worker.js';
 import { sanitizeInstallationDiagnostic } from './browser-install-diagnostics.js';
+import { forgetVerified, verifiedStampPath } from './browser-install-stamp.js';
+import { unchangedSinceVerified } from './browser-install-inventory.js';
 
 interface Owner {
   token: string;
@@ -21,6 +23,7 @@ interface Owner {
   workerStart: string | null;
   ticket: number | null;
 }
+export type InstallationCheck = 'full' | 'changes';
 export interface InstallerRelease {
   platform: PlatformId;
   buildId: string;
@@ -202,13 +205,14 @@ async function removeOldBuilds(cacheDir: string, platform: string, key: string):
       if (!info.isDirectory() || Date.now() - info.mtimeMs < oldBuildMs) continue;
       const trash = path.join(cacheDir, '.staging', `trash-${randomUUID()}`);
       await rename(build, trash);
+      await forgetVerified(verifiedStampPath(cacheDir, name));
       await rm(trash, { recursive: true, force: true });
       await rmdir(path.join(cacheDir, '.locks', name)).catch(() => undefined);
     } catch { continue; }
   }
 }
 
-export function createBrowserInstaller(release: InstallerRelease): (options?: InstallBrowserOptions) => Promise<BrowserInstallation> {
+export function createBrowserInstaller(release: InstallerRelease, check: InstallationCheck = 'full'): (options?: InstallBrowserOptions) => Promise<BrowserInstallation> {
   return async (options = {}) => {
     if (!release.pin.sha256 || !/^[a-f0-9]{64}$/.test(release.pin.sha256)) throw new InstallationError('ReleaseNotPrepared', 'The managed Chrome release has no reviewed archive checksum');
     if (!/^[0-9]+(?:\.[0-9]+){3}$/.test(release.buildId)) throw new InstallationError('ReleaseNotPrepared', 'Invalid managed Chrome build identifier');
@@ -226,7 +230,7 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
     const key = `chrome-${release.platform}-${release.buildId}-${release.pin.sha256}`;
     const root = path.join(cacheDir, key);
     const executablePath = `chrome/${release.pin.platform}-${release.buildId}/${release.pin.executablePath}`;
-    const request: WorkerRequest = { action: 'verify', root, ...release, executablePath };
+    const request: WorkerRequest = { action: 'verify', root, ...release, executablePath, stampPath: verifiedStampPath(cacheDir, key) };
     const lock = path.join(cacheDir, '.locks', key);
     const token = randomUUID();
     const stage = path.join(cacheDir, '.staging', `${key}-${token}`);
@@ -234,7 +238,10 @@ export function createBrowserInstaller(release: InstallerRelease): (options?: In
     let staged = false;
     const installation = (source: BrowserInstallation['source']): BrowserInstallation => ({ executablePath: path.join(root, executablePath), cacheDir, buildId: release.buildId, platform: release.platform, source });
     try {
-      if (await runWorker(request, options, signal)) return installation('cache');
+      signal.throwIfAborted();
+      const unchanged = check === 'changes' && await unchangedSinceVerified(request);
+      signal.throwIfAborted();
+      if (unchanged || await runWorker(request, options, signal)) return installation('cache');
       signal.throwIfAborted();
       if (options.download === 'never') throw new InstallationError('BrowserNotInstalled', `Pinned Chrome ${release.buildId} is not installed in ${cacheDir}; run installBrowser() with downloads enabled before using offline mode`);
       const lockOwner: Owner = { token, pid: process.pid, host: hostname(), processStart: await processStart(process.pid), workerPid: null, workerStart: null, ticket: null };

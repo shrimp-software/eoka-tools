@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, chown, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { browserCacheDirectory, createBrowserInstaller } from '../dist/browser-i
 import { installBrowser } from '../dist/browser-install.js';
 import { sanitizeInstallationDiagnostic } from '../dist/browser-install-diagnostics.js';
 import { chromeArchive } from './fixtures/browser-install-archive.mjs';
-import { assertNoOwnedInstallState, localChromeRelease, pinnedBuildId as buildId } from './fixtures/release-support.mjs';
+import { assertNoOwnedInstallState, localChromeRelease, pinnedBuildId as buildId, readJsonLines } from './fixtures/release-support.mjs';
 
 const supported = process.platform === 'linux' && process.arch === 'x64';
 
@@ -224,12 +224,15 @@ test('a new build removes builds installed over a week ago and stages a killed i
   const abandoned = path.join(f.cacheDir, '.staging', `${key}-killed`);
   for (const directory of [old, recent, otherPlatform, abandoned]) await mkdir(path.join(directory, 'chrome'), { recursive: true });
   await mkdir(path.join(f.cacheDir, '.locks', path.basename(old)), { recursive: true });
+  await mkdir(path.join(f.cacheDir, '.verified'));
+  for (const build of [old, recent]) await writeFile(path.join(f.cacheDir, '.verified', path.basename(build)), '0'.repeat(64));
   const weekAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
   for (const directory of [old, otherPlatform]) await utimes(directory, weekAgo, weekAgo);
   assert.equal((await f.install({ browserCacheDir: f.cacheDir })).source, 'download');
   const left = (await readdir(f.cacheDir)).filter(name => !name.startsWith('.')).sort();
   assert.deepEqual(left, ['chrome-mac-1.0.0.0-old', path.basename(recent), key].sort());
   assert.deepEqual(await readdir(path.join(f.cacheDir, '.locks')), [key]);
+  assert.deepEqual(await readdir(path.join(f.cacheDir, '.verified')), [path.basename(recent)]);
   await assertNoOwnedInstallState(f.cacheDir);
 });
 
@@ -309,4 +312,215 @@ test('proxy credentials are removed from structured installer diagnostics', () =
   assert.ok(!diagnostic.includes(credential));
   assert.match(diagnostic, /Proxy/);
   assert.match(diagnostic, /rejected/);
+});
+
+async function launchFixture(t) {
+  const f = await fixture(t);
+  const installed = await f.install({ browserCacheDir: f.cacheDir });
+  const distribution = path.dirname(installed.executablePath);
+  const stamp = path.join(f.cacheDir, '.verified', `chrome-${f.release.platform}-${buildId}-${f.release.pin.sha256}`);
+  const logs = await mkdtemp(path.join(tmpdir(), 'eoka-install-reads-'));
+  t.after(() => rm(logs, { recursive: true, force: true }));
+  let sequence = 0;
+  const observe = async (check, { minutesLater = 2, touchOnRead = '', corruptOnRead = '' } = {}) => {
+    const log = path.join(logs, String(sequence++));
+    await writeFile(log, '');
+    const env = {
+      ...process.env,
+      NODE_OPTIONS: `--import=${new URL('./fixtures/browser-install-observer.mjs', import.meta.url).href}`,
+      EOKA_INSTALL_CLOCK_AHEAD_MS: String(minutesLater * 60_000),
+      EOKA_INSTALL_READ_LOG: log,
+      EOKA_INSTALL_TOUCH_ON_READ: touchOnRead,
+      EOKA_INSTALL_CORRUPT_ON_READ: corruptOnRead,
+    };
+    let code;
+    try {
+      assert.equal((await createBrowserInstaller(f.release, check)({ browserCacheDir: f.cacheDir, env })).source, 'cache');
+    } catch (error) {
+      if (!error.code || error.code === 'ERR_ASSERTION') throw error;
+      code = error.code;
+    }
+    const reads = await readJsonLines(log);
+    return { code, files: reads.length, bytes: reads.reduce((total, read) => total + read.bytes, 0) };
+  };
+  return { ...f, distribution, stamp, launch: options => observe('changes', options), fullCheck: options => observe('full', options) };
+}
+
+const unread = { code: undefined, files: 0, bytes: 0 };
+const everyFile = { code: undefined, files: 3, bytes: 58 };
+
+test('launches hash the cached browser once and then only when it changed', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), unread);
+  assert.deepEqual(await f.launch(), unread);
+  assert.deepEqual(await readdir(path.dirname(f.stamp)), [path.basename(f.stamp)]);
+  assert.equal((await lstat(f.stamp)).mode & 0o777, 0o600);
+  assert.equal(f.requests.length, 1);
+});
+
+test('installBrowser hashes every file even when nothing changed', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  assert.deepEqual(await f.fullCheck(), everyFile);
+  assert.deepEqual(await f.fullCheck(), everyFile);
+  assert.deepEqual(await f.launch(), unread);
+});
+
+test('files changed in the last minute are hashed on every launch', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  assert.deepEqual(await f.launch({ minutesLater: 0 }), everyFile);
+  assert.deepEqual(await f.launch({ minutesLater: 0 }), everyFile);
+  await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
+});
+
+test('a file touched while it is hashed leaves the check unrecorded', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  assert.deepEqual(await f.launch({ touchOnRead: 'resources.pak' }), everyFile);
+  await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), unread);
+});
+
+const harmlessChanges = {
+  'new times': ({ resource }) => utimes(resource, 1, 1),
+  'an identical replacement': async ({ resource, info }) => {
+    await writeFile(`${resource}.new`, await readFile(resource), { mode: info.mode });
+    await utimes(`${resource}.new`, info.atime, info.mtime);
+    await rename(`${resource}.new`, resource);
+  },
+};
+for (const [name, change] of Object.entries(harmlessChanges)) {
+  test(`${name} lead to one full check and the result is remembered`, { skip: !supported }, async t => {
+    const f = await launchFixture(t);
+    await f.launch();
+    const resource = path.join(f.distribution, 'resources.pak');
+    await change({ resource, info: await lstat(resource) });
+    assert.deepEqual(await f.launch(), everyFile);
+    assert.deepEqual(await f.launch(), unread);
+  });
+}
+
+const tamperings = {
+  'same-size content with the old times': async ({ resource, info }) => {
+    await writeFile(resource, 'FULL distribution resource');
+    await utimes(resource, info.atime, info.mtime);
+  },
+  'a same-size replacement with the old times': async ({ resource, info }) => {
+    await writeFile(`${resource}.new`, 'FULL distribution resource', { mode: info.mode });
+    await utimes(`${resource}.new`, info.atime, info.mtime);
+    await rename(`${resource}.new`, resource);
+  },
+  'a truncated file': ({ resource }) => truncate(resource, 3),
+  'a missing file': ({ resource }) => rm(resource),
+  'an extra file': ({ distribution }) => writeFile(path.join(distribution, 'unexpected.pak'), 'unexpected'),
+  'an extra directory': ({ distribution }) => mkdir(path.join(distribution, 'unexpected')),
+  'a component in the runtime extensions directory': async ({ distribution }) => {
+    await mkdir(path.join(distribution, 'extensions'));
+    await writeFile(path.join(distribution, 'extensions', 'component.crx'), 'not pinned');
+  },
+  'a link to an identical file': async ({ resource, distribution }) => {
+    await rename(resource, path.join(distribution, 'locales', 'moved.pak'));
+    await symlink('locales/moved.pak', resource);
+  },
+  'an escaping link': async ({ resource }) => { await rm(resource); await symlink('/etc/passwd', resource); },
+  'a non-executable browser': ({ executable }) => chmod(executable, 0o644),
+  'a damaged inventory': ({ root }) => writeFile(path.join(root, '.eoka-installation.json'), '{}'),
+};
+for (const [name, tamper] of Object.entries(tamperings)) {
+  test(`a launch after a recorded check still refuses ${name}`, { skip: !supported }, async t => {
+    const f = await launchFixture(t);
+    await f.launch();
+    assert.deepEqual(await f.launch(), unread);
+    const resource = path.join(f.distribution, 'resources.pak');
+    await tamper({ resource, info: await lstat(resource), distribution: f.distribution, executable: path.join(f.distribution, 'chrome'), root: path.join(f.cacheDir, path.basename(f.stamp)) });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await f.launch()).code, 'IntegrityMismatch');
+      await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
+    }
+    assert.equal(f.requests.length, 1);
+  });
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+const ageRecord = async (stamp, ageMs) => { const then = new Date(Date.now() - ageMs); await utimes(stamp, then, then); };
+
+test('a day after the last full check one launch hashes every file again', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await f.launch();
+  await ageRecord(f.stamp, dayMs - 10 * 60_000);
+  assert.deepEqual(await f.launch(), unread);
+  await ageRecord(f.stamp, dayMs);
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), unread);
+});
+
+test('corruption that leaves size, times and inode alone is refused once the record is a day old', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await f.launch();
+  const corrupted = { corruptOnRead: 'resources.pak' };
+  assert.deepEqual(await f.launch(corrupted), unread);
+  await ageRecord(f.stamp, dayMs);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await f.launch(corrupted)).code, 'IntegrityMismatch');
+    await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
+  }
+});
+
+const untrustedRecords = {
+  'dated in the future': stamp => ageRecord(stamp, -dayMs),
+  'writable by others': stamp => chmod(stamp, 0o622),
+  'in a directory writable by others': stamp => chmod(path.dirname(stamp), 0o722),
+  ...(process.getuid?.() === 0 ? {
+    'owned by another user': stamp => chown(stamp, 65534, 65534),
+    'in a directory owned by another user': stamp => chown(path.dirname(stamp), 65534, 65534),
+  } : {}),
+};
+for (const [name, change] of Object.entries(untrustedRecords)) {
+  test(`a launch does not trust a record ${name}`, { skip: !supported }, async t => {
+    const f = await launchFixture(t);
+    await f.launch();
+    assert.deepEqual(await f.launch(), unread);
+    await change(f.stamp);
+    assert.deepEqual(await f.launch(), everyFile);
+  });
+}
+
+const unusableStamps = {
+  empty: stamp => writeFile(stamp, ''),
+  wrong: stamp => writeFile(stamp, '0'.repeat(64)),
+  truncated: stamp => truncate(stamp, 63),
+  oversized: async stamp => writeFile(stamp, `${await readFile(stamp, 'utf8')}\n`),
+  linked: async stamp => { await rename(stamp, `${stamp}.moved`); await symlink(`${stamp}.moved`, stamp); },
+};
+for (const [name, damage] of Object.entries(unusableStamps)) {
+  test(`a launch ignores a record that is ${name} and replaces it`, { skip: !supported }, async t => {
+    const f = await launchFixture(t);
+    await f.launch();
+    await damage(f.stamp);
+    assert.deepEqual(await f.launch(), everyFile);
+    assert.deepEqual(await f.launch(), unread);
+    assert.ok((await lstat(f.stamp)).isFile());
+  });
+}
+
+test('a cache that cannot hold the record is hashed on every launch', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await writeFile(path.dirname(f.stamp), 'not a directory');
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), everyFile);
+});
+
+test('a record that cannot be replaced is ignored and leaves nothing behind', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await mkdir(f.stamp, { recursive: true });
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await readdir(path.dirname(f.stamp)), [path.basename(f.stamp)]);
+});
+
+test('concurrent first launches all pass and leave one record', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  for (const result of await Promise.all(Array.from({ length: 6 }, () => f.launch()))) assert.equal(result.code, undefined);
+  assert.deepEqual(await readdir(path.dirname(f.stamp)), [path.basename(f.stamp)]);
+  assert.deepEqual(await f.launch(), unread);
 });

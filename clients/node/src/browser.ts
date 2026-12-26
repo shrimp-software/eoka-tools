@@ -12,7 +12,7 @@ import { Operation, listOperations, type OperationListOptions } from './operatio
 import { Page, type PerformOptions } from './page.js';
 import { Recording } from './recording.js';
 import { SidecarTransport, defaultCallTimeoutMs } from './transport.js';
-import { installBrowser, type InstallProgress } from './browser-install.js';
+import { installBrowserForLaunch, type InstallProgress } from './browser-install.js';
 import { resolveCloudflareOptions, type CloudflareOptions } from './cloudflare.js';
 import { accessibleExecutable, pathOption } from './paths.js';
 import { resolveServerBinary } from './server-binary.js';
@@ -297,7 +297,7 @@ export class Browser implements InvokeClient {
       if (chromePath !== undefined) {
         params.executablePath = await accessibleExecutable(pathOption(chromePath, 'executablePath'), 'executablePath');
       } else {
-        const installation = await installBrowser({
+        const installation = await installBrowserForLaunch({
           ...(browserCacheDir === undefined ? {} : { browserCacheDir }),
           ...(options.download === undefined ? {} : { download: options.download }),
           ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
