@@ -112,8 +112,7 @@ fn tidy(value: &mut Value) {
         Value::Object(map) => {
             map.retain(|key, field| {
                 !(field.is_null()
-                    || (matches!(key.as_str(), "exact" | "double" | "human") && *field == false)
-                    || (key == "input_mode" && field == "sequential"))
+                    || (matches!(key.as_str(), "exact" | "double" | "human") && *field == false))
             });
             map.values_mut().for_each(tidy);
         }
