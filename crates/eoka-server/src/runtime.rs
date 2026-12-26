@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufRead, AsyncWrite, AsyncWriteExt},
-    sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore},
+    sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
 };
 
@@ -305,6 +305,7 @@ async fn worker<B: Backend>(
     let mut lanes = Lanes::default();
     let mut running = JoinSet::new();
     let (leaving, mut left) = mpsc::unbounded_channel();
+    let mut holders: HashMap<u64, Arc<Notify>> = HashMap::new();
     let mut cancellers: HashMap<u64, (String, oneshot::Sender<()>)> = HashMap::new();
     loop {
         tokio::select! {
@@ -313,6 +314,7 @@ async fn worker<B: Backend>(
             Some(finished) = running.join_next(), if !running.is_empty() => {
                 let (ticket, response) = settled(finished);
                 lanes.finish(ticket);
+                holders.remove(&ticket);
                 cancellers.remove(&ticket);
                 if emit(&output, response).is_err() || backend.should_shutdown() {
                     break;
@@ -342,14 +344,21 @@ async fn worker<B: Backend>(
                 cancellers.insert(ticket, (request_key(&job.request.id), cancel));
                 requested
             });
+            let wanted = Arc::new(Notify::new());
+            holders.insert(ticket, wanted.clone());
             running.spawn(execute(
                 backend.clone(),
                 ticket,
-                Turn::new(ticket, leaving.clone()),
+                Turn::new(ticket, wanted, leaving.clone()),
                 job,
                 shutdown.clone(),
                 cancel,
             ));
+        }
+        for ticket in lanes.wanted() {
+            if let Some(wanted) = holders.get(&ticket) {
+                wanted.notify_one();
+            }
         }
     }
     stop.send_replace(true);

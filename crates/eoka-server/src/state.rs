@@ -146,7 +146,8 @@ impl AppState {
                 self.operations.clone(),
                 ENGINE_SESSION,
                 None,
-            );
+            )
+            .taking(turn.clone());
             if matches!(request, eoka_protocol::Request::Wait(_)) {
                 turn.leave();
             }

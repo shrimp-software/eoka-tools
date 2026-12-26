@@ -304,3 +304,138 @@ fn waits_in_flight_end_with_a_dialog_a_cancel_and_a_closed_tab() {
     tabs.title(&other, QUICK);
     tabs.finish();
 }
+
+fn script(tabs: &mut Blocked, page: &str, method: &str, code: &str) -> u64 {
+    tabs.send(method, json!({"pageId":page,"function":true,"code":code}))
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn scripts_that_wait_overlap_and_what_they_do_first_keeps_the_order_sent() {
+    let (mut tabs, traffic, page) = overlapping();
+    let slow = "async(i)=>{(window.order??=[]).push(i);return (await fetch('/slow?'+i)).status}";
+    let scripts: Vec<u64> = (0..5)
+        .map(|index| {
+            tabs.send(
+                "eval",
+                json!({"pageId":page,"function":true,"code":slow,"arguments":[index]}),
+            )
+        })
+        .collect();
+    let order = script(&mut tabs, &page, "eval", "()=>window.order");
+    traffic.arrived(5);
+    assert_eq!(answer(&mut tabs, order)["result"], json!([0, 1, 2, 3, 4]));
+    for id in scripts {
+        assert_eq!(answer(&mut tabs, id)["result"], 200);
+    }
+
+    let forms = [
+        json!({"function":true,"code":"(i)=>{window.last=i;return new Promise(r=>setTimeout(r,400,0))}"}),
+        json!({"code":"window.last=INDEX; new Promise(r=>setTimeout(r,400,0))"}),
+        json!({"raw":true,"code":"window.last=INDEX, new Promise(r=>setTimeout(r,400,0))"}),
+        json!({"raw":true,"json":true,"code":"(window.last=INDEX, new Promise(r=>setTimeout(r,400,0)))"}),
+        json!({"raw":true,"max_size":50,"code":"(window.last=INDEX, new Promise(r=>setTimeout(r,400,0)))"}),
+    ];
+    let mut pairs = Vec::new();
+    for round in 0..40 {
+        for (form, params) in forms.iter().enumerate() {
+            let index = round * forms.len() + form;
+            let mut params = params.clone();
+            params["pageId"] = json!(page);
+            if params["function"] == true {
+                params["arguments"] = json!([index]);
+            }
+            let code = params["code"].as_str().unwrap();
+            params["code"] = json!(code.replace("INDEX", &index.to_string()));
+            let written = tabs.send(if round % 2 == 0 { "eval" } else { "exec" }, {
+                if round % 2 == 1 {
+                    params.as_object_mut().unwrap().remove("json");
+                }
+                params
+            });
+            let read = tabs.send(
+                "eval",
+                json!({"pageId":page,"raw":true,"json":true,"code":"window.last"}),
+            );
+            pairs.push((index, written, read));
+        }
+        if round % 5 == 4 {
+            for (index, written, read) in pairs.drain(..) {
+                assert_eq!(answer(&mut tabs, read)["result"], index);
+                let written = answer(&mut tabs, written);
+                assert!(written.get("result").is_some(), "{written}");
+            }
+        }
+    }
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn what_a_script_does_first_takes_effect_before_later_input() {
+    let (mut tabs, _, page) = overlapping();
+    let settled = "()=>{window.log=[];document.body.style.margin=0;const go=document.getElementById('go');go.style.cssText='position:fixed;left:0;top:0;width:200px;height:200px';go.onmousedown=()=>log.push('down '+armed);setInterval(()=>{const end=performance.now()+40;while(performance.now()<end);},1)}";
+    let settled = script(&mut tabs, &page, "exec", settled);
+    waited(&mut tabs, settled);
+    for round in 0..20 {
+        let arm = format!(
+            "()=>{{window.armed={round};return new Promise(resolve=>setTimeout(resolve,300))}}"
+        );
+        let armed = script(&mut tabs, &page, "exec", &arm);
+        let down = tabs.send(
+            "mouse.down",
+            json!({"pageId":page,"x":50,"y":50,"button":"left"}),
+        );
+        let up = tabs.send(
+            "mouse.up",
+            json!({"pageId":page,"x":50,"y":50,"button":"left"}),
+        );
+        for id in [down, up, armed] {
+            waited(&mut tabs, id);
+        }
+    }
+    let log = script(&mut tabs, &page, "eval", "()=>window.log");
+    let expected: Vec<String> = (0..20).map(|round| format!("down {round}")).collect();
+    assert_eq!(waited(&mut tabs, log), json!(expected));
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn scripts_in_flight_end_with_a_dialog_a_cancel_a_navigation_and_shutdown() {
+    let (mut tabs, _, page) = overlapping();
+    let never = "()=>new Promise(()=>{})";
+    let pending = |tabs: &mut Blocked| -> Vec<u64> {
+        (0..10)
+            .map(|_| script(tabs, &page, "eval", never))
+            .collect()
+    };
+    let scripts = pending(&mut tabs);
+    tabs.open_alert(&page);
+    for id in scripts {
+        assert_dialog_open(&answer(&mut tabs, id), "eval");
+    }
+    tabs.ok("dialog.dismiss", json!({"pageId":page}));
+
+    let mut scripts = pending(&mut tabs);
+    let cancelled = scripts.pop().unwrap();
+    tabs.title(&page, QUICK);
+    tabs.ok("requests.cancel", json!({"requestId":cancelled}));
+    assert_eq!(answer(&mut tabs, cancelled)["error"]["code"], "Cancelled");
+    let url = format!("{}/next", tabs.origin);
+    let opened = tabs.ok("open", json!({"pageId":page,"url":url}));
+    assert_eq!(opened["outcome"], "verified_complete", "{opened}");
+    for id in scripts {
+        let reply = answer(&mut tabs, id);
+        assert_eq!(reply["error"]["code"], "Cdp", "{reply}");
+    }
+
+    let scripts = pending(&mut tabs);
+    tabs.title(&page, QUICK);
+    let shutdown = tabs.send("server.shutdown", json!({}));
+    for id in scripts {
+        assert_eq!(answer(&mut tabs, id)["error"]["code"], "Cancelled");
+    }
+    assert_eq!(answer(&mut tabs, shutdown)["result"], json!({}));
+    tabs.server.exit();
+}

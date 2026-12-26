@@ -600,24 +600,42 @@ impl Backend for Site {
         turn: Turn,
     ) -> Result<Value, ServerError> {
         let page = params["pageId"].as_str().unwrap();
-        let before = self.value(page);
         if method == "wait" {
             turn.leave();
         }
+        let before = self.value(page);
         let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
         self.peak.fetch_max(active, Ordering::AcqRel);
-        for _ in 0..params["yields"].as_u64().unwrap() {
+        let yields = params["yields"].as_u64().unwrap();
+        for _ in 0..yields {
             tokio::task::yield_now().await;
             assert!(
                 method == "wait" || self.value(page) == before,
                 "{params} was overtaken"
             );
         }
-        self.active.fetch_sub(1, Ordering::AcqRel);
-        Ok(json!(match params["step"].as_u64() {
+        let seen = match params["step"].as_u64() {
             Some(step) => self.change(page, step),
             None => before,
-        }))
+        };
+        if method == "eval" && yields.is_multiple_of(2) {
+            let pending = async {
+                for _ in 0..yields * 3 {
+                    tokio::task::yield_now().await;
+                }
+            };
+            let leaving = async {
+                turn.wanted().await;
+                turn.leave();
+                std::future::pending::<()>().await;
+            };
+            tokio::select! {
+                () = pending => {}
+                () = leaving => {}
+            }
+        }
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        Ok(json!(seen))
     }
 
     fn overtakes(&self, _: &Request) -> bool {

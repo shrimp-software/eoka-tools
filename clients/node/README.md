@@ -131,9 +131,9 @@ The SDK waits 10 seconds past the action deadline for the server's answer before
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
-Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` included, runs one call at a time in the order sent, so two calls that change the page never run beside each other. Await a fetch whose cookies the next one needs.
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page runs one call at a time in the order sent, except waits and scripts that wait. Await a fetch whose cookies the next one needs.
 
-A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and leaves the page free, so start it together with the call that satisfies it. Await a wait that must finish before the next call.
+A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and leaves the page free, so start it together with the call that satisfies it. `evaluate` and `execute` start in the order sent too, and the next call starts once the script has returned or reached its first `await`, so `Promise.all` over evaluations that fetch runs them together. Await a wait or a script that must finish before the next call; a navigation ends a script that is still waiting.
 
 ```js
 await Promise.all([

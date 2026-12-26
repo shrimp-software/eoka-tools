@@ -241,11 +241,12 @@ A `Browser` and its pages are safe to use from several goroutines. Calls on
 different pages run at the same time. On one page, `GET` and `HEAD` calls of
 `Fetch` run at the same time (up to 32) and so do the reads `Title`, `URL`,
 `Text`, `Content`, `GetText`, `GetAttribute`, `Exists` and `Frames` (up to 8).
-Everything else on that page, `Evaluate` included, runs one call at a time in
-the order sent, so two calls that change the page never run beside each other.
-Wait for a fetch whose cookies the next one needs. A wait (`WaitFor`,
-`WaitForVisible`, `WaitForText`, `WaitUntil`) leaves the page free, so another
-goroutine can run the call that satisfies it.
+Everything else on that page runs one call at a time in the order sent, except
+waits and scripts that wait. Wait for a fetch whose cookies the next one needs.
+A wait (`WaitFor`, `WaitForVisible`, `WaitForText`, `WaitUntil`) leaves the
+page free, so another goroutine can run the call that satisfies it. `Evaluate`
+and `Execute` hold the page only until the script has returned or reached its
+first `await`; a navigation ends a script that is still waiting.
 
 ## Managed launch options
 

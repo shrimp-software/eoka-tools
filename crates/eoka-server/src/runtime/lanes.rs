@@ -196,6 +196,19 @@ impl<T> Lanes<T> {
         started
     }
 
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = u64> + '_ {
+        self.running
+            .iter()
+            .filter(|running| {
+                running.lane.page().is_some()
+                    && self
+                        .waiting
+                        .iter()
+                        .any(|waiting| running.lane.page() == waiting.lane.page())
+            })
+            .map(|running| running.ticket)
+    }
+
     pub(crate) fn leave(&mut self, ticket: u64) {
         if let Some(entry) = self.running.iter_mut().find(|entry| entry.ticket == ticket) {
             entry.lane = Lane::Independent;
@@ -348,9 +361,11 @@ mod tests {
         let wait = lanes.ready();
         assert_eq!(names(wait.clone()), ["wait"]);
         assert!(lanes.ready().is_empty());
+        assert!(lanes.wanted().eq([ticket(&wait, "wait")]));
         lanes.leave(ticket(&wait, "wait"));
         let click = lanes.ready();
         assert_eq!(names(click.clone()), ["click"]);
+        assert_eq!(lanes.wanted().count(), 0);
         lanes.finish(ticket(&click, "click"));
         assert!(lanes.ready().is_empty());
         lanes.finish(ticket(&wait, "wait"));

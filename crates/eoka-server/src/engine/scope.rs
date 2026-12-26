@@ -70,6 +70,7 @@ pub struct PageScope {
     pub(super) operations: crate::operations::OperationManager,
     session: String,
     spoken: Option<String>,
+    turn: crate::runtime::Turn,
 }
 
 pub struct OpenPlan {
@@ -156,6 +157,7 @@ impl Engine {
             operations: self.operations.clone(),
             session: self.session_name.clone(),
             spoken: self.spoken.clone(),
+            turn: crate::runtime::Turn::default(),
         }
     }
 
@@ -331,7 +333,13 @@ impl PageScope {
             operations,
             session: session.to_owned(),
             spoken: spoken.map(str::to_owned),
+            turn: crate::runtime::Turn::default(),
         }
+    }
+
+    pub(crate) fn taking(mut self, turn: crate::runtime::Turn) -> Self {
+        self.turn = turn;
+        self
     }
 
     pub fn serves(request: &Request) -> bool {
@@ -393,9 +401,11 @@ impl PageScope {
                     Caller::Sidecar => eval::SIDECAR_EVALUATION_BYTES,
                     Caller::Session => eval::SESSION_EVALUATION_BYTES,
                 };
-                eval::evaluate(&self.require_tab()?.page, &args, limit).await
+                eval::evaluate(&self.require_tab()?.page, &args, limit, &self.turn).await
             }
-            Request::Exec(args) => eval::execute(&self.require_tab()?.page, &args).await,
+            Request::Exec(args) => {
+                eval::execute(&self.require_tab()?.page, &args, &self.turn).await
+            }
             Request::Fetch(args) => {
                 crate::url_policy::ensure_url_allowed(&args.url).map_err(|error| {
                     ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
