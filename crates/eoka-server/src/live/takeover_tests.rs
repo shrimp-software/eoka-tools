@@ -96,11 +96,21 @@ impl SlowChrome {
         self.steps.send(step).ok().unwrap();
     }
 
+    fn acked(&self, number: u64) -> bool {
+        self.commands("Page.screencastFrameAck")
+            .iter()
+            .any(|ack| ack["params"]["sessionId"] == number)
+    }
+
     fn frame(&self, number: u64) {
+        self.sized_frame(number, 1);
+    }
+
+    fn sized_frame(&self, number: u64, size: usize) {
         self.step(Do::Emit(json!({
             "method": "Page.screencastFrame",
             "sessionId": "session-one",
-            "params": {"sessionId": number, "data": "x", "metadata": {}},
+            "params": {"sessionId": number, "data": "x".repeat(size), "metadata": {}},
         })));
     }
 
@@ -174,6 +184,24 @@ impl Takeover {
         let viewer = takeover.viewer().await;
         (takeover, viewer)
     }
+}
+
+async fn first_unacked_frame(takeover: &Takeover) -> u64 {
+    for number in 1..=60 {
+        takeover.chrome.sized_frame(number, 1024 * 1024);
+        let acked = async {
+            while !takeover.chrome.acked(number) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_millis(500), acked)
+            .await
+            .is_err()
+        {
+            return number;
+        }
+    }
+    panic!("every frame was acknowledged although nobody reads them");
 }
 
 async fn send(viewer: &mut Viewer, message: Value) {
@@ -395,4 +423,33 @@ async fn unanswered_frame_acks_block_neither_later_acks_nor_input() {
     takeover.chrome.sees("Page.screencastFrameAck", 3).await;
     mouse(&mut viewer, "mousePressed", 1).await;
     takeover.chrome.sees("Input.", 1).await;
+}
+
+#[tokio::test]
+async fn frames_stop_while_no_viewer_takes_them_and_resume_with_one_that_does() {
+    let (takeover, _stopped_reading) = Takeover::with_viewer().await;
+    let unacked = first_unacked_frame(&takeover).await;
+    let mut reading = takeover.viewer().await;
+    let reads = tokio::spawn(async move { while let Some(Ok(_)) = reading.next().await {} });
+    for number in unacked..unacked + 5 {
+        if number > unacked {
+            takeover.chrome.frame(number);
+        }
+        until("an acknowledged frame", || takeover.chrome.acked(number)).await;
+    }
+    reads.abort();
+}
+
+#[tokio::test]
+async fn a_viewer_that_stays_stalled_is_dropped() {
+    let (takeover, _stopped_reading) = Takeover::with_viewer().await;
+    first_unacked_frame(&takeover).await;
+    assert_eq!(*takeover.running.shared.viewers.borrow(), 1);
+    tokio::time::pause();
+    tokio::time::advance(server::VIEWER_STALL_TIMEOUT).await;
+    tokio::time::resume();
+    until("the stalled viewer is dropped", || {
+        *takeover.running.shared.viewers.borrow() == 0
+    })
+    .await;
 }

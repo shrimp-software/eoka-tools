@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -145,12 +146,16 @@ impl Attached {
                 let params = &event.params;
                 let ack = json!({"sessionId": params["sessionId"]});
                 let session = self.session.clone();
+                let number = shared.frame_numbers.fetch_add(1, Ordering::Relaxed);
+                let mut last_taken = shared.last_taken.subscribe();
                 self.background.push(Box::pin(async move {
+                    let _ = last_taken.wait_for(|taken| *taken >= number).await;
                     let _ = session.send("Page.screencastFrameAck", ack).await;
                 }));
                 if let Some(data) = params["data"].as_str() {
                     let metadata = &params["metadata"];
                     shared.frames.send_replace(Some(Arc::new(Frame {
+                        number,
                         data: data.to_owned(),
                         width: metadata["deviceWidth"].as_f64().unwrap_or_default(),
                         height: metadata["deviceHeight"].as_f64().unwrap_or_default(),

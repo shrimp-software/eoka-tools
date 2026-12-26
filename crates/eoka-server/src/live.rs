@@ -24,6 +24,7 @@ use stream::Focus;
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
 pub struct Frame {
+    number: u64,
     data: String,
     width: f64,
     height: f64,
@@ -69,6 +70,8 @@ pub struct Shared {
     token: String,
     port: u16,
     frames: watch::Sender<Option<Arc<Frame>>>,
+    frame_numbers: AtomicU64,
+    last_taken: watch::Sender<u64>,
     page: watch::Sender<PageMeta>,
     status: watch::Sender<ViewerStatus>,
     viewers: watch::Sender<u32>,
@@ -113,6 +116,8 @@ impl Running {
             token: token(),
             port,
             frames: watch::channel(None).0,
+            frame_numbers: AtomicU64::new(1),
+            last_taken: watch::channel(0).0,
             page: watch::channel(PageMeta::default()).0,
             status: watch::channel(ViewerStatus {
                 control,
