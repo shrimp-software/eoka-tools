@@ -144,7 +144,6 @@ async def test_a_cancelled_or_timed_out_wait_frees_the_page(site: str) -> None:
         assert time.monotonic() - started < 3
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="uses pkill")
 class SlowHandler(Handler):
     lock = threading.Lock()
     active = 0
@@ -175,7 +174,8 @@ async def test_fetches_of_one_page_run_together(slow_site: str) -> None:
     async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
         page = await browser.new_page(slow_site + "/")
         await page.wait_for("#status")
-        title, *replies = await asyncio.gather(page.title(), *(page.fetch(f"{slow_site}/slow?{index}") for index in range(5)))
+        fetches = asyncio.gather(*(page.fetch(f"{slow_site}/slow?{index}") for index in range(5)))
+        title, replies = await asyncio.gather(page.title(), fetches)
         assert title == "Fixture"
         assert [reply.status for reply in replies] == [200] * 5
         assert SlowHandler.peak == 5
@@ -202,6 +202,7 @@ async def test_evaluations_that_wait_run_together_and_start_in_order(slow_site: 
         assert SlowHandler.peak == 5
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="uses pkill")
 async def test_a_killed_chrome_is_browser_lost(site: str) -> None:
     async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
         page = await browser.new_page(site + "/")
