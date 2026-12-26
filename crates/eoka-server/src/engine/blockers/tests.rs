@@ -288,3 +288,46 @@ fn lost_events_make_every_session_unverified_until_a_probe_answers() {
     sessions.lost_events();
     assert!(sessions.unverified("session"));
 }
+
+#[test]
+fn a_scheduled_navigation_means_leaving_without_blocking() {
+    let mut sessions = Sessions::default();
+    assert!(!sessions.leaving("session", "top"));
+    for (asked, finished) in [
+        (
+            "Page.frameRequestedNavigation",
+            (
+                "Page.frameClearedScheduledNavigation",
+                json!({"frameId":"top"}),
+            ),
+        ),
+        (
+            "Page.frameScheduledNavigation",
+            ("Page.frameNavigated", json!({"frame":{"id":"top"}})),
+        ),
+        (
+            "Page.frameScheduledNavigation",
+            ("Page.frameDetached", json!({"frameId":"top"})),
+        ),
+    ] {
+        event(&mut sessions, asked, json!({"frameId":"top"}));
+        assert!(sessions.leaving("session", "top"));
+        assert!(!sessions.leaving("session", "child"));
+        assert!(sessions.current("session", "top").is_none());
+        event(&mut sessions, finished.0, finished.1);
+        assert!(!sessions.leaving("session", "top"));
+    }
+    event(
+        &mut sessions,
+        "Page.frameStartedLoading",
+        json!({"frameId":"top"}),
+    );
+    assert!(sessions.leaving("session", "top"));
+    event(
+        &mut sessions,
+        "Page.frameStoppedLoading",
+        json!({"frameId":"top"}),
+    );
+    sessions.lost_events();
+    assert!(sessions.leaving("session", "top"));
+}

@@ -399,12 +399,16 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         };
         return Ok(Reply::text(format!("\"{selector}\" is {outcome}")));
     }
-    if args.network_idle.is_some() || args.load.is_some() {
+    if let Some(quiet) = args.network_idle {
         page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
-            args.network_idle.unwrap_or(500),
+            quiet,
         )))
         .timeout(timeout_duration)
         .await?;
+        return Ok(Reply::text("Network idle"));
+    }
+    if args.load.is_some() {
+        crate::settle::quiet_or_settled(page, LOAD_QUIET, timeout_duration).await?;
         return Ok(Reply::text("Network idle"));
     }
     Err(ServerError::invalid_params(
@@ -412,6 +416,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
     ))
 }
 
+const LOAD_QUIET: Duration = Duration::from_millis(500);
 const NAVIGATION_RETRY: Duration = Duration::from_millis(100);
 const ATTACHED_POLL: Duration = Duration::from_millis(50);
 

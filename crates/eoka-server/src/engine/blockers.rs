@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -257,6 +257,7 @@ struct Ended {
 struct SessionState {
     dialog: Option<Dialog>,
     navigations: HashMap<String, Navigation>,
+    scheduled: HashSet<String>,
     ended: Option<Ended>,
     probed: Option<Instant>,
     verified: u64,
@@ -361,14 +362,43 @@ impl Sessions {
                 }
                 true
             }
+            "Page.frameRequestedNavigation" | "Page.frameScheduledNavigation" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    let state = self.states.entry(session.to_owned()).or_default();
+                    state.scheduled.insert(frame.to_owned());
+                }
+                false
+            }
+            "Page.frameClearedScheduledNavigation" => {
+                self.unschedule(session, params["frameId"].as_str());
+                false
+            }
             "Page.frameNavigated" => {
+                self.unschedule(session, params["frame"]["id"].as_str());
                 self.finish(session, params["frame"]["id"].as_str(), true, now)
             }
-            "Page.frameStoppedLoading" | "Page.frameDetached" => {
+            "Page.frameDetached" => {
+                self.unschedule(session, params["frameId"].as_str());
+                self.finish(session, params["frameId"].as_str(), false, now)
+            }
+            "Page.frameStoppedLoading" => {
                 self.finish(session, params["frameId"].as_str(), false, now)
             }
             _ => false,
         }
+    }
+
+    fn unschedule(&mut self, session: &str, frame: Option<&str>) {
+        if let (Some(frame), Some(state)) = (frame, self.states.get_mut(session)) {
+            state.scheduled.remove(frame);
+        }
+    }
+
+    fn leaving(&self, session: &str, target: &str) -> bool {
+        self.unverified(session)
+            || self.states.get(session).is_some_and(|state| {
+                state.scheduled.contains(target) || state.navigations.contains_key(target)
+            })
     }
 
     fn finish(
@@ -514,6 +544,13 @@ pub fn watch(page: &Page) {
 
 pub fn current(page: &Page) -> Option<Blocker> {
     watcher(page).sessions().current(
+        page.session().session_id().as_str(),
+        page.target_id().as_str(),
+    )
+}
+
+pub fn leaving(page: &Page) -> bool {
+    watcher(page).sessions().leaving(
         page.session().session_id().as_str(),
         page.target_id().as_str(),
     )
