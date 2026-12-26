@@ -910,11 +910,59 @@ async fn a_big_page_is_answered_in_pieces_that_join_into_the_whole() {
         assert_eq!(joined, whole, "{tool}");
     }
     let code = "() => 'x'.repeat(100000)";
-    let cut = done(&client, "eval", json!({"code": code})).await;
-    assert!(cut.len() < 40_300 && cut.contains("[cut at character 40000 of "));
-    let whole = done(&client, "eval", json!({"code": code, "max_size": 200_000})).await;
-    assert_eq!(data(&whole), "x".repeat(100_000));
+    let value = done(&client, "eval", json!({"code": code})).await;
+    assert_eq!(data(&value), "x".repeat(100_000));
     let picture = done(&client, "screenshot", json!({})).await;
     assert!(picture.len() < 45_000 && picture.contains("agent_observe lists every control"));
+    finish(client).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; pieces of one reading come from one state of the page"]
+async fn a_page_that_changes_between_pieces_does_not_mix_two_texts() {
+    let client = connect(EokaServer::with(super::routes::Listing::parse("all"))).await;
+    done(
+        &client,
+        "navigate",
+        json!({"url": "data:text/html,<title>Feed</title><body></body>"}),
+    )
+    .await;
+    done(&client, "exec", json!({"code": "() => { let added = 0; const add = (count) => { let rows = ''; for (let i = 0; i < count; i++) rows += '<p>Row ' + added++ + ' of the feed</p>'; document.body.insertAdjacentHTML('afterbegin', rows); }; add(6000); setInterval(() => add(1), 20); }"})).await;
+    for tool in ["page_text", "content", "snapshot"] {
+        let mut joined = String::new();
+        let mut totals = std::collections::BTreeSet::new();
+        loop {
+            let offset = joined.chars().count();
+            let reply = call(&client, tool, json!({"offset": offset}))
+                .await
+                .unwrap();
+            let shown = text(&reply);
+            let Some((piece, _)) = shown.split_once("\n\n[cut at character ") else {
+                joined.push_str(&shown);
+                break;
+            };
+            joined.push_str(piece);
+            totals.insert(
+                serde_json::to_value(&reply).unwrap()["_meta"]["eoka/cut"]["total"]
+                    .as_u64()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(totals.len(), 1, "{tool}: {totals:?}");
+        assert_eq!(
+            totals.first().copied(),
+            u64::try_from(joined.chars().count()).ok(),
+            "{tool}"
+        );
+    }
+    done(&client, "page_text", json!({})).await;
+    done(
+        &client,
+        "exec",
+        json!({"code": "() => { document.body.textContent = 'Short'; for (let i = 0; i < 99999; i++) clearInterval(i) }"}),
+    )
+    .await;
+    let after = done(&client, "page_text", json!({"offset": 40_000})).await;
+    assert!(after.contains("is past the end"), "{after}");
     finish(client).await;
 }

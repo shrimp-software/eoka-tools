@@ -34,6 +34,7 @@ pub struct EokaServer {
     running: Arc<std::sync::Mutex<Option<(String, std::time::Instant)>>>,
     busy_limit: std::time::Duration,
     turn: Arc<Mutex<()>>,
+    unread: Arc<std::sync::Mutex<Option<limit::Unread>>>,
     headless: bool,
     tool_router: ToolRouter<EokaServer>,
     listing: Arc<routes::Listing>,
@@ -77,6 +78,7 @@ impl EokaServer {
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
             turn: Default::default(),
+            unread: Default::default(),
             headless,
             tool_router: routes::router(listing.opt_in),
             listing: Arc::new(listing),
@@ -114,6 +116,12 @@ impl EokaServer {
             eoka_server::file_policy::ensure_request_allowed(operation.cmd, &arguments)
         {
             return Ok(blocked::refusal(error.detail()));
+        }
+        if let Some(rest) = limit
+            .as_ref()
+            .and_then(|limit| self.continued(tool, &arguments, limit))
+        {
+            return Ok(rest);
         }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
@@ -156,7 +164,10 @@ impl EokaServer {
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
-        .map(|result| limit.apply(result))
+        .map(|result| match &limit {
+            Some(limit) => self.limited(tool, &arguments, limit, result),
+            None => result,
+        })
     }
 
     async fn api_tool(

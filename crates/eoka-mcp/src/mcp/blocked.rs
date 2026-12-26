@@ -77,6 +77,7 @@ impl EokaServer {
         if let Ok(turn) =
             tokio::time::timeout(self.busy_limit, self.turn.clone().lock_owned()).await
         {
+            self.forget_other_readings(tool);
             Ok(turn)
         } else {
             let occupant = self.running().as_ref().map_or_else(
