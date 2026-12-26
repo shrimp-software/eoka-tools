@@ -60,6 +60,13 @@ frame https://pay.example/card
 text: Checkout Email Gift wrap Shipping Place order
 ```
 
+A select with more than 20 options prints its value, its first 5 options and
+`and N more`; a line below the controls says that lists were cut. `select` takes
+any option's label, shown or not, and a view filtered by the control's name or
+role (`eoka view --name Country`) prints every option. A label that matches no
+option of such a list fails with the closest ones. The JSON form always has the
+whole list.
+
 A flag that is not printed is off. A step prints its outcome (`click: verified
 (52 ms)`, or the status, the effect it saw and the operation ID when it is not
 verified), then `changes`: what changed on the same document since the tab's

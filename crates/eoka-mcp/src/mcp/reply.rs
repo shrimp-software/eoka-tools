@@ -23,13 +23,18 @@ pub(super) fn envelope(answer: Answer) -> Result<CallToolResult, ErrorData> {
     sent(Response::answered(answer))
 }
 
-pub(super) fn agent(cmd: &str, answer: Answer, explore: bool) -> Result<CallToolResult, ErrorData> {
+pub(super) fn agent(
+    cmd: &str,
+    answer: Answer,
+    explore: bool,
+    filtered: bool,
+) -> Result<CallToolResult, ErrorData> {
     let response = Response::answered(answer);
     let explored = explore
         && response.data.as_ref().is_some_and(|data| {
             data["status"] == "outcome_unknown" && data["operation"]["dispatch_intent"] == true
         });
-    match eoka_protocol::agent_text(cmd, &response) {
+    match eoka_protocol::agent_text(cmd, &response, filtered) {
         Some(text) if response.ok || explored => text_ok(text),
         Some(text) => Ok(tool_error(text)),
         None => sent(response),

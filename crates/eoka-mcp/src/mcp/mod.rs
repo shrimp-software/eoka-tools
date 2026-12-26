@@ -121,6 +121,7 @@ impl EokaServer {
         if operation.reply == OperationReply::Action {
             return self.action(tool, operation.cmd, arguments).await;
         }
+        let filtered = matches!(&request, Operation::AgentObserve(args) if args.filtered());
         let (mut response, page) = self.respond(tool, request, operation.needs).await?;
         if let Ok(eoka_protocol::Reply::Script(result, _)) = &mut response {
             if result.status == eoka_protocol::OperationStatus::VerifiedComplete {
@@ -136,7 +137,12 @@ impl EokaServer {
         }
         match operation.reply {
             OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
-                reply::agent(operation.cmd, response, arguments["mode"] == "explore")
+                reply::agent(
+                    operation.cmd,
+                    response,
+                    arguments["mode"] == "explore",
+                    filtered,
+                )
             }
             OperationReply::Envelope if matches!(operation.cmd, "api_compile" | "api_list") => {
                 reply::apis(response)

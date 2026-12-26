@@ -428,7 +428,9 @@ impl AgentSession {
                     .collect::<String>()
                     .trim()
                     .to_owned(),
-                value: node.value.clone(),
+                value: node.value.clone().filter(|_| {
+                    node.role != "listbox" || eoka_protocol::is_long_list(&node.options)
+                }),
                 options: node.options.clone(),
                 disabled: node.disabled,
                 checked: node.checked,
