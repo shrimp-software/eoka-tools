@@ -35,8 +35,8 @@ consume those contracts.
   not cross this wire.
 - Requests are dispatched per page. Requests that name the same `pageId`,
   including action admission, catalog operations and `browser.close_tab`, run
-  one at a time in the order received, with two exceptions. Waits do not hold
-  the page (see below), and `GET` and `HEAD`
+  one at a time in the order received, with two exceptions. Waits let some
+  requests past (see below), and `GET` and `HEAD`
   `fetch` and the reads `info`, `text`, `content`, `get_text`, `get_attribute`,
   `exists` and `frames` overlap each other, at most 32 fetches and 8 reads at
   once on a page, and can answer in any order. Every other request still waits
@@ -64,10 +64,14 @@ consume those contracts.
   `captcha.inject`, `captcha.datadome`, catalog recordings) and run one at a
   time across pages. `agent.observe` and `agent.step` run per page; their
   observation targets are kept per page.
-- `wait`, `network.wait` and `download.wait` start in the order received but do
-  not hold the page while they wait, so the request that satisfies one can be
-  sent right after it. A client that wants the wait to finish first must read
-  its reply before sending the next request.
+- `wait`, `network.wait` and `download.wait` start in the order received. While
+  one waits, requests that act on the page run beside it: input, navigation,
+  `actions.perform`, `agent.step`, `exec` and other waits. So the request that
+  satisfies a wait can be sent right after it. A `wait` first looks at the page,
+  so a condition that already holds is never missed. Every other request received
+  after a wait, such as a read, `eval` or `fetch`, still runs after it, and `wait`
+  for a fixed time or for network idle lets nothing past. A client that wants the
+  wait to finish before it acts must read its reply before sending the action.
 - `live.wait`, which waits for a person to hand the browser back, runs outside
   the page queues, so the page keeps answering while it waits.
 - `operations.wait` and `operations.list` run outside the page queues, and so do

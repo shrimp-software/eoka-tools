@@ -281,7 +281,7 @@ fn a_wait_lets_the_call_that_satisfies_it_run() {
 
 #[test]
 #[ignore = "requires Chrome"]
-fn waits_in_flight_end_with_a_dialog_a_cancel_and_a_closed_tab() {
+fn waits_in_flight_end_with_a_dialog_and_a_cancel() {
     let (mut tabs, _, page) = overlapping();
     let other = tabs.page();
     let never = json!({"pageId":page,"text":"never shown","timeout":60_000});
@@ -291,16 +291,68 @@ fn waits_in_flight_end_with_a_dialog_a_cancel_and_a_closed_tab() {
         assert_dialog_open(&answer(&mut tabs, id), "wait");
     }
     tabs.ok("dialog.dismiss", json!({"pageId":page}));
-    let cancelled = tabs.send("wait", never.clone());
-    let closed = tabs.send("wait", never);
-    tabs.title(&page, QUICK);
-    tabs.ok("requests.cancel", json!({"requestId":cancelled}));
-    assert_eq!(answer(&mut tabs, cancelled)["error"]["code"], "Cancelled");
-    let started = Instant::now();
-    tabs.ok("browser.close_tab", json!({"pageId":page}));
-    let reply = answer(&mut tabs, closed);
-    assert!(reply.get("error").is_some(), "{reply}");
-    assert!(started.elapsed() < Duration::from_secs(5), "{reply}");
+    let waits = [(); 2].map(|()| tabs.send("wait", never.clone()));
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{document.title='acted'}"}),
+    );
+    let title = tabs.send("info", json!({"pageId":page}));
     tabs.title(&other, QUICK);
+    assert!(!tabs.inbox.held.contains_key(&title));
+    for id in waits {
+        tabs.ok("requests.cancel", json!({"requestId":id}));
+        assert_eq!(answer(&mut tabs, id)["error"]["code"], "Cancelled");
+    }
+    assert_eq!(answer(&mut tabs, title)["result"]["title"], "acted");
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn calls_sent_after_a_wait_see_the_page_it_waited_for() {
+    let (mut tabs, _, page) = overlapping();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,
+            "code":"()=>{const s=document.getElementById('s');setTimeout(()=>{s.textContent='loaded'},700)}"}),
+    );
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"text":"loaded","timeout":15_000}),
+    );
+    let read = tabs.send("get_text", json!({"pageId":page,"selector":"#s"}));
+    let evaluated = tabs.send(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"()=>document.getElementById('s').textContent"}),
+    );
+    waited(&mut tabs, wait);
+    assert_eq!(waited(&mut tabs, read), "loaded");
+    assert_eq!(waited(&mut tabs, evaluated), "loaded");
+
+    let started = Instant::now();
+    let pause = tabs.send("wait", json!({"pageId":page,"ms":700}));
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{}"}),
+    );
+    assert!(started.elapsed() >= Duration::from_millis(700));
+    waited(&mut tabs, pause);
+
+    for round in 0..20 {
+        let shown = format!("shown {round}");
+        tabs.ok(
+            "exec",
+            json!({"pageId":page,"function":true,
+                "code":"text=>{document.getElementById('s').textContent=text}","arguments":[shown]}),
+        );
+        let wait = tabs.send("wait", json!({"pageId":page,"text":shown,"timeout":5_000}));
+        let hide = tabs.send(
+            "exec",
+            json!({"pageId":page,"function":true,
+                "code":"()=>{document.getElementById('s').textContent='gone'}"}),
+        );
+        waited(&mut tabs, hide);
+        waited(&mut tabs, wait);
+    }
     tabs.finish();
 }

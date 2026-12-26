@@ -133,7 +133,7 @@ The sidecar accepts a limited number of requests at once (`browser.hello.limits.
 
 Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` included, runs one call at a time in the order sent, so two calls that change the page never run beside each other. Await a fetch whose cookies the next one needs.
 
-A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and leaves the page free, so start it together with the call that satisfies it. Await a wait that must finish before the next call.
+A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and lets calls that act on the page (clicks and other input, navigation, `execute`) run while it waits, so start it together with the call that satisfies it. Everything else sent after it, such as a read, `evaluate` or `fetch`, still waits for it. Await a wait that must finish before a click.
 
 ```js
 await Promise.all([
