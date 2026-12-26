@@ -499,3 +499,116 @@ fn requests_are_routed_by_the_page_they_address() {
         assert_eq!(lane(&request(method, params)), Lane::Independent);
     }
 }
+
+const PIPE: usize = 64;
+const STALL: Duration = Duration::from_secs(3600);
+const HANG_UP: Duration = Duration::from_secs(5);
+
+struct Client {
+    input: tokio::io::DuplexStream,
+    output: tokio::io::BufReader<tokio::io::DuplexStream>,
+    server: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl Client {
+    async fn stalled(requests: usize) -> Self {
+        let (input, server_input) = tokio::io::duplex(1 << 20);
+        let (server_output, output) = tokio::io::duplex(PIPE);
+        let server = tokio::spawn(serve(
+            tokio::io::BufReader::new(server_input),
+            server_output,
+            AppState::new(),
+        ));
+        let mut client = Self {
+            input,
+            output: tokio::io::BufReader::new(output),
+            server,
+        };
+        for id in 1..=requests {
+            client.hello(id).await;
+        }
+        tokio::time::sleep(STALL).await;
+        client
+    }
+
+    async fn send(&mut self, id: usize, method: &str, params: Value) {
+        let mut line =
+            serde_json::to_vec(&json!({"id": id, "method": method, "params": params})).unwrap();
+        line.push(b'\n');
+        self.input.write_all(&line).await.unwrap();
+    }
+
+    async fn hello(&mut self, id: usize) {
+        let protocol = eoka_protocol::sidecar::PROTOCOL_VERSION;
+        self.send(id, "server.hello", json!({ "protocol": protocol }))
+            .await;
+    }
+
+    async fn reply(&mut self) -> Value {
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut self.output, &mut line)
+            .await
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    async fn ended(server: tokio::task::JoinHandle<anyhow::Result<()>>) -> anyhow::Result<()> {
+        tokio::time::timeout(HANG_UP, server)
+            .await
+            .expect("the server must stop promptly")
+            .unwrap()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_stops_reading_gets_every_reply_when_it_returns() {
+    let mut client = Client::stalled(MAX_IN_FLIGHT).await;
+    assert!(!client.server.is_finished());
+    for id in 1..=MAX_IN_FLIGHT {
+        let reply = client.reply().await;
+        assert_eq!(reply["id"], id);
+        assert!(reply.get("result").is_some(), "{reply}");
+    }
+    client.hello(MAX_IN_FLIGHT + 1).await;
+    assert_eq!(client.reply().await["id"], MAX_IN_FLIGHT + 1);
+    client
+        .send(MAX_IN_FLIGHT + 2, "server.shutdown", json!({}))
+        .await;
+    assert_eq!(client.reply().await["result"], json!({}));
+    Client::ended(client.server).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_vanishes_mid_reply_ends_the_server() {
+    let Client {
+        input,
+        output,
+        server,
+    } = Client::stalled(2).await;
+    assert!(!server.is_finished());
+    drop(output);
+    Client::ended(server).await.unwrap();
+    drop(input);
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_stdin_ends_the_server_while_replies_are_unread() {
+    let Client {
+        input,
+        output,
+        server,
+    } = Client::stalled(2).await;
+    assert!(!server.is_finished());
+    drop(input);
+    Client::ended(server).await.unwrap();
+    drop(output);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_does_not_wait_for_a_client_that_stopped_reading() {
+    let mut client = Client::stalled(2).await;
+    assert!(!client.server.is_finished());
+    client.send(3, "server.shutdown", json!({})).await;
+    let error = Client::ended(client.server).await.unwrap_err();
+    assert!(error.to_string().contains("response drain"), "{error}");
+}
