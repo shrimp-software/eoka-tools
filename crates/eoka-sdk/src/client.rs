@@ -658,13 +658,16 @@ async fn send_command_once(
     )
 }
 
+const DAEMON_POLL: Duration = Duration::from_millis(10);
+
 async fn start_daemon(session_name: &str, spec: &LaunchSpec) -> anyhow::Result<ClientStream> {
     let (mut daemon, log) = launch_daemon(session_name, spec)?;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut exited = false;
     loop {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(DAEMON_POLL).await;
         if let Ok(stream) = connect(session_name).await {
+            std::thread::spawn(move || daemon.wait());
             return Ok(stream);
         }
         if !exited && matches!(daemon.try_wait(), Ok(Some(_))) {
@@ -874,14 +877,14 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
     let killed = pid.is_some_and(|pid| signal(pid, libc::SIGTERM));
     if let Some(pid) = pid.filter(|_| killed) {
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        while std::fs::read_to_string(&pid_path).ok() == original_pid && signal(pid, 0) {
+        while std::fs::read_to_string(&pid_path).ok() == original_pid && is_running(pid) {
             if std::time::Instant::now() >= deadline {
                 anyhow::bail!("Daemon is still shutting down; its socket was retained");
             }
             std::thread::sleep(Duration::from_millis(25));
         }
         let exited = std::time::Instant::now() + Duration::from_secs(5);
-        while std::time::Instant::now() < exited && signal(pid, 0) {
+        while std::time::Instant::now() < exited && is_running(pid) {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -896,6 +899,34 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
 #[expect(unsafe_code, reason = "kill has no memory-safety preconditions")]
 fn signal(pid: libc::pid_t, signal: libc::c_int) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
+}
+
+#[cfg(unix)]
+fn is_running(pid: libc::pid_t) -> bool {
+    signal(pid, 0) && !is_zombie(pid)
+}
+
+#[cfg(target_os = "linux")]
+fn is_zombie(pid: libc::pid_t) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .is_ok_and(|stat| stat_shows_a_finished_process(&stat))
+}
+
+#[cfg(target_os = "linux")]
+fn stat_shows_a_finished_process(stat: &str) -> bool {
+    const THREADS_AFTER_STATE: usize = 16;
+    let Some((_, fields)) = stat.rsplit_once(") ") else {
+        return false;
+    };
+    let mut fields = fields.split(' ');
+    let dead = matches!(fields.next(), Some("Z" | "X"));
+    let threads = fields.nth(THREADS_AFTER_STATE);
+    dead && matches!(threads, Some("0" | "1"))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn is_zombie(_pid: libc::pid_t) -> bool {
+    false
 }
 
 #[cfg(windows)]
