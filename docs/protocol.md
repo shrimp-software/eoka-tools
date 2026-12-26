@@ -34,17 +34,26 @@ consume those contracts.
 - `pageId` is an opaque target ID returned by the server. Element handles do
   not cross this wire.
 - Requests are dispatched per page. Requests that name the same `pageId`,
-  including action admission, catalog operations and `browser.close_tab`, run
-  one at a time in the order received, with two exceptions. Waits do not hold
-  the page (see below), and `GET` and `HEAD`
-  `fetch` and the reads `info`, `text`, `content`, `get_text`, `get_attribute`,
-  `exists` and `frames` overlap each other, at most 32 fetches and 8 reads at
-  once on a page, and can answer in any order. Every other request still waits
-  for the ones received before it and holds back the ones after it. Cookies set
-  by overlapping fetches land in any order, so wait for the answer of a fetch
-  whose cookies the next one needs. Requests for different pages run
-  concurrently, so a page whose request is slow or never answers delays only
-  its own later requests. `browser.new_page` and `browser.tabs` belong to no
+  including action admission, catalog operations and `browser.close_tab`, start
+  in the order received, each once the one before it has finished, with three
+  exceptions:
+  - `GET` and `HEAD` `fetch` and the reads `info`, `text`, `content`,
+    `get_text`, `get_attribute`, `exists` and `frames` overlap each other, at
+    most 32 fetches and 8 reads at once on a page, and can answer in any order.
+    Every other request still waits for them and they for it. Cookies set by
+    overlapping fetches land in any order, so wait for the answer of a fetch
+    whose cookies the next one needs.
+  - `wait`, `network.wait` and `download.wait` do not hold the page while they
+    wait, so the request that satisfies one can be sent right after it.
+  - `eval` and `exec` hold the page until the script has returned or awaits
+    something. What a script does before its first `await` takes effect before
+    any later request starts; what it does afterwards can come later. A
+    navigation ends a script that is still waiting.
+
+  A client that needs a wait or a script to finish first must read its reply
+  before sending the next request.
+- Requests for different pages run concurrently, so a page whose request is slow
+  or never answers delays only its own later requests. `browser.new_page` and `browser.tabs` belong to no
   page and are never queued behind one. `browser.launch`, `browser.connect` and
   `browser.close` are barriers: each waits for every request received before it
   and holds back every request received after it until it finishes.
@@ -64,10 +73,6 @@ consume those contracts.
   `captcha.inject`, `captcha.datadome`, catalog recordings) and run one at a
   time across pages. `agent.observe` and `agent.step` run per page; their
   observation targets are kept per page.
-- `wait`, `network.wait` and `download.wait` start in the order received but do
-  not hold the page while they wait, so the request that satisfies one can be
-  sent right after it. A client that wants the wait to finish first must read
-  its reply before sending the next request.
 - `live.wait`, which waits for a person to hand the browser back, runs outside
   the page queues, so the page keeps answering while it waits.
 - `operations.wait` and `operations.list` run outside the page queues, and so do
@@ -505,7 +510,7 @@ with these differences:
   `error.data.result` carries any partial result, such as an operation record.
 - **Admission.** Commands on one tab run one at a time in arrival order, except
   that the same fetches and reads overlap as in `eoka-server`; fetches, waits
-  and page reads leave other tabs free, and a wait holds its own tab. A queued command is refused with
+  and page reads leave other tabs free, and a wait or a script holds its own tab. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

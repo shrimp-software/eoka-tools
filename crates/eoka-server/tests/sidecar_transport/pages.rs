@@ -20,7 +20,7 @@ fn pages_run_requests_concurrently_and_each_page_keeps_its_order() {
     let slow = tabs.send(
         "eval",
         json!({"pageId":first,"function":true,
-            "code":"()=>new Promise(resolve=>setTimeout(()=>{window.seen=['slow'];resolve(1)},300))"}),
+            "code":"()=>{window.seen=['slow'];return new Promise(resolve=>setTimeout(()=>resolve(window.seen),1000))}"}),
     );
     let fast = tabs.send(
         "eval",
@@ -28,17 +28,21 @@ fn pages_run_requests_concurrently_and_each_page_keeps_its_order() {
             "code":"()=>{(window.seen??=[]).push('fast');return window.seen}"}),
     );
     let info = tabs.send("info", json!({"pageId":first}));
-    assert!(tabs.inbox.take(&tabs.server, slow, within).is_some());
-    let ordered = tabs.inbox.take(&tabs.server, fast, within).unwrap();
-    assert_eq!(ordered["result"], json!(["slow", "fast"]), "{ordered}");
     let title = tabs.inbox.take(&tabs.server, info, within).unwrap();
     assert_eq!(title["result"]["title"], "fixture");
+    let ordered = tabs.inbox.take(&tabs.server, fast, within).unwrap();
+    assert_eq!(ordered["result"], json!(["slow", "fast"]), "{ordered}");
+    assert!(!tabs.inbox.held.contains_key(&slow));
+    assert_eq!(
+        tabs.inbox.take(&tabs.server, slow, within).unwrap()["result"],
+        json!(["slow", "fast"])
+    );
     tabs.finish();
 }
 
 #[test]
 #[ignore = "requires Chrome"]
-fn a_page_stuck_in_a_script_does_not_delay_other_pages_or_new_pages() {
+fn a_script_that_never_settles_delays_no_page() {
     let mut tabs = Blocked::current();
     let (stuck, other) = (tabs.page(), tabs.page());
     let within = Duration::from_secs(20);
@@ -67,13 +71,7 @@ fn a_page_stuck_in_a_script_does_not_delay_other_pages_or_new_pages() {
     );
     assert!(closed.get("result").is_some(), "{closed}");
     assert!(elapsed < Duration::from_millis(3000), "{elapsed:?}");
-    let queued = tabs.send("info", json!({"pageId":stuck}));
-    assert!(
-        tabs.inbox
-            .take(&tabs.server, queued, Duration::from_millis(500))
-            .is_none(),
-        "a request behind the stuck script on the same page must keep its place"
-    );
+    tabs.title(&stuck, UNAFFECTED);
     assert!(tabs
         .inbox
         .take(&tabs.server, script, Duration::from_millis(1))
@@ -82,8 +80,6 @@ fn a_page_stuck_in_a_script_does_not_delay_other_pages_or_new_pages() {
     let shutdown = tabs.send("server.shutdown", json!({}));
     let interrupted = tabs.inbox.take(&tabs.server, script, within).unwrap();
     assert_eq!(interrupted["error"]["code"], "Cancelled", "{interrupted}");
-    let queued = tabs.inbox.take(&tabs.server, queued, within).unwrap();
-    assert_eq!(queued["error"]["code"], "ShuttingDown", "{queued}");
     let shutdown = tabs.inbox.take(&tabs.server, shutdown, within).unwrap();
     assert_eq!(shutdown["result"], json!({}), "{shutdown}");
     assert!(started.elapsed() < Duration::from_secs(10));

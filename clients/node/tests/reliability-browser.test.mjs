@@ -143,3 +143,14 @@ test('real browser runs a wait beside the click that satisfies it', {
   ]);
   assert.equal(receipt.outcome, 'verified_complete');
 }));
+
+test('real browser runs evaluations that wait together and starts them in order', {
+  skip: !process.env.EOKA_RELIABILITY_SERVER,
+  timeout: 60000,
+}, () => overlapping(async (page, origin, seen) => {
+  const slow = 'async index => { (window.order ??= []).push(index); return (await fetch(`/slow?${index}`)).status; }';
+  const results = await Promise.all([0, 1, 2, 3, 4].map(index => page.evaluate(slow, [index])));
+  assert.deepEqual(results, [200, 200, 200, 200, 200]);
+  assert.deepEqual(await page.evaluate('() => window.order'), [0, 1, 2, 3, 4]);
+  assert.equal(seen.peak, 5);
+}));

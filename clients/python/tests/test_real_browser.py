@@ -192,6 +192,16 @@ async def test_a_wait_runs_beside_the_click_that_satisfies_it(slow_site: str) ->
         assert receipt.outcome == eoka.Outcome.VERIFIED_COMPLETE
 
 
+async def test_evaluations_that_wait_run_together_and_start_in_order(slow_site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(slow_site + "/")
+        await page.wait_for("#status")
+        slow = "async index => { (window.order ??= []).push(index); return (await fetch(`/slow?${index}`)).status; }"
+        assert await asyncio.gather(*(page.evaluate(slow, index) for index in range(5))) == [200] * 5
+        assert await page.evaluate("() => window.order") == [0, 1, 2, 3, 4]
+        assert SlowHandler.peak == 5
+
+
 async def test_a_killed_chrome_is_browser_lost(site: str) -> None:
     async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
         page = await browser.new_page(site + "/")
