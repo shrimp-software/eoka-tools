@@ -15,7 +15,7 @@ use tokio::sync::{broadcast, Mutex, Notify, Semaphore};
 mod har;
 mod model;
 
-use har::{atomic_write_json, build_har, build_json_export};
+use har::{atomic_write_json, har_export, json_export};
 pub use model::NetworkConfig;
 use model::{
     Applied, BodyCapture, NetworkEntry, NetworkStore, ResponseBody, DEFAULT_TOTAL_BUFFER_SIZE,
@@ -235,7 +235,7 @@ impl NetworkRecorder {
         let text = |body: &Option<model::BodyCapture>| {
             body.as_ref()
                 .filter(|body| body.omitted.is_none())
-                .and_then(|body| String::from_utf8(body.bytes.clone()).ok())
+                .and_then(|body| String::from_utf8(body.bytes.to_vec()).ok())
         };
         store
             .entries
@@ -288,12 +288,11 @@ impl NetworkRecorder {
         self.settle(settle_ms.unwrap_or(5000)).await;
         let snapshot: Vec<NetworkEntry> =
             self.store.lock().await.entries.values().cloned().collect();
-        let output = match format {
-            "har" => build_har(&snapshot),
-            "json" => build_json_export(&snapshot),
+        match format {
+            "har" => atomic_write_json(path, &har_export(&snapshot))?,
+            "json" => atomic_write_json(path, &json_export(&snapshot))?,
             other => return Err(format!("Unknown network export format '{other}'")),
-        };
-        atomic_write_json(path, &output)?;
+        }
         let in_flight = snapshot.iter().filter(|entry| !entry.complete).count();
         let store = self.store.lock().await;
         Ok(NetworkExport {
@@ -504,6 +503,10 @@ mod tests {
 
     use super::*;
 
+    fn build_har(entries: &[NetworkEntry]) -> Value {
+        serde_json::to_value(har_export(entries)).unwrap()
+    }
+
     fn sample_entry() -> NetworkEntry {
         let mut request_headers = Map::new();
         request_headers.insert("Content-Type".into(), json!("application/json"));
@@ -525,7 +528,7 @@ mod tests {
             wall_time: Some(1_700_000_000.123),
             request_headers,
             request_post_data: Some(BodyCapture {
-                bytes: br#"{"hello":"world"}"#.to_vec(),
+                bytes: Arc::new(br#"{"hello":"world"}"#.to_vec()),
                 mime_type: Some("application/json".into()),
                 ..BodyCapture::default()
             }),
@@ -538,7 +541,7 @@ mod tests {
             remote_port: Some(443),
             encoded_data_length: Some(42.0),
             response_body: Some(BodyCapture {
-                bytes: br#"{"ok":true}"#.to_vec(),
+                bytes: Arc::new(br#"{"ok":true}"#.to_vec()),
                 mime_type: Some("application/json".into()),
                 ..BodyCapture::default()
             }),
@@ -633,7 +636,7 @@ mod tests {
     fn har_marks_binary_response_content_base64() {
         let mut entry = sample_entry();
         entry.response_body = Some(BodyCapture {
-            bytes: vec![0, 159, 146, 150],
+            bytes: Arc::new(vec![0, 159, 146, 150]),
             base64_encoded: true,
             mime_type: Some("application/octet-stream".into()),
             omitted: None,
@@ -991,6 +994,79 @@ mod tests {
         assert_eq!(parsed["entries"][0]["id"], 1);
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn odd_entries() -> Vec<NetworkEntry> {
+        let body = |bytes: &[u8], base64_encoded| {
+            Some(BodyCapture {
+                bytes: Arc::new(bytes.to_vec()),
+                base64_encoded,
+                ..BodyCapture::default()
+            })
+        };
+        let escapes = "quote\" back\\slash \n\t\u{0}\u{1f}\u{7f} é 漢 🦀 \u{2028}".repeat(5_000);
+        let number = |value| serde_json::Number::from_f64(value).unwrap();
+        let mut redirected = sample_entry();
+        redirected.response_timing = Some(BTreeMap::from([
+            ("sendStart".into(), number(0.1)),
+            ("sendEnd".into(), number(0.1 + 0.2)),
+        ]));
+        redirected.redirect_url = Some("/next".into());
+        vec![
+            sample_entry(),
+            NetworkEntry::default(),
+            NetworkEntry {
+                response_body: body(escapes.as_bytes(), false),
+                ..sample_entry()
+            },
+            NetworkEntry {
+                response_body: body(&[0, 159, 146, 150], true),
+                request_post_data: body(&[0, 159, 146, 150], false),
+                finished_at: Some(f64::NAN),
+                ..sample_entry()
+            },
+            NetworkEntry {
+                response_body: Some(BodyCapture::omitted("evicted")),
+                complete: false,
+                ..sample_entry()
+            },
+            NetworkEntry {
+                complete: true,
+                ..NetworkEntry::default()
+            },
+            redirected,
+        ]
+    }
+
+    #[test]
+    fn streamed_exports_match_one_pretty_printed_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture");
+        let creator = json!({"name": "eoka", "version": crate::engine::host_version()});
+        for entries in [odd_entries(), vec![NetworkEntry::default()], Vec::new()] {
+            let complete: Vec<Value> = entries
+                .iter()
+                .filter(|entry| entry.complete)
+                .map(har::har_entry)
+                .collect();
+            let har = json!({"log": {"version": "1.2", "creator": creator, "entries": complete}});
+            atomic_write_json(&path, &har_export(&entries)).unwrap();
+            assert!(std::fs::read(&path).unwrap() == serde_json::to_vec_pretty(&har).unwrap());
+
+            let details: Vec<_> = entries.iter().map(NetworkEntry::full_detail).collect();
+            let json = json!({"version": 1, "creator": creator, "entries": details});
+            atomic_write_json(&path, &json_export(&entries)).unwrap();
+            assert!(std::fs::read(&path).unwrap() == serde_json::to_vec_pretty(&json).unwrap());
+        }
+    }
+
+    #[test]
+    fn copied_entries_share_their_bodies() {
+        let entry = sample_entry();
+        let copy = entry.clone();
+        for (body, copied) in entry.bodies().zip(copy.bodies()) {
+            assert!(Arc::ptr_eq(&body.bytes, &copied.bytes));
+        }
     }
 
     #[test]

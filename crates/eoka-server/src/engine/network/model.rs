@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
@@ -40,7 +41,7 @@ impl Default for NetworkConfig {
 
 #[derive(Clone, Default)]
 pub struct BodyCapture {
-    pub bytes: Vec<u8>,
+    pub bytes: Arc<Vec<u8>>,
     pub base64_encoded: bool,
     pub mime_type: Option<String>,
     pub omitted: Option<String>,
@@ -71,7 +72,7 @@ impl BodyCapture {
             (false, _) => Self::omitted("disabled"),
             (true, true) => Self::omitted("too large"),
             (true, false) => Self {
-                bytes: data.as_bytes().to_vec(),
+                bytes: Arc::new(data.as_bytes().to_vec()),
                 ..Self::default()
             },
         }
@@ -93,7 +94,7 @@ impl BodyCapture {
             return Self::omitted("too large");
         }
         Self {
-            bytes,
+            bytes: Arc::new(bytes),
             base64_encoded: response.base64_encoded,
             ..Self::default()
         }
@@ -104,9 +105,9 @@ impl BodyCapture {
             return None;
         }
         if self.base64_encoded {
-            return Some(base64::engine::general_purpose::STANDARD.encode(&self.bytes));
+            return Some(base64::engine::general_purpose::STANDARD.encode(self.bytes.as_slice()));
         }
-        String::from_utf8(self.bytes.clone()).ok()
+        String::from_utf8(self.bytes.to_vec()).ok()
     }
 
     fn summary(&self) -> NetworkBodySummary {
