@@ -76,7 +76,12 @@ impl Admission {
             | Request::Errors(_)
             | Request::Storage(_) => (on(Lane::Page, tab), false),
             action if action.is_convenience_action() => (on(Lane::Page, tab), false),
-            Request::DialogAccept(_)
+            Request::TabClose(args) => (Lane::Page(args.tab_id.clone()), false),
+            Request::TabList
+            | Request::TabNew(_)
+            | Request::TabSwitch(_)
+            | Request::TabAttach(_)
+            | Request::DialogAccept(_)
             | Request::DialogDismiss
             | Request::SessionHello
             | Request::OperationGet(_)

@@ -284,6 +284,47 @@ fn a_busy_session_says_what_it_is_running_and_frees_itself_when_the_caller_leave
 }
 
 #[test]
+#[ignore = "requires Chrome; a wait on one tab leaves the others usable"]
+fn a_wait_holds_only_its_own_tab_and_names_itself_there() {
+    let site = Site::start(route);
+    let session = session("stuck-tabs");
+    session.run(&["open", &site.url("/")]);
+    let tabs = session.run(&["tab", "list"]);
+    let first = tabs
+        .as_str()
+        .unwrap()
+        .split(&['[', ']'][..])
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    let mut sleeper = session
+        .command(&["wait", "15000"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while session.run(&["status"])["busy"]["cmd"] != "wait" {
+        assert!(started.elapsed() < Duration::from_secs(5), "wait never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    session.run(&["tab", "new", &site.url("/summary")]);
+    assert_eq!(session.run(&["view"])["page"]["title"], "summary");
+    assert_eq!(session.run(&["info"])["title"], "summary");
+    session.run(&["reload"]);
+    session.run(&["tab", "switch", &first]);
+    for command in [&["info"][..], &["reload"], &["cookies"]] {
+        let busy = session.refused(command, "daemon_busy", Duration::from_secs(5));
+        assert!(busy["error"].as_str().unwrap().contains("`wait`"), "{busy}");
+    }
+    assert!(
+        sleeper.try_wait().unwrap().is_none(),
+        "the wait ended early"
+    );
+    sleeper.kill().unwrap();
+    sleeper.wait().unwrap();
+}
+
+#[test]
 #[ignore = "requires Chrome; fetches overlap and none is refused"]
 fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {
     let site = Site::start(|path| {

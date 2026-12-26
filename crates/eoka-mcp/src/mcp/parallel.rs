@@ -12,6 +12,8 @@ const TOGETHER: usize = 5;
 
 struct Site {
     origin: String,
+    released: Arc<tokio::sync::Notify>,
+    held: Arc<AtomicUsize>,
     alone: Arc<AtomicUsize>,
 }
 
@@ -20,14 +22,19 @@ impl Site {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let gate = Arc::new(tokio::sync::Barrier::new(TOGETHER));
+        let released = Arc::new(tokio::sync::Notify::new());
+        let held = Arc::new(AtomicUsize::new(0));
         let alone = Arc::new(AtomicUsize::new(0));
         let site = Self {
             origin,
+            released: released.clone(),
+            held: held.clone(),
             alone: alone.clone(),
         };
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (gate, alone) = (gate.clone(), alone.clone());
+                let (gate, released) = (gate.clone(), released.clone());
+                let (held, alone) = (held.clone(), alone.clone());
                 tokio::spawn(async move {
                     let mut request = Vec::new();
                     let mut chunk = [0u8; 1024];
@@ -42,6 +49,9 @@ impl Site {
                     if path.starts_with("/gate") {
                         let met = tokio::time::timeout(Duration::from_secs(4), gate.wait()).await;
                         alone.fetch_add(usize::from(met.is_err()), Ordering::SeqCst);
+                    } else if path.starts_with("/held") {
+                        held.fetch_add(1, Ordering::SeqCst);
+                        released.notified().await;
                     } else if path.starts_with("/slow") {
                         tokio::time::sleep(Duration::from_millis(150)).await;
                     }
@@ -59,6 +69,12 @@ impl Site {
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
+    }
+
+    async fn holds_a_request(&self) {
+        while self.held.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 }
 
@@ -145,6 +161,12 @@ async fn done(client: &Client, tool: &str, arguments: Value) -> String {
     reply
 }
 
+async fn soon(client: &Client, tool: &str, arguments: Value) -> String {
+    tokio::time::timeout(Duration::from_secs(20), done(client, tool, arguments))
+        .await
+        .unwrap_or_else(|_| panic!("{tool} waited for a call it does not depend on"))
+}
+
 async fn together(client: &Client, calls: &[(&str, Value)]) -> Vec<(bool, String)> {
     let mut answers = Vec::new();
     for (tool, arguments) in calls {
@@ -212,6 +234,43 @@ async fn reads_sent_after_a_tab_change_see_the_new_tab() {
             assert!(*ok && reply.contains(&page), "wanted {page}: {reply}");
         }
     }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a wait on one tab leaves the others usable"]
+async fn a_call_that_waits_holds_only_its_own_tab() {
+    let site = Site::start().await;
+    let client = Arc::new(Client::connect(EokaServer::listing(false)).await);
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let first = current_tab(&client).await;
+    let slow = tokio::spawn({
+        let (client, url) = (client.clone(), site.url("/held"));
+        async move { done(&client, "fetch", json!({"url": url})).await }
+    });
+    site.holds_a_request().await;
+    soon(&client, "new_tab", json!({"url": site.url("/second")})).await;
+    soon(&client, "agent_observe", json!({})).await;
+    soon(
+        &client,
+        "eval",
+        json!({"code": "() => document.title = 'used'"}),
+    )
+    .await;
+    let read = soon(&client, "page_text", json!({})).await;
+    assert!(read.contains("/second"), "{read}");
+    soon(&client, "switch_tab", json!({"tab_id": first})).await;
+    let behind = tokio::spawn({
+        let client = client.clone();
+        async move { done(&client, "page_text", json!({})).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!slow.is_finished());
+    assert!(!behind.is_finished(), "a read overtook a call on its tab");
+    site.released.notify_waiters();
+    assert!(slow.await.unwrap().contains("/held"));
+    let read = behind.await.unwrap();
+    assert!(read.contains("/first"), "{read}");
     done(&client, "close", json!({})).await;
 }
 

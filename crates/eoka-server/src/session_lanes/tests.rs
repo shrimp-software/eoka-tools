@@ -92,6 +92,23 @@ fn reads_and_waits_leave_the_turn_and_other_page_calls_hold_it() {
 }
 
 #[test]
+fn tab_commands_wait_only_for_the_tab_they_close() {
+    lanes_of(
+        vec![
+            ("tab_new", json!({}), Lane::Independent),
+            ("tab_switch", json!({"tab_id": "other"}), Lane::Independent),
+            ("tab_list", json!({}), Lane::Independent),
+            (
+                "tab_close",
+                json!({"tab_id": "other"}),
+                Lane::Page("other".into()),
+            ),
+        ],
+        false,
+    );
+}
+
+#[test]
 fn session_wide_commands_run_alone() {
     for (cmd, args) in [
         ("close", json!({})),
