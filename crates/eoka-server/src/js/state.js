@@ -215,7 +215,9 @@ function (options) {
             const typed = new Map();
             for (const inner of values) {
                 if (isPlain(inner) && typeof inner.__typename === 'string') {
-                    typed.set(inner.__typename, [...(typed.get(inner.__typename) || []), inner]);
+                    const items = typed.get(inner.__typename);
+                    if (items) items.push(inner);
+                    else typed.set(inner.__typename, [inner]);
                 }
             }
             if (typed.size) {

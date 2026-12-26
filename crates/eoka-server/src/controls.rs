@@ -341,36 +341,31 @@ impl Source {
                 .filter(|root| root["shadowRootType"] == "closed")
                 .filter_map(|root| root["backendNodeId"].as_i64())
                 .collect();
-            for root in roots {
-                let resolved: Value = self
-                    .session
-                    .send(
-                        "DOM.resolveNode",
-                        &json!({
-                            "backendNodeId": root,
-                            "executionContextId": self.context,
-                            "objectGroup": self.group,
-                        }),
-                    )
-                    .await?;
-                let Some(root) = resolved["object"]["objectId"].as_str() else {
-                    continue;
-                };
-                self.call_with(
-                    "function (root) { this.scan(root); }",
-                    vec![json!({ "objectId": root })],
-                    true,
-                )
-                .await?;
+            if roots.is_empty() {
+                return Ok(());
             }
+            let resolved = futures_util::future::try_join_all(
+                roots.into_iter().map(|root| self.resolve(root)),
+            )
+            .await?;
+            let roots: Vec<Value> = resolved
+                .iter()
+                .filter_map(|resolved| resolved["object"]["objectId"].as_str())
+                .map(|root| json!({ "objectId": root }))
+                .collect();
+            self.call_with(
+                "function (...roots) { for (const root of roots) this.scan(root); }",
+                roots,
+                true,
+            )
+            .await?;
         }
         Ok(())
     }
 
-    async fn index_of(&self, backend: i64) -> Result<Option<usize>> {
-        let Ok(resolved) = self
-            .session
-            .send::<_, Value>(
+    async fn resolve(&self, backend: i64) -> eoka::Result<Value> {
+        self.session
+            .send(
                 "DOM.resolveNode",
                 &json!({
                     "backendNodeId": backend,
@@ -379,7 +374,10 @@ impl Source {
                 }),
             )
             .await
-        else {
+    }
+
+    async fn index_of(&self, backend: i64) -> Result<Option<usize>> {
+        let Ok(resolved) = self.resolve(backend).await else {
             return Ok(None);
         };
         let Some(element) = resolved["object"]["objectId"].as_str() else {
