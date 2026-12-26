@@ -368,14 +368,8 @@ async fn writer<W: AsyncWrite + Unpin>(
         } = outgoing;
         drop(permit);
         let bytes = transport::encode(&response, &id, operation_id.as_deref())?;
-        tokio::time::timeout(Duration::from_secs(2), async {
-            output.write_all(&bytes).await?;
-            output.flush().await
-        })
-        .await
-        .map_err(|_| {
-            anyhow::anyhow!("stdout backpressure exceeded the 2 second write deadline")
-        })??;
+        output.write_all(&bytes).await?;
+        output.flush().await?;
     }
     Ok(())
 }
