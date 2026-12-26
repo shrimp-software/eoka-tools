@@ -30,13 +30,14 @@ impl Engine {
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
         let script_enabled = url.and_then(|url| self.script_enabled_for(url));
+        let intercepted = !self.intercept.is_empty();
         let state = self.require_state_mut()?;
         let (tab_id, url, title) = {
             let record_first_navigation = match active_recorder.as_ref() {
                 Some(recorder) => recorder.is_active().await,
                 None => false,
             };
-            let prepared = record_first_navigation || script_enabled.is_some();
+            let prepared = record_first_navigation || script_enabled.is_some() || intercepted;
             let (tab_id, tab) = if let (Some(url), true) = (url, prepared) {
                 let (tab_id, tab) = state.new_tab(None).await?;
                 let session = tab.page.session().clone();
@@ -50,10 +51,13 @@ impl Engine {
                 if let Some(enabled) = script_enabled {
                     tab.page.set_javascript_enabled(enabled).await?;
                 }
+                self.sync_fetch_interception().await?;
                 tab.page.goto(url).await?;
                 (tab_id, tab)
             } else {
-                state.new_tab(url).await?
+                let opened = state.new_tab(url).await?;
+                self.sync_fetch_interception().await?;
+                opened
             };
             let (url, title) = tab_summary(&tab).await?;
             (tab_id, url, title)
@@ -76,7 +80,7 @@ impl Engine {
             );
             script.landed(url.clone());
         }
-        self.sync_current_target_features().await?;
+        self.sync_network_recording().await?;
         Ok(Reply::text(format!(
             "Opened new tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
