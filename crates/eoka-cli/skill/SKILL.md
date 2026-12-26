@@ -243,7 +243,8 @@ commands without their own timeout).
 
 | Need | Use |
 | --- | --- |
-| Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs |
+| Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs, 40000 characters at a time (`--offset`) |
+| Read a page | `read` (paged) or `extract`; `text`, `content` and `eval` print everything, however long |
 | One verified action plus fresh state | `step` |
 | Run JavaScript | `eval` (returns JSON), `exec` (side effects), `frame-eval` (inside a frame; IDs from `frames`) |
 | Text from an API with the page's cookies (clears bot challenges once, then reuses the cookie) | `fetch` |

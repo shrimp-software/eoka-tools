@@ -1,5 +1,5 @@
-use super::paginate;
 use super::schema::fill;
+use super::{paginate, Piece};
 use eoka_protocol::ReadArgs;
 use eoka_protocol::{ExtractedGroup, PageExtract};
 use serde_json::json;
@@ -265,4 +265,31 @@ fn an_offset_past_the_end_says_so_instead_of_returning_nothing() {
     let read = paginate("short page".into(), "u".into(), "t".into(), false, &args);
     assert!(read.text.starts_with(" pa"), "{}", read.text);
     assert_eq!(read.next_offset, Some(8));
+}
+
+#[test]
+fn pieces_join_back_into_the_whole_text() {
+    let whole = "é😀 line\n".repeat(1_000);
+    let mut joined = String::new();
+    let mut offset = 0;
+    loop {
+        let piece = Piece::of(&whole, offset, 777);
+        joined.push_str(&piece.text);
+        match piece.next_offset() {
+            Some(next) => {
+                let shown = piece.into_text();
+                assert!(
+                    shown.ends_with(&format!(
+                        "\n\n[cut at character {next} of 8000; continue with offset {next}]"
+                    )),
+                    "{shown}"
+                );
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    assert_eq!(joined, whole);
+    assert_eq!(Piece::of(&whole, 0, 8_000).into_text(), whole);
+    assert_eq!(Piece::of("", 0, 1).into_text(), "");
 }

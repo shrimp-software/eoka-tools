@@ -116,3 +116,4 @@ left out of `EOKA_MCP_TOOLS` can't be called either.
 - `fill` and `select` find fields by label. Several matches return `ambiguous_target` instead of a guess.
 - `agent_step` accepts the same targets as `click` and `fill`, as well as refs.
 - `eval` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.
+- Page reads return at most 40000 characters and end with the `offset` to continue from; `max_chars` changes the limit. A longer `eval` value is cut too: return less, or set `max_size` (bytes) to get all of it.

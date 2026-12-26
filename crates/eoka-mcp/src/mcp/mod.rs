@@ -4,6 +4,7 @@ mod blocked;
 mod decoded;
 mod error;
 mod lean;
+mod limit;
 mod reply;
 mod routes;
 #[cfg(feature = "anti-captcha")]
@@ -93,7 +94,11 @@ impl EokaServer {
         if let Some(error) = route.unknown_argument(&given) {
             return Ok(reply::tool_error(error));
         }
-        let arguments = route.arguments(&given);
+        let mut arguments = route.arguments(&given);
+        let limit = match limit::Limit::take(operation.cmd, &mut arguments) {
+            Ok(limit) => limit,
+            Err(error) => return Ok(reply::tool_error(error)),
+        };
         let request = match eoka_protocol::request_from_cmd(operation.cmd, arguments.clone()) {
             Ok(request) => request,
             Err(error) => {
@@ -151,6 +156,7 @@ impl EokaServer {
             OperationReply::Text => reply::text(response, page.as_ref()),
             _ => reply::unwrapped(response, page.as_ref()),
         }
+        .map(|result| limit.apply(result))
     }
 
     async fn api_tool(

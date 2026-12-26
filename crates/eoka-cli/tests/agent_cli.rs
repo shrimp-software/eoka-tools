@@ -301,3 +301,37 @@ fn reusing_an_operation_id_with_other_arguments_is_a_conflict() {
     assert_eq!(response["data"]["status"], "not_dispatched", "{response}");
     assert_eq!(session.run(&["eval", "()=>document.title"]), "a");
 }
+
+#[test]
+#[ignore = "requires Chrome; the agent snapshot of a big page is cut and pages"]
+fn an_agent_snapshot_is_cut_and_json_stays_whole() {
+    let session = Session::new("snapshot-pieces");
+    session.run_text(&["open", "about:blank"]);
+    session.run_text(&["exec", "()=>{for(let i=0;i<2000;i++){const row=document.createElement('p');row.textContent='Row number '+i;document.body.append(row)}}"]);
+    let json: Value =
+        serde_json::from_str(&session.run_text(&["--agent", "--json", "snapshot"])).unwrap();
+    let whole = json["data"].as_str().unwrap();
+    let total = whole.chars().count();
+    assert!(whole.contains("Row number 1999"));
+    assert_eq!(session.run_text(&["snapshot"]), format!("{whole}\n"));
+    let first = session.run_text(&["--agent", "snapshot"]);
+    let piece = first
+        .strip_suffix(&format!(
+            "\n\n[cut at character 40000 of {total}; continue with offset 40000]\n"
+        ))
+        .unwrap();
+    let rest = session.run_text(&[
+        "--agent",
+        "snapshot",
+        "--offset",
+        "40000",
+        "--max-chars",
+        "500000",
+    ]);
+    assert_eq!(format!("{piece}{rest}"), format!("{whole}\n"));
+    let refused = session
+        .command(&["--json", "snapshot", "--offset", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(2));
+}

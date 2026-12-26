@@ -265,6 +265,10 @@ async fn main() {
             command_request::usage_error(format!("Invalid --expect: {error}"))
         })
     });
+    let piece = match command {
+        Command::Snapshot(snapshot) => snapshot_piece(snapshot, &cli),
+        _ => None,
+    };
     let request = command_request::with_action_settings(
         command_request::command_to_request(command),
         eoka_protocol::ActionSettings {
@@ -288,6 +292,10 @@ async fn main() {
         }
     }
 
+    let response = match piece {
+        Some((offset, max_chars)) => cut_text(response, offset, max_chars),
+        None => response,
+    };
     match agent_text(request_cmd, &response).filter(|_| !cli.json) {
         Some(text) => print!("{text}"),
         None => output::print_response(&response, json_mode),
@@ -321,6 +329,33 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
     let run = format!("run: eoka --agent --session {session} script run NAME --param NAME=VALUE");
     let call = format!("call: eoka --agent --session {session} api call API ENDPOINT NAME=VALUE");
     Some(eoka_server::opened_text(record, observed, &run, &call))
+}
+
+fn snapshot_piece(snapshot: &cli::SnapshotCli, cli: &Cli) -> Option<(usize, usize)> {
+    let paged = snapshot.offset.is_some() || snapshot.max_chars.is_some();
+    if cli.json {
+        if paged {
+            command_request::usage_error(
+                "--offset and --max-chars page the text form; --json prints the whole tree",
+            );
+        }
+        return None;
+    }
+    (paged || cli.agent).then(|| {
+        (
+            snapshot.offset.unwrap_or_default(),
+            snapshot
+                .max_chars
+                .unwrap_or_else(|| eoka_protocol::ReadArgs::default().max_chars),
+        )
+    })
+}
+
+fn cut_text(mut response: Response, offset: usize, max_chars: usize) -> Response {
+    if let Some(Value::String(text)) = response.data.as_mut().filter(|_| response.ok) {
+        *text = eoka_server::extract::Piece::of(text, offset, max_chars).into_text();
+    }
+    response
 }
 
 fn agent_text(cmd: &str, response: &Response) -> Option<String> {
