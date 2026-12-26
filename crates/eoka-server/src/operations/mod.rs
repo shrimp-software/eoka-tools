@@ -2,6 +2,7 @@ pub mod commands;
 pub mod sidecar;
 pub(crate) mod store;
 
+use crate::closest_options;
 use crate::engine::blockers::{self, Blocker};
 use crate::sync::lock;
 use anyhow::{anyhow, Context, Result};
@@ -364,6 +365,12 @@ impl OperationManager {
                 Some(Err(error)) if awaited_frames(kind, error) => frames_stalled(&page).await,
                 _ => None,
             };
+            let closest = match &result {
+                Some(Err(error)) if kind == "select" => {
+                    closest_options::find(&page, &recorded.0, error, deadline).await
+                }
+                _ => None,
+            };
             drop(frames);
             if dialog.is_some() {
                 manager.note_interrupted(page.target_id().as_str(), true);
@@ -380,6 +387,7 @@ impl OperationManager {
                     .and_then(|result| result.as_ref().err())
                     .map(|error| diagnostic(error, &sensitive, &id))
                     .map(|detail| without_frames(detail, kind, unpainted))
+                    .map(|detail| closest_options::name(detail, closest))
             });
             if let Some(Ok(receipt)) = &result {
                 if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {

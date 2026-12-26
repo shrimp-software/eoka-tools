@@ -206,6 +206,7 @@ impl Engine {
 
 fn controls_text(
     mut observation: eoka_protocol::AgentObservation,
+    render: fn(&eoka_protocol::AgentObservation) -> String,
     keep: impl Fn(&eoka_protocol::AgentControl) -> bool,
 ) -> String {
     observation.controls.retain(|control| keep(control));
@@ -213,7 +214,7 @@ fn controls_text(
     observation.tabs.clear();
     observation.warnings.clear();
     observation.truncated = false;
-    eoka_protocol::observation_text(&observation)
+    render(&observation)
 }
 
 impl super::scope::PageScope {
@@ -240,7 +241,7 @@ impl super::scope::PageScope {
             Ok(annotate::annotated_screenshot(page, &boxes).await?)
         })
         .await?;
-        let list = controls_text(observation, |_| true);
+        let list = controls_text(observation, eoka_protocol::observation_text, |_| true);
         match &mut result {
             eoka_protocol::ScreenshotResult::Inline(inline) => inline.elements = Some(list),
             eoka_protocol::ScreenshotResult::File(file) => file.elements = Some(list),
@@ -305,7 +306,7 @@ impl super::scope::PageScope {
         }
         let tab = self.require_tab()?;
         let (_, observation) = self.agent.labels(&tab.page).await?;
-        let found = controls_text(observation, |control| {
+        let found = controls_text(observation, eoka_protocol::whole_lists_text, |control| {
             control.name.to_lowercase().contains(&needle)
         });
         Ok(Reply::text(if found.is_empty() {

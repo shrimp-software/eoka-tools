@@ -186,6 +186,114 @@ async fn mcp_agent_step_returns_fresh_state_and_preserves_unchanged_targets() {
     finish(client).await;
 }
 
+const LONG_LISTS: &str = r#"() => {
+    const options = (names) => names.map((name) => `<option value="v-${name}">${name}</option>`).join('');
+    const towns = Array.from({ length: 60 }, (_, n) => `Town ${n + 1}`);
+    document.body.innerHTML = `
+        <label>Country<select id=country><option value="">Choose…</option>
+            <optgroup label=Europa>${options(['Österreich', 'España', 'Côte d’Ivoire', '日本国', 'United Kingdom'])}</optgroup>
+            <optgroup label=Closed disabled>${options(['Atlantis'])}</optgroup>
+            <option disabled value=x>Untied Kingdom</option>
+            <option value=il>Springfield</option><option value=ma>Springfield</option>
+            ${options(towns)}</select></label>
+        <label>Towns<select id=towns multiple>${options(towns)}</select></label>
+        <label>Few<select id=few multiple>${options(['One', 'Two'])}</select></label>
+        <select id=unnamed>${options(towns)}</select>`;
+    document.querySelector('#country').value = 'v-Town 60';
+    for (const index of [40, 50]) document.querySelector('#towns').options[index].selected = true;
+    document.querySelector('#few').options[1].selected = true;
+}"#;
+
+#[tokio::test]
+#[ignore = "requires Chrome; long drop-downs are cut and stay selectable"]
+async fn long_drop_downs_are_cut_until_asked_for_and_any_option_can_be_selected() {
+    let client = connect(EokaServer::listing(true)).await;
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    done(&client, "exec", json!({"code": LONG_LISTS})).await;
+
+    let view = done(&client, "agent_observe", json!({})).await;
+    for expected in [
+        "combobox \"Country\" value=\"Town 60\" options \"Choose…\" \"Österreich\" \"España\" \"Côte d’Ivoire\" \"日本国\" and 65 more\n",
+        "listbox \"Towns\" value=\"Town 41, Town 51\" options \"Town 1\" \"Town 2\" \"Town 3\" \"Town 4\" \"Town 5\" and 55 more\n",
+        "listbox \"Few\" options \"One\" \"Two\"\n",
+        "combobox \"\" value=\"Town 1\" options ",
+    ] {
+        assert!(view.contains(expected), "{expected} not in {view}");
+    }
+    assert_eq!(view.matches("long lists are cut").count(), 1, "{view}");
+
+    for filter in [json!({"name": "country"}), json!({"role": "combobox"})] {
+        let whole = done(&client, "agent_observe", filter).await;
+        assert!(whole.contains("\"Town 59\" \"Town 60\"\n"), "{whole}");
+        assert!(whole.contains("\"Untied Kingdom\" \"Springfield\" \"Springfield\""));
+        assert!(!whole.contains(" more"), "{whole}");
+    }
+    let found = done(&client, "find_text", json!({"text": "Country"})).await;
+    assert!(found.contains("\"Town 59\" \"Town 60\"\n"), "{found}");
+
+    let step = |label: &str| json!({"action": {"kind": "select", "target": "css:#country", "value": label}});
+    for label in ["日本国", "Town 37"] {
+        let picked = done(&client, "agent_step", step(label)).await;
+        assert!(picked.starts_with("select: verified"), "{picked}");
+        assert!(
+            picked.contains(&format!("combobox \"Country\" value=\"{label}\"")),
+            "{picked}"
+        );
+        assert!(picked.contains(" and 65 more\n"), "{picked}");
+    }
+
+    for (wrong, closest) in [
+        ("osterreich", "\"Österreich\""),
+        ("Republic of Côte d'Ivoire", "\"Côte d’Ivoire\""),
+        ("日本", "\"日本国\""),
+        ("Untied Kingdom", "\"United Kingdom\""),
+        ("town 6", "\"Town 6\", \"Town 60\""),
+        (
+            "Springfield",
+            "\"Springfield\" (value \"il\"), \"Springfield\" (value \"ma\")",
+        ),
+    ] {
+        let refused = failed(&client, "agent_step", step(wrong)).await;
+        assert!(
+            refused.contains(&format!("; closest of 68 options: {closest}")),
+            "{refused}"
+        );
+        assert!(refused.contains("not_dispatched"), "{refused}");
+        assert!(
+            refused.contains("hint: Retry with one of these options"),
+            "{refused}"
+        );
+    }
+    let refused = failed(&client, "agent_step", step("Ελλάδα")).await;
+    assert!(
+        refused.contains("; none is similar; first 10 of 68 options: \"Choose…\", \"Österreich\""),
+        "{refused}"
+    );
+    let refused = failed(&client, "agent_step", step("Atlantis")).await;
+    assert!(!refused.contains("options: \"Atlantis\""), "{refused}");
+    let refused = failed(
+        &client,
+        "agent_step",
+        json!({"action": {"kind": "select", "target": "css:#few", "value": "Three"}}),
+    )
+    .await;
+    assert!(
+        refused.contains("\"Three\"; options: One, Two\n"),
+        "{refused}"
+    );
+    let refused = failed(
+        &client,
+        "select",
+        json!({"target": "Country", "value": "il-"}),
+    )
+    .await;
+    assert!(
+        refused.contains("\"Springfield\" (value \"il\")"),
+        "{refused}"
+    );
+    finish(client).await;
+}
+
 #[tokio::test]
 #[ignore = "requires Chrome; catalog tools run on the MCP session's current tab"]
 async fn catalog_tools_share_the_mcp_browser_and_current_tab() {

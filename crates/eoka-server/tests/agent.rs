@@ -1006,3 +1006,59 @@ async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report
         .contains("target is blank"));
     browser.close().await.unwrap();
 }
+
+async fn framed_towns(port: u16, path: String) -> (&'static str, String) {
+    let body = if path == "/form" {
+        let towns: String = (1..=30)
+            .map(|n| format!("<option value=t{n}>Town {n}</option>"))
+            .collect();
+        format!("<label>Town<select id=town multiple>{towns}</select></label>")
+    } else {
+        format!("<iframe src=\"http://localhost:{port}/form\"></iframe>")
+    };
+    ("text/html", body)
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_wrong_option_in_a_cross_site_frame_names_the_closest_ones() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    let origin = format!("http://127.0.0.1:{}", serve(framed_towns).await);
+    page.goto(&origin).await.unwrap();
+    let (_directory, operations, agent) = session();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let town = view.controls.iter().find(|c| c.name == "Town").unwrap();
+    assert_eq!(town.options.len(), 30);
+    assert_eq!(town.value, None);
+    let select = |value: &str| {
+        step(AgentAction::Select {
+            target: town.target.clone(),
+            value: value.into(),
+        })
+    };
+    let refused = agent
+        .step(&browser, &browser, &page, &operations, select("Tawn 27"))
+        .await
+        .unwrap();
+    let error = refused.operation_error.unwrap();
+    assert_eq!(error.code, "target_unavailable");
+    assert!(
+        error
+            .message
+            .contains("; closest of 30 options: \"Town 27\""),
+        "{}",
+        error.message
+    );
+    let picked = agent
+        .step(&browser, &browser, &page, &operations, select("Town 27"))
+        .await
+        .unwrap();
+    let changed = &picked.changes.unwrap().changed;
+    assert_eq!(changed[0].value.as_deref(), Some("Town 27"));
+    assert_eq!(changed[0].options.len(), 30);
+    browser.close().await.unwrap();
+}

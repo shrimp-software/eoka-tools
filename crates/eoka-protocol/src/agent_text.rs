@@ -5,6 +5,18 @@ use crate::{
     OperationRecord, OperationStatus, Response,
 };
 
+const SHOWN_OPTIONS: usize = 5;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lists {
+    Cut,
+    Whole,
+}
+
+pub fn is_long_list(options: &[String]) -> bool {
+    options.len() > 20
+}
+
 pub fn shell_word(value: &str) -> String {
     let plain = !value.is_empty()
         && value
@@ -18,6 +30,14 @@ pub fn shell_word(value: &str) -> String {
 }
 
 pub fn observation_text(observation: &AgentObservation) -> String {
+    observed(observation, Lists::Cut)
+}
+
+pub fn whole_lists_text(observation: &AgentObservation) -> String {
+    observed(observation, Lists::Whole)
+}
+
+fn observed(observation: &AgentObservation, lists: Lists) -> String {
     let mut text = String::new();
     if let Some(page) = &observation.page {
         let _ = writeln!(text, "{} | {}", page.title, page.url);
@@ -26,7 +46,8 @@ pub fn observation_text(observation: &AgentObservation) -> String {
         }
         headings_and_messages(&mut text, &page.headings, &page.messages);
     }
-    controls(&mut text, &observation.controls);
+    controls(&mut text, &observation.controls, lists);
+    cut_note(&mut text, &observation.controls, lists);
     if let Some(page) = &observation.page {
         if !page.text_excerpt.is_empty() {
             let _ = writeln!(text, "text: {}", page.text_excerpt);
@@ -180,11 +201,16 @@ pub fn changes_text(changes: &AgentChanges) -> String {
         let _ = writeln!(text, "text: {changed}");
     }
     for control in &changes.added {
-        let _ = writeln!(text, "+ {}", control_line(control));
+        let _ = writeln!(text, "+ {}", control_line(control, Lists::Cut));
     }
     for control in &changes.changed {
-        let _ = writeln!(text, "~ {}", control_line(control));
+        let _ = writeln!(text, "~ {}", control_line(control, Lists::Cut));
     }
+    cut_note(
+        &mut text,
+        changes.added.iter().chain(&changes.changed),
+        Lists::Cut,
+    );
     for target in &changes.removed {
         let _ = writeln!(text, "- {target}");
     }
@@ -200,9 +226,12 @@ pub fn changes_text(changes: &AgentChanges) -> String {
     text
 }
 
-pub fn agent_text(cmd: &str, response: &Response) -> Option<String> {
+pub fn agent_text(cmd: &str, response: &Response, filtered: bool) -> Option<String> {
     let data = response.data.as_ref()?;
     let mut text = match cmd {
+        "agent_observe" if filtered => {
+            whole_lists_text(&serde_json::from_value(data.clone()).ok()?)
+        }
         "agent_observe" => observation_text(&serde_json::from_value(data.clone()).ok()?),
         "agent_step" => step_text(&serde_json::from_value(data.clone()).ok()?),
         _ => return None,
@@ -217,7 +246,7 @@ pub fn agent_text(cmd: &str, response: &Response) -> Option<String> {
     Some(text)
 }
 
-pub fn control_line(control: &AgentControl) -> String {
+fn control_line(control: &AgentControl, lists: Lists) -> String {
     let mut line = format!("{} {} {:?}", control.target, control.role, control.name);
     if let Some(value) = &control.value {
         let _ = write!(line, " value={value:?}");
@@ -244,17 +273,40 @@ pub fn control_line(control: &AgentControl) -> String {
         let _ = write!(line, " {message:?}");
     }
     if !control.options.is_empty() {
+        let shown = if cut(control, lists) {
+            SHOWN_OPTIONS
+        } else {
+            control.options.len()
+        };
         let quoted: Vec<String> = control
             .options
             .iter()
+            .take(shown)
             .map(|option| format!("{option:?}"))
             .collect();
         let _ = write!(line, " options {}", quoted.join(" "));
+        if shown < control.options.len() {
+            let _ = write!(line, " and {} more", control.options.len() - shown);
+        }
     }
     line
 }
 
-fn controls(text: &mut String, list: &[AgentControl]) {
+fn cut(control: &AgentControl, lists: Lists) -> bool {
+    lists == Lists::Cut && is_long_list(&control.options)
+}
+
+fn cut_note<'a>(
+    text: &mut String,
+    controls: impl IntoIterator<Item = &'a AgentControl>,
+    lists: Lists,
+) {
+    if controls.into_iter().any(|control| cut(control, lists)) {
+        text.push_str("long lists are cut: select takes any option's label; view with the control's name or role as filter prints every option\n");
+    }
+}
+
+fn controls(text: &mut String, list: &[AgentControl], lists: Lists) {
     let mut frame: Option<&str> = None;
     for control in list {
         let current = control.frame.as_deref();
@@ -265,7 +317,7 @@ fn controls(text: &mut String, list: &[AgentControl]) {
             frame = current;
         }
         let indent = if frame.is_some() { " " } else { "" };
-        let _ = writeln!(text, "{indent}{}", control_line(control));
+        let _ = writeln!(text, "{indent}{}", control_line(control, lists));
     }
 }
 
@@ -416,6 +468,65 @@ mod tests {
         );
     }
 
+    fn select(name: &str, count: usize) -> AgentControl {
+        let mut control = control("@e1", "combobox", name);
+        control.options = (1..=count).map(|n| format!("Región {n}")).collect();
+        control.value = control.options.last().cloned();
+        control
+    }
+
+    fn with_controls(controls: Vec<AgentControl>) -> AgentObservation {
+        serde_json::from_value(json!({
+            "observation_id": "o1", "tab_id": "T", "page": null, "tabs": [],
+            "total_controls": controls.len(), "controls": controls, "truncated": false
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_long_list_prints_its_value_its_first_options_and_how_many_were_cut() {
+        let view = with_controls(vec![select("Region", 21), select("Province", 300)]);
+        let text = observation_text(&view);
+        assert_eq!(
+            text,
+            "@e1 combobox \"Region\" value=\"Región 21\" options \"Región 1\" \"Región 2\" \"Región 3\" \"Región 4\" \"Región 5\" and 16 more\n@e1 combobox \"Province\" value=\"Región 300\" options \"Región 1\" \"Región 2\" \"Región 3\" \"Región 4\" \"Región 5\" and 295 more\nlong lists are cut: select takes any option's label; view with the control's name or role as filter prints every option\n"
+        );
+    }
+
+    #[test]
+    fn a_list_of_twenty_options_prints_whole_and_without_a_note() {
+        let text = observation_text(&with_controls(vec![select("Region", 20)]));
+        assert!(text.ends_with(" \"Región 19\" \"Región 20\"\n"));
+        assert_eq!(text.matches("\"Región ").count(), 21);
+    }
+
+    #[test]
+    fn a_filtered_view_prints_every_option() {
+        let view = with_controls(vec![select("Region", 300)]);
+        let response = Response::ok(serde_json::to_value(&view).unwrap());
+        let whole = agent_text("agent_observe", &response, true).unwrap();
+        assert!(whole.ends_with(" \"Región 299\" \"Región 300\"\n"));
+        assert_eq!(whole.matches("\"Región ").count(), 301);
+        assert!(agent_text("agent_observe", &response, false)
+            .unwrap()
+            .contains(" and 295 more\n"));
+    }
+
+    #[test]
+    fn a_step_cuts_the_long_lists_it_changed_and_says_so_once() {
+        let changes = AgentChanges {
+            added: vec![select("Region", 300)],
+            changed: vec![select("Province", 300)],
+            removed: vec!["@e9".into()],
+            ..Default::default()
+        };
+        let text = changes_text(&changes);
+        assert_eq!(text.matches(" and 295 more\n").count(), 2);
+        assert_eq!(text.matches("long lists are cut").count(), 1);
+        assert!(text.contains("value=\"Región 300\""));
+        assert!(text.ends_with("prints every option\n- @e9\n"));
+    }
+
     #[test]
     fn a_step_without_changes_prints_the_full_view() {
         let step = AgentStepResult {
@@ -462,7 +573,7 @@ mod tests {
     #[test]
     fn only_view_and_step_replies_render_as_text() {
         let response = Response::ok(serde_json::to_value(observation()).unwrap());
-        assert!(agent_text("agent_observe", &response).is_some());
-        assert!(agent_text("text", &response).is_none());
+        assert!(agent_text("agent_observe", &response, false).is_some());
+        assert!(agent_text("text", &response, false).is_none());
     }
 }
