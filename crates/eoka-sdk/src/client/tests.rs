@@ -609,6 +609,94 @@ async fn killing_a_daemon_stops_its_process_and_removes_its_files() {
     drop(listener);
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn killing_a_daemon_nobody_reaps_does_not_wait_for_its_zombie() {
+    let (session, socket, listener) = fake_daemon("zombie-daemon");
+    let pid_path = session::pid_path(&session);
+    let mut daemon = StdCommand::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(&pid_path, daemon.id().to_string()).unwrap();
+    let killed = tokio::task::spawn_blocking(move || kill_daemon(&session))
+        .await
+        .unwrap();
+    let pid = libc::pid_t::try_from(daemon.id()).unwrap();
+    assert!(signal(pid, 0), "the daemon is still an unreaped zombie");
+    assert!(!is_running(pid));
+    assert!(killed.unwrap());
+    assert!(!socket.exists());
+    assert!(!pid_path.exists());
+    daemon.wait().unwrap();
+    drop(listener);
+}
+
+#[tokio::test]
+async fn killing_a_daemon_waits_for_the_process_after_its_files_are_gone() {
+    let (session, socket, listener) = fake_daemon("slow-exit-daemon");
+    let pid_path = session::pid_path(&session);
+    let finished = pid_path.with_extension("finished");
+    let mut daemon = StdCommand::new("sh")
+        .arg("-c")
+        .arg(r#"trap 'rm "$1"; sleep 0.5; : > "$2"; exit' TERM; echo $$ > "$1.new"; mv "$1.new" "$1"; while :; do sleep 0.01; done"#)
+        .arg("sh")
+        .arg(&pid_path)
+        .arg(&finished)
+        .spawn()
+        .unwrap();
+    while !pid_path.exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let reaper = std::thread::spawn(move || daemon.wait().unwrap());
+    let killed = tokio::task::spawn_blocking(move || kill_daemon(&session))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(killed);
+    assert!(
+        finished.exists(),
+        "kill returned while the daemon still ran"
+    );
+    reaper.join().unwrap();
+    std::fs::remove_file(finished).unwrap();
+    std::fs::remove_file(socket).unwrap();
+    drop(listener);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_process_with_no_running_thread_counts_as_finished() {
+    let stat = |name: &str, state: &str, threads: u32| {
+        format!("42 ({name}) {state} 1 42 42 0 -1 4227084 99 0 1 0 0 0 0 0 20 0 {threads} 0 641346 0 0\n")
+    };
+    assert!(stat_shows_a_finished_process(&stat("eoka", "Z", 1)));
+    assert!(stat_shows_a_finished_process(&stat("eoka", "X", 0)));
+    assert!(!stat_shows_a_finished_process(&stat("eoka", "Z", 2)));
+    for state in ["R", "S", "D", "T"] {
+        assert!(!stat_shows_a_finished_process(&stat("a) Z 1", state, 1)));
+    }
+    assert!(!stat_shows_a_finished_process(""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_starting_daemon_is_reached_soon_after_it_listens() {
+    serve_daemons_from("true".into());
+    let session = format!("quick-start-{}", uuid::Uuid::new_v4());
+    session::ensure_runtime_dir().unwrap();
+    let socket = session::socket_path(&session);
+    let bound = socket.clone();
+    let daemon = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        UnixListener::bind(bound).unwrap()
+    });
+    let started = tokio::time::Instant::now();
+    start_daemon(&session, &LaunchSpec::launch(true))
+        .await
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_millis(50));
+    drop(daemon.await.unwrap());
+    std::fs::remove_file(socket).unwrap();
+    let _ = std::fs::remove_file(session::log_path(&session));
+}
+
 #[test]
 fn a_daemon_that_exits_at_start_is_reported_with_its_own_error() {
     let log = std::env::temp_dir().join(format!("eoka-start-{}.log", uuid::Uuid::new_v4()));
