@@ -32,6 +32,7 @@ pub struct ExecutionContext {
     pub operations: eoka_server::operations::OperationManager,
     pub base_path: PathBuf,
     pub include_depth: usize,
+    pub fast: bool,
 }
 
 impl ExecutionContext {
@@ -40,6 +41,7 @@ impl ExecutionContext {
             operations: Default::default(),
             base_path: base_path.into(),
             include_depth: 0,
+            fast: false,
         }
     }
 
@@ -53,6 +55,7 @@ impl ExecutionContext {
             operations: self.operations.clone(),
             base_path: new_base.into(),
             include_depth: self.include_depth + 1,
+            fast: self.fast,
         })
     }
 

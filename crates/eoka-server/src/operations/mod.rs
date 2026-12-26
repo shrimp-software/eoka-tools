@@ -395,7 +395,7 @@ impl OperationManager {
                         .await;
                 }
             }
-            manager.script().forget_answer(&id);
+            manager.script().forget(&id);
             let finish = store
                 .update(id.clone(), move |record| {
                     record.state = OperationState::Finished;

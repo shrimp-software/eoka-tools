@@ -2646,12 +2646,16 @@ class Operations:
         """
         return cast("ScriptList", await self._page.invoke("script.list", _params({"url": url}), timeout=call_timeout))
 
-    async def script_run(self, *, base_dir: str | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
+    async def script_run(self, *, base_dir: str | None = None, fast: bool | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
         """Calls the catalog operation "script.run" on the page.
 
         Args:
             base_dir: Absolute directory that relative `include` paths in eoka-runner YAML
                 resolve against. Defaults to the server's working directory.
+            fast: Machine-speed clicks and typing for the steps that name no pace, instead
+                of a person's pace, with a 0.5 s pause after each typed field so the
+                page can react. Stealth stays on, but bot-protected sites can refuse
+                input this fast. Off by default.
             name: Name of a script kept with script_save keep, as script_list shows it.
                 Give yaml or name.
             params: Values for the script's ${name} params, for example
@@ -2664,7 +2668,7 @@ class Operations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptRunResult", await self._page.invoke("script.run", _params({"base_dir": base_dir, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
+        return cast("ScriptRunResult", await self._page.invoke("script.run", _params({"base_dir": base_dir, "fast": fast, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
 
     async def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, keep: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
         """Calls the catalog operation "script.save" on the page.
@@ -3869,12 +3873,16 @@ class SyncOperations:
         """
         return cast("ScriptList", self._page.invoke("script.list", _params({"url": url}), timeout=call_timeout))
 
-    def script_run(self, *, base_dir: str | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
+    def script_run(self, *, base_dir: str | None = None, fast: bool | None = None, name: str | None = None, params: dict[str, str] | None = None, timeout_ms: int | None = None, yaml: str | None = None, call_timeout: float | None = None) -> ScriptRunResult:
         """Calls the catalog operation "script.run" on the page.
 
         Args:
             base_dir: Absolute directory that relative `include` paths in eoka-runner YAML
                 resolve against. Defaults to the server's working directory.
+            fast: Machine-speed clicks and typing for the steps that name no pace, instead
+                of a person's pace, with a 0.5 s pause after each typed field so the
+                page can react. Stealth stays on, but bot-protected sites can refuse
+                input this fast. Off by default.
             name: Name of a script kept with script_save keep, as script_list shows it.
                 Give yaml or name.
             params: Values for the script's ${name} params, for example
@@ -3887,7 +3895,7 @@ class SyncOperations:
             call_timeout: Seconds to wait for the reply (default 120, extended by any wait
                 the operation requests).
         """
-        return cast("ScriptRunResult", self._page.invoke("script.run", _params({"base_dir": base_dir, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
+        return cast("ScriptRunResult", self._page.invoke("script.run", _params({"base_dir": base_dir, "fast": fast, "name": name, "params": params, "timeout_ms": timeout_ms, "yaml": yaml}), timeout=call_timeout))
 
     def script_save(self, *, allow_unstable: bool | None = None, from_step: int | None = None, inline_values: bool | None = None, keep: bool | None = None, name: str | None = None, call_timeout: float | None = None) -> ScriptSaveResult:
         """Calls the catalog operation "script.save" on the page.

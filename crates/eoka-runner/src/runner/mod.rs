@@ -24,6 +24,7 @@ pub struct RunResult {
 pub struct Runner {
     browser: Option<Browser>,
     page: Page,
+    fast: bool,
 }
 
 fn display_available() -> bool {
@@ -70,6 +71,7 @@ impl Runner {
         Ok(Self {
             browser: Some(browser),
             page,
+            fast: false,
         })
     }
 
@@ -77,7 +79,13 @@ impl Runner {
         Self {
             browser: None,
             page,
+            fast: false,
         }
+    }
+
+    pub(crate) fn fast(mut self, fast: bool) -> Self {
+        self.fast = fast;
+        self
     }
 
     pub fn page(&self) -> &Page {
@@ -93,7 +101,10 @@ impl Runner {
         config: &Config,
         base_path: impl AsRef<Path>,
     ) -> Result<RunResult> {
-        let ctx = ExecutionContext::new(base_path.as_ref());
+        let ctx = ExecutionContext {
+            fast: self.fast,
+            ..ExecutionContext::new(base_path.as_ref())
+        };
         let start = Instant::now();
         let retry_config = config.on_failure.as_ref().and_then(|f| f.retry.as_ref());
         if retry_config.is_some_and(|retry| retry.attempts > 1) {

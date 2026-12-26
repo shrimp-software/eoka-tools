@@ -2831,6 +2831,11 @@ type ScriptRunInput struct {
 	// BaseDir is absolute directory that relative `include` paths in eoka-runner
 	// YAML resolve against. Defaults to the server's working directory.
 	BaseDir *string `json:"base_dir,omitempty"`
+	// Fast is machine-speed clicks and typing for the steps that name no pace,
+	// instead of a person's pace, with a 0.5 s pause after each typed field so the
+	// page can react. Stealth stays on, but bot-protected sites can refuse input
+	// this fast. Off by default.
+	Fast *bool `json:"fast,omitempty"`
 	// Name is name of a script kept with script_save keep, as script_list shows
 	// it. Give yaml or name.
 	Name *string `json:"name,omitempty"`

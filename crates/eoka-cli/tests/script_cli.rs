@@ -326,3 +326,77 @@ fn a_new_tab_is_recorded_and_a_link_replays_by_its_href() {
     assert_eq!(replayed["completed"], 3, "{replayed}");
     assert_eq!(replayed["retargeted"][0]["step"], 3, "{replayed}");
 }
+
+const PROFILE: &str = r#"<html><head><title>Profile</title></head><body>
+<label>Nickname<input id=nickname></label><label>City<input id=city></label><button id=save>Save</button><p role=status>Not saved</p>
+<script>
+let kept = {}, timer, moves = 0;
+const status = document.querySelector("[role=status]");
+onmousemove = () => moves++;
+oninput = event => { clearTimeout(timer); timer = setTimeout(() => { kept[event.target.id] = event.target.value; }, 400); };
+save.onclick = () => { status.textContent = `Saved ${kept.nickname} of ${kept.city}`; };
+</script></body></html>"#;
+
+fn profile(path: &str) -> Option<Reply> {
+    if path == "/profile" {
+        Reply::html(PROFILE)
+    } else {
+        Reply::not_found()
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome; --fast replays at machine speed and a page that reads fields late still gets them"]
+fn a_fast_run_skips_the_human_pace_but_not_the_pages_reaction() {
+    let session = Session::agent("script-fast");
+    let site = Site::start(profile);
+    session.run(&["open", &site.url("/profile")]);
+    session.run(&["fill", "label:Nickname", "ada"]);
+    session.run(&["fill", "label:City", "rome"]);
+    let expect =
+        json!({"kind": "text", "target": "css:[role=status]", "value": "Saved", "contains": true})
+            .to_string();
+    session.run(&["--expect", &expect, "click", "role:button:Save"]);
+    session.run(&["script", "save", "--name", "Profile"]);
+    let library = session.state_dir().join("scripts");
+    let yaml = std::fs::read_to_string(library.join("profile.yaml")).unwrap();
+    let replay = |name: &str, fast: bool| {
+        let mut args = vec![
+            "script",
+            "run",
+            name,
+            "--param",
+            "nickname=bob",
+            "--param",
+            "city=oslo",
+        ];
+        args.extend(fast.then_some("--fast"));
+        let replayed = session.run(&args);
+        assert_eq!(replayed["completed"], 4, "{replayed}");
+        let status = session.run(&["eval", "status.textContent"]);
+        (status, session.run(&["eval", "moves"]).as_u64().unwrap())
+    };
+
+    let (saved, moves) = replay("profile", true);
+    assert_eq!(saved, "Saved bob of oslo");
+    assert!(moves <= 2, "{moves} pointer moves");
+    session.run(&["script", "save", "--name", "Again"]);
+    let again = std::fs::read_to_string(library.join("again.yaml")).unwrap();
+    assert!(again.contains("kind: click"), "{again}");
+    assert!(
+        !again.contains("pace:") && !again.contains("input_mode:"),
+        "{again}"
+    );
+
+    let (_, moves) = replay("profile", false);
+    assert!(moves > 5, "{moves} pointer moves");
+
+    assert!(yaml.contains("kind: click"), "{yaml}");
+    std::fs::write(
+        library.join("own-pace.yaml"),
+        yaml.replace("kind: click", "kind: click\n      pace: human"),
+    )
+    .unwrap();
+    let (_, moves) = replay("own-pace", true);
+    assert!(moves > 5, "{moves} pointer moves");
+}

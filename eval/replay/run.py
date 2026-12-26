@@ -31,6 +31,9 @@ SPECS = {
 }
 
 
+PACES = ("human", "fast")
+
+
 def eoka(binary, session, args, env, timeout=120):
     started = time.monotonic()
     done = subprocess.run([str(binary), "--agent", "--json", "--session", session, *args], env=env, text=True, capture_output=True, timeout=timeout)
@@ -42,11 +45,11 @@ def eoka(binary, session, args, env, timeout=120):
     return done.returncode, reply, elapsed
 
 
-def replay(args, fixture, task, repetition):
+def replay(args, fixture, task, repetition, pace):
     spec = SPECS[task]
     run = uuid.uuid4().hex[:12]
     session = f"replay-{run}"
-    directory = args.output / f"{task}-{repetition}"
+    directory = args.output / f"{task}-{pace}-{repetition}"
     directory.mkdir()
     downloads = directory / "downloads"
     downloads.mkdir()
@@ -57,7 +60,7 @@ def replay(args, fixture, task, repetition):
     env.update({"TMPDIR": str(work), "EOKA_STATE_DIR": str(work / "state"), "XDG_RUNTIME_DIR": str(runtime), "EOKA_IDLE_TIMEOUT": "900000"})
     base = fixture.url(run, task).rsplit("/", 1)[0]
     params = {"base": base, **spec.get("params", {})}
-    result = {"task": task, "repetition": repetition, "run": run}
+    result = {"task": task, "pace": pace, "repetition": repetition, "run": run}
     commands = []
     try:
         launch = ["--headless", "--no-geo-align", *(["--no-sandbox"] if args.no_sandbox else []), "open", "about:blank"]
@@ -65,7 +68,7 @@ def replay(args, fixture, task, repetition):
         if code:
             raise RuntimeError(f"open failed: {json.dumps(reply)[:500]}")
         started = time.monotonic()
-        script = ["script", "run", str(args.scripts / f"{task}.yaml"), *[item for name, value in params.items() for item in ("--param", f"{name}={value}")]]
+        script = ["script", "run", str(args.scripts / f"{task}.yaml"), *[item for name, value in params.items() for item in ("--param", f"{name}={value}")], *(["--fast"] if pace == "fast" else [])]
         code, reply, script_s = eoka(args.eoka, session, script, env)
         data = reply.get("data") or {}
         failed = data.get("failed_step") or {}
@@ -110,16 +113,16 @@ def replay(args, fixture, task, repetition):
         kill_leftovers(work)
         shutil.rmtree(work, ignore_errors=True)
     (directory / "result.json").write_text(json.dumps(result, indent=2))
-    print(json.dumps({key: result.get(key) for key in ("task", "repetition", "success", "script_status", "steps_completed", "steps_total", "driven_s", "total_s", "infrastructure_error")}), flush=True)
+    print(json.dumps({key: result.get(key) for key in ("task", "pace", "repetition", "success", "script_status", "steps_completed", "steps_total", "driven_s", "total_s", "infrastructure_error")}), flush=True)
     return result
 
 
 def summarize(results):
     summary = {}
-    for task in dict.fromkeys(result["task"] for result in results):
-        rows = [result for result in results if result["task"] == task and result.get("success") is not None]
+    for task, pace in dict.fromkeys((result["task"], result["pace"]) for result in results):
+        rows = [result for result in results if (result["task"], result["pace"]) == (task, pace) and result.get("success") is not None]
         passed = [result for result in rows if result["success"]]
-        summary[task] = {
+        summary.setdefault(task, {})[pace] = {
             "runs": len(rows),
             "passed": len(passed),
             "pure_replays": sum(1 for result in rows if result.get("pure_replay")),
@@ -137,6 +140,7 @@ def main():
     parser.add_argument("--eoka", type=Path, required=True)
     parser.add_argument("--scripts", type=Path, default=ROOT / "scripts")
     parser.add_argument("--tasks", nargs="+", choices=TASKS, default=list(TASKS))
+    parser.add_argument("--paces", nargs="+", choices=PACES, default=list(PACES), help="human replays as script run does by default, fast adds --fast")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--no-sandbox", action="store_true", default=os.geteuid() == 0, help="pass --no-sandbox when opening Chrome (default when running as root)")
     parser.add_argument("--output", type=Path, required=True)
@@ -157,6 +161,7 @@ def main():
         "runner_sha256": sha(__file__),
         "fixture_sha256": sha(ROOT.parent / "agent-browsing" / "fixture.py"),
         "tasks": args.tasks,
+        "paces": args.paces,
         "repeats": args.repeats,
     }
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2))
@@ -164,8 +169,9 @@ def main():
     results = []
     for repetition in range(1, args.repeats + 1):
         for task in args.tasks:
-            results.append(replay(args, fixture, task, repetition))
-            (args.output / "results.json").write_text(json.dumps(results, indent=2))
+            for pace in args.paces:
+                results.append(replay(args, fixture, task, repetition, pace))
+                (args.output / "results.json").write_text(json.dumps(results, indent=2))
     pinned.unlink()
     pinned.parent.rmdir()
     (args.output / "summary.json").write_text(json.dumps(summarize(results), indent=2))

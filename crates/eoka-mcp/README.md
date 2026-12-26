@@ -73,7 +73,8 @@ With a `name` and `keep: true` it also keeps the script in a local library:
 `navigate` then lists the kept scripts for that site, and `script_list` lists
 them all. `script_run` replays YAML, or a kept script by `name`, with new
 `params`, ending with an observation of the page it reached, or stopping at the
-first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
+first step that fails with the steps left and a fresh observation. It clicks and types at a person's pace;
+`fast: true` does so at machine speed, for sites without bot protection. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
 Every endpoint of an API kept with `api_compile` is listed as a tool of its

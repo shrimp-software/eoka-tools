@@ -1543,6 +1543,7 @@ fn a_run_takes_yaml_or_a_kept_name() {
         yaml: yaml.into(),
         name: name.map(str::to_owned),
         params: Default::default(),
+        fast: false,
         timeout_ms: 1,
         base_dir: None,
     };
@@ -1762,4 +1763,62 @@ fn secrets_in_recorded_urls_become_params() {
     )
     .unwrap();
     assert!(inline.yaml.contains("reset_token=SECRET1"));
+}
+
+#[test]
+fn fast_replay_paces_only_what_names_no_pace() {
+    let paced = |yaml: &str| {
+        let mut action: Action = serde_yaml::from_str(yaml).unwrap();
+        let changed = hasten(&mut action);
+        let value = serde_json::to_value(&action).unwrap();
+        let pace = value
+            .get("pace")
+            .or(value.get("input_mode"))
+            .cloned()
+            .unwrap_or_default();
+        (changed, pace, types_fast(&action))
+    };
+    let target = "target: { query: { kind: css, selector: a } }";
+    for (yaml, expected) in [
+        ("kind: click", (true, json!("native"), false)),
+        ("kind: hover", (true, json!("native"), false)),
+        ("kind: click, pace: human", (false, json!("human"), false)),
+        ("kind: fill, value: x", (true, json!("sequential"), true)),
+        ("kind: type, text: x", (true, json!("sequential"), true)),
+        (
+            "kind: fill, value: x, input_mode: human",
+            (false, json!("human"), false),
+        ),
+        (
+            "kind: fill, value: x, input_mode: bulk",
+            (false, json!("bulk"), true),
+        ),
+        ("kind: focus", (false, json!(null), false)),
+    ] {
+        assert_eq!(
+            paced(&format!("{{ {yaml}, {target} }}")),
+            expected,
+            "{yaml}"
+        );
+    }
+}
+
+#[test]
+fn a_fast_replay_is_recorded_without_the_pace_it_was_given() {
+    let mut fast = click(text("Buy"));
+    assert!(hasten(&mut fast));
+    let mut recorder = Recorder::default();
+    recorder.hastened("hastened");
+    recorder.record("hastened", None, &fast, &saved_status(), &[]);
+    recorder.forget("hastened");
+    recorder.record("own", None, &fast, &saved_status(), &[]);
+    let paces: Vec<Value> = recorder
+        .steps()
+        .iter()
+        .map(|step| match &step.kind {
+            ScriptStepKind::Perform { action, .. } => action["pace"].clone(),
+            ScriptStepKind::Goto { .. } => json!("goto"),
+        })
+        .collect();
+    assert_eq!(paces, [json!(null), json!("native")]);
 }

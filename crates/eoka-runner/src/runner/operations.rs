@@ -146,11 +146,15 @@ async fn settle(
     page: &Page,
     ctx: &ExecutionContext,
     id: &str,
-    (action, options): (Core, ActionOptions),
+    (mut action, options): (Core, ActionOptions),
     check: Check,
     wait_ms: u64,
 ) -> Result<Option<Box<OperationRecord>>> {
     let (page, id) = (page.clone(), id.to_owned());
+    if ctx.fast {
+        eoka_server::script::hasten(&mut action);
+    }
+    let types_fast = ctx.fast && eoka_server::script::types_fast(&action);
     let record = match check {
         Check::Verified => {
             ctx.operations
@@ -173,6 +177,9 @@ async fn settle(
     } else {
         record
     };
+    if types_fast && record.dispatch_intent {
+        tokio::time::sleep(eoka_server::script::AFTER_TYPING).await;
+    }
     match record.outcome {
         ActionOutcome::VerifiedComplete => Ok(None),
         ActionOutcome::OutcomeUnknown

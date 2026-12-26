@@ -48,6 +48,7 @@ async fn run_on(page: Page, run: ScriptRunArgs) -> Answer {
     let total = steps.len();
     let base = run.base_dir.as_deref().unwrap_or(".");
     let outcome = Runner::on_page(page)
+        .fast(run.fast)
         .run_with_base_path(&config, base)
         .await
         .map_err(|error| refused("script_invalid", error.to_string()))?;
