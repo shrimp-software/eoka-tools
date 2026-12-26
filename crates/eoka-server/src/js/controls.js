@@ -207,12 +207,18 @@
         }
     };
     const closedRoots = new Map();
-    const scan = root => {
-        if (root !== document && root.host) closedRoots.set(root.host, root);
-        collectLabels(root);
-        visit(root, false, false);
+    const MAX_REPORTED_HOSTS = 256;
+    const scan = (...roots) => {
+        for (const root of roots) {
+            if (root !== document && root.host) closedRoots.set(root.host, root);
+            collectLabels(root);
+            visit(root, false, false);
+        }
+        const report = { listed: JSON.stringify(controls), hosts: hosts.slice(0, MAX_REPORTED_HOSTS) };
+        hosts = [];
+        return report;
     };
-    scan(document);
+    const report = scan(document);
     const SKIP = new Set(['script', 'style', 'template', 'noscript', 'head', 'meta', 'link', 'title', 'datalist']);
     const STRUCTURE = {
         article: 'article', aside: 'complementary', blockquote: 'blockquote', br: 'LineBreak', canvas: 'Canvas',
@@ -347,15 +353,5 @@
         walk(document.body || document.documentElement, base + 1, true);
         return lines.join('\n');
     };
-    return {
-        elements,
-        controls,
-        scan,
-        snapshot,
-        takeHosts() {
-            const taken = hosts;
-            hosts = [];
-            return taken;
-        },
-    };
+    return Object.assign(Object.create({ elements, controls, scan, snapshot }), report);
 })()

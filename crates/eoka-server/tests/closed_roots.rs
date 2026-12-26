@@ -4,15 +4,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eoka_protocol::{AgentObserveArgs, ExtractArgs, ReadArgs};
+use eoka_protocol::{AgentObservation, AgentObserveArgs, ExtractArgs, ReadArgs};
 use eoka_server::agent::AgentSession;
 use eoka_server::eoka::{Browser, Mode, Page};
 use eoka_server::extract::{extract, read};
+use eoka_server::operations::OperationManager;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
 
-const REPLY_DELAY: Duration = Duration::from_millis(40);
+const REPLY_DELAY: Duration = Duration::from_millis(100);
 const LOOKUPS: [&str; 2] = ["DOM.resolveNode", "DOM.getFrameOwner"];
 
 const ADD_ROOTS: &str = "function addRoots(document, label, count) {
@@ -31,12 +32,20 @@ struct Traffic {
     in_flight: HashSet<u64>,
     most_in_flight: usize,
     waits: usize,
+    depths: HashMap<u64, usize>,
+    answered: usize,
+    round_trips: usize,
 }
 
 impl Traffic {
     fn command(&mut self, message: &Value) {
         let method = message["method"].as_str().unwrap();
         *self.sent.entry(method.to_owned()).or_default() += 1;
+        if method != "Runtime.releaseObjectGroup" {
+            self.round_trips = self.round_trips.max(self.answered + 1);
+        }
+        self.depths
+            .insert(message["id"].as_u64().unwrap(), self.answered + 1);
         if LOOKUPS.contains(&method) {
             if self.in_flight.is_empty() {
                 self.waits += 1;
@@ -49,6 +58,8 @@ impl Traffic {
     fn reply(&mut self, message: &Value) {
         if let Some(id) = message["id"].as_u64() {
             self.in_flight.remove(&id);
+            let depth = self.depths.remove(&id).unwrap_or_default();
+            self.answered = self.answered.max(depth);
         }
     }
 
@@ -83,6 +94,12 @@ impl Remote {
             page,
             traffic,
         }
+    }
+
+    async fn view(&self, agent: &AgentSession) -> anyhow::Result<AgentObservation> {
+        agent
+            .observe(&self.browser, &self.page, AgentObserveArgs::default())
+            .await
     }
 
     fn take_traffic(&self) -> Traffic {
@@ -248,4 +265,152 @@ async fn a_page_that_keeps_replacing_iframes_and_closed_roots_is_still_read() {
         assert!(!text.contains("gone"), "{text}");
         extract(&remote.page, ExtractArgs::default()).await.unwrap();
     }
+}
+
+fn names(view: &AgentObservation) -> Vec<&str> {
+    view.controls
+        .iter()
+        .map(|control| control.name.as_str())
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; view round trips"]
+async fn viewing_a_page_again_takes_a_few_round_trips() {
+    let remote = Remote::start(
+        "for (let i = 0; i < 20; i++) {
+            const button = document.createElement('button');
+            button.textContent = `Row ${i}`;
+            const open = document.createElement('div');
+            open.style.height = '9px';
+            document.body.append(button, open);
+        }",
+    )
+    .await;
+    let agent = AgentSession::default();
+    let first = remote.view(&agent).await.unwrap();
+    remote.take_traffic();
+    let again = remote.view(&agent).await.unwrap();
+    let traffic = remote.take_traffic();
+    assert_eq!(first.controls, again.controls);
+    assert_eq!(again.controls.len(), 20);
+    assert!(
+        traffic.round_trips <= 4,
+        "{} round trips: {:?}",
+        traffic.round_trips,
+        traffic.sent
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; view round trips"]
+async fn vanished_controls_are_checked_together() {
+    let remote = Remote::start(
+        "const go = document.createElement('button');
+        go.textContent = 'Clear';
+        go.onclick = () => document.querySelectorAll('.row').forEach((row, i) => i % 2 ? row.remove() : 0);
+        document.body.append(go);
+        for (let i = 0; i < 60; i++) {
+            const row = document.createElement('button');
+            row.className = 'row';
+            row.textContent = `Row ${i}`;
+            document.body.append(row);
+        }",
+    )
+    .await;
+    let directory = tempfile::tempdir().unwrap();
+    let operations = OperationManager::in_directory(directory.path().into());
+    let agent = AgentSession::in_directory(directory.path().into());
+    let before = remote.view(&agent).await.unwrap();
+    let target = |name: &str| {
+        let control = before.controls.iter().find(|control| control.name == name);
+        control.unwrap().target.clone()
+    };
+    let shown = before.controls.len() - 1;
+    let step = serde_json::json!({
+        "action": {"kind": "click", "target": target("Clear")},
+        "mode": "explore",
+        "timeout_ms": 20_000,
+    });
+    remote.take_traffic();
+    let result = agent
+        .step(
+            &remote.browser,
+            &remote.browser,
+            &remote.page,
+            &operations,
+            serde_json::from_value(step).unwrap(),
+        )
+        .await
+        .unwrap();
+    let traffic = remote.take_traffic();
+    let gone: Vec<String> = (0..shown)
+        .filter(|i| i % 2 == 1)
+        .map(|i| target(&format!("Row {i}")))
+        .collect();
+    assert!(gone.len() >= 15, "{shown} rows shown");
+    assert_eq!(result.changes.unwrap().removed, gone);
+    assert!(traffic.waits <= 12, "{} waits for nodes", traffic.waits);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; view round trips"]
+async fn closed_roots_inside_closed_roots_are_viewed_in_scan_order() {
+    let remote = Remote::start(
+        "const nest = (host, depth) => {
+            host.style.display = 'block';
+            const root = host.attachShadow({mode: 'closed'});
+            root.innerHTML = `<button>Level ${depth}</button>`;
+            if (depth < 3) {
+                const inner = document.createElement('x-host');
+                root.append(inner);
+                nest(inner, depth + 1);
+            }
+        };
+        const outer = document.createElement('x-host');
+        document.body.append(outer);
+        nest(outer, 1);
+        document.body.insertAdjacentHTML('beforeend', '<button>Light</button>');",
+    )
+    .await;
+    let view = remote.view(&AgentSession::default()).await.unwrap();
+    assert_eq!(names(&view), ["Light", "Level 1", "Level 2", "Level 3"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; view round trips"]
+async fn a_view_racing_a_navigation_never_mixes_documents() {
+    let remote = Remote::start("").await;
+    let document = |name: &str| {
+        format!(
+            "data:text/html,<title>{name}</title><body>{}",
+            format!("<button>{name}</button><div style=height:9px></div>").repeat(30)
+        )
+    };
+    let documents = [document("old"), document("new")];
+    let agent = AgentSession::default();
+    let mut viewed = 0;
+    for round in 0..16_u64 {
+        let [from, to] = if round % 2 == 0 { [0, 1] } else { [1, 0] };
+        if round == 0 {
+            remote.page.goto(&documents[from]).await.unwrap();
+        }
+        remote.view(&agent).await.unwrap();
+        let (view, navigated) = tokio::join!(remote.view(&agent), async {
+            tokio::time::sleep(Duration::from_millis(round * 40)).await;
+            remote.page.goto(&documents[to]).await
+        });
+        navigated.unwrap();
+        let Ok(view) = view else { continue };
+        viewed += 1;
+        let first = view.controls[0].name.clone();
+        assert!(names(&view).iter().all(|name| *name == first));
+        if let Some(page) = &view.page {
+            assert_eq!(page.title, first, "round {round}");
+        }
+        let after = remote.view(&agent).await.unwrap();
+        let reused = view.controls[0].target == after.controls[0].target;
+        assert_eq!(reused, first == after.controls[0].name, "round {round}");
+    }
+    assert!(viewed > 0);
 }
