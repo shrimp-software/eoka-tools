@@ -74,13 +74,17 @@ jobs:
   build:
     needs: source
     if: needs.source.outputs.qualify == 'true'
-    name: Native release build (${{ matrix.platform }})
+    name: Native ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        # The binaries that ship and the target tests build with different
+        # settings and share nothing, so they run side by side.
+        work: [release build, target tests]
+        platform: [linux-x64-gnu, linux-arm64-gnu, darwin-x64, darwin-arm64, win32-x64]
         include:
           - platform: linux-x64-gnu
             target: x86_64-unknown-linux-gnu
@@ -138,9 +142,13 @@ jobs:
         env:
           CARGO_HOME: ${{ runner.temp }}/qualification-cargo
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }} ${{ matrix.work }}
           save-if: ${{ inputs.publication && github.ref == 'refs/heads/main' }}
+      # One build makes every binary of the release: eoka, eoka-mcp and
+      # eoka-server are thin programs over the same library, so building them
+      # together costs little more than building one.
       - name: Build immutable native source
+        if: matrix.work == 'release build'
         env:
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.asset }}
@@ -148,20 +156,38 @@ jobs:
           CARGO_HOME: ${{ runner.temp }}/qualification-cargo
         run: |
           set -euo pipefail
-          mkdir -p "$CARGO_HOME" dist
-          cargo build --release --locked --target "$TARGET" -p eoka-server
+          mkdir -p "$CARGO_HOME" dist cli
+          cargo build --release --locked --target "$TARGET" -p eoka-server -p eoka-cli -p eoka-mcp
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)"
+          for binary in eoka eoka-mcp; do
+            test "$("target/$TARGET/release/$binary$EXT" --version | tr -d '\r')" = "$binary $version"
+          done
           cp "target/$TARGET/release/eoka-server$EXT" "dist/$ASSET"
-          # The copy above is what ships; the packed runtime job tests it. Here
-          # --lib skips the integration tests, which cargo would compile only
-          # to run none of them, and the test build of eoka-server itself is
-          # left unoptimized: optimizing it took longer than the release build.
-          cargo test --release --locked --target "$TARGET" -p eoka-server --lib \
-            --config 'profile.release.package.eoka-server.opt-level=0' -- \
+          tar -czf "cli/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" "eoka$EXT" "eoka-mcp$EXT"
+      # The packed runtime job tests the shipped server itself. --lib skips the
+      # integration tests, which cargo would compile only to run none of them.
+      - name: Run target tests
+        if: matrix.work == 'target tests'
+        env:
+          TARGET: ${{ matrix.target }}
+          CARGO_HOME: ${{ runner.temp }}/qualification-cargo
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_HOME"
+          cargo test --locked --target "$TARGET" -p eoka-server --lib -- \
             recordings:: operations::tests::live_runtime_is_not_recovered_by_a_second_owner
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.work == 'release build'
         with:
           name: node-native-${{ matrix.platform }}
           path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.work == 'release build'
+        with:
+          name: cli-${{ matrix.target }}
+          path: cli/
           if-no-files-found: error
           retention-days: 14
 
