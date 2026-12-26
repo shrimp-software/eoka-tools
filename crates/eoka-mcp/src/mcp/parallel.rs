@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexS
 use tokio::sync::oneshot;
 
 const TOGETHER: usize = 5;
+const TABS_TOGETHER: usize = 2;
 
 struct Site {
     origin: String,
@@ -19,9 +20,13 @@ struct Site {
 
 impl Site {
     async fn start() -> Self {
+        Self::meeting(TOGETHER).await
+    }
+
+    async fn meeting(together: usize) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
-        let gate = Arc::new(tokio::sync::Barrier::new(TOGETHER));
+        let gate = Arc::new(tokio::sync::Barrier::new(together));
         let released = Arc::new(tokio::sync::Notify::new());
         let held = Arc::new(AtomicUsize::new(0));
         let alone = Arc::new(AtomicUsize::new(0));
@@ -79,6 +84,11 @@ impl Site {
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
+    }
+
+    fn on(&self, host: &str, path: &str) -> String {
+        self.url(path)
+            .replace("127.0.0.1", &format!("{host}.localhost"))
     }
 
     async fn holds_a_request(&self) {
@@ -421,15 +431,42 @@ async fn random_parallel_calls_answer_like_serial_calls() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires Chrome; pages opened together load together"]
 async fn new_tabs_sent_together_load_at_the_same_time() {
-    let site = Site::start().await;
+    let site = Site::meeting(TABS_TOGETHER).await;
     let client = Client::connect(EokaServer::listing(false)).await;
-    let calls: Vec<_> = (0..TOGETHER)
-        .map(|k| ("new_tab", json!({"url": site.url(&format!("/gate?k={k}"))})))
+    let calls: Vec<_> = (0..TABS_TOGETHER)
+        .map(|k| {
+            let url = site.on(&format!("s{k}"), &format!("/gate?k={k}"));
+            ("new_tab", json!({"url": url}))
+        })
         .collect();
     let replies = together(&client, &calls).await;
     assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a page loaded alone");
     for (k, (ok, reply)) in replies.iter().enumerate() {
         assert!(*ok && reply.contains(&format!("k={k}\n")), "{k}: {reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; tabs of one site see each other's cookies as if opened one by one"]
+async fn new_tabs_of_one_site_keep_their_cookies_in_order() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    let open = |host: &str, path: &str| ("new_tab", json!({"url": site.on(host, path)}));
+    for round in 0..3 {
+        let calls = [
+            open("shop", &format!("/session/visitor{round}")),
+            open("other", "/slow"),
+            open("shop", &format!("/session/member{round}")),
+            open("shop", "/account"),
+            ("page_text", json!({})),
+        ];
+        let replies = together(&client, &calls).await;
+        let (ok, account) = &replies[4];
+        assert!(
+            *ok && account.contains(&format!("session=member{round}")),
+            "round {round}: {account}"
+        );
     }
     done(&client, "close", json!({})).await;
 }
@@ -450,20 +487,20 @@ async fn new_tabs_sent_together_answer_and_record_like_serial_ones() {
         .local_addr()
         .unwrap();
     let nowhere = format!("http://{closed}/");
-    let open = |path: &str| ("new_tab", json!({"url": site.url(path)}));
+    let open = |host: &str, path: &str| ("new_tab", json!({"url": site.on(host, path)}));
     let calls = [
-        open("/slow?first"),
-        open("/second"),
+        open("a", "/slow?first"),
+        open("b", "/second"),
         ("new_tab", json!({"url": nowhere})),
         ("new_tab", json!({"url": "example.test"})),
         ("new_tab", json!({"url": "file:///etc/hostname"})),
         ("new_tab", json!({"url": "example.test", "bogus": 1})),
         ("page_info", json!({})),
-        open("/slow?third"),
+        open("c", "/slow?third"),
         ("new_tab", json!({"url": nowhere})),
         ("page_text", json!({})),
         ("new_tab", json!({})),
-        open("/fourth"),
+        open("d", "/fourth"),
         ("page_info", json!({})),
         ("list_tabs", json!({})),
         ("script_show", json!({})),
@@ -531,11 +568,11 @@ async fn new_tabs_sent_together_are_all_recorded() {
 
 async fn held_loads(site: &Site, client: &Client) -> Vec<oneshot::Receiver<Value>> {
     let mut loads = Vec::new();
-    for k in 0..3 {
-        let url = site.url(&format!("/held?{k}"));
+    for k in 0..TABS_TOGETHER {
+        let url = site.on(&format!("s{k}"), "/held");
         loads.push(client.ask("new_tab", &json!({"url": url})).await);
     }
-    while site.held.load(Ordering::SeqCst) < 3 {
+    while site.held.load(Ordering::SeqCst) < TABS_TOGETHER {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     loads

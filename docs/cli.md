@@ -83,7 +83,7 @@ tab on its previous page. Commands on one tab run in the order they arrive. A
 commands on other tabs, and those fetches and simple reads (`text`, `info`,
 `exists` and the like) also overlap on the same tab. A fetch
 with any other method, such as `POST`, runs alone in the session. Several
-`tab new URL` commands started together load their pages together. A command that
+`tab new URL` commands started together load pages of different sites together. A command that
 has to wait waits at most 5 s and is then refused with `daemon_busy`, naming the
 running command. `eoka status` reports what a session is running and
 what blocks its tab. MCP tools and Tack receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).

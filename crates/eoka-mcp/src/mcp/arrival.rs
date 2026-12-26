@@ -23,19 +23,17 @@ pub(super) struct Arrivals {
 
 impl Arrivals {
     fn queue(&self, call: &CallToolRequestParams) -> Arrived {
-        let loads_a_tab = call.name == "new_tab"
-            && call
-                .arguments
-                .as_ref()
-                .is_some_and(|arguments| arguments.get("url").is_some_and(Value::is_string));
-        let admission = if loads_a_tab {
-            Admission::beside_other_tab_loads()
-        } else {
-            Admission::whole_session()
-        };
+        let tab_url = call
+            .arguments
+            .as_ref()
+            .filter(|_| call.name == "new_tab")
+            .and_then(|arguments| arguments.get("url"))
+            .and_then(Value::as_str);
+        let admission = tab_url.map_or_else(Admission::whole_session, Admission::loading_tab);
         Arrived {
             turn: self.turns.enter(admission, &call.name),
-            landing: loads_a_tab
+            landing: tab_url
+                .is_some()
                 .then(|| self.landings.enter(Admission::whole_session(), &call.name)),
         }
     }

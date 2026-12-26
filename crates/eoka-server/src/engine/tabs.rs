@@ -27,7 +27,9 @@ impl Engine {
             super::storage::checked_navigation_url(url)?;
         }
         let loaded = self.loaded_page.take().transpose()?;
-        self.ensure_browser().await?;
+        if loaded.is_none() {
+            self.ensure_browser().await?;
+        }
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
         let script_enabled = url.and_then(|url| self.script_enabled_for(url));

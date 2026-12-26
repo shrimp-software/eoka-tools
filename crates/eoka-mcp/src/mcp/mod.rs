@@ -315,22 +315,32 @@ impl EokaServer {
         arguments: &Value,
         args: eoka_protocol::TabNewArgs,
         landing: Place,
+        deadline: tokio::time::Instant,
     ) -> Result<CallToolResult, ErrorData> {
         if let Err(error) = self.ensure_browser().await? {
             return reply::envelope(Err(error));
         }
         let load = self.engine.lock().await.begin_tab(&args).await;
         let loaded = async {
-            let loaded = match load {
-                Some(load) => Some(load.await),
-                None => None,
-            };
-            (loaded, landing.ready().await)
+            match load {
+                Some(load) => {
+                    let loaded = load.await;
+                    Ok((Some(loaded), landing.ready().await))
+                }
+                None => self
+                    .started_in_time(tool, landing, None, deadline)
+                    .await
+                    .map(|landing| (None, landing)),
+            }
         };
-        let (loaded, _landing) = tokio::select! {
+        let turn = tokio::select! {
             biased;
             () = self.lanes.stopping() => return Ok(blocked::shutting_down(tool)),
-            loaded = loaded => loaded,
+            turn = loaded => turn,
+        };
+        let (loaded, _landing) = match turn {
+            Ok(turn) => turn,
+            Err(busy) => return Ok(busy),
         };
         self.started(tool);
         let answered = match loaded {
@@ -527,7 +537,7 @@ impl ServerHandler for EokaServer {
             (landing, loads)
         {
             return self
-                .load_tab(&tool, route, &arguments, args, landing)
+                .load_tab(&tool, route, &arguments, args, landing, deadline)
                 .await
                 .map(Into::into);
         }

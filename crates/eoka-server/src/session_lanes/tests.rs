@@ -105,6 +105,11 @@ fn tab_commands_wait_only_for_the_tab_they_close() {
     lanes_of(
         vec![
             ("tab_new", json!({}), Lane::Independent),
+            (
+                "tab_new",
+                json!({"url": "https://shop.a.test/"}),
+                Lane::TabLoad("a.test".into()),
+            ),
             ("tab_switch", json!({"tab_id": "other"}), Lane::Independent),
             ("tab_list", json!({}), Lane::Independent),
             (

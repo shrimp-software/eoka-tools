@@ -27,7 +27,9 @@ impl LoadedTab {
 
 impl Engine {
     pub async fn loads_tabs_together(&self) -> bool {
-        !self.script_policy.is_active() && !self.is_network_recording().await
+        matches!(self.spec, LaunchSpec::Launch { headless: true, .. })
+            && !self.script_policy.is_active()
+            && !self.is_network_recording().await
     }
 
     pub async fn begin_tab(&mut self, args: &TabNewArgs) -> Option<TabLoad> {
@@ -44,13 +46,9 @@ impl Engine {
         let state = self.state.as_ref()?;
         let (browser, context) = (state.browser.clone(), state.context());
         Some(Box::pin(async move {
-            let page = tokio::select! {
-                biased;
-                page = state::open_page(&browser, context.as_deref(), Some(&url)) => {
-                    page.map_err(ServerError::from)
-                }
-                () = blockers::abandoned() => Err(blockers::caller_left("tab_new")),
-            };
+            let page = state::open_page(&browser, context.as_deref(), Some(&url))
+                .await
+                .map_err(ServerError::from);
             LoadedTab {
                 browser: Some(browser),
                 page,
@@ -75,5 +73,25 @@ impl Engine {
         let answer = self.answer_as(spoken, Request::TabNew(args)).await;
         self.loaded_page = None;
         answer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_headless_launch_loads_tabs_together() {
+        let connect = LaunchSpec::Connect {
+            ws_url: "ws://127.0.0.1:1/".into(),
+        };
+        for (spec, together) in [
+            (LaunchSpec::launch(true), true),
+            (LaunchSpec::launch(false), false),
+            (connect, false),
+        ] {
+            let engine = Engine::new("tab-loads", spec);
+            assert_eq!(engine.loads_tabs_together().await, together);
+        }
     }
 }

@@ -126,15 +126,16 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     });
                     continue;
                 }
-                let pass = match start {
-                    frontdoor::Start::Now(pass) => pass,
+                let (pass, tab_load) = match start {
+                    frontdoor::Start::Now(pass) => (Some(pass), None),
+                    frontdoor::Start::TabLoad(queued) => (None, Some(queued)),
                     frontdoor::Start::Apart(queued) => {
                         if let Some(apart) = handler.begin_apart(&req, None) {
                             drop(turn);
                             apart_calls.spawn(frontdoor::answer_apart(board.clone(), reader, writer, queued, apart.work));
                             continue;
                         }
-                        queued.ready().await
+                        (Some(queued.ready().await), None)
                     }
                 };
                 let command = frontdoor::Command {
@@ -145,8 +146,8 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     pass,
                     turn,
                 };
-                if command.turn.is_beside_other_tab_loads() {
-                    if frontdoor::begin_tab(&mut handler, &mut loading, command, &mut shutdown_rx).await.is_break() {
+                if let Some(queued) = tab_load {
+                    if frontdoor::begin_tab(&mut handler, &board, &mut loading, command, queued, &mut shutdown_rx).await.is_break() {
                         stop(&mut handler, &board, &mut loading, &mut apart_calls).await;
                         break;
                     }

@@ -1,14 +1,22 @@
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use eoka_protocol::Request;
+use eoka_protocol::{Request, TabNewArgs};
 use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::runtime::lanes::{only_reads, Lane, Lanes};
 use crate::sync::lock;
 
-pub const TAB_LOADS_AT_ONCE: usize = 8;
 const MAX_APART: usize = 32;
+
+pub fn tab_loads_at_once() -> usize {
+    static LIMIT: LazyLock<usize> = LazyLock::new(|| {
+        std::thread::available_parallelism()
+            .map_or(2, |processors| processors.get() * 2)
+            .clamp(2, 8)
+    });
+    *LIMIT
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Admission {
@@ -24,9 +32,9 @@ impl Admission {
         }
     }
 
-    pub fn beside_other_tab_loads() -> Self {
+    pub fn loading_tab(url: &str) -> Self {
         Self {
-            lane: Lane::TabLoad,
+            lane: Lane::TabLoad(crate::url_policy::cookie_site(url)),
             apart: false,
         }
     }
@@ -48,6 +56,9 @@ impl Admission {
                 Lane::on_page(request.cmd(), http_method, tab.to_owned())
             })
         };
+        if let Request::TabNew(TabNewArgs { url: Some(url), .. }) = request {
+            return Self::loading_tab(url);
+        }
         let (lane, apart) = match request {
             Request::Fetch(_) if only_reads(http_method) => (on_tab(), true),
             Request::Wait(_)

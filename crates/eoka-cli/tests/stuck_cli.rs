@@ -64,6 +64,17 @@ fn signal(pid: &str, signal: &str) -> bool {
         .success()
 }
 
+fn until(what: &str, ready: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !ready() {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "waited for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn hint(response: &Value) -> &str {
     response["error_detail"]["hint"]
         .as_str()
@@ -381,12 +392,16 @@ fn tabs_opened_together_load_together_and_the_last_recorded_is_current() {
         }
         Reply::html(SUMMARY)
     });
-    let session = session("stuck-tab-loads");
+    let session = Session::agent("stuck-tab-loads").env(eoka_protocol::env::QUEUE_WAIT_MS, 30_000);
     session.run(&["open", &site.url("/")]);
     let opening: Vec<_> = (0..5)
         .map(|k| {
             session
-                .command(&["tab", "new", &site.url(&format!("/load?{k}"))])
+                .command(&[
+                    "tab",
+                    "new",
+                    &site.on(&format!("s{k}"), &format!("/load?{k}")),
+                ])
                 .stdout(Stdio::piped())
                 .spawn()
                 .unwrap()
@@ -411,6 +426,84 @@ fn tabs_opened_together_load_together_and_the_last_recorded_is_current() {
     let info = session.run(&["info"]);
     assert_eq!(opened.len(), 6, "{script}");
     assert_eq!(info["url"].as_str(), opened.last().copied(), "{script}");
+}
+
+#[test]
+#[ignore = "requires Chrome; a slow tab holds back its own site for the queue limit and no other site"]
+fn a_slow_tab_leaves_other_sites_alone_and_refuses_its_own_in_time() {
+    static HELD: AtomicUsize = AtomicUsize::new(0);
+    let site = Site::start(|path| {
+        if path == "/slow" {
+            HELD.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(4));
+        }
+        Reply::html(SUMMARY)
+    });
+    let session = session("stuck-one-site");
+    session.run(&["open", &site.url("/")]);
+    let open = |host: &str, path: &str| {
+        session
+            .command(&["tab", "new", &site.on(host, path)])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let slow = open("a", "/slow");
+    until("the slow load", || HELD.load(Ordering::SeqCst) == 1);
+    let behind = open("a", "/behind");
+    let beside = open("b", "/beside");
+    let answer = |tab: std::process::Child| {
+        support::parse(&["tab", "new"], &tab.wait_with_output().unwrap())
+    };
+    let (slow, behind, beside) = (answer(slow), answer(behind), answer(beside));
+    assert_eq!(slow["ok"], true, "{slow}");
+    assert_eq!(beside["ok"], true, "{beside}");
+    let refusal = &behind["error_detail"];
+    assert_eq!(refusal["code"], "daemon_busy", "{behind}");
+    assert_eq!(
+        refusal["context"]["action_status"], "not_attempted",
+        "{behind}"
+    );
+    let tabs = session.run(&["tab", "list"]);
+    assert_eq!(
+        tabs.as_str().unwrap().matches("http://").count(),
+        3,
+        "{tabs}"
+    );
+}
+
+#[test]
+#[ignore = "requires Chrome; a tab whose caller left still opens and is not left behind untracked"]
+fn a_tab_whose_caller_left_opens_as_if_the_caller_had_stayed() {
+    static HELD: AtomicUsize = AtomicUsize::new(0);
+    let site = Site::start(|path| {
+        if path == "/slow" {
+            HELD.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        Reply::html(SUMMARY)
+    });
+    let session = Session::agent("stuck-left").env(eoka_protocol::env::QUEUE_WAIT_MS, 30_000);
+    session.run(&["open", &site.url("/")]);
+    let mut caller = session
+        .command(&["tab", "new", &site.url("/slow")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    until("the slow load", || HELD.load(Ordering::SeqCst) == 1);
+    caller.kill().unwrap();
+    caller.wait().unwrap();
+    let info = session.run(&["info"]);
+    assert_eq!(info["url"].as_str(), Some(site.url("/slow").as_str()));
+    let tabs = session.run(&["tab", "list"]);
+    assert_eq!(
+        tabs.as_str().unwrap().matches("http://").count(),
+        2,
+        "{tabs}"
+    );
+    assert!(!tabs.as_str().unwrap().contains("about:blank"), "{tabs}");
 }
 
 #[test]
@@ -481,24 +574,17 @@ fn sigterm_answers_every_tab_that_is_still_loading() {
     });
     let session = session("stuck-load-sigterm");
     session.run(&["open", &site.url("/")]);
-    let loading: Vec<_> = (0..3)
+    let loading: Vec<_> = (0..2)
         .map(|k| {
             session
-                .command(&["tab", "new", &site.url(&format!("/hang?{k}"))])
+                .command(&["tab", "new", &site.on(&format!("s{k}"), "/hang")])
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
                 .unwrap()
         })
         .collect();
-    let started = Instant::now();
-    while HELD.load(Ordering::SeqCst) < 3 {
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "the tabs did not load together"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    until("both tabs to load", || HELD.load(Ordering::SeqCst) == 2);
     assert!(signal(&daemon_pid(&session), "-TERM"));
     for tab in loading {
         let output = tab.wait_with_output().unwrap();
