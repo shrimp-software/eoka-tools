@@ -108,21 +108,12 @@ pub async fn restore_state(page: &Page, state: &SavedState) -> eoka::Result<Stor
 }
 
 pub async fn restore_cookies(page: &Page, state: &SavedState) -> eoka::Result<()> {
-    crate::saved_state::clear_covered_cookies(
-        page,
-        &state.url,
-        state.cookies.iter().map(|c| c.domain.as_str()),
-    )
-    .await?;
-    let set_cookies: Vec<eoka::SessionCookie> = state
+    let saved = state
         .cookies
         .iter()
         .map(SavedCookie::to_session_cookie)
         .collect();
-    if !set_cookies.is_empty() {
-        page.set_cookies(set_cookies).await?;
-    }
-    Ok(())
+    crate::saved_state::replace_covered_cookies(page, &state.url, saved).await
 }
 
 pub async fn clone_state_from_source(source: &str) -> Result<SavedState, super::ServerError> {
