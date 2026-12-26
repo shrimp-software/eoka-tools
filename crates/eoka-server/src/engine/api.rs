@@ -114,6 +114,7 @@ impl Engine {
             tab: state.current_tab(),
             opened: None,
             tokens: self.api_tokens.clone(),
+            opened_tab: self.opened_tab.clone(),
         })
     }
 }
@@ -203,6 +204,7 @@ pub(super) struct ApiClient {
     tab: Option<Arc<Tab>>,
     opened: Option<String>,
     tokens: ApiTokens,
+    opened_tab: Arc<AtomicBool>,
 }
 
 impl ApiClient {
@@ -292,23 +294,21 @@ impl ApiClient {
         refused_at: Renewals,
     ) -> Result<FetchedResponse, ServerError> {
         let mut alone = site.write().await;
-        if *alone != refused_at {
-            drop(alone);
-            let (_, response) = self.send_beside_others(call, site).await?;
-            if !call.was_refused(&response) {
-                return Ok(response);
-            }
-            alone = site.write().await;
-        }
+        let already_reloaded = *alone != refused_at;
         let page = match self.open_page(&call.spec).await {
+            Some(page) if already_reloaded && !call.reads_storage() => page,
             Some(page) => {
                 page.goto(&call.spec.page).await?;
+                alone.0 += 1;
                 page
             }
-            None => self.load_page(&call.spec).await?,
+            None => {
+                let page = self.load_page(&call.spec).await?;
+                alone.0 += 1;
+                page
+            }
         };
         self.load_page_tokens(call).await?;
-        alone.0 += 1;
         self.send(call, Some(&page)).await
     }
 
@@ -387,6 +387,7 @@ impl ApiClient {
         let page = state::open_page(&self.browser, self.context.as_deref(), url).await?;
         let id = page.target_id().to_string();
         let tab = self.tabs.insert(id.clone(), page);
+        self.opened_tab.store(true, Ordering::SeqCst);
         self.tab = Some(tab.clone());
         self.opened = Some(id);
         Ok(tab)
