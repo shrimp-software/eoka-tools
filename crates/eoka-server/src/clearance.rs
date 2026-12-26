@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use eoka::Page;
@@ -13,6 +14,7 @@ const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
 const PAGE_PASS: Duration = Duration::from_secs(8);
 const SETTLE: Duration = Duration::from_millis(500);
 const CLEARANCES_AT_ONCE: usize = 8;
+const REMEMBERED_CLEARANCES: u64 = 1000;
 
 const CLOUDFLARE_CHALLENGE_PAGE: &str = "_cf_chl_opt";
 
@@ -25,10 +27,19 @@ const DATADOME_PAGE: &str =
     r#"script[src*="captcha-delivery.com"], iframe[src*="captcha-delivery.com"]"#;
 const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
 
-type Refreshes = Arc<tokio::sync::Mutex<u64>>;
+type LastFinished = Arc<tokio::sync::Mutex<u64>>;
+type Sites = BTreeMap<Option<Site>, LastFinished>;
 
-static SITES: Mutex<BTreeMap<SiteKey, SharedSite>> = Mutex::new(BTreeMap::new());
-static CLEARING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(CLEARANCES_AT_ONCE);
+static FINISHED: AtomicU64 = AtomicU64::new(0);
+static SITES: Mutex<Sites> = Mutex::new(BTreeMap::new());
+static CLEARING: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    tokio::sync::Semaphore::new(processors.min(CLEARANCES_AT_ONCE))
+});
+
+pub fn finished() -> u64 {
+    FINISHED.load(Ordering::SeqCst)
+}
 
 pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     let header = |name: &str| {
@@ -69,73 +80,33 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct SiteKey {
+struct Site {
     browser: usize,
     context: Option<String>,
-    site: Option<String>,
-}
-
-struct SharedSite {
-    holders: usize,
-    refreshes: Refreshes,
-}
-
-pub struct Site {
-    key: SiteKey,
-    refreshes: Refreshes,
+    cookies: String,
 }
 
 impl Site {
-    pub fn of(tabs: Tabs<'_>, url: &str) -> Self {
-        Self::hold(SiteKey {
+    fn with_its_own_turn(tabs: Tabs<'_>, url: &str) -> Option<Self> {
+        if !tabs.have_their_own_windows() {
+            return None;
+        }
+        Some(Self {
             browser: std::ptr::from_ref(tabs.browser) as usize,
             context: tabs.context.map(|context| context.id().to_string()),
-            site: if tabs.have_their_own_windows() {
-                cookie_site(url)
-            } else {
-                None
-            },
+            cookies: cookie_site(url)?,
         })
-    }
-
-    fn hold(key: SiteKey) -> Self {
-        let mut sites = lock(&SITES);
-        let shared = sites.entry(key.clone()).or_insert_with(|| SharedSite {
-            holders: 0,
-            refreshes: Refreshes::default(),
-        });
-        shared.holders += 1;
-        Self {
-            key,
-            refreshes: shared.refreshes.clone(),
-        }
-    }
-
-    pub fn generation(&self) -> Option<u64> {
-        self.refreshes.try_lock().map(|count| *count).ok()
-    }
-
-    pub fn same_as(&self, other: &Self) -> bool {
-        self.key == other.key
-    }
-
-    pub async fn refresh(&self, seen: Option<u64>) -> Refresh<'_> {
-        let turn = self.refreshes.lock().await;
-        let raced = seen != Some(*turn);
-        Refresh { turn, raced }
     }
 }
 
-impl Drop for Site {
-    fn drop(&mut self) {
-        let mut sites = lock(&SITES);
-        if let Some(shared) = sites.get_mut(&self.key) {
-            shared.holders -= 1;
-            if shared.holders == 0 {
-                sites.remove(&self.key);
-            }
-        }
-    }
+fn last_finished(sites: &mut Sites, site: Option<Site>, finished: u64) -> LastFinished {
+    sites.retain(|_, last| {
+        Arc::strong_count(last) > 1
+            || last
+                .try_lock()
+                .is_ok_and(|last| *last + REMEMBERED_CLEARANCES > finished)
+    });
+    sites.entry(site).or_default().clone()
 }
 
 fn cookie_site(url: &str) -> Option<String> {
@@ -148,12 +119,27 @@ fn cookie_site(url: &str) -> Option<String> {
     Some(labels.into_iter().rev().collect::<Vec<_>>().join("."))
 }
 
-pub struct Refresh<'a> {
-    turn: tokio::sync::MutexGuard<'a, u64>,
+pub struct Turn {
+    last_finished: tokio::sync::OwnedMutexGuard<u64>,
     raced: bool,
+    cleared: bool,
 }
 
-impl Refresh<'_> {
+impl Turn {
+    pub async fn take(tabs: Tabs<'_>, url: &str, sent: u64) -> Self {
+        Self::of(Site::with_its_own_turn(tabs, url), sent).await
+    }
+
+    async fn of(site: Option<Site>, sent: u64) -> Self {
+        let last = last_finished(&mut lock(&SITES), site, finished());
+        let last_finished = last.lock_owned().await;
+        Self {
+            raced: *last_finished > sent,
+            last_finished,
+            cleared: false,
+        }
+    }
+
     pub fn raced(&self) -> bool {
         self.raced
     }
@@ -170,27 +156,26 @@ impl Refresh<'_> {
             .await
             .map_err(|error| error.to_string())?;
         let started = Instant::now();
-        *self.turn += 1;
+        self.cleared = true;
         let opened = match tabs.context {
             Some(context) => context.new_page("about:blank").await,
             None => tabs.browser.new_page("about:blank").await,
         };
-        let page = opened.map_err(|error| error.to_string())?;
+        let tab = ClearingTab::new(opened.map_err(|error| error.to_string())?);
+        let page = &tab.page;
         let cleared = tokio::time::timeout(REFRESH_TIMEOUT, async {
-            let before = site_cookie(&page, url, vendor).await;
+            let before = site_cookie(page, url, vendor).await;
             page.goto(landing(url, method))
                 .await
                 .map_err(|error| error.to_string())?;
-            pass(&page, vendor, before.as_deref()).await
+            pass(page, vendor, before.as_deref()).await
         })
         .await;
         let expires = match &cleared {
-            Ok(Ok(())) => expiry(&page, vendor).await,
+            Ok(Ok(())) => expiry(page, vendor).await,
             _ => None,
         };
-        if let Err(error) = tabs.browser.close_tab(page.target_id()).await {
-            tracing::debug!(%error, "clearance tab did not close");
-        }
+        tab.close(tabs.browser).await;
         match cleared {
             Ok(result) => result?,
             Err(_) => {
@@ -205,6 +190,55 @@ impl Refresh<'_> {
             elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             expires,
         })
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if self.cleared {
+            *self.last_finished = FINISHED.fetch_add(1, Ordering::SeqCst) + 1;
+        }
+    }
+}
+
+struct ClearingTab {
+    page: Page,
+    closed: bool,
+}
+
+impl ClearingTab {
+    fn new(page: Page) -> Self {
+        Self {
+            page,
+            closed: false,
+        }
+    }
+
+    async fn close(mut self, browser: &eoka::Browser) {
+        if let Err(error) = browser.close_tab(self.page.target_id()).await {
+            tracing::debug!(%error, "clearance tab did not close");
+        }
+        self.closed = true;
+    }
+}
+
+impl Drop for ClearingTab {
+    fn drop(&mut self) {
+        let Some(runtime) = tokio::runtime::Handle::try_current()
+            .ok()
+            .filter(|_| !self.closed)
+        else {
+            return;
+        };
+        let session = self.page.session().clone();
+        runtime.spawn(async move {
+            let closed = session
+                .send::<_, serde_json::Value>("Page.close", &serde_json::json!({}))
+                .await;
+            if let Err(error) = closed {
+                tracing::debug!(%error, "abandoned clearance tab did not close");
+            }
+        });
     }
 }
 
@@ -453,23 +487,16 @@ mod tests {
         }
     }
 
-    fn key(site: &str) -> SiteKey {
-        SiteKey {
+    fn site(cookies: &str) -> Option<Site> {
+        Some(Site {
             browser: 0,
             context: None,
-            site: Some(site.into()),
-        }
-    }
-
-    fn held(site: &str) -> usize {
-        lock(&SITES)
-            .get(&key(site))
-            .map_or(0, |shared| shared.holders)
+            cookies: cookies.into(),
+        })
     }
 
     #[test]
     fn hosts_that_can_share_a_cookie_share_a_site() {
-        let site = |url: &str| cookie_site(url).unwrap();
         for (url, expected) in [
             ("https://shop.test/a?b=1", "shop.test"),
             ("https://WWW.shop.test:8443/", "shop.test"),
@@ -480,54 +507,70 @@ mod tests {
             ("http://127.0.0.1:3000/", "127.0.0.1"),
             ("http://[::1]:3000/", "[::1]"),
         ] {
-            assert_eq!(site(url), expected, "{url}");
+            assert_eq!(cookie_site(url).as_deref(), Some(expected), "{url}");
         }
         assert_eq!(cookie_site("not a url"), None);
     }
 
     #[tokio::test]
     async fn one_site_takes_turns_while_other_sites_and_contexts_go_ahead() {
-        let first = Site::hold(key("turns.test"));
-        let second = Site::hold(key("turns.test"));
-        let other_site = Site::hold(key("other.test"));
-        let other_context = Site::hold(SiteKey {
+        let sent = finished();
+        let mut first = Turn::of(site("turns.test"), sent).await;
+        assert!(!first.raced());
+        let other_context = Site {
             context: Some("incognito".into()),
-            ..key("turns.test")
-        });
-        let seen = second.generation();
-        let mut turn = first.refresh(first.generation()).await;
-        assert!(!turn.raced());
-        *turn.turn += 1;
-        assert_eq!(second.generation(), None);
-        assert!(!other_site.refresh(Some(0)).await.raced());
-        assert!(!other_context.refresh(Some(0)).await.raced());
-        let mut waiting = Box::pin(second.refresh(seen));
+            ..site("turns.test").unwrap()
+        };
+        assert!(!Turn::of(site("other.test"), sent).await.raced());
+        assert!(!Turn::of(Some(other_context), sent).await.raced());
+        assert!(!Turn::of(None, sent).await.raced());
+        let mut waiting = Box::pin(Turn::of(site("turns.test"), sent));
         assert!(futures_util::poll!(&mut waiting).is_pending());
-        drop(turn);
+        first.cleared = true;
+        drop(first);
         assert!(waiting.await.raced());
+        assert!(!Turn::of(site("other.test"), sent).await.raced());
+        assert!(!Turn::of(site("turns.test"), finished()).await.raced());
     }
 
     #[tokio::test]
-    async fn a_site_is_forgotten_with_its_last_caller_even_when_cancelled() {
-        let site = "forgotten.test";
-        let first = Site::hold(key(site));
-        let turn = first.refresh(first.generation()).await;
-        let queued = tokio::spawn(async move {
-            let second = Site::hold(key(site));
-            let raced = second.refresh(None).await.raced();
-            raced
+    async fn a_cancelled_clearance_and_a_cancelled_wait_let_the_next_caller_in() {
+        let sent = finished();
+        let (clearing, begun) = tokio::sync::oneshot::channel();
+        let holder = tokio::spawn(async move {
+            let mut turn = Turn::of(site("cancelled.test"), sent).await;
+            turn.cleared = true;
+            clearing.send(()).unwrap();
+            std::future::pending::<()>().await;
         });
-        while held(site) < 2 {
-            tokio::task::yield_now().await;
-        }
-        queued.abort();
-        assert!(queued.await.unwrap_err().is_cancelled());
-        assert_eq!(held(site), 1);
-        drop(turn);
-        assert_eq!(first.generation(), Some(0));
-        drop(first);
-        assert_eq!(held(site), 0);
-        assert!(!lock(&SITES).contains_key(&key(site)));
+        begun.await.unwrap();
+        let mut abandoned = Box::pin(Turn::of(site("cancelled.test"), sent));
+        let mut next = Box::pin(Turn::of(site("cancelled.test"), sent));
+        assert!(futures_util::poll!(&mut abandoned).is_pending());
+        assert!(futures_util::poll!(&mut next).is_pending());
+        drop(abandoned);
+        holder.abort();
+        assert!(holder.await.unwrap_err().is_cancelled());
+        assert!(next.await.raced());
+    }
+
+    #[test]
+    fn only_recent_and_waited_for_sites_are_remembered() {
+        let mut sites = Sites::new();
+        *last_finished(&mut sites, site("old.test"), 1)
+            .try_lock()
+            .unwrap() = 1;
+        let waited_for = last_finished(&mut sites, site("waited.test"), 1);
+        let recent = REMEMBERED_CLEARANCES;
+        *last_finished(&mut sites, site("recent.test"), recent)
+            .try_lock()
+            .unwrap() = recent;
+        assert_eq!(sites.len(), 3);
+        last_finished(&mut sites, site("now.test"), recent + 1);
+        assert!(!sites.contains_key(&site("old.test")));
+        assert!(sites.contains_key(&site("waited.test")));
+        assert!(sites.contains_key(&site("recent.test")));
+        drop(waited_for);
     }
 
     #[test]
