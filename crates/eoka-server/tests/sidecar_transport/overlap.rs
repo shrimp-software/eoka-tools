@@ -343,13 +343,13 @@ fn calls_sent_after_a_wait_see_the_page_it_waited_for() {
         tabs.ok(
             "exec",
             json!({"pageId":page,"function":true,
-                "code":"text=>{document.getElementById('s').textContent=text}","arguments":[shown]}),
+                "code":"text=>{const s=document.getElementById('s');s.textContent=text;s.hidden=false}","arguments":[shown]}),
         );
         let wait = tabs.send("wait", json!({"pageId":page,"text":shown,"timeout":5_000}));
         let hide = tabs.send(
             "exec",
             json!({"pageId":page,"function":true,
-                "code":"()=>{document.getElementById('s').textContent='gone'}"}),
+                "code":"()=>{document.getElementById('s').hidden=true}"}),
         );
         waited(&mut tabs, hide);
         waited(&mut tabs, wait);
