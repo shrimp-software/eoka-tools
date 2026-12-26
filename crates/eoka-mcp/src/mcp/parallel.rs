@@ -1,0 +1,229 @@
+use super::surface::attached;
+use super::EokaServer;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, WriteHalf};
+use tokio::sync::oneshot;
+
+const TOGETHER: usize = 5;
+
+struct Site {
+    origin: String,
+    alone: Arc<AtomicUsize>,
+}
+
+impl Site {
+    async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let gate = Arc::new(tokio::sync::Barrier::new(TOGETHER));
+        let alone = Arc::new(AtomicUsize::new(0));
+        let site = Self {
+            origin,
+            alone: alone.clone(),
+        };
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let (gate, alone) = (gate.clone(), alone.clone());
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        match stream.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => request.extend_from_slice(&chunk[..read]),
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&request).into_owned();
+                    let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    if path.starts_with("/gate") {
+                        let met = tokio::time::timeout(Duration::from_secs(4), gate.wait()).await;
+                        alone.fetch_add(usize::from(met.is_err()), Ordering::SeqCst);
+                    } else if path.starts_with("/slow") {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                    }
+                    let body = format!("<!doctype html><title>t</title><p id=log>{path}</p>");
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        site
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.origin)
+    }
+}
+
+type Awaited = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
+
+struct Client {
+    input: tokio::sync::Mutex<(u64, WriteHalf<DuplexStream>)>,
+    awaited: Awaited,
+}
+
+impl Client {
+    async fn connect(server: EokaServer) -> Self {
+        let (output, input) = tokio::io::split(attached(server));
+        let awaited = Awaited::default();
+        let answers = awaited.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(output).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let reply: Value = serde_json::from_str(&line).unwrap();
+                if let Some(id) = reply["id"].as_u64() {
+                    let asked = answers.lock().unwrap().remove(&id);
+                    let asked = asked.unwrap_or_else(|| panic!("{id} was answered twice"));
+                    let _ = asked.send(reply);
+                }
+            }
+        });
+        let client = Self {
+            input: tokio::sync::Mutex::new((0, input)),
+            awaited,
+        };
+        let hello = json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}});
+        client.send("initialize", hello).await.await.unwrap();
+        let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        client.write(&ready).await;
+        client
+    }
+
+    async fn write(&self, message: &Value) {
+        let mut input = self.input.lock().await;
+        input
+            .1
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    async fn send(&self, method: &str, params: Value) -> oneshot::Receiver<Value> {
+        let (answered, answer) = oneshot::channel();
+        let mut input = self.input.lock().await;
+        input.0 += 1;
+        let id = input.0;
+        self.awaited.lock().unwrap().insert(id, answered);
+        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        input
+            .1
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+        answer
+    }
+
+    async fn ask(&self, tool: &str, arguments: &Value) -> oneshot::Receiver<Value> {
+        self.send("tools/call", json!({"name": tool, "arguments": arguments}))
+            .await
+    }
+}
+
+fn outcome(reply: &Value) -> (bool, String) {
+    let result = &reply["result"];
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    (
+        result.is_object() && result["isError"] != true,
+        text.to_owned(),
+    )
+}
+
+async fn answer(client: &Client, tool: &str, arguments: Value) -> (bool, String) {
+    outcome(&client.ask(tool, &arguments).await.await.unwrap())
+}
+
+async fn done(client: &Client, tool: &str, arguments: Value) -> String {
+    let (ok, reply) = answer(client, tool, arguments).await;
+    assert!(ok, "{tool} failed: {reply}");
+    reply
+}
+
+async fn together(client: &Client, calls: &[(&str, Value)]) -> Vec<(bool, String)> {
+    let mut answers = Vec::new();
+    for (tool, arguments) in calls {
+        answers.push(client.ask(tool, arguments).await);
+    }
+    let mut replies = Vec::new();
+    for answer in answers {
+        replies.push(outcome(&answer.await.unwrap()));
+    }
+    replies
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; fetches sent together reach the server together"]
+async fn parallel_fetches_are_in_flight_at_the_same_time() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let calls: Vec<_> = (0..TOGETHER)
+        .map(|k| ("fetch", json!({"url": site.url(&format!("/gate?k={k}"))})))
+        .collect();
+    let replies = together(&client, &calls).await;
+    assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a fetch ran alone");
+    for (k, (ok, reply)) in replies.iter().enumerate() {
+        assert!(*ok && reply.contains(&format!("k={k}<")), "{k}: {reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; calls sent together run in the order they were sent"]
+async fn reads_sent_after_a_tab_change_see_the_new_tab() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    for round in 0..8 {
+        let calls = [
+            (
+                "new_tab",
+                json!({"url": site.url(&format!("/slow?{round}a"))}),
+            ),
+            ("page_text", json!({})),
+            ("new_tab", json!({"url": site.url(&format!("/{round}b"))})),
+            ("page_text", json!({})),
+            ("page_info", json!({})),
+        ];
+        let replies = together(&client, &calls).await;
+        let expected = [
+            format!("{round}a"),
+            format!("{round}a"),
+            format!("{round}b"),
+            format!("{round}b"),
+            format!("{round}b"),
+        ];
+        for ((ok, reply), page) in replies.iter().zip(expected) {
+            assert!(*ok && reply.contains(&page), "wanted {page}: {reply}");
+        }
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; close waits for the calls sent before it"]
+async fn close_sent_behind_running_calls_waits_for_them() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let calls = [
+        ("fetch", json!({"url": site.url("/slow?1")})),
+        ("fetch", json!({"url": site.url("/slow?2")})),
+        ("wait_ms", json!({"ms": 200})),
+        ("close", json!({})),
+        ("page_text", json!({})),
+    ];
+    let replies = together(&client, &calls).await;
+    for (ok, reply) in &replies[..4] {
+        assert!(*ok, "{reply}");
+    }
+    assert!(!replies[4].0, "{}", replies[4].1);
+    assert!(replies[4].1.contains("No tab open"), "{}", replies[4].1);
+    done(&client, "close", json!({})).await;
+}

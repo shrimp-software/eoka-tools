@@ -284,6 +284,33 @@ fn a_busy_session_says_what_it_is_running_and_frees_itself_when_the_caller_leave
 }
 
 #[test]
+#[ignore = "requires Chrome; fetches overlap and none is refused"]
+fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {
+    let site = Site::start(|path| {
+        if path.starts_with("/fetch") {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        Reply::html(HOME)
+    });
+    let session = session("stuck-fetch");
+    session.run(&["open", &site.url("/")]);
+    let running: Vec<_> = (0..5)
+        .map(|k| {
+            session
+                .command(&["fetch", &site.url(&format!("/fetch?{k}"))])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for fetch in running {
+        let output = fetch.wait_with_output().unwrap();
+        let response = support::parse(&["fetch"], &output);
+        assert_eq!(response["ok"], true, "{response}");
+    }
+}
+
+#[test]
 #[ignore = "requires Chrome; download queries answer while a command runs"]
 fn download_queries_answer_while_another_command_runs() {
     let site = Site::start(route);

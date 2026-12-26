@@ -1,10 +1,33 @@
 use std::collections::{HashSet, VecDeque};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Lane {
+pub(crate) enum Lane {
     Barrier,
     Page(String),
+    SharedPage(String),
     Independent,
+}
+
+impl Lane {
+    fn on_a_page(&self) -> bool {
+        matches!(self, Lane::Page(_) | Lane::SharedPage(_))
+    }
+
+    fn free_of(&self, occupied: &HashSet<Lane>) -> bool {
+        match self {
+            Lane::Page(page) => {
+                !occupied.contains(self) && !occupied.contains(&Lane::SharedPage(page.clone()))
+            }
+            Lane::SharedPage(page) => !occupied.contains(&Lane::Page(page.clone())),
+            Lane::Barrier | Lane::Independent => true,
+        }
+    }
+
+    pub(crate) fn delays(&self, other: &Lane) -> bool {
+        *self == Lane::Barrier
+            || *other == Lane::Barrier
+            || !other.free_of(&HashSet::from([self.clone()]))
+    }
 }
 
 struct Waiting<T> {
@@ -22,7 +45,7 @@ struct Running {
     operation: Option<String>,
 }
 
-pub(super) struct Lanes<T> {
+pub(crate) struct Lanes<T> {
     waiting: VecDeque<Waiting<T>>,
     running: Vec<Running>,
     next_ticket: u64,
@@ -39,15 +62,15 @@ impl<T> Default for Lanes<T> {
 }
 
 impl<T> Lanes<T> {
-    pub(super) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
+    pub(crate) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
         self.enqueue(lane, operation, None, false, item);
     }
 
-    pub(super) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
+    pub(crate) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
         self.enqueue(lane, operation, None, true, item);
     }
 
-    pub(super) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
+    pub(crate) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
         let after = operation
             .as_deref()
             .and_then(|operation| self.latest_for_operation(operation));
@@ -93,7 +116,7 @@ impl<T> Lanes<T> {
             || self.waiting.iter().any(|entry| entry.ticket == ticket)
     }
 
-    pub(super) fn ready(&mut self) -> Vec<(u64, T)> {
+    pub(crate) fn ready(&mut self) -> Vec<(u64, T)> {
         let mut started = Vec::new();
         if self.running.iter().any(|entry| entry.lane == Lane::Barrier) {
             return started;
@@ -101,7 +124,7 @@ impl<T> Lanes<T> {
         let mut occupied: HashSet<Lane> = self
             .running
             .iter()
-            .filter(|entry| matches!(entry.lane, Lane::Page(_)))
+            .filter(|entry| entry.lane.on_a_page())
             .map(|entry| entry.lane.clone())
             .collect();
         let mut index = 0;
@@ -111,14 +134,14 @@ impl<T> Lanes<T> {
             let startable = if barrier {
                 index == 0 && self.running.is_empty()
             } else {
-                (entry.overtakes || !occupied.contains(&entry.lane))
+                (entry.overtakes || entry.lane.free_of(&occupied))
                     && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
             };
             if !startable {
                 if barrier {
                     break;
                 }
-                if matches!(entry.lane, Lane::Page(_)) {
+                if entry.lane.on_a_page() {
                     occupied.insert(entry.lane.clone());
                 }
                 index += 1;
@@ -127,7 +150,7 @@ impl<T> Lanes<T> {
             let Some(entry) = self.waiting.remove(index) else {
                 break;
             };
-            if matches!(entry.lane, Lane::Page(_)) {
+            if entry.lane.on_a_page() {
                 occupied.insert(entry.lane.clone());
             }
             self.running.push(Running {
@@ -143,16 +166,16 @@ impl<T> Lanes<T> {
         started
     }
 
-    pub(super) fn finish(&mut self, ticket: u64) {
+    pub(crate) fn finish(&mut self, ticket: u64) {
         self.running.retain(|entry| entry.ticket != ticket);
     }
 
-    pub(super) fn withdraw(&mut self, matches: impl Fn(&T) -> bool) -> Option<T> {
+    pub(crate) fn withdraw(&mut self, matches: impl Fn(&T) -> bool) -> Option<T> {
         let index = self.waiting.iter().position(|entry| matches(&entry.item))?;
         self.waiting.remove(index).map(|entry| entry.item)
     }
 
-    pub(super) fn drain(&mut self) -> Vec<T> {
+    pub(crate) fn drain(&mut self) -> Vec<T> {
         self.waiting.drain(..).map(|entry| entry.item).collect()
     }
 }
@@ -198,6 +221,28 @@ mod tests {
         assert_eq!(names(third.clone()), ["a2"]);
         lanes.finish(ticket(&third, "a2"));
         assert_eq!(names(lanes.ready()), ["a3"]);
+    }
+
+    #[test]
+    fn shared_work_overlaps_only_itself_and_keeps_its_place_in_line() {
+        let shared = || Lane::SharedPage("a".to_owned());
+        let mut lanes = Lanes::default();
+        lanes.admit(shared(), None, "fetch 1");
+        lanes.admit(shared(), None, "fetch 2");
+        lanes.admit(page("a"), None, "click");
+        lanes.admit(shared(), None, "fetch 3");
+        lanes.admit(shared(), None, "fetch 4");
+        lanes.admit(Lane::SharedPage("b".to_owned()), None, "other page");
+        let first = lanes.ready();
+        assert_eq!(names(first.clone()), ["fetch 1", "fetch 2", "other page"]);
+        lanes.finish(ticket(&first, "fetch 2"));
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&first, "fetch 1"));
+        let click = lanes.ready();
+        assert_eq!(names(click.clone()), ["click"]);
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&click, "click"));
+        assert_eq!(names(lanes.ready()), ["fetch 3", "fetch 4"]);
     }
 
     #[test]
