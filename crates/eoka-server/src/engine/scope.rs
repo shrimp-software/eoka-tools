@@ -218,8 +218,13 @@ impl Engine {
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
-            Request::NetworkWait(args) => {
+            Request::NetworkWait(mut args) => {
                 let recorder = self.network.clone();
+                if let (Some(recorder), None, false) =
+                    (&recorder, args.since, args.include_existing)
+                {
+                    args.since = Some(recorder.high_water_id().await);
+                }
                 let request = Request::NetworkWait(args.clone());
                 let args_json = request.args_json();
                 let waiter = self.guard();

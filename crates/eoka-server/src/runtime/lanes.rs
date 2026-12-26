@@ -196,6 +196,12 @@ impl<T> Lanes<T> {
         started
     }
 
+    pub(crate) fn leave(&mut self, ticket: u64) {
+        if let Some(entry) = self.running.iter_mut().find(|entry| entry.ticket == ticket) {
+            entry.lane = Lane::Independent;
+        }
+    }
+
     pub(crate) fn finish(&mut self, ticket: u64) {
         self.running.retain(|entry| entry.ticket != ticket);
     }
@@ -331,6 +337,24 @@ mod tests {
         let started = names(lanes.ready());
         assert_eq!(started.len(), READS_AT_ONCE + 1);
         assert_eq!(started.last(), Some(&"fetch"));
+    }
+
+    #[test]
+    fn work_that_left_its_page_lets_the_page_move_on_but_not_a_barrier() {
+        let mut lanes = Lanes::default();
+        lanes.admit(page("a"), None, "wait");
+        lanes.admit(page("a"), None, "click");
+        lanes.admit(Lane::Barrier, None, "close the browser");
+        let wait = lanes.ready();
+        assert_eq!(names(wait.clone()), ["wait"]);
+        assert!(lanes.ready().is_empty());
+        lanes.leave(ticket(&wait, "wait"));
+        let click = lanes.ready();
+        assert_eq!(names(click.clone()), ["click"]);
+        lanes.finish(ticket(&click, "click"));
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&wait, "wait"));
+        assert_eq!(names(lanes.ready()), ["close the browser"]);
     }
 
     #[test]

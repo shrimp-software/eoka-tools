@@ -2,6 +2,7 @@ use crate::engine::blockers::DialogAnswer;
 use serde_json::Value;
 
 use crate::methods::{blocked, browser, encode, page, parse_params};
+use crate::runtime::Turn;
 use crate::state::AppState;
 use eoka_protocol::sidecar::{
     catalog_operation, catalog_request, method_names, validate_params, validate_safe_numbers,
@@ -13,6 +14,7 @@ pub async fn dispatch_shared(
     state: &AppState,
     method: &str,
     params: Value,
+    turn: Turn,
 ) -> Result<Value, ServerError> {
     validate_safe_numbers(&params)?;
     if let Some(feature) = eoka_protocol::sidecar::method_feature(method)
@@ -35,10 +37,10 @@ pub async fn dispatch_shared(
     let result = match addressed {
         Some(page) => {
             let call = blocked::Call::new(parsed, method, &params);
-            let routed = Box::pin(route(state, parsed, method, params));
+            let routed = Box::pin(route(state, parsed, method, params, turn));
             blocked::guarded(&state.operations, &page, call, routed).await
         }
-        None => Box::pin(route(state, parsed, method, params)).await,
+        None => Box::pin(route(state, parsed, method, params, turn)).await,
     };
     result.map_err(|error| state.explain_lost_browser(error))
 }
@@ -80,6 +82,7 @@ async fn route(
     parsed: Option<Method>,
     method: &str,
     params: Value,
+    turn: Turn,
 ) -> Result<Value, ServerError> {
     if let Some(method) = parsed {
         return run(state, method, params).await;
@@ -89,7 +92,7 @@ async fn route(
     }
     let operation = catalog_operation(method).ok_or_else(|| ServerError::unknown_method(method))?;
     let (page_id, request) = catalog_request(operation, &params)?;
-    state.catalog(&page_id, request, None).await
+    state.catalog(&page_id, request, turn).await
 }
 
 async fn run(state: &AppState, method: Method, params: Value) -> Result<Value, ServerError> {
@@ -253,9 +256,9 @@ mod stack_tests {
     #[test]
     fn a_call_is_small_enough_to_run_on_a_worker_thread_stack() {
         let state = AppState::new();
-        let sidecar = dispatch_shared(&state, "text", Value::Null);
+        let sidecar = dispatch_shared(&state, "text", Value::Null, Turn::default());
         assert!(std::mem::size_of_val(&sidecar) < 16 * 1024);
-        let catalog = state.catalog("page", eoka_protocol::Request::Info, None);
+        let catalog = state.catalog("page", eoka_protocol::Request::Info, Turn::default());
         assert!(std::mem::size_of_val(&catalog) < 16 * 1024);
     }
 }

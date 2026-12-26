@@ -237,3 +237,16 @@ func TestReliabilityFetchesOfOnePageRunTogether(t *testing.T) {
 		t.Fatalf("%d fetches ran together", peak.Load())
 	}
 }
+
+func TestReliabilityWaitRunsBesideTheClickThatSatisfiesIt(t *testing.T) {
+	ctx, page, _, _ := overlappingPage(t)
+	waited := make(chan error, 1)
+	go func() { waited <- page.WaitForText(ctx, "shown", Timeout(20*time.Second)) }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := page.Click(ctx, CSS("#go"), ExpectText(CSS("#late"), "shown")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+}
