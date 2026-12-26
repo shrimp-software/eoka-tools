@@ -26,7 +26,7 @@ try {
 
 The first launch downloads a pinned Chrome for Testing build (about 200 MB) into a per-user cache. Later launches reuse it, and installing a newer pinned build removes builds installed more than a week earlier.
 
-The first launch at least a minute after the download hashes every file of the cached Chrome. Later launches on Linux and macOS hash it again only when a file's size, times, inode or mode changed, so they catch changed, missing and extra files, but not disk corruption that leaves those values alone. Launches on Windows, launches from a cache the SDK cannot write to, and `installBrowser()` hash every file each time.
+`Browser.launch()` hashes every file of the cached Chrome before starting it, unless the same files passed that check in the last 24 hours. Within that time, a launch on Linux or macOS hashes them again only when a file's size, times, inode or mode changed. It catches changed, missing and extra files at once; disk corruption that leaves those values alone is caught by the next full check. A failed check rejects the launch with `IntegrityMismatch`. Launches in the first minute after the download, launches on Windows, launches from a cache the SDK cannot write to, and `installBrowser()` hash every file each time.
 
 A browser that is never closed keeps Chrome and your Node.js process running. On Node.js 24, `await using browser = await Browser.launch();` closes it when the enclosing block ends, including when it throws.
 

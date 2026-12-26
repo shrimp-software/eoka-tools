@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
+import { chmod, chown, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -322,7 +322,7 @@ async function launchFixture(t) {
   const logs = await mkdtemp(path.join(tmpdir(), 'eoka-install-reads-'));
   t.after(() => rm(logs, { recursive: true, force: true }));
   let sequence = 0;
-  const observe = async (check, { minutesLater = 2, touchOnRead = '' } = {}) => {
+  const observe = async (check, { minutesLater = 2, touchOnRead = '', corruptOnRead = '' } = {}) => {
     const log = path.join(logs, String(sequence++));
     await writeFile(log, '');
     const env = {
@@ -331,6 +331,7 @@ async function launchFixture(t) {
       EOKA_INSTALL_CLOCK_AHEAD_MS: String(minutesLater * 60_000),
       EOKA_INSTALL_READ_LOG: log,
       EOKA_INSTALL_TOUCH_ON_READ: touchOnRead,
+      EOKA_INSTALL_CORRUPT_ON_READ: corruptOnRead,
     };
     let code;
     try {
@@ -437,6 +438,50 @@ for (const [name, tamper] of Object.entries(tamperings)) {
       await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
     }
     assert.equal(f.requests.length, 1);
+  });
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+const ageRecord = async (stamp, ageMs) => { const then = new Date(Date.now() - ageMs); await utimes(stamp, then, then); };
+
+test('a day after the last full check one launch hashes every file again', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await f.launch();
+  await ageRecord(f.stamp, dayMs - 10 * 60_000);
+  assert.deepEqual(await f.launch(), unread);
+  await ageRecord(f.stamp, dayMs);
+  assert.deepEqual(await f.launch(), everyFile);
+  assert.deepEqual(await f.launch(), unread);
+});
+
+test('corruption that leaves size, times and inode alone is refused once the record is a day old', { skip: !supported }, async t => {
+  const f = await launchFixture(t);
+  await f.launch();
+  const corrupted = { corruptOnRead: 'resources.pak' };
+  assert.deepEqual(await f.launch(corrupted), unread);
+  await ageRecord(f.stamp, dayMs);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await f.launch(corrupted)).code, 'IntegrityMismatch');
+    await assert.rejects(lstat(f.stamp), { code: 'ENOENT' });
+  }
+});
+
+const untrustedRecords = {
+  'dated in the future': stamp => ageRecord(stamp, -dayMs),
+  'writable by others': stamp => chmod(stamp, 0o622),
+  'in a directory writable by others': stamp => chmod(path.dirname(stamp), 0o722),
+  ...(process.getuid?.() === 0 ? {
+    'owned by another user': stamp => chown(stamp, 65534, 65534),
+    'in a directory owned by another user': stamp => chown(path.dirname(stamp), 65534, 65534),
+  } : {}),
+};
+for (const [name, change] of Object.entries(untrustedRecords)) {
+  test(`a launch does not trust a record ${name}`, { skip: !supported }, async t => {
+    const f = await launchFixture(t);
+    await f.launch();
+    assert.deepEqual(await f.launch(), unread);
+    await change(f.stamp);
+    assert.deepEqual(await f.launch(), everyFile);
   });
 }
 
