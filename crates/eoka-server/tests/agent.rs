@@ -5,9 +5,10 @@ use eoka_protocol::{
 };
 use eoka_server::{
     agent::{AgentSession, AttachTab},
-    eoka::Browser,
+    eoka::{Browser, LocatorQuery, LocatorSpec},
     operations::OperationManager,
 };
+use tracing::instrument::WithSubscriber;
 
 fn step(action: AgentAction) -> AgentStepArgs {
     serde_json::from_value(
@@ -1004,5 +1005,260 @@ async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report
         .unwrap()
         .message
         .contains("target is blank"));
+    browser.close().await.unwrap();
+}
+
+async fn spare_locator_page(port: u16, path: String) -> (&'static str, String) {
+    let body = match path.as_str() {
+        "/frame" => {
+            r#"<button id="framed" data-testid="pay">Pay now</button><button id="twice">Twice inside</button><p id="inner">Inner</p>"#
+        }
+        "/cross" => r#"<button id="cross" data-testid="other">Cross pay</button>"#,
+        _ => {
+            r#"<button id="plain" data-testid="save-order" name="save">Save order</button>
+<button id="twice" class="first" data-testid="first">First</button><button id="twice" class="second">Second</button>
+<button data-testid="twins">Twin</button><button data-testid="twins">Twin</button>
+<input id="everything" data-testid="t" data-test="t2" data-qa="t3" data-cy="t4" name="everything">
+<label>City <input id="city" name="city" placeholder="Where?"></label>
+<label>Town <input class="town" placeholder="Where?"></label>
+<button class="odd" data-testid="a&quot;b\c ]é☃&#10;d" name="odd:name">Odd ü one</button>
+<input class="odd-input" data-qa="it's &lt;b&gt; {x} \" placeholder="&quot;Quoted&quot; \ ☃" name="q-1">
+<a class="link" href="/a&quot;b?q">Queried</a><a class="path" href="/café/one'two">Path</a>
+<div id="open"></div><div id="closed"></div>
+<iframe src="/frame"></iframe><iframe src="http://localhost:PORT/cross"></iframe>
+<script>
+document.querySelector('#open').attachShadow({mode:'open'}).innerHTML='<button id="deep" data-testid="plain-deep">Deep</button><button id="twice">Shadow twice</button><div id="host"></div>';
+document.querySelector('#open').shadowRoot.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<input id="deeper" placeholder="Deeper">';
+document.querySelector('#closed').attachShadow({mode:'closed'}).innerHTML='<button id="sealed" data-testid="sealed-one">Sealed</button>';
+</script>"#
+        }
+    };
+    (
+        "text/html",
+        format!("<!doctype html><meta charset=utf-8>{body}").replace("PORT", &port.to_string()),
+    )
+}
+
+async fn pinned(page: &eoka_server::eoka::Page, target: &str) -> LocatorSpec {
+    let element = page.locator(target).element().await.unwrap();
+    *element.locator("*").specification().within.unwrap()
+}
+
+async fn spares(
+    page: &eoka_server::eoka::Page,
+    element: &LocatorSpec,
+    primary: &str,
+) -> Vec<String> {
+    let primary: LocatorSpec = primary.parse().unwrap();
+    let role = match &primary.query {
+        LocatorQuery::Role {
+            role,
+            name: Some(name),
+            ..
+        } => Some((role.as_str(), name.as_str())),
+        _ => None,
+    };
+    eoka_server::script::fallbacks(page, element, &primary, role)
+        .await
+        .into_iter()
+        .map(|spec| match &spec.frame_id {
+            Some(_) => format!("framed {}", LocatorSpec::new(spec.query)),
+            None => spec.to_string(),
+        })
+        .collect()
+}
+
+async fn spare_locator_tab(browser: &Browser) -> eoka_server::eoka::Page {
+    let page = browser.new_blank_page().await.unwrap();
+    let port = serve(spare_locator_page).await;
+    page.goto(format!("http://127.0.0.1:{port}/"))
+        .await
+        .unwrap();
+    for rendered in ["css:#inner", "css:#cross"] {
+        page.wait_until(eoka_server::eoka::Expectation::visible(rendered))
+            .await
+            .unwrap();
+    }
+    page
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; spare locator regression"]
+async fn spare_locators_name_only_the_acted_on_element() {
+    let browser = browser().await;
+    let page = spare_locator_tab(&browser).await;
+    let cases: &[(&str, &str, &str, Option<&str>)] = &[
+        (
+            "css:#plain",
+            "role:button:Save order",
+            r#"css:[data-testid="save-order"] | css:#plain | css:button[name="save"]"#,
+            None,
+        ),
+        (
+            "text:Save order",
+            "text:Save order",
+            r#"css:[data-testid="save-order"] | css:#plain | css:button[name="save"]"#,
+            None,
+        ),
+        (
+            "css:.first",
+            "role:button:First",
+            r#"css:[data-testid="first"] | text:First"#,
+            None,
+        ),
+        ("css:.second", "role:button:Second", "text:Second", None),
+        (
+            "css:#twice",
+            "css:#twice",
+            "",
+            Some(r#"css:[data-testid="first"]"#),
+        ),
+        ("css:[data-testid=twins]", "role:button:Twin", "", None),
+        (
+            "css:#everything",
+            "css:#everything",
+            r#"css:[data-testid="t"] | css:[data-test="t2"] | css:[data-qa="t3"]"#,
+            None,
+        ),
+        (
+            "placeholder:Where?",
+            "placeholder:Where?",
+            "",
+            Some(r#"css:#city | css:input[name="city"]"#),
+        ),
+        (
+            "css:#city",
+            "role:textbox:City",
+            r#"css:#city | css:input[name="city"] | label:City"#,
+            None,
+        ),
+        (
+            "label:City",
+            "label:City",
+            r#"css:#city | css:input[name="city"]"#,
+            None,
+        ),
+        ("css:.town", "role:textbox:Town", "label:Town", None),
+        ("css:.odd", "role:button:Odd ü one", "text:Odd ü one", None),
+        (
+            "css:.odd-input",
+            "css:.odd-input",
+            r#"css:[data-qa="it's <b> {x} \\"] | css:input[name="q-1"] | placeholder:"Quoted" \ ☃"#,
+            None,
+        ),
+        ("css:.link", "role:link:Queried", "text:Queried", None),
+        (
+            "css:.path",
+            "role:link:Path",
+            r#"css:a[href="/café/one'two"] | text:Path"#,
+            None,
+        ),
+        (
+            "css:#deep",
+            "role:button:Deep",
+            r#"css:[data-testid="plain-deep"] | css:#deep | text:Deep"#,
+            None,
+        ),
+        ("css:#deeper", "css:#deeper", "placeholder:Deeper", None),
+        ("text:Shadow twice", "text:Shadow twice", "", None),
+        (
+            "css:#sealed",
+            "role:button:Sealed",
+            r#"css:[data-testid="sealed-one"] | css:#sealed | text:Sealed"#,
+            None,
+        ),
+        (
+            "css:#framed",
+            "role:button:Pay now",
+            r#"css:[data-testid="pay"] | css:#framed | text:Pay now"#,
+            Some(r#"framed css:[data-testid="pay"] | framed css:#framed | framed text:Pay now"#),
+        ),
+        (
+            "text:Pay now",
+            "text:Pay now",
+            r#"css:[data-testid="pay"] | css:#framed"#,
+            Some(r#"framed css:[data-testid="pay"] | framed css:#framed"#),
+        ),
+        (
+            "text:Twice inside",
+            "text:Twice inside",
+            "",
+            Some("framed css:#twice"),
+        ),
+        (
+            "css:#cross",
+            "role:button:Cross pay",
+            r#"css:[data-testid="other"] | css:#cross | text:Cross pay"#,
+            Some(""),
+        ),
+        (
+            "text:Cross pay",
+            "text:Cross pay",
+            r#"css:[data-testid="other"] | css:#cross"#,
+            Some(""),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (target, primary, live, viewed) in cases {
+        let found = spares(&page, &target.parse().unwrap(), primary).await;
+        if found.join(" | ") != *live {
+            wrong.push(format!("{target}: {found:?}"));
+        }
+        let found = spares(&page, &pinned(&page, target).await, primary).await;
+        if found.join(" | ") != viewed.unwrap_or(live) {
+            wrong.push(format!("{target} from a view: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    for unusable in ["css:p ~", "css:#absent"] {
+        assert!(spares(&page, &unusable.parse().unwrap(), "css:p")
+            .await
+            .is_empty());
+    }
+    browser.close().await.unwrap();
+}
+
+#[derive(Clone, Default)]
+struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn commands_sent(work: impl std::future::Future<Output = Vec<String>>) -> usize {
+    let _uncached_interest = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    assert!(!work.with_subscriber(subscriber).await.is_empty());
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    log.matches("Sent CDP command").count()
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; spare locator regression"]
+async fn spare_locators_cost_a_few_round_trips() {
+    let browser = browser().await;
+    let page = spare_locator_tab(&browser).await;
+    let live: LocatorSpec = "css:#plain".parse().unwrap();
+    let viewed = pinned(&page, "css:#plain").await;
+    let named: LocatorSpec = "text:Save order".parse().unwrap();
+    let mut sent = Vec::new();
+    for element in [&live, &viewed, &named] {
+        sent.push(commands_sent(spares(&page, element, "role:button:Save order")).await);
+    }
+    assert_eq!(sent[..2], [3, 4], "{sent:?}");
+    assert!((5..=10).contains(&sent[2]), "{sent:?}");
     browser.close().await.unwrap();
 }
