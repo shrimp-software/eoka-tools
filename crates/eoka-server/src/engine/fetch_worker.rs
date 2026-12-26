@@ -1,5 +1,8 @@
 use super::*;
+use futures_util::stream::{FuturesOrdered, StreamExt};
 
+const CONCURRENT_ANSWERS: usize = 64;
+const CONCURRENT_BODY_BYTES: u32 = 512 * 1024;
 const WORKER_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Engine {
@@ -234,31 +237,93 @@ pub(super) async fn run_fetch_worker(
     mut queue: FetchQueue,
     mut settles: tokio::sync::mpsc::UnboundedReceiver<SettleRequest>,
 ) -> FetchQueue {
+    let mut answers = Answers::new(queue.context.clone());
     loop {
         tokio::select! {
             biased;
             settle = settles.recv() => match settle {
                 Some(ack) => {
-                    drain_fetch_receiver(&mut queue).await;
+                    answers.settle(&mut queue.receiver).await;
                     let _ = ack.send(());
                 }
                 None => break,
             },
-            event = queue.receiver.recv() => match event {
-                Some(event) => {
-                    process_owned_fetch_pause(FetchPauseOwner {
-                        event: Some(event),
-                        context: queue.context.clone(),
-                        dispatch: CommandDispatch::new(),
-                    })
-                    .await;
-                }
+            () = answers.record_next(), if !answers.is_empty() => {}
+            event = queue.receiver.recv(), if answers.have_room() => match event {
+                Some(event) => answers.admit(event).await,
                 None => break,
             },
         }
     }
-    drain_fetch_receiver(&mut queue).await;
+    answers.settle(&mut queue.receiver).await;
     queue
+}
+
+type Answer = futures_util::future::BoxFuture<'static, Option<InterceptLogRecord>>;
+
+struct Answers {
+    context: FetchContext,
+    in_arrival_order: FuturesOrdered<Answer>,
+    body_bytes: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+impl Answers {
+    fn new(context: FetchContext) -> Self {
+        Self {
+            context,
+            in_arrival_order: FuturesOrdered::new(),
+            body_bytes: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                CONCURRENT_BODY_BYTES as usize,
+            )),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.in_arrival_order.is_empty()
+    }
+
+    fn have_room(&self) -> bool {
+        self.in_arrival_order.len() < CONCURRENT_ANSWERS
+    }
+
+    async fn record_next(&mut self) {
+        if let Some(Some(log)) = self.in_arrival_order.next().await {
+            self.context.intercept.record(log);
+        }
+    }
+
+    async fn admit(&mut self, event: RequestPause) {
+        let owner = FetchPauseOwner {
+            event: Some(event),
+            context: self.context.clone(),
+            dispatch: CommandDispatch::new(),
+        };
+        let mut prepared = std::pin::pin!(prepare_fetch_pause(owner, self.body_bytes.clone()));
+        let prepared = loop {
+            tokio::select! {
+                biased;
+                prepared = &mut prepared => break prepared,
+                () = self.record_next(), if !self.is_empty() => {}
+            }
+        };
+        self.in_arrival_order
+            .push_back(Box::pin(answer_fetch_pause(prepared)));
+    }
+
+    async fn settle(&mut self, receiver: &mut tokio::sync::mpsc::Receiver<RequestPause>) {
+        for _ in 0..receiver.len() {
+            while !self.have_room() {
+                self.record_next().await;
+            }
+            let Ok(event) = receiver.try_recv() else {
+                break;
+            };
+            self.admit(event).await;
+        }
+        while !self.is_empty() {
+            self.record_next().await;
+        }
+    }
 }
 
 pub(super) struct FetchQueue {
@@ -302,82 +367,51 @@ impl Drop for FetchPauseOwner {
     }
 }
 
-#[expect(clippy::unwrap_used, reason = "the owner holds its event while queued")]
-pub(super) async fn process_owned_fetch_pause(mut owner: FetchPauseOwner) {
-    let log = if let Ok(log) = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
-        process_fetch_paused_event(
-            &owner.context,
-            owner.event.as_ref().unwrap(),
-            &owner.dispatch,
-        ),
-    )
-    .await
-    {
-        log
-    } else {
-        owner.context.count_failure();
-        None
-    };
-    if !owner.dispatch.may_have_been_sent() {
-        owner.dispatch = CommandDispatch::new();
-        continue_fetch_pause(
-            &owner.context,
-            owner.event.as_ref().unwrap(),
-            &owner.dispatch,
-        )
-        .await;
-    }
-    owner.event.take();
-    if let Some(log) = log {
-        owner.context.intercept.record(log);
-    }
+struct MockedBody {
+    bytes: Vec<u8>,
+    status: u16,
+    content_type: &'static str,
+    _reserved: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
-pub(super) async fn drain_fetch_receiver(queue: &mut FetchQueue) {
-    let mut batch = tokio::task::JoinSet::new();
-    for _ in 0..queue.receiver.len() {
-        let Ok(event) = queue.receiver.try_recv() else {
-            break;
-        };
-        batch.spawn(process_owned_fetch_pause(FetchPauseOwner {
-            event: Some(event),
-            context: queue.context.clone(),
-            dispatch: CommandDispatch::new(),
-        }));
-    }
-    while let Some(result) = batch.join_next().await {
-        if result.is_err() {
-            queue.context.count_failure();
-        }
-    }
+enum Resolution {
+    Continue,
+    ContinueAfterReadFailure,
+    Respond(MockedBody),
 }
 
-pub(super) async fn process_fetch_paused_event(
-    context: &FetchContext,
-    event: &RequestPause,
-    dispatch: &CommandDispatch,
-) -> Option<InterceptLogRecord> {
+struct PreparedPause {
+    owner: FetchPauseOwner,
+    resolution: Resolution,
+    log: Option<InterceptLogRecord>,
+    capture_failed: bool,
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "the owner holds its event until answered"
+)]
+async fn prepare_fetch_pause(
+    owner: FetchPauseOwner,
+    body_bytes: std::sync::Arc<tokio::sync::Semaphore>,
+) -> PreparedPause {
+    let context = &owner.context;
+    let event = owner.event.as_ref().unwrap();
     let params = &event.params;
-    let request_id = params
-        .get("requestId")
-        .and_then(|v| v.as_str())?
-        .to_string();
     let req_field = |name: &str| -> Option<String> {
         params.get("request")?.get(name)?.as_str().map(String::from)
     };
     let url = req_field("url").unwrap_or_default();
+    let Some(rule) = context.intercept.matching_rule(&url) else {
+        return PreparedPause {
+            owner,
+            resolution: Resolution::Continue,
+            log: None,
+            capture_failed: false,
+        };
+    };
     let method = req_field("method").unwrap_or_else(|| "GET".to_string());
     let post_data = req_field("postData");
-    let network_id = params
-        .get("networkId")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-
-    let Some(rule) = context.intercept.matching_rule(&url) else {
-        continue_fetch_pause(context, event, dispatch).await;
-        return None;
-    };
 
     let mut capture_failed = false;
     if let Some(ref path) = rule.capture_path {
@@ -394,19 +428,115 @@ pub(super) async fn process_fetch_paused_event(
         }
     }
 
-    let action = if let Some(ref path) = rule.respond_path {
-        if let Ok(body) = intercept_files::read(path).await {
+    let resolution = match rule.respond_path {
+        None => Resolution::Continue,
+        Some(ref path) => {
+            if let Ok(bytes) = intercept_files::read(path).await {
+                let weight = u32::try_from(bytes.len())
+                    .unwrap_or(u32::MAX)
+                    .min(CONCURRENT_BODY_BYTES);
+                Resolution::Respond(MockedBody {
+                    _reserved: body_bytes.acquire_many_owned(weight).await.ok(),
+                    bytes,
+                    status: rule.respond_status,
+                    content_type: content_type(path),
+                })
+            } else {
+                context.count_failure();
+                Resolution::ContinueAfterReadFailure
+            }
+        }
+    };
+
+    let log = InterceptLogRecord {
+        rule_id: rule.id,
+        url,
+        method,
+        has_body: post_data.is_some(),
+        action: String::new(),
+        session_id: Some(event.session_id.to_string()),
+        network_id: params
+            .get("networkId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        network_entry_id: None,
+    };
+    PreparedPause {
+        owner,
+        resolution,
+        log: Some(log),
+        capture_failed,
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "the owner holds its event until answered"
+)]
+async fn answer_fetch_pause(prepared: PreparedPause) -> Option<InterceptLogRecord> {
+    let PreparedPause {
+        mut owner,
+        resolution,
+        log,
+        capture_failed,
+    } = prepared;
+    let event = owner.event.as_ref().unwrap();
+    let action = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        resolve_fetch_pause(&owner.context, event, &owner.dispatch, resolution),
+    )
+    .await;
+    if action.is_err() {
+        owner.context.count_failure();
+    }
+    if !owner.dispatch.may_have_been_sent() {
+        owner.dispatch = CommandDispatch::new();
+        continue_fetch_pause(&owner.context, event, &owner.dispatch).await;
+    }
+    owner.event.take();
+    let action = action.ok()?;
+    log.map(|log| InterceptLogRecord {
+        action: if capture_failed {
+            format!("{action}; capture failed")
+        } else {
+            action.to_string()
+        },
+        ..log
+    })
+}
+
+async fn resolve_fetch_pause(
+    context: &FetchContext,
+    event: &RequestPause,
+    dispatch: &CommandDispatch,
+    resolution: Resolution,
+) -> &'static str {
+    match resolution {
+        Resolution::Continue => {
+            if continue_fetch_pause(context, event, dispatch).await {
+                "continued"
+            } else {
+                "continuation failed"
+            }
+        }
+        Resolution::ContinueAfterReadFailure => {
+            if continue_fetch_pause(context, event, dispatch).await {
+                "continued (response read failed)"
+            } else {
+                "continuation and response read failed"
+            }
+        }
+        Resolution::Respond(body) => {
             let fulfilled = context
                 .transport
                 .send_to_session_with_dispatch::<_, serde_json::Value>(
                     &event.session_id,
                     "Fetch.fulfillRequest",
                     &json!({
-                        "requestId": request_id,
-                        "responseCode": rule.respond_status,
-                        "responseHeaders": [{"name": "Content-Type", "value": content_type(path)}],
-                        "body": base64::engine::general_purpose::STANDARD
-                            .encode(&body),
+                        "requestId": event.params["requestId"],
+                        "responseCode": body.status,
+                        "responseHeaders": [{"name": "Content-Type", "value": body.content_type}],
+                        "body": base64::engine::general_purpose::STANDARD.encode(&body.bytes),
                     }),
                     dispatch,
                 )
@@ -417,36 +547,8 @@ pub(super) async fn process_fetch_paused_event(
             } else {
                 "responded"
             }
-        } else {
-            context.count_failure();
-            if continue_fetch_pause(context, event, dispatch).await {
-                "continued (response read failed)"
-            } else {
-                "continuation and response read failed"
-            }
         }
-    } else {
-        if continue_fetch_pause(context, event, dispatch).await {
-            "continued"
-        } else {
-            "continuation failed"
-        }
-    };
-
-    Some(InterceptLogRecord {
-        rule_id: rule.id,
-        url,
-        method,
-        has_body: post_data.is_some(),
-        action: if capture_failed {
-            format!("{action}; capture failed")
-        } else {
-            action.to_string()
-        },
-        session_id: Some(event.session_id.to_string()),
-        network_id,
-        network_entry_id: None,
-    })
+    }
 }
 
 pub(super) async fn continue_fetch_pause(

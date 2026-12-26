@@ -26,18 +26,19 @@ impl PausePeer {
     async fn start(mode: &'static str) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        let (events, mut events_rx) = tokio::sync::mpsc::channel::<String>(4);
-        let (seen_tx, seen) = tokio::sync::mpsc::channel(16);
+        let (events, mut events_rx) = tokio::sync::mpsc::channel::<String>(128);
+        let (seen_tx, seen) = tokio::sync::mpsc::channel(256);
         let resolutions = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let consumed = resolutions.clone();
         let task = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
             let mut delayed = None;
+            let mut held = Vec::new();
             loop {
                 tokio::select! {
                     Some(request) = events_rx.recv() => {
-                        ws.send(Message::Text(json!({"method":"Fetch.requestPaused","sessionId":"fixture-session","params":{"requestId":request,"request":{"url":"http://fixture.test/accepted","method":"GET","headers":{"X-Client-Data":"strip","Other":"keep"}}}}).to_string().into())).await.unwrap();
+                        ws.send(Message::Text(json!({"method":"Fetch.requestPaused","sessionId":"fixture-session","params":{"requestId":request,"request":{"url":format!("http://fixture.test/accepted/{request}"),"method":"GET","headers":{"X-Client-Data":"strip","Other":"keep"}}}}).to_string().into())).await.unwrap();
                     }
                     message = ws.next() => {
                         let Some(Ok(Message::Text(text))) = message else { break; };
@@ -52,6 +53,16 @@ impl PausePeer {
                         if duplicate {
                             ws.send(Message::Text(json!({"id":command["id"],"error":{"code":-32000,"message":"pause already consumed"}}).to_string().into())).await.unwrap();
                             continue;
+                        }
+                        if mode == "hold" {
+                            if command["method"] == "Fixture.disconnect" { break; }
+                            if command["method"] != "Fixture.release" {
+                                held.push(command["id"].clone());
+                                continue;
+                            }
+                            for id in held.drain(..).rev() {
+                                ws.send(Message::Text(json!({"id":id,"result":{}}).to_string().into())).await.unwrap();
+                            }
                         }
                         if command["params"]["requestId"] == "first" {
                             if mode == "drop" { continue; }
@@ -152,7 +163,7 @@ impl PausePeer {
 
 fn intercept_at(respond: Option<std::path::PathBuf>) -> SharedIntercept {
     let mut state = InterceptState::new();
-    state.add_rule("*/accepted".into(), None, respond, 200);
+    state.add_rule("*/accepted/*".into(), None, respond, 200);
     state.shared()
 }
 
@@ -263,7 +274,7 @@ async fn settling_the_worker_resolves_and_logs_every_pause_already_delivered() {
         .unwrap();
     peer.events.send("first".into()).await.unwrap();
     assert_eq!(peer.next().await["params"]["requestId"], "first");
-    state.add_rule("*/accepted".into(), None, None, 200);
+    state.add_rule("*/accepted/*".into(), None, None, 200);
     peer.events.send("second".into()).await.unwrap();
     assert_eq!(peer.next().await["params"]["requestId"], "second");
     assert!(worker.settler().settle().await);
@@ -277,6 +288,182 @@ async fn settling_the_worker_resolves_and_logs_every_pause_already_delivered() {
     worker.stop().await;
     assert_eq!(failures.load(Ordering::Relaxed), 0);
     peer.assert_progress_without_duplicate_resolution().await;
+}
+
+struct HeldAnswers {
+    peer: PausePeer,
+    worker: FetchWorker,
+    failures: Arc<std::sync::atomic::AtomicU64>,
+    state: InterceptState,
+}
+
+impl HeldAnswers {
+    async fn start(capture: Option<std::path::PathBuf>, respond: std::path::PathBuf) -> Self {
+        let peer = PausePeer::start("hold").await;
+        let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mut state = InterceptState::new();
+        state.add_rule("*/accepted/*".into(), capture, Some(respond), 200);
+        let worker = FetchWorker::spawn(FetchContext {
+            transport: peer.transport.clone(),
+            failures: failures.clone(),
+            intercept: state.shared(),
+        });
+        peer.transport
+            .install_request_route(
+                &eoka::SessionId::from("fixture-session"),
+                worker.sender.clone(),
+                failures.clone(),
+            )
+            .unwrap();
+        Self {
+            peer,
+            worker,
+            failures,
+            state,
+        }
+    }
+
+    async fn pause(&self, count: usize) {
+        for id in 0..count {
+            self.peer.events.send(id.to_string()).await.unwrap();
+        }
+    }
+
+    async fn expect_answers(&mut self, ids: std::ops::Range<usize>) {
+        for id in ids {
+            let command = self.peer.next().await;
+            assert_eq!(command["method"], "Fetch.fulfillRequest");
+            assert_eq!(command["params"]["requestId"], id.to_string());
+        }
+    }
+
+    async fn expect_no_answer(&mut self) {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), self.peer.seen.recv())
+                .await
+                .is_err()
+        );
+    }
+
+    async fn release(&mut self) {
+        self.peer
+            .transport
+            .send::<_, Value>("Fixture.release", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(self.peer.next().await["method"], "Fixture.release");
+    }
+
+    fn logged(&self) -> Vec<(String, String)> {
+        self.state
+            .log()
+            .into_iter()
+            .map(|entry| (entry.url, entry.action))
+            .collect()
+    }
+}
+
+fn logged_in_arrival_order(count: usize, action: &str) -> Vec<(String, String)> {
+    (0..count)
+        .map(|id| {
+            (
+                format!("http://fixture.test/accepted/{id}"),
+                action.to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn unanswered_pauses_do_not_hold_up_others_and_keep_arrival_order() {
+    let files = tempfile::tempdir().unwrap();
+    let respond = files.path().join("mock.json");
+    let capture = files.path().join("capture.json");
+    std::fs::write(&respond, b"{}").unwrap();
+    let mut held = HeldAnswers::start(Some(capture.clone()), respond).await;
+    held.pause(100).await;
+    held.expect_answers(0..64).await;
+    held.expect_no_answer().await;
+    held.release().await;
+    held.expect_answers(64..100).await;
+    held.release().await;
+    assert!(held.worker.settler().settle().await);
+    assert_eq!(held.logged(), logged_in_arrival_order(100, "responded"));
+    let captured: Value = serde_json::from_slice(&std::fs::read(&capture).unwrap()).unwrap();
+    assert_eq!(captured["url"], "http://fixture.test/accepted/99");
+    assert_eq!(held.failures.load(Ordering::Relaxed), 0);
+    held.worker.stop().await;
+}
+
+#[tokio::test]
+async fn large_mocked_bodies_are_sent_a_bounded_number_of_bytes_at_a_time() {
+    let files = tempfile::tempdir().unwrap();
+    let respond = files.path().join("mock.bin");
+    std::fs::write(&respond, vec![0; 200 * 1024]).unwrap();
+    let mut held = HeldAnswers::start(None, respond.clone()).await;
+    held.pause(4).await;
+    held.expect_answers(0..2).await;
+    held.expect_no_answer().await;
+    std::fs::write(&respond, vec![0; 2 * 1024 * 1024]).unwrap();
+    held.release().await;
+    held.expect_answers(2..3).await;
+    held.release().await;
+    held.expect_answers(3..4).await;
+    held.release().await;
+    assert!(held.worker.settler().settle().await);
+    assert_eq!(held.logged(), logged_in_arrival_order(4, "responded"));
+    held.worker.stop().await;
+}
+
+#[tokio::test]
+async fn stopping_with_many_pauses_unanswered_resolves_each_exactly_once() {
+    let files = tempfile::tempdir().unwrap();
+    let respond = files.path().join("mock.json");
+    std::fs::write(&respond, b"{}").unwrap();
+    let mut held = HeldAnswers::start(None, respond).await;
+    held.pause(100).await;
+    held.expect_answers(0..64).await;
+    let HeldAnswers {
+        mut peer, worker, ..
+    } = held;
+    peer.transport
+        .remove_request_route(&eoka::SessionId::from("fixture-session"));
+    let transport = peer.transport.clone();
+    let ((), ()) = tokio::join!(worker.stop(), async {
+        for id in 64..100 {
+            assert_eq!(peer.next().await["params"]["requestId"], id.to_string());
+        }
+        transport
+            .send::<_, Value>("Fixture.release", &json!({}))
+            .await
+            .unwrap();
+    });
+    let counts = peer.resolutions.lock().unwrap();
+    assert_eq!(counts.len(), 100);
+    assert!(counts.values().all(|count| *count == 1), "{counts:?}");
+}
+
+#[tokio::test]
+async fn a_connection_dropped_with_fifty_pauses_unanswered_settles_at_once() {
+    let files = tempfile::tempdir().unwrap();
+    let respond = files.path().join("mock.json");
+    std::fs::write(&respond, b"{}").unwrap();
+    let mut held = HeldAnswers::start(None, respond).await;
+    held.pause(50).await;
+    held.expect_answers(0..50).await;
+    assert!(held
+        .peer
+        .transport
+        .send::<_, Value>("Fixture.disconnect", &json!({}))
+        .await
+        .is_err());
+    assert!(held.worker.settler().settle().await);
+    assert_eq!(
+        held.logged(),
+        logged_in_arrival_order(50, "response unconfirmed")
+    );
+    assert_eq!(held.failures.load(Ordering::Relaxed), 50);
+    held.worker.stop().await;
 }
 
 #[tokio::test]
