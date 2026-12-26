@@ -761,9 +761,11 @@ fn launch_daemon(
             if *persist {
                 cmd.arg("--persist");
             }
-            if !*geo_align {
-                cmd.arg("--no-geo-align");
+            if *geo_align {
+                cmd.arg("--geo-align");
             }
+            cmd.env_remove(eoka_protocol::env::GEO_ALIGN)
+                .env_remove(eoka_protocol::env::NO_GEO_ALIGN);
             if *auto_solve_cloudflare {
                 cmd.arg("--auto-solve-cloudflare");
             }
