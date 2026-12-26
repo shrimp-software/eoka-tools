@@ -1,5 +1,22 @@
 use super::*;
 
+#[derive(Clone, clap::Args)]
+pub struct SnapshotCli {
+    #[command(flatten)]
+    pub tree: eoka_protocol::SnapshotArgs,
+    #[arg(
+        long,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+        help = "Characters to print [default: 40000 with --agent, otherwise all unless --offset is given]"
+    )]
+    pub max_chars: Option<usize>,
+    #[arg(
+        long,
+        help = "Start at this character, as the end of a cut tree names it"
+    )]
+    pub offset: Option<usize>,
+}
+
 #[derive(Clone, Subcommand)]
 pub enum Command {
     #[command(
@@ -41,8 +58,11 @@ pub enum Command {
     Forward,
     #[command(about = "Reload current page")]
     Reload,
-    #[command(about = "Accessibility tree with @eN refs")]
-    Snapshot(eoka_protocol::SnapshotArgs),
+    #[command(
+        about = "Accessibility tree with @eN refs",
+        long_about = "Accessibility tree with @eN refs.\n\nWith --agent a tree longer than --max-chars is cut and its last line names the --offset to continue from. --json always prints the whole tree."
+    )]
+    Snapshot(SnapshotCli),
     #[command(about = "Take screenshot")]
     Screenshot(eoka_protocol::ScreenshotArgs),
     #[command(about = "Record the current tab to an MP4 file")]

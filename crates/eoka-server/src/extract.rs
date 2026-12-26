@@ -281,11 +281,7 @@ fn missing_selector(selector: &str) -> ServerError {
 }
 
 pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> {
-    if args.max_chars == 0 {
-        return Err(ServerError::invalid_params(
-            "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
-        ));
-    }
+    check_max_chars(args.max_chars)?;
     let sessions = page.frames().await?;
     let reads = gather(
         sessions
@@ -388,6 +384,59 @@ fn tidy(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
+pub fn check_max_chars(max_chars: usize) -> Result<(), ServerError> {
+    if max_chars == 0 {
+        return Err(ServerError::invalid_params(
+            "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
+        ));
+    }
+    Ok(())
+}
+
+pub struct Piece {
+    pub text: String,
+    pub end: usize,
+    pub total: usize,
+}
+
+impl Piece {
+    pub fn of(text: &str, offset: usize, max_chars: usize) -> Self {
+        let total = text.chars().count();
+        let start = offset.min(total);
+        if offset > 0 && offset >= total {
+            return Self {
+                text: format!("[offset {offset} is past the end: the page has {total} characters]"),
+                end: total,
+                total,
+            };
+        }
+        Self {
+            text: text.chars().skip(start).take(max_chars).collect(),
+            end: start.saturating_add(max_chars).min(total),
+            total,
+        }
+    }
+
+    pub fn next_offset(&self) -> Option<usize> {
+        (self.end < self.total).then_some(self.end)
+    }
+
+    pub fn into_text(self) -> String {
+        let rest = format!("; continue with offset {}", self.end);
+        self.into_text_naming(&rest)
+    }
+
+    pub fn into_text_naming(self, rest: &str) -> String {
+        if self.next_offset().is_none() {
+            return self.text;
+        }
+        format!(
+            "{}\n\n[cut at character {} of {}{rest}]",
+            self.text, self.end, self.total
+        )
+    }
+}
+
 fn paginate(
     text: String,
     url: String,
@@ -395,23 +444,10 @@ fn paginate(
     truncated: bool,
     args: &ReadArgs,
 ) -> PageRead {
-    let total = text.chars().count();
-    let start = args.offset.min(total);
-    let mut body: String = text.chars().skip(start).take(args.max_chars).collect();
-    let end = start + body.chars().count();
-    let next_offset = (end < total).then_some(end);
-    if let Some(next) = next_offset {
-        body.push_str(&format!(
-            "\n\n[cut at character {next} of {total}; continue with offset {next}]"
-        ));
-    } else if args.offset > 0 && args.offset >= total {
-        body = format!(
-            "[offset {} is past the end: the page has {total} characters]",
-            args.offset
-        );
-    }
+    let piece = Piece::of(&text, args.offset, args.max_chars);
+    let next_offset = piece.next_offset();
     PageRead {
-        text: body,
+        text: piece.into_text(),
         url,
         title,
         truncated: truncated || next_offset.is_some(),

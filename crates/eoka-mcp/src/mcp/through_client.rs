@@ -871,3 +871,50 @@ async fn a_kept_script_is_offered_by_navigate_and_runs_by_name() {
     finish(client).await;
     served.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; replies on a big page stay bounded"]
+async fn a_big_page_is_answered_in_pieces_that_join_into_the_whole() {
+    let client = connect(EokaServer::with(super::routes::Listing::parse("all"))).await;
+    done(
+        &client,
+        "navigate",
+        json!({"url": "data:text/html,<title>Big</title><body></body>"}),
+    )
+    .await;
+    done(&client, "exec", json!({"code": "() => { for (let i = 0; i < 3000; i++) { const button = document.createElement('button'); button.textContent = 'Row number ' + i; document.body.append(button, document.createElement('br')); } }"})).await;
+    for tool in ["page_text", "content", "snapshot"] {
+        let whole = done(&client, tool, json!({"max_chars": 500_000})).await;
+        assert!(whole.contains("Row number 2999"), "{tool}");
+        let mut joined = String::new();
+        let mut pieces = 0;
+        loop {
+            let offset = joined.chars().count();
+            let reply = done(&client, tool, json!({"offset": offset})).await;
+            pieces += 1;
+            let Some((piece, notice)) = reply.split_once("\n\n[cut at character ") else {
+                joined.push_str(&reply);
+                break;
+            };
+            assert_eq!(piece.chars().count(), 40_000, "{tool}");
+            joined.push_str(piece);
+            assert!(
+                notice.ends_with(&format!(
+                    "; continue with offset {}]",
+                    joined.chars().count()
+                )),
+                "{tool}: {notice}"
+            );
+        }
+        assert!(pieces > 1, "{tool}");
+        assert_eq!(joined, whole, "{tool}");
+    }
+    let code = "() => 'x'.repeat(100000)";
+    let cut = done(&client, "eval", json!({"code": code})).await;
+    assert!(cut.len() < 40_300 && cut.contains("[cut at character 40000 of "));
+    let whole = done(&client, "eval", json!({"code": code, "max_size": 200_000})).await;
+    assert_eq!(data(&whole), "x".repeat(100_000));
+    let picture = done(&client, "screenshot", json!({})).await;
+    assert!(picture.len() < 45_000 && picture.contains("agent_observe lists every control"));
+    finish(client).await;
+}

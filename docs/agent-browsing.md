@@ -80,6 +80,14 @@ semantic step.
   are read in place. Navigation, headers, footers, sidebars and comment threads
   are left out unless `--full`; `--selector` reads one element. Long pages stop
   at `--max-chars` (40000) and name the `--offset` to continue from.
+- `snapshot` with `--agent` and the MCP tools `page_text`, `content`,
+  `snapshot`, `find_text`, `get_text`, `get_attribute`, `dump_storage`, the
+  `*_storage_get` tools and `network_show` stop at the same 40000 characters and
+  continue the same way (`max_chars`, `offset`). MCP `eval` and `frame_eval`
+  never rerun code for the rest: a longer value is cut with a note to return
+  less, or for `eval` to set `max_size`. MCP `screenshot` cuts its control list
+  there too; `agent_observe` pages through all of them. JSON output and the SDKs
+  always carry the whole value.
 - `extract` returns tables, repeated lists and cards as `columns` plus `rows`
   (arrays, so keys are not repeated per row), labelled fields from definition
   lists and key/value tables, and the page's JSON-LD. It reads the data a page
