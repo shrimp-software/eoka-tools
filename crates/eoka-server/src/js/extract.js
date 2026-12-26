@@ -1,5 +1,5 @@
 function (options, ...nodes) {
-    for (let i = 0; i + 1 < nodes.length; i += 2) closedRoots.set(nodes[i], nodes[i + 1]);
+    for (const root of nodes) closedRoots.set(root.host, root);
     const deadline = performance.now() + options.budget_ms;
     const chrome = 'nav,aside,header,footer,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=menu],[role=menubar],[role=dialog]';
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG', 'CANVAS', 'OPTION', 'DATALIST', 'SELECT', 'TEXTAREA']);
