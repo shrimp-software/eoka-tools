@@ -77,8 +77,8 @@ Clients send a distinct action command, including for download starts. A daemon
 from another protocol version refuses the connection before any input.
 
 The stdio sidecar negotiates its own protocol with `server.hello`; its method
-list is not the CLI tool catalog. Ordinary requests run one at a time per page
-and concurrently across pages. Operation waits, list snapshots and get/cancel
+list is not the CLI tool catalog. Ordinary requests run one at a time per page,
+except [fetches and reads that overlap](protocol.md#transport), and concurrently across pages. Operation waits, list snapshots and get/cancel
 for admitted IDs run independently of them. An unknown-ID get/cancel request
 waits only for an earlier queued request carrying the same operation ID; list is
 a current snapshot rather than a barrier. Controls still consume the advertised

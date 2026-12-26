@@ -17,6 +17,10 @@ fn page(tab: &str) -> Admission {
     }
 }
 
+fn read(tab: &str) -> Admission {
+    Admission::of(&Request::Text, Some(tab))
+}
+
 fn fetch(tab: &str) -> Admission {
     Admission::of(
         &request("fetch", json!({"url": "https://a.test/"})),
@@ -49,8 +53,8 @@ fn only_fetches_that_read_overlap_and_any_other_runs_alone() {
     let head = json!({"url": "https://a.test/", "method": "head"});
     lanes_of(
         vec![
-            ("fetch", get, Lane::SharedPage("tab".into())),
-            ("fetch", head, Lane::SharedPage("tab".into())),
+            ("fetch", get, Lane::PageFetch("tab".into())),
+            ("fetch", head, Lane::PageFetch("tab".into())),
         ],
         true,
     );
@@ -80,7 +84,7 @@ fn reads_and_waits_leave_the_turn_and_other_page_calls_hold_it() {
     lanes_of(
         vec![
             ("wait", json!({"text": "Done"}), tab()),
-            ("text", json!({}), tab()),
+            ("text", json!({}), Lane::PageRead("tab".into())),
             ("snapshot", json!({}), tab()),
         ],
         true,
@@ -310,7 +314,7 @@ async fn random_interleavings_give_every_tab_its_serial_results() {
                 let admission = match step {
                     Step::Switch(_) => return (tab, None),
                     Step::Fetch => fetch(&name),
-                    Step::Read => page(&name),
+                    Step::Read => read(&name),
                     Step::Write => Admission {
                         apart: false,
                         ..page(&name)
