@@ -39,11 +39,10 @@ impl Engine {
             let prepared = record_first_navigation || script_enabled.is_some();
             let (tab_id, tab) = if let (Some(url), true) = (url, prepared) {
                 let (tab_id, tab) = state.new_tab(None).await?;
-                let session = tab.page.session().clone();
                 if let Some(recorder) = active_recorder.as_ref().filter(|_| record_first_navigation)
                 {
                     recorder
-                        .update_session(&session)
+                        .follow_tab(&tab)
                         .await
                         .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
                 }

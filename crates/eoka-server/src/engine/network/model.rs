@@ -385,6 +385,7 @@ pub struct NetworkStore {
     pub(super) session_id: Option<String>,
     pub(super) target_id: Option<String>,
     pub(super) recorded: HashMap<String, String>,
+    pub(super) configured: HashMap<String, u64>,
     pub(super) config: NetworkConfig,
     pub(super) entries: BTreeMap<u64, NetworkEntry>,
     pub(super) in_flight: HashMap<(String, String), u64>,
@@ -416,6 +417,7 @@ impl NetworkStore {
     pub(super) fn stop(&mut self) {
         self.active = false;
         self.recorded.clear();
+        self.configured.clear();
         self.session_id = None;
         self.target_id = None;
     }
@@ -426,6 +428,7 @@ impl NetworkStore {
             session_id: self.session_id.take(),
             target_id: self.target_id.take(),
             recorded: std::mem::take(&mut self.recorded),
+            configured: std::mem::take(&mut self.configured),
             config: self.config.clone(),
             started_at: self.started_at,
             ..Self::default()

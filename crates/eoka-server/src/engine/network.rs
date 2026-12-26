@@ -12,6 +12,8 @@ use eoka_protocol::{
 use serde_json::{json, Map, Value};
 use tokio::sync::{broadcast, Mutex, Notify, Semaphore};
 
+use crate::tabs::Tab;
+
 mod har;
 mod model;
 
@@ -110,22 +112,41 @@ impl NetworkRecorder {
 
     pub async fn start(
         &self,
-        session: &CdpSession,
+        tab: &Tab,
         config: NetworkConfig,
     ) -> Result<NetworkRecording, String> {
-        enable(session, &config).await?;
-        let (session_id, target_id) = ids(session);
+        let (session_id, target_id) = ids(tab.page.session());
+        self.store.lock().await.configured.clear();
+        let changes = tab.network_changes();
+        enable(tab.page.session(), &config).await?;
         Ok(self
-            .update(|store| store.start(session_id, target_id, config))
+            .update(|store| {
+                store.configured.insert(session_id.clone(), changes);
+                store.start(session_id, target_id, config);
+            })
             .await)
     }
 
-    pub async fn update_session(&self, session: &CdpSession) -> Result<(), String> {
-        let config = self.store.lock().await.config.clone();
-        enable(session, &config).await?;
-        let (session_id, target_id) = ids(session);
-        self.update(|store| store.follow(session_id, target_id))
-            .await;
+    pub async fn follow_tab(&self, tab: &Tab) -> Result<(), String> {
+        let (session_id, target_id) = ids(tab.page.session());
+        let changes = tab.network_changes();
+        let outdated = {
+            let mut store = self.store.lock().await;
+            if store.configured.get(&session_id) == Some(&changes) {
+                None
+            } else {
+                store.configured.remove(&session_id);
+                Some(store.config.clone())
+            }
+        };
+        if let Some(config) = outdated {
+            enable(tab.page.session(), &config).await?;
+        }
+        self.update(|store| {
+            store.configured.insert(session_id.clone(), changes);
+            store.follow(session_id, target_id);
+        })
+        .await;
         Ok(())
     }
 
