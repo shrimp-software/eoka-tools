@@ -667,6 +667,7 @@ dependencies = [
  "eoka-tack",
  "flate2",
  "libc",
+ "serde",
  "serde_json",
  "serde_yaml",
  "sha2",

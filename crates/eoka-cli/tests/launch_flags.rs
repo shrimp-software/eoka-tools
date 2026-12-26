@@ -1,4 +1,8 @@
-#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
 
 mod support;
 

@@ -1,3 +1,4 @@
+use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -108,7 +109,20 @@ impl Drop for HostLock {
 
 pub struct Connection {
     pub browser: Browser,
+    pub endpoint: String,
     pub lock: HostLock,
+}
+
+pub async fn aligned_to_host_exit(endpoint: &str, cdp_timeout: Duration) -> Option<Browser> {
+    let mut stealth = eoka::Stealth::default();
+    stealth.timezone = eoka::Timezone::GeoAligned;
+    let connect = Browser::connect(endpoint)
+        .cdp_timeout(cdp_timeout)
+        .stealth(stealth, eoka::Viewport::default());
+    let lookup_that_closes_its_tab_when_abandoned = tokio::spawn(connect.into_future());
+    let looked_up =
+        tokio::time::timeout(CONNECT_TIMEOUT, lookup_that_closes_its_tab_when_abandoned);
+    looked_up.await.ok()?.ok()?.ok()
 }
 
 pub async fn connect(
@@ -121,7 +135,11 @@ pub async fn connect(
     let endpoint_path = directory.join("endpoint");
     if let Ok(endpoint) = std::fs::read_to_string(&endpoint_path) {
         if let Ok(browser) = connect_to(endpoint.trim(), stealth.clone(), cdp_timeout).await {
-            return Ok(Connection { browser, lock });
+            return Ok(Connection {
+                browser,
+                endpoint,
+                lock,
+            });
         }
         let _ = std::fs::remove_file(&endpoint_path);
     }
@@ -149,7 +167,11 @@ pub async fn connect(
     };
     std::thread::spawn(move || host.wait());
     let browser = connect_to(endpoint.trim(), stealth, cdp_timeout).await?;
-    Ok(Connection { browser, lock })
+    Ok(Connection {
+        browser,
+        endpoint,
+        lock,
+    })
 }
 
 async fn connect_to(
