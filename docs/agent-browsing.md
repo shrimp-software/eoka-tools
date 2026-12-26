@@ -25,7 +25,8 @@ full accessibility tree with the same references on its controls, and
 The first observation of a new document, including the one `open` prints, waits
 up to 1.5 s for the network to go quiet, so a page that renders after fetching
 its data is observed rendered; a step waits the same way before it reports what
-changed.
+changed. A loaded page with no scripts, frames or pending navigation cannot
+change, so its first observation and `wait --load networkidle` return at once.
 
 Observations include the selected tab, open tabs, bounded visible page context,
 and controls with accessible names, roles and disabled/checked/expanded/focused/editable/readonly/required/invalid state.

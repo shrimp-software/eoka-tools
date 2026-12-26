@@ -12,6 +12,7 @@ pub struct Tab {
     pub page: Page,
     console_injected: AtomicBool,
     extra_headers: Mutex<HashMap<String, String>>,
+    witnessed: tokio::sync::OnceCell<()>,
 }
 
 impl Tab {
@@ -20,7 +21,15 @@ impl Tab {
             page,
             console_injected: AtomicBool::new(false),
             extra_headers: Mutex::new(HashMap::new()),
+            witnessed: tokio::sync::OnceCell::new(),
         }
+    }
+
+    pub async fn witness_documents(&self) {
+        let _ = self
+            .witnessed
+            .get_or_try_init(|| crate::settle::witness(&self.page))
+            .await;
     }
 
     pub fn extra_headers(&self) -> HashMap<String, String> {

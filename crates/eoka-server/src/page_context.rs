@@ -1,4 +1,4 @@
-use eoka::{FrameSession, Page};
+use eoka::{cdp::Session, FrameSession, Page};
 use eoka_protocol::{FrameContext, PageContext};
 use serde_json::json;
 use std::{fmt::Write, time::Duration};
@@ -65,11 +65,25 @@ pub(crate) async fn isolated_eval(
     world_name: &str,
     expression: &str,
 ) -> eoka::Result<serde_json::Value> {
-    let session = frame.session();
+    evaluate_in_world(
+        frame.session(),
+        frame.info.id.as_str(),
+        world_name,
+        expression,
+    )
+    .await
+}
+
+pub(crate) async fn evaluate_in_world(
+    session: &Session,
+    frame_id: &str,
+    world_name: &str,
+    expression: &str,
+) -> eoka::Result<serde_json::Value> {
     let world: serde_json::Value = session
         .send(
             "Page.createIsolatedWorld",
-            &json!({"frameId": frame.info.id, "worldName": world_name}),
+            &json!({"frameId": frame_id, "worldName": world_name}),
         )
         .await?;
     let reply: serde_json::Value = session
