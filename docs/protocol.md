@@ -67,8 +67,9 @@ consume those contracts.
 - `wait`, `network.wait` and `download.wait` start in the order received. While
   one waits, requests that act on the page run beside it: input, navigation,
   `actions.perform`, `agent.step`, `exec` and other waits. So the request that
-  satisfies a wait can be sent right after it. A `wait` first looks at the page,
-  so a condition that already holds is never missed. Every other request received
+  satisfies a wait can be sent right after it. A `wait` for one condition checks
+  it before anything runs beside it, so one that already holds is not lost to the
+  next request. Every other request received
   after a wait, such as a read, `eval` or `fetch`, still runs after it, and `wait`
   for a fixed time or for network idle lets nothing past. A client that wants the
   wait to finish before it acts must read its reply before sending the action.
