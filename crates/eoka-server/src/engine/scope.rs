@@ -319,6 +319,14 @@ impl PageScope {
             .is_some_and(|tab| tab.page.session().transport().is_closed())
     }
 
+    fn owns_page(&self) -> bool {
+        self.context.is_some()
+            || self
+                .browser
+                .as_ref()
+                .is_some_and(|browser| browser.owns_process())
+    }
+
     pub(super) fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
         self.tab.clone().ok_or_else(super::no_tab)
     }
@@ -543,19 +551,21 @@ impl PageScope {
         if let Some(enabled) = script_enabled {
             tab.page.set_javascript_enabled(enabled).await?;
         }
-        let record = self
-            .operations
-            .submit_with(
-                tab.page.clone(),
-                operation_id.clone(),
-                eoka::Action::navigate(url),
-                options,
-                crate::operations::Execution {
-                    origin: Some(crate::script::Origin::new("open")),
-                    ..Default::default()
-                },
-            )
-            .await?;
+        let submitted = self.operations.submit_with(
+            tab.page.clone(),
+            operation_id.clone(),
+            eoka::Action::navigate(url),
+            options,
+            crate::operations::Execution {
+                origin: Some(crate::script::Origin::new("open")),
+                ..Default::default()
+            },
+        );
+        let record = if self.owns_page() {
+            tokio::join!(tab.witness_documents(), submitted).1?
+        } else {
+            submitted.await?
+        };
         let nav_result = if matches!(record.state, eoka_protocol::OperationState::Running) {
             blockers::wait_unless_dialog(&self.operations, &tab.page, &operation_id, budget).await
         } else {
