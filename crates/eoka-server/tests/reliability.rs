@@ -1,10 +1,14 @@
+#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+
 use eoka_protocol::{AgentObserveArgs, AgentStepArgs, OperationStatus};
 use eoka_server::{
     agent::AgentSession,
     eoka::{Browser, BrowserConfig},
     operations::OperationManager,
 };
-use serde_json::json;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering::Relaxed;
 
 #[tokio::test]
 #[ignore = "requires Chrome; pagination and target identity"]
@@ -205,4 +209,150 @@ async fn a_capture_stuck_on_a_hidden_tab_is_finished_by_the_next_server_capture(
     );
     drop((behind, front));
     browser.close().await.unwrap();
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Traffic {
+    Sent(String),
+    Answered(String),
+}
+
+type Log = std::sync::Arc<std::sync::Mutex<Vec<Traffic>>>;
+type Unpainted = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
+async fn distant(endpoint: String) -> (String, Log, Unpainted) {
+    let log = Log::default();
+    let unpainted = Unpainted::default();
+    let holds_captures = unpainted.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("ws://{}", listener.local_addr().unwrap());
+    let seen = log.clone();
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let client = tokio_tungstenite::accept_async(socket).await.unwrap();
+        let (chrome, _) = tokio_tungstenite::connect_async(endpoint).await.unwrap();
+        let (mut to_client, mut from_client) = client.split();
+        let (mut to_chrome, mut from_chrome) = chrome.split();
+        let (delayed, mut due) = tokio::sync::mpsc::unbounded_channel();
+        let methods = std::sync::Mutex::new(std::collections::HashMap::new());
+        let requests = async {
+            let mut held = None;
+            while let Some(Ok(message)) = from_client.next().await {
+                let command = serde_json::from_slice::<Value>(&message.clone().into_data())
+                    .unwrap_or_default();
+                let method = command["method"].as_str().unwrap_or_default().to_owned();
+                methods
+                    .lock()
+                    .unwrap()
+                    .insert(command["id"].as_u64(), method.clone());
+                seen.lock().unwrap().push(Traffic::Sent(method.clone()));
+                if method == "Page.captureScreenshot" && holds_captures.load(Relaxed) {
+                    held = Some(message);
+                    continue;
+                }
+                to_chrome.send(message).await.unwrap();
+                if method == "Page.startScreencast" {
+                    if let Some(capture) = held.take() {
+                        to_chrome.send(capture).await.unwrap();
+                    }
+                }
+            }
+        };
+        let replies = async {
+            while let Some(Ok(message)) = from_chrome.next().await {
+                let arrives = tokio::time::Instant::now() + std::time::Duration::from_millis(100);
+                let _ = delayed.send((arrives, message));
+            }
+        };
+        let deliveries = async {
+            while let Some((arrives, message)) = due.recv().await {
+                tokio::time::sleep_until(arrives).await;
+                let reply = serde_json::from_slice::<Value>(&message.clone().into_data())
+                    .unwrap_or_default();
+                if let Some(method) = methods.lock().unwrap().remove(&reply["id"].as_u64()) {
+                    seen.lock().unwrap().push(Traffic::Answered(method));
+                }
+                if to_client.send(message).await.is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::join!(requests, replies, deliveries);
+    });
+    (address, log, unpainted)
+}
+
+async fn releases_its_session(log: &Log) {
+    let detached = Traffic::Answered("Target.detachFromTarget".into());
+    let freed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !log.lock().unwrap().contains(&detached) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(freed.is_ok(), "{:?}", log.lock().unwrap());
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; round trips of a capture"]
+async fn a_distant_capture_waits_for_nothing_but_the_capture_itself() {
+    use eoka::ScreenshotExtent::{FullPage, Viewport};
+    let chrome = Browser::launch_with(|config| {
+        config
+            .launch
+            .extra_args
+            .push("--remote-debugging-port=0".into());
+    })
+    .await
+    .unwrap();
+    let (address, log, unpainted) = distant(chrome.endpoint().unwrap().to_owned()).await;
+    let browser = Browser::connect(address).await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    for (extent, trips) in [(Viewport, 1), (FullPage, 2)] {
+        log.lock().unwrap().clear();
+        let options = eoka_protocol::sidecar::ScreenshotSettings {
+            extent,
+            ..Default::default()
+        };
+        let png = eoka_server::capture::screenshot(&page, &options)
+            .await
+            .unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        releases_its_session(&log).await;
+        let traffic = log.lock().unwrap().clone();
+        let own = |event: &&Traffic| {
+            let (Traffic::Sent(method) | Traffic::Answered(method)) = event;
+            method == "Page.captureScreenshot" || method == "Page.getLayoutMetrics"
+        };
+        let first_answer = traffic
+            .iter()
+            .position(|event| matches!(event, Traffic::Answered(_)))
+            .unwrap();
+        assert!(
+            traffic[..first_answer].iter().any(|event| own(&event)),
+            "the capture waited for another reply: {traffic:?}"
+        );
+        assert_eq!(traffic.iter().filter(own).count(), 2 * trips, "{traffic:?}");
+    }
+
+    log.lock().unwrap().clear();
+    unpainted.store(true, Relaxed);
+    eoka_server::capture::screenshot(&page, &Default::default())
+        .await
+        .unwrap();
+    unpainted.store(false, Relaxed);
+    releases_its_session(&log).await;
+
+    log.lock().unwrap().clear();
+    let abandoned = tokio::time::timeout(
+        std::time::Duration::from_millis(30),
+        eoka_server::capture::screenshot(&page, &Default::default()),
+    )
+    .await;
+    assert!(abandoned.is_err());
+    releases_its_session(&log).await;
+
+    drop(page);
+    browser.close().await.unwrap();
+    chrome.close().await.unwrap();
 }
