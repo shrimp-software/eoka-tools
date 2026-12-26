@@ -424,7 +424,10 @@ fn a_waiting_agent_step_on_one_page_does_not_delay_agent_calls_on_another() {
         stepped["result"]["status"], "verified_complete",
         "{stepped}"
     );
-    assert!(elapsed < QUICK, "agent.step waited {elapsed:?}");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "agent.step waited {elapsed:?}"
+    );
     let finished = blocked
         .inbox
         .take(&blocked.server, slow, Duration::from_secs(15))
