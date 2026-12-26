@@ -1,18 +1,12 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eoka::Page;
 use eoka_protocol::{ChallengeVendor, Clearance, FetchedResponse};
 
-use crate::browser_fetch::Tabs;
-use crate::sync::lock;
-
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const AKAMAI_SENSOR: Duration = Duration::from_secs(5);
 const PAGE_PASS: Duration = Duration::from_secs(8);
 const SETTLE: Duration = Duration::from_millis(500);
-const CLEARANCES_AT_ONCE: usize = 8;
 
 const CLOUDFLARE_CHALLENGE_PAGE: &str = "_cf_chl_opt";
 
@@ -25,10 +19,7 @@ const DATADOME_PAGE: &str =
     r#"script[src*="captcha-delivery.com"], iframe[src*="captcha-delivery.com"]"#;
 const AKAMAI_DENIAL_PAGE: [&str; 2] = ["errors.edgesuite.net", "errors&#46;edgesuite&#46;net"];
 
-type Refreshes = Arc<tokio::sync::Mutex<u64>>;
-
-static SITES: Mutex<BTreeMap<SiteKey, SharedSite>> = Mutex::new(BTreeMap::new());
-static CLEARING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(CLEARANCES_AT_ONCE);
+static REFRESHING: tokio::sync::Mutex<u64> = tokio::sync::Mutex::const_new(0);
 
 pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     let header = |name: &str| {
@@ -68,107 +59,33 @@ pub fn challenge(response: &FetchedResponse) -> Option<ChallengeVendor> {
     None
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct SiteKey {
-    browser: usize,
-    context: Option<String>,
-    site: Option<String>,
-}
-
-struct SharedSite {
-    holders: usize,
-    refreshes: Refreshes,
-}
-
-pub struct Site {
-    key: SiteKey,
-    refreshes: Refreshes,
-}
-
-impl Site {
-    pub fn of(tabs: Tabs<'_>, url: &str) -> Self {
-        Self::hold(SiteKey {
-            browser: std::ptr::from_ref(tabs.browser) as usize,
-            context: tabs.context.map(|context| context.id().to_string()),
-            site: if tabs.have_their_own_windows() {
-                cookie_site(url)
-            } else {
-                None
-            },
-        })
-    }
-
-    fn hold(key: SiteKey) -> Self {
-        let mut sites = lock(&SITES);
-        let shared = sites.entry(key.clone()).or_insert_with(|| SharedSite {
-            holders: 0,
-            refreshes: Refreshes::default(),
-        });
-        shared.holders += 1;
-        Self {
-            key,
-            refreshes: shared.refreshes.clone(),
-        }
-    }
-
-    pub fn generation(&self) -> Option<u64> {
-        self.refreshes.try_lock().map(|count| *count).ok()
-    }
-
-    pub fn same_as(&self, other: &Self) -> bool {
-        self.key == other.key
-    }
-
-    pub async fn refresh(&self, seen: Option<u64>) -> Refresh<'_> {
-        let turn = self.refreshes.lock().await;
-        let raced = seen != Some(*turn);
-        Refresh { turn, raced }
-    }
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        let mut sites = lock(&SITES);
-        if let Some(shared) = sites.get_mut(&self.key) {
-            shared.holders -= 1;
-            if shared.holders == 0 {
-                sites.remove(&self.key);
-            }
-        }
-    }
-}
-
-fn cookie_site(url: &str) -> Option<String> {
-    let url = url::Url::parse(url).ok()?;
-    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    if !matches!(url.host(), Some(url::Host::Domain(_))) {
-        return Some(host);
-    }
-    let labels: Vec<&str> = host.rsplitn(3, '.').take(2).collect();
-    Some(labels.into_iter().rev().collect::<Vec<_>>().join("."))
-}
-
-pub struct Refresh<'a> {
-    turn: tokio::sync::MutexGuard<'a, u64>,
+pub struct Refresh {
+    turn: tokio::sync::MutexGuard<'static, u64>,
     raced: bool,
 }
 
-impl Refresh<'_> {
+impl Refresh {
+    pub fn generation() -> Option<u64> {
+        REFRESHING.try_lock().map(|count| *count).ok()
+    }
+
+    pub async fn begin(seen: Option<u64>) -> Self {
+        let turn = REFRESHING.lock().await;
+        let raced = seen != Some(*turn);
+        Self { turn, raced }
+    }
+
     pub fn raced(&self) -> bool {
         self.raced
     }
 
     pub async fn clear(
         &mut self,
-        tabs: Tabs<'_>,
+        tabs: crate::browser_fetch::Tabs<'_>,
         url: &str,
         method: &str,
         vendor: ChallengeVendor,
     ) -> Result<Clearance, String> {
-        let _clearing = CLEARING
-            .acquire()
-            .await
-            .map_err(|error| error.to_string())?;
         let started = Instant::now();
         *self.turn += 1;
         let opened = match tabs.context {
@@ -451,83 +368,6 @@ mod tests {
         ] {
             assert_eq!(challenge(&response), None, "{response:?}");
         }
-    }
-
-    fn key(site: &str) -> SiteKey {
-        SiteKey {
-            browser: 0,
-            context: None,
-            site: Some(site.into()),
-        }
-    }
-
-    fn held(site: &str) -> usize {
-        lock(&SITES)
-            .get(&key(site))
-            .map_or(0, |shared| shared.holders)
-    }
-
-    #[test]
-    fn hosts_that_can_share_a_cookie_share_a_site() {
-        let site = |url: &str| cookie_site(url).unwrap();
-        for (url, expected) in [
-            ("https://shop.test/a?b=1", "shop.test"),
-            ("https://WWW.shop.test:8443/", "shop.test"),
-            ("https://api.eu.shop.test./", "shop.test"),
-            ("https://a.shop.co.uk/", "co.uk"),
-            ("http://localhost:3000/", "localhost"),
-            ("http://one.localhost/", "one.localhost"),
-            ("http://127.0.0.1:3000/", "127.0.0.1"),
-            ("http://[::1]:3000/", "[::1]"),
-        ] {
-            assert_eq!(site(url), expected, "{url}");
-        }
-        assert_eq!(cookie_site("not a url"), None);
-    }
-
-    #[tokio::test]
-    async fn one_site_takes_turns_while_other_sites_and_contexts_go_ahead() {
-        let first = Site::hold(key("turns.test"));
-        let second = Site::hold(key("turns.test"));
-        let other_site = Site::hold(key("other.test"));
-        let other_context = Site::hold(SiteKey {
-            context: Some("incognito".into()),
-            ..key("turns.test")
-        });
-        let seen = second.generation();
-        let mut turn = first.refresh(first.generation()).await;
-        assert!(!turn.raced());
-        *turn.turn += 1;
-        assert_eq!(second.generation(), None);
-        assert!(!other_site.refresh(Some(0)).await.raced());
-        assert!(!other_context.refresh(Some(0)).await.raced());
-        let mut waiting = Box::pin(second.refresh(seen));
-        assert!(futures_util::poll!(&mut waiting).is_pending());
-        drop(turn);
-        assert!(waiting.await.raced());
-    }
-
-    #[tokio::test]
-    async fn a_site_is_forgotten_with_its_last_caller_even_when_cancelled() {
-        let site = "forgotten.test";
-        let first = Site::hold(key(site));
-        let turn = first.refresh(first.generation()).await;
-        let queued = tokio::spawn(async move {
-            let second = Site::hold(key(site));
-            let raced = second.refresh(None).await.raced();
-            raced
-        });
-        while held(site) < 2 {
-            tokio::task::yield_now().await;
-        }
-        queued.abort();
-        assert!(queued.await.unwrap_err().is_cancelled());
-        assert_eq!(held(site), 1);
-        drop(turn);
-        assert_eq!(first.generation(), Some(0));
-        drop(first);
-        assert_eq!(held(site), 0);
-        assert!(!lock(&SITES).contains_key(&key(site)));
     }
 
     #[test]
