@@ -153,7 +153,9 @@ An expired local deadline undoes nothing: the error's `request_state` is `MAY_HA
 
 Calls can run concurrently with `asyncio.gather`. The server accepts a limited number of requests at once (`browser.server_info.limits.max_in_flight`); calls beyond it wait inside the SDK and fail with `NOT_SENT` if their deadline passes first.
 
-Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `get_text`, `get_attribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` and waits included, runs one call at a time in the order sent, so a call that changes the page never runs beside another. Await a fetch whose cookies the next one needs.
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `get_text`, `get_attribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` included, runs one call at a time in the order sent, so two calls that change the page never run beside each other. Await a fetch whose cookies the next one needs.
+
+A wait (`wait_for`, `wait_for_visible`, `wait_for_text`, `wait_until`) starts in the order sent and leaves the page free, so `asyncio.gather` can run it with the call that satisfies it. Await a wait that must finish before the next call.
 
 ## Agents
 

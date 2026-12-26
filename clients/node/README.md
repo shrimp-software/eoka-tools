@@ -131,7 +131,16 @@ The SDK waits 10 seconds past the action deadline for the server's answer before
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
-Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` and waits included, runs one call at a time in the order sent, so a call that changes the page never runs beside another. Await a fetch whose cookies the next one needs.
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` included, runs one call at a time in the order sent, so two calls that change the page never run beside each other. Await a fetch whose cookies the next one needs.
+
+A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and leaves the page free, so start it together with the call that satisfies it. Await a wait that must finish before the next call.
+
+```js
+await Promise.all([
+  page.waitForVisible("#result"),
+  page.click("#search", { expect: expectURLContains("/results") }),
+]);
+```
 
 An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting a verified action (`click`, `fill`, `goto` and the rest), `perform` or `step` also asks the server to cancel it when it may have been sent; read the final record with `page.operation(error.operationId).get()`. Aborting any other call stops waiting, not the work. `Page` and `Browser` support `await using`.
 

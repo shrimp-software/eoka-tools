@@ -37,7 +37,12 @@ impl Fake {
 }
 
 impl Backend for Fake {
-    async fn dispatch(&self, method: &str, params: Value) -> Result<Value, ServerError> {
+    async fn dispatch(
+        &self,
+        method: &str,
+        params: Value,
+        turn: Turn,
+    ) -> Result<Value, ServerError> {
         let label = params["label"].as_str().unwrap_or(method).to_owned();
         self.started.lock().unwrap().push(label.clone());
         match params["behaviour"].as_str().unwrap_or("answer") {
@@ -46,6 +51,10 @@ impl Backend for Fake {
                 self.rendezvous.wait().await;
             }
             "gate" => self.gate.notified().await,
+            "leave" => {
+                turn.leave();
+                self.gate.notified().await;
+            }
             "sleep" => {
                 tokio::time::sleep(Duration::from_millis(params["ms"].as_u64().unwrap())).await;
             }
@@ -535,6 +544,34 @@ fn requests_are_routed_by_the_page_they_address() {
     }
 }
 
+#[tokio::test]
+async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it() {
+    let mut harness = Harness::start();
+    harness.send(1, "click", page("a", "earlier", "gate"));
+    harness.send(2, "wait", page("a", "wait", "leave"));
+    harness.send(3, "wait", page("a", "abandoned", "leave"));
+    harness.send(4, "click", page("a", "trigger", "answer"));
+    harness.quiet().await;
+    assert_eq!(harness.fake.started(), ["earlier"]);
+    harness.fake.gate.notify_one();
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["result"]["label"], "earlier");
+    assert_eq!(replies[1]["result"]["label"], "trigger");
+    assert_eq!(
+        harness.fake.started(),
+        ["earlier", "wait", "abandoned", "trigger"]
+    );
+    harness.cancel(3);
+    assert_eq!(harness.reply().await["error"]["code"], "Cancelled");
+    harness.send(5, "browser.close", json!({ "label": "close" }));
+    harness.quiet().await;
+    harness.fake.gate.notify_one();
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["result"]["label"], "wait");
+    assert_eq!(replies[1]["result"]["label"], "close");
+    harness.finish().await;
+}
+
 #[derive(Clone, Default)]
 struct Site {
     pages: Arc<std::sync::Mutex<HashMap<String, u64>>>,
@@ -556,14 +593,25 @@ impl Site {
 }
 
 impl Backend for Site {
-    async fn dispatch(&self, _: &str, params: Value) -> Result<Value, ServerError> {
+    async fn dispatch(
+        &self,
+        method: &str,
+        params: Value,
+        turn: Turn,
+    ) -> Result<Value, ServerError> {
         let page = params["pageId"].as_str().unwrap();
         let before = self.value(page);
+        if method == "wait" {
+            turn.leave();
+        }
         let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
         self.peak.fetch_max(active, Ordering::AcqRel);
         for _ in 0..params["yields"].as_u64().unwrap() {
             tokio::task::yield_now().await;
-            assert_eq!(self.value(page), before, "{params} was overtaken");
+            assert!(
+                method == "wait" || self.value(page) == before,
+                "{params} was overtaken"
+            );
         }
         self.active.fetch_sub(1, Ordering::AcqRel);
         Ok(json!(match params["step"].as_u64() {

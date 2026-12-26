@@ -130,7 +130,7 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
+        turn: crate::runtime::Turn,
     ) -> Result<serde_json::Value, ServerError> {
         let page = self.page(page_id)?;
         let response = if crate::engine::PageScope::serves(&request) {
@@ -145,11 +145,21 @@ impl AppState {
                 self.agent.clone(),
                 self.operations.clone(),
                 ENGINE_SESSION,
-                spoken,
+                None,
             );
+            if matches!(request, eoka_protocol::Request::Wait(_)) {
+                turn.leave();
+            }
             Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
         } else {
-            let begun = self.begin(page_id, request, spoken).await?;
+            let waits = matches!(
+                request,
+                eoka_protocol::Request::NetworkWait(_) | eoka_protocol::Request::DownloadWait(_)
+            );
+            let begun = self.begin(page_id, request).await?;
+            if waits {
+                turn.leave();
+            }
             begun.await
         };
         catalog_result(response, Some(&page))
@@ -159,7 +169,6 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
     ) -> Result<crate::engine::Begun, ServerError> {
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
@@ -173,7 +182,7 @@ impl AppState {
                 self.agent.clone(),
             )
         });
-        Ok(Box::pin(engine.begin_on(page_id, request, spoken)).await)
+        Ok(Box::pin(engine.begin_on(page_id, request, None)).await)
     }
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {

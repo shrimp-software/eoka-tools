@@ -229,3 +229,78 @@ fn losing_chrome_ends_every_overlapping_call_at_once() {
     }
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+fn waited(tabs: &mut Blocked, id: u64) -> Value {
+    let reply = answer(tabs, id);
+    assert!(reply.get("result").is_some(), "{reply}");
+    reply["result"].clone()
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_wait_lets_the_call_that_satisfies_it_run() {
+    let (mut tabs, _, page) = overlapping();
+    let click = json!({"pageId":page,"target":"css:#go","expect":shows("#s", "clicked")});
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"expect":shows("#s", "clicked"),"timeout":15_000}),
+    );
+    let trigger = tabs.send("click", click);
+    assert_eq!(waited(&mut tabs, trigger)["outcome"], "verified_complete");
+    waited(&mut tabs, wait);
+
+    tabs.ok("network.record.start", json!({"pageId":page}));
+    for round in 0..20 {
+        let wait = tabs.send(
+            "network.wait",
+            json!({"pageId":page,"pattern":format!("*round{round}"),"timeout":15_000}),
+        );
+        let trigger = tabs.send(
+            "exec",
+            json!({"pageId":page,"raw":true,"code":format!("void fetch('/data?round{round}')")}),
+        );
+        waited(&mut tabs, trigger);
+        assert_eq!(waited(&mut tabs, wait)["matched"], true);
+    }
+
+    let url = format!("{}/next", tabs.origin);
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"url":"/next","timeout":15_000}),
+    );
+    let idle = tabs.send(
+        "wait",
+        json!({"pageId":page,"expect":shows("#s", "idle"),"timeout":15_000}),
+    );
+    let opened = tabs.send("open", json!({"pageId":page,"url":url}));
+    assert_eq!(waited(&mut tabs, opened)["outcome"], "verified_complete");
+    waited(&mut tabs, wait);
+    waited(&mut tabs, idle);
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn waits_in_flight_end_with_a_dialog_a_cancel_and_a_closed_tab() {
+    let (mut tabs, _, page) = overlapping();
+    let other = tabs.page();
+    let never = json!({"pageId":page,"text":"never shown","timeout":60_000});
+    let waits: Vec<u64> = (0..20).map(|_| tabs.send("wait", never.clone())).collect();
+    tabs.open_alert(&page);
+    for id in waits {
+        assert_dialog_open(&answer(&mut tabs, id), "wait");
+    }
+    tabs.ok("dialog.dismiss", json!({"pageId":page}));
+    let cancelled = tabs.send("wait", never.clone());
+    let closed = tabs.send("wait", never);
+    tabs.title(&page, QUICK);
+    tabs.ok("requests.cancel", json!({"requestId":cancelled}));
+    assert_eq!(answer(&mut tabs, cancelled)["error"]["code"], "Cancelled");
+    let started = Instant::now();
+    tabs.ok("browser.close_tab", json!({"pageId":page}));
+    let reply = answer(&mut tabs, closed);
+    assert!(reply.get("error").is_some(), "{reply}");
+    assert!(started.elapsed() < Duration::from_secs(5), "{reply}");
+    tabs.title(&other, QUICK);
+    tabs.finish();
+}

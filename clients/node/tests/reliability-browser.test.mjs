@@ -132,3 +132,14 @@ test('real browser runs fetches of one page together', {
   assert.deepEqual(replies.map(reply => reply.body), calls.map(index => `/slow?${index}`));
   assert.equal(seen.peak, 5);
 }));
+
+test('real browser runs a wait beside the click that satisfies it', {
+  skip: !process.env.EOKA_RELIABILITY_SERVER,
+  timeout: 60000,
+}, () => overlapping(async page => {
+  const [, receipt] = await Promise.all([
+    page.waitForText('shown', { timeoutMs: 20000 }),
+    page.click('#go', { expect: { kind: 'text', target: '#late', value: 'shown' } }),
+  ]);
+  assert.equal(receipt.outcome, 'verified_complete');
+}));

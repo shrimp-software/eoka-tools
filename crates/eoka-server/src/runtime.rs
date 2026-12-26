@@ -1,4 +1,5 @@
 pub(crate) mod lanes;
+mod turn;
 
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
@@ -22,6 +23,7 @@ use crate::{
     transport::{self, Frame, FrameReader},
 };
 use lanes::{Lane, Lanes};
+pub use turn::Turn;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 
@@ -30,6 +32,7 @@ trait Backend: Clone + Send + Sync + 'static {
         &self,
         method: &str,
         params: Value,
+        turn: Turn,
     ) -> impl Future<Output = Result<Value, ServerError>> + Send;
     fn overtakes(&self, request: &Request) -> bool;
     fn should_shutdown(&self) -> bool;
@@ -41,8 +44,9 @@ impl Backend for AppState {
         &self,
         method: &str,
         params: Value,
+        turn: Turn,
     ) -> impl Future<Output = Result<Value, ServerError>> + Send {
-        dispatch::dispatch_shared(self, method, params)
+        dispatch::dispatch_shared(self, method, params, turn)
     }
 
     fn overtakes(&self, request: &Request) -> bool {
@@ -250,6 +254,7 @@ fn undispatched(job: Job) -> Outgoing {
 async fn execute<B: Backend>(
     backend: B,
     ticket: u64,
+    turn: Turn,
     mut job: Job,
     mut shutdown: watch::Receiver<bool>,
     cancel: Option<oneshot::Receiver<()>>,
@@ -257,7 +262,7 @@ async fn execute<B: Backend>(
     let protected = protected(&job.request);
     let result = {
         let params = std::mem::take(&mut job.request.params);
-        let dispatch = backend.dispatch(&job.request.method, params);
+        let dispatch = backend.dispatch(&job.request.method, params, turn);
         tokio::pin!(dispatch);
         tokio::select! {
             biased;
@@ -299,6 +304,7 @@ async fn worker<B: Backend>(
 ) -> Result<(), ServerError> {
     let mut lanes = Lanes::default();
     let mut running = JoinSet::new();
+    let (leaving, mut left) = mpsc::unbounded_channel();
     let mut cancellers: HashMap<u64, (String, oneshot::Sender<()>)> = HashMap::new();
     loop {
         tokio::select! {
@@ -312,6 +318,7 @@ async fn worker<B: Backend>(
                     break;
                 }
             },
+            Some(ticket) = left.recv() => lanes.leave(ticket),
             job = jobs.recv() => match job {
                 Some(job) => admit(&backend, &mut lanes, job),
                 None => break,
@@ -338,6 +345,7 @@ async fn worker<B: Backend>(
             running.spawn(execute(
                 backend.clone(),
                 ticket,
+                Turn::new(ticket, leaving.clone()),
                 job,
                 shutdown.clone(),
                 cancel,
