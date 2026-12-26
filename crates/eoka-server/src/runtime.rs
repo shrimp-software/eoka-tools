@@ -1,7 +1,13 @@
 pub(crate) mod lanes;
 mod turn;
 
-use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    future::Future,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    sync::Arc,
+    time::Duration,
+};
 
 use eoka_protocol::sidecar::{
     validate_params, validate_safe_numbers, ErrorCode, ErrorData, Method, RecordingStartParams,
@@ -198,9 +204,29 @@ fn lane(request: &Request) -> Lane {
             if WAITS.contains(&request.method.as_str()) {
                 return Lane::PageWait(page.to_owned());
             }
+            if let Some(function) = called_function(request) {
+                return Lane::PageScript(page.to_owned(), function);
+            }
             let http_method = request.params.get("method").and_then(Value::as_str);
             Lane::on_page(&request.method, http_method, page.to_owned())
         })
+}
+
+fn called_function(request: &Request) -> Option<u64> {
+    let params = request.params.as_object()?;
+    let called = request.method == "eval"
+        && params.get("function") == Some(&Value::Bool(true))
+        && params
+            .get("arguments")
+            .and_then(Value::as_array)
+            .is_some_and(|arguments| !arguments.is_empty());
+    called.then(|| {
+        let mut function = DefaultHasher::new();
+        for (name, value) in params.iter().filter(|(name, _)| *name != "arguments") {
+            (name, value).hash(&mut function);
+        }
+        function.finish()
+    })
 }
 
 fn admit<B: Backend>(backend: &B, lanes: &mut Lanes<Job>, job: Job) {

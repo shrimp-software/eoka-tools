@@ -10,6 +10,7 @@ pub(crate) enum Lane {
     PageFetch(String),
     PageRead(String),
     PageWait(String),
+    PageScript(String, u64),
     Independent,
 }
 
@@ -29,7 +30,8 @@ impl Lane {
             Lane::Page(page)
             | Lane::PageFetch(page)
             | Lane::PageRead(page)
-            | Lane::PageWait(page) => Some(page),
+            | Lane::PageWait(page)
+            | Lane::PageScript(page, _) => Some(page),
             Lane::Barrier | Lane::Independent => None,
         }
     }
@@ -49,14 +51,21 @@ impl Lane {
             Lane::PageRead(_) => (usize::MAX, READS_AT_ONCE),
             _ => (1, 1),
         };
-        holders(Lane::Page) == 0
+        self.joins_scripts(occupied)
+            && holders(Lane::Page) == 0
             && holders(Lane::PageFetch) < fetches
             && holders(Lane::PageRead) < reads
     }
 
+    fn joins_scripts(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        occupied.keys().all(|held| {
+            !matches!(held, Lane::PageScript(..)) || held == self || held.page() != self.page()
+        })
+    }
+
     fn until_left(&self) -> Self {
         match self {
-            Lane::PageWait(page) => Lane::Page(page.clone()),
+            Lane::PageWait(page) | Lane::PageScript(page, _) => Lane::Page(page.clone()),
             lane => lane.clone(),
         }
     }
@@ -253,7 +262,10 @@ impl<T> Lanes<T> {
                         .waiting
                         .iter()
                         .find(|waiting| waiting.lane.page() == running.lane.page())
-                        .is_some_and(|next| next.overtakes == Overtakes::Waits)
+                        .is_some_and(|next| match running.once_left {
+                            Lane::PageScript(..) => next.lane == running.once_left,
+                            _ => next.overtakes == Overtakes::Waits,
+                        })
             })
             .map(|running| running.ticket)
     }
@@ -418,6 +430,40 @@ mod tests {
         assert!(lanes.ready().is_empty());
         lanes.finish(ticket(&wait, "wait"));
         assert_eq!(names(lanes.ready()), ["close the browser"]);
+    }
+
+    #[test]
+    fn calls_of_one_function_overlap_once_started_and_hold_back_everything_else() {
+        let same = || Lane::PageScript("a".to_owned(), 1);
+        for other in [
+            page("a"),
+            read("a"),
+            fetch("a"),
+            wait("a"),
+            Lane::PageScript("a".to_owned(), 2),
+        ] {
+            let mut lanes = Lanes::default();
+            lanes.admit(same(), None, "1");
+            lanes.admit(same(), None, "2");
+            lanes.admit_beside_waits(other, None, "other");
+            lanes.admit(same(), None, "3");
+            let first = lanes.ready();
+            assert_eq!(names(first.clone()), ["1"]);
+            assert!(lanes.ready().is_empty());
+            assert!(lanes.wanted().eq([first[0].0]));
+            lanes.leave(first[0].0);
+            let second = lanes.ready();
+            assert_eq!(names(second.clone()), ["2"]);
+            assert_eq!(lanes.wanted().count(), 0);
+            lanes.leave(second[0].0);
+            lanes.finish(first[0].0);
+            assert!(lanes.ready().is_empty());
+            lanes.finish(second[0].0);
+            let other = lanes.ready();
+            assert_eq!(names(other.clone()), ["other"]);
+            lanes.finish(other[0].0);
+            assert_eq!(names(lanes.ready()), ["3"]);
+        }
     }
 
     #[test]

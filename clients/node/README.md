@@ -131,7 +131,9 @@ The SDK waits 10 seconds past the action deadline for the server's answer before
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
-Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` included, runs one call at a time in the order sent, so two calls that change the page never run beside each other. Await a fetch whose cookies the next one needs.
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page runs one call at a time in the order sent, except the calls below. Await a fetch whose cookies the next one needs.
+
+`evaluate` calls that pass arguments to the same function run together, so `Promise.all(urls.map(url => page.evaluate(fetchStatus, [url])))` takes as long as the slowest one. They start in the order sent, each once the one before it has returned or reached its first `await`. Any other call sent after them, such as a read, a click or a different function, starts when all of them have finished. Await each call of a function whose steps after an `await` must not mix with those of the next.
 
 A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and lets calls that act on the page (clicks and other input, navigation, `execute`) run while it waits, so start it together with the call that satisfies it. Everything else sent after it, such as a read, `evaluate` or `fetch`, still waits for it. Await a wait that must finish before a click.
 
