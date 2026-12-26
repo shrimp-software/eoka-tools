@@ -25,6 +25,7 @@ mod script_policy;
 pub mod shared_chrome;
 pub(crate) mod state;
 mod storage;
+mod tab_load;
 mod tabs;
 mod target;
 mod wasm;
@@ -32,6 +33,7 @@ mod wasm;
 use fetch_worker::*;
 pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
+pub use tab_load::{LoadedTab, TabLoad};
 
 use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
@@ -113,6 +115,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    loaded_page: Option<Result<eoka::Page, ServerError>>,
     api_tokens: HashMap<String, String>,
 }
 
@@ -154,6 +157,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            loaded_page: None,
             api_tokens: HashMap::new(),
         }
     }

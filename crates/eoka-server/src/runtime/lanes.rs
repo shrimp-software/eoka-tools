@@ -1,5 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
+use crate::session_lanes::TAB_LOADS_AT_ONCE;
+
 const FETCHES_AT_ONCE: usize = 32;
 const READS_AT_ONCE: usize = 8;
 
@@ -9,6 +11,7 @@ pub(crate) enum Lane {
     Page(String),
     PageFetch(String),
     PageRead(String),
+    TabLoad,
     Independent,
 }
 
@@ -26,11 +29,14 @@ impl Lane {
     fn page(&self) -> Option<&str> {
         match self {
             Lane::Page(page) | Lane::PageFetch(page) | Lane::PageRead(page) => Some(page),
-            Lane::Barrier | Lane::Independent => None,
+            Lane::Barrier | Lane::TabLoad | Lane::Independent => None,
         }
     }
 
     fn free_of(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        if *self == Lane::TabLoad {
+            return occupied.get(self).copied().unwrap_or_default() < TAB_LOADS_AT_ONCE;
+        }
         let Some(page) = self.page() else {
             return true;
         };
@@ -331,6 +337,31 @@ mod tests {
         let started = names(lanes.ready());
         assert_eq!(started.len(), READS_AT_ONCE + 1);
         assert_eq!(started.last(), Some(&"fetch"));
+    }
+
+    #[test]
+    fn tab_loads_overlap_up_to_a_limit_and_other_work_keeps_its_place_between_them() {
+        let mut lanes = Lanes::default();
+        for _ in 0..=TAB_LOADS_AT_ONCE {
+            lanes.admit(Lane::TabLoad, None, "load");
+        }
+        lanes.admit(Lane::Barrier, None, "read the current tab");
+        lanes.admit(Lane::TabLoad, None, "later load");
+        let first = lanes.ready();
+        assert_eq!(first.len(), TAB_LOADS_AT_ONCE);
+        lanes.finish(first[0].0);
+        let last = lanes.ready();
+        assert_eq!(names(last.clone()), ["load"]);
+        for (ticket, _) in &first {
+            lanes.finish(*ticket);
+        }
+        assert!(lanes.ready().is_empty());
+        lanes.finish(last[0].0);
+        let read = lanes.ready();
+        assert_eq!(names(read.clone()), ["read the current tab"]);
+        assert!(lanes.ready().is_empty());
+        lanes.finish(read[0].0);
+        assert_eq!(names(lanes.ready()), ["later load"]);
     }
 
     #[test]

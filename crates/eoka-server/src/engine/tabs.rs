@@ -26,6 +26,7 @@ impl Engine {
         if let Some(url) = args.url.as_deref() {
             super::storage::checked_navigation_url(url)?;
         }
+        let loaded = self.loaded_page.take().transpose()?;
         self.ensure_browser().await?;
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
@@ -37,7 +38,9 @@ impl Engine {
                 None => false,
             };
             let prepared = record_first_navigation || script_enabled.is_some();
-            let (tab_id, tab) = if let (Some(url), true) = (url, prepared) {
+            let (tab_id, tab) = if let Some(page) = loaded {
+                state.show_new(page).await?
+            } else if let (Some(url), true) = (url, prepared) {
                 let (tab_id, tab) = state.new_tab(None).await?;
                 let session = tab.page.session().clone();
                 if let Some(recorder) = active_recorder.as_ref().filter(|_| record_first_navigation)

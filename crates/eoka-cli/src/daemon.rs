@@ -3,6 +3,7 @@ mod frontdoor;
 #[cfg(unix)]
 mod idle_file_tests;
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -21,6 +22,17 @@ pub fn idle_timeout() -> Duration {
 
 fn maintenance_period(idle_timeout: Duration) -> Duration {
     (idle_timeout / 4).clamp(Duration::from_millis(25), Duration::from_secs(1))
+}
+
+async fn stop(
+    handler: &mut Engine,
+    board: &frontdoor::Board,
+    loading: &mut VecDeque<frontdoor::LoadingTab>,
+    apart_calls: &mut tokio::task::JoinSet<()>,
+) {
+    frontdoor::stop_loading(loading).await;
+    frontdoor::stop_apart(board, apart_calls).await;
+    let _ = handler.handle(Request::Close).await;
 }
 
 pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
@@ -52,6 +64,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let mut last_activity = Instant::now();
     let mut waiters = tokio::task::JoinSet::new();
     let mut apart_calls = tokio::task::JoinSet::new();
+    let mut loading = VecDeque::new();
 
     let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
     let shutdown = eoka_server::shutdown::signal()?;
@@ -65,6 +78,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     hello.command_limit_ms = Some(command_limit_ms);
     let (accepted, mut incoming) = mpsc::channel(1);
     let board = frontdoor::Board::new(session_name, hello);
+    board.load_tabs_together(handler.loads_tabs_together().await);
     let frontdoor = tokio::spawn(frontdoor::serve(
         listener,
         board.clone(),
@@ -123,34 +137,37 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                         queued.ready().await
                     }
                 };
-                let (watchdog, left) = frontdoor::watch_caller(reader);
-                board.started(req.cmd(), &args);
-                let resp = tokio::select! {
-                    resp = eoka_server::engine::blockers::abandonable(
-                        left,
-                        handler.handle(req.clone()),
-                    ) => resp,
-                    _ = shutdown_rx.recv() => {
-                        eprintln!("[eoka] shutting down during `{}`", req.cmd());
-                        let _ = writer.send(&Response::answered(Err(frontdoor::stopped()))).await;
-                        drop(pass);
-                        frontdoor::stop_apart(&board, &mut apart_calls).await;
-                        let _ = handler.handle(Request::Close).await;
+                let command = frontdoor::Command {
+                    writer,
+                    request: req,
+                    arguments: args,
+                    caller: frontdoor::watch_caller(reader),
+                    pass,
+                    turn,
+                };
+                if command.turn.is_beside_other_tab_loads() {
+                    if frontdoor::begin_tab(&mut handler, &mut loading, command, &mut shutdown_rx).await.is_break() {
+                        stop(&mut handler, &board, &mut loading, &mut apart_calls).await;
                         break;
                     }
-                };
-                drop(watchdog);
-                board.finished(handler.current_page());
-                last_activity = Instant::now();
-                if let Err(e) = writer.send(&Response::answered(resp)).await {
-                    eprintln!("[eoka] caller left before `{}` answered: {}", req.cmd(), e);
+                    continue;
                 }
-                drop(pass);
-                drop(turn);
+                if frontdoor::answer(&mut handler, &board, command, None, &mut shutdown_rx).await.is_break() {
+                    stop(&mut handler, &board, &mut loading, &mut apart_calls).await;
+                    break;
+                }
+                last_activity = Instant::now();
+            }
+            (command, loaded) = frontdoor::next_loaded(&mut loading) => {
+                if frontdoor::answer(&mut handler, &board, command, loaded, &mut shutdown_rx).await.is_break() {
+                    stop(&mut handler, &board, &mut loading, &mut apart_calls).await;
+                    break;
+                }
+                last_activity = Instant::now();
             }
             _ = maintenance.tick() => {
                 last_activity = last_activity.max(board.last_request());
-                if board.has_waiters() || !waiters.is_empty() || !apart_calls.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
+                if board.has_waiters() || !waiters.is_empty() || !apart_calls.is_empty() || !loading.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
                 if last_activity.elapsed() > timeout && !handler.is_network_recording().await {
                     eprintln!("[eoka] idle timeout ({}s), shutting down", timeout.as_secs());
                     let _ = handler.handle(Request::Close).await;
@@ -160,8 +177,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
             _ = waiters.join_next(), if !waiters.is_empty() => { last_activity=Instant::now(); },
             _ = apart_calls.join_next(), if !apart_calls.is_empty() => { last_activity=Instant::now(); },
             _ = shutdown_rx.recv() => {
-                frontdoor::stop_apart(&board, &mut apart_calls).await;
-                let _ = handler.handle(Request::Close).await;
+                stop(&mut handler, &board, &mut loading, &mut apart_calls).await;
                 break;
             }
         }
@@ -172,6 +188,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let _ = frontdoor.await;
     waiters.shutdown().await;
     apart_calls.shutdown().await;
+    frontdoor::stop_loading(&mut loading).await;
     drop(board);
     drop(handler);
     #[cfg(unix)]

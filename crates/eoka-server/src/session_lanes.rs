@@ -7,6 +7,7 @@ use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use crate::runtime::lanes::{only_reads, Lane, Lanes};
 use crate::sync::lock;
 
+pub const TAB_LOADS_AT_ONCE: usize = 8;
 const MAX_APART: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +20,13 @@ impl Admission {
     pub fn whole_session() -> Self {
         Self {
             lane: Lane::Barrier,
+            apart: false,
+        }
+    }
+
+    pub fn beside_other_tab_loads() -> Self {
+        Self {
+            lane: Lane::TabLoad,
             apart: false,
         }
     }

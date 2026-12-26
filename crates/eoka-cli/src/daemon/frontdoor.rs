@@ -1,4 +1,6 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::VecDeque;
+use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -6,14 +8,14 @@ use eoka_protocol::wire;
 use eoka_sdk::ipc::{Listener, ServerStream};
 use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
-use eoka_server::engine::Begun;
+use eoka_server::engine::{Begun, Engine, LoadedTab};
 use eoka_server::operations::OperationManager;
-use eoka_server::session_lanes::{Admission, Pass, Place, SessionLanes};
+use eoka_server::session_lanes::{Admission, Pass, Place, SessionLanes, TAB_LOADS_AT_ONCE};
 use serde_json::Value;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader, ReadHalf, WriteHalf},
-    sync::{mpsc, watch, OwnedMutexGuard},
-    task::JoinSet,
+    sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
+    task::{JoinHandle, JoinSet},
 };
 
 use eoka_protocol::{Request, Response};
@@ -25,8 +27,18 @@ pub(super) struct Admitted {
     pub writer: Replier,
     pub request: Request,
     pub arguments: Value,
-    pub turn: OwnedMutexGuard<()>,
+    pub turn: Turn,
     pub start: Start,
+}
+
+pub(super) struct Turn {
+    permit: OwnedSemaphorePermit,
+}
+
+impl Turn {
+    pub fn is_beside_other_tab_loads(&self) -> bool {
+        self.permit.num_permits() < TAB_LOADS_AT_ONCE
+    }
 }
 
 pub(super) enum Start {
@@ -97,7 +109,8 @@ pub(super) struct Board {
     session: String,
     hello: eoka_protocol::SessionHello,
     queue_wait: Duration,
-    turn: Arc<tokio::sync::Mutex<()>>,
+    turns: Arc<Semaphore>,
+    loads_tabs_together: AtomicBool,
     pub lanes: SessionLanes,
     running: Mutex<Option<Running>>,
     page: Mutex<Option<eoka::Page>>,
@@ -142,7 +155,8 @@ impl Board {
             session: session.to_owned(),
             hello,
             queue_wait: queue_wait(),
-            turn: Default::default(),
+            turns: Arc::new(Semaphore::new(TAB_LOADS_AT_ONCE)),
+            loads_tabs_together: AtomicBool::new(false),
             lanes: Default::default(),
             running: Mutex::new(None),
             page: Mutex::new(None),
@@ -162,6 +176,19 @@ impl Board {
     pub fn finished(&self, page: Option<eoka::Page>) {
         *locked(&self.running) = None;
         *locked(&self.page) = page;
+    }
+
+    pub fn load_tabs_together(&self, together: bool) {
+        self.loads_tabs_together.store(together, Ordering::SeqCst);
+    }
+
+    fn permits(&self, request: &Request) -> u32 {
+        let loads_a_tab = matches!(request, Request::TabNew(args) if args.url.is_some());
+        if loads_a_tab && self.loads_tabs_together.load(Ordering::SeqCst) {
+            1
+        } else {
+            TAB_LOADS_AT_ONCE as u32
+        }
     }
 
     pub fn last_request(&self) -> Instant {
@@ -411,8 +438,10 @@ async fn connection_task(
         }
     }
     let deadline = tokio::time::Instant::now() + budget;
-    let turn = if let Ok(turn) = board.turn.clone().try_lock_owned() {
-        turn
+    let turns = board.turns.clone();
+    let permits = board.permits(&request);
+    let permit = if let Ok(permit) = turns.clone().try_acquire_many_owned(permits) {
+        permit
     } else {
         if let Some(response) = handle_dialog(&board, &operations, &request, &arguments).await {
             reply(&mut writer, response).await;
@@ -420,7 +449,7 @@ async fn connection_task(
         }
         let _queued = Counted::new(&board.queued);
         tokio::select! {
-            turn = board.turn.clone().lock_owned() => turn,
+            Ok(permit) = turns.acquire_many_owned(permits) => permit,
             () = tokio::time::sleep_until(deadline) => {
                 reply(&mut writer, board.busy_response(&name, None).await).await;
                 return;
@@ -457,7 +486,7 @@ async fn connection_task(
             writer,
             request,
             arguments,
-            turn,
+            turn: Turn { permit },
             start,
         })
         .await;
@@ -547,6 +576,114 @@ pub(super) async fn answer_apart(
 }
 
 const STOP_LIMIT: Duration = Duration::from_secs(6);
+
+pub(super) struct Command {
+    pub writer: Replier,
+    pub request: Request,
+    pub arguments: Value,
+    pub caller: (AbortOnDrop, watch::Receiver<bool>),
+    pub pass: Pass,
+    pub turn: Turn,
+}
+
+pub(super) struct LoadingTab {
+    command: Command,
+    load: Option<JoinHandle<LoadedTab>>,
+}
+
+pub(super) async fn begin_tab(
+    handler: &mut Engine,
+    loading: &mut VecDeque<LoadingTab>,
+    command: Command,
+    shutdown: &mut mpsc::Receiver<()>,
+) -> ControlFlow<()> {
+    let begin = async {
+        match &command.request {
+            Request::TabNew(args) => handler.begin_tab(args).await,
+            _ => None,
+        }
+    };
+    let (load, flow) = tokio::select! {
+        load = begin => (load, ControlFlow::Continue(())),
+        _ = shutdown.recv() => (None, ControlFlow::Break(())),
+    };
+    let left = command.caller.1.clone();
+    loading.push_back(LoadingTab {
+        load: load.map(|load| tokio::spawn(blockers::abandonable(left, load))),
+        command,
+    });
+    flow
+}
+
+pub(super) async fn next_loaded(
+    loading: &mut VecDeque<LoadingTab>,
+) -> (Command, Option<LoadedTab>) {
+    let loaded = match loading.front_mut().map(|tab| tab.load.as_mut()) {
+        Some(Some(load)) => Some(load.await.unwrap_or_else(|error| {
+            LoadedTab::failed(eoka_protocol::sidecar::ServerError::internal(
+                error.to_string(),
+            ))
+        })),
+        Some(None) => None,
+        None => std::future::pending().await,
+    };
+    match loading.pop_front() {
+        Some(tab) => (tab.command, loaded),
+        None => std::future::pending().await,
+    }
+}
+
+pub(super) async fn answer(
+    handler: &mut Engine,
+    board: &Board,
+    command: Command,
+    loaded: Option<LoadedTab>,
+    shutdown: &mut mpsc::Receiver<()>,
+) -> ControlFlow<()> {
+    let Command {
+        mut writer,
+        request,
+        arguments,
+        caller: (_watchdog, left),
+        pass: _pass,
+        turn: _turn,
+    } = command;
+    board.started(request.cmd(), &arguments);
+    let work = async {
+        match (request.clone(), loaded) {
+            (Request::TabNew(args), Some(loaded)) => handler.land_tab(None, args, loaded).await,
+            (request, _) => handler.handle(request).await,
+        }
+    };
+    let answered = tokio::select! {
+        answer = blockers::abandonable(left, work) => Some(answer),
+        _ = shutdown.recv() => None,
+    };
+    let Some(answer) = answered else {
+        eprintln!("[eoka] shutting down during `{}`", request.cmd());
+        let _ = writer.send(&Response::answered(Err(stopped()))).await;
+        return ControlFlow::Break(());
+    };
+    board.load_tabs_together(handler.loads_tabs_together().await);
+    board.finished(handler.current_page());
+    if let Err(error) = writer.send(&Response::answered(answer)).await {
+        eprintln!(
+            "[eoka] caller left before `{}` answered: {error}",
+            request.cmd()
+        );
+    }
+    ControlFlow::Continue(())
+}
+
+pub(super) async fn stop_loading(loading: &mut VecDeque<LoadingTab>) {
+    for mut tab in loading.drain(..) {
+        if let Some(load) = tab.load {
+            load.abort();
+            let _ = load.await;
+        }
+        reply(&mut tab.command.writer, Response::answered(Err(stopped()))).await;
+    }
+}
 
 pub(super) async fn stop_apart(board: &Board, calls: &mut JoinSet<()>) {
     board.lanes.stop();

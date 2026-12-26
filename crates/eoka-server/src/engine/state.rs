@@ -46,6 +46,19 @@ pub struct BrowserState {
     _cloned_profile: Option<ClonedProfile>,
 }
 
+pub(super) async fn open_page(
+    browser: &Browser,
+    context: Option<&eoka::BrowserContext>,
+    url: Option<&str>,
+) -> eoka::Result<Page> {
+    match (context, url) {
+        (Some(context), Some(url)) => context.new_page(url).await,
+        (Some(context), None) => context.new_blank_page().await,
+        (None, Some(url)) => browser.new_page(url).await,
+        (None, None) => browser.new_blank_page().await,
+    }
+}
+
 pub struct LaunchFlags {
     pub headless: bool,
     pub no_stealth: bool,
@@ -265,12 +278,7 @@ impl BrowserState {
     }
 
     async fn open_page(&self, url: Option<&str>) -> eoka::Result<Page> {
-        match (&self.context, url) {
-            (Some(context), Some(url)) => context.new_page(url).await,
-            (Some(context), None) => context.new_blank_page().await,
-            (None, Some(url)) => self.browser.new_page(url).await,
-            (None, None) => self.browser.new_blank_page().await,
-        }
+        open_page(&self.browser, self.context.as_deref(), url).await
     }
 
     pub async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
@@ -381,6 +389,10 @@ impl BrowserState {
 
     pub async fn new_tab(&mut self, url: Option<&str>) -> Result<(String, Arc<Tab>)> {
         let page = self.open_page(url).await?;
+        self.show_new(page).await
+    }
+
+    pub async fn show_new(&mut self, page: Page) -> Result<(String, Arc<Tab>)> {
         let tab = self.track(page);
         let tab_id = tab.page.target_id().to_string();
         self.browser.activate_tab(tab.page.target_id()).await?;
