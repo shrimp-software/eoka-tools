@@ -11,7 +11,7 @@ use eoka_protocol::{
     ErrorDetail, Reply,
 };
 use files::{Destination, Publication};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
@@ -235,8 +235,16 @@ impl DownloadManager {
                 )
             })?;
         let mut jobs = crate::sync::lock(&self.inner.jobs);
+        let positions: HashMap<String, usize> = jobs
+            .iter()
+            .enumerate()
+            .map(|(position, job)| (job.record.borrow().id.clone(), position))
+            .collect();
         for record in records {
-            if let Some(job) = jobs.iter().find(|j| j.snapshot().id == record.id) {
+            let known = positions
+                .get(&record.id)
+                .and_then(|position| jobs.get(*position));
+            if let Some(job) = known {
                 if !job.owned {
                     job.record.send_replace(record);
                 }

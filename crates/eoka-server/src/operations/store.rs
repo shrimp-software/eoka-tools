@@ -1,3 +1,4 @@
+use crate::downloads::durable::{self, Unsettled};
 use anyhow::{anyhow, Context, Result};
 use eoka_protocol::{ActionOutcome, OperationRecord, OperationState};
 use fs2::FileExt;
@@ -12,6 +13,10 @@ use std::{
 
 const EXPIRE_AFTER_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 const FORGET_AFTER_MS: u64 = 90 * 24 * 60 * 60 * 1000;
+const EXPIRE_BATCH: usize = 1000;
+
+const EXPIRABLE: &str = "SELECT id,record FROM operations
+     WHERE state IN ('finished','interrupted') AND finished < ? LIMIT ?";
 
 pub struct Store {
     pub(crate) connection: Mutex<Connection>,
@@ -113,10 +118,12 @@ impl Store {
                  record TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS operations_started ON operations(started);
+             CREATE INDEX IF NOT EXISTS operations_state ON operations(state,finished);
              CREATE TABLE IF NOT EXISTS download_records (
                  id TEXT PRIMARY KEY, runtime TEXT NOT NULL, record TEXT NOT NULL, evidence TEXT
              );",
         )?;
+        durable::create_indexes(&connection)?;
         let key = if let Some(key) = connection
             .query_row("SELECT key FROM secrets WHERE id=1", [], |row| row.get(0))
             .optional()?
@@ -134,23 +141,10 @@ impl Store {
         let runtime = uuid::Uuid::new_v4().to_string();
         let runtime_lock = private_file(&path.join(format!("runtime-{runtime}.lock")))?;
         runtime_lock.lock_exclusive()?;
-        recover_abandoned(&mut connection, path)?;
+        recover_abandoned(&mut connection, path, Unsettled::FailedWithFile)?;
+        recover_abandoned(&mut connection, path, Unsettled::Unfinished)?;
         remove_dead_runtime_locks(path, &runtime)?;
-        let cutoff = timestamp().saturating_sub(EXPIRE_AFTER_MS);
-        let rows: Vec<(String, String)> = connection
-            .prepare("SELECT id,record FROM operations WHERE finished < ? AND state != 'expired'")?
-            .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        for (id, json) in rows {
-            let mut record: OperationRecord = serde_json::from_str(&json)?;
-            record.state = OperationState::Expired;
-            record.target_id.clear();
-            record.receipt = None;
-            connection.execute(
-                "UPDATE operations SET state='expired',record=? WHERE id=?",
-                params![serde_json::to_string(&record)?, id],
-            )?;
-        }
+        expire(&mut connection, timestamp().saturating_sub(EXPIRE_AFTER_MS))?;
         connection.execute(
             "DELETE FROM operations WHERE state='expired' AND finished < ?",
             [timestamp().saturating_sub(FORGET_AFTER_MS)],
@@ -197,7 +191,7 @@ impl Store {
         self.run(move |connection| {
             let lock = private_file(&directory.join("store.lock"))?;
             lock.lock_exclusive()?;
-            recover_abandoned(connection, &directory)
+            recover_abandoned(connection, &directory, Unsettled::Unfinished)
         })
         .await
     }
@@ -273,6 +267,10 @@ impl Store {
             if matches!(record.state, OperationState::Running) {
                 f(&mut record);
             }
+            let updated = serde_json::to_string(&record)?;
+            if updated == json {
+                return Ok(record);
+            }
             let state = match record.state {
                 OperationState::Running => "running",
                 OperationState::Finished => "finished",
@@ -281,12 +279,7 @@ impl Store {
             };
             tx.execute(
                 "UPDATE operations SET state=?,finished=?,record=? WHERE id=?",
-                params![
-                    state,
-                    record.finished_at_ms,
-                    serde_json::to_string(&record)?,
-                    id
-                ],
+                params![state, record.finished_at_ms, updated, id],
             )?;
             tx.commit()?;
             Ok(record)
@@ -342,12 +335,48 @@ fn remove_dead_runtime_locks(path: &Path, own: &str) -> Result<()> {
     Ok(())
 }
 
-fn recover_abandoned(connection: &mut Connection, path: &Path) -> Result<()> {
+fn expire(connection: &mut Connection, cutoff: u64) -> Result<()> {
+    loop {
+        let expired = connection
+            .prepare(EXPIRABLE)?
+            .query_map(params![cutoff, EXPIRE_BATCH], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .map(|row| {
+                let (id, json): (String, String) = row?;
+                let mut record: OperationRecord = serde_json::from_str(&json)?;
+                record.state = OperationState::Expired;
+                record.target_id.clear();
+                record.receipt = None;
+                Ok((id, serde_json::to_string(&record)?))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if expired.is_empty() {
+            return Ok(());
+        }
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        {
+            let mut update =
+                tx.prepare("UPDATE operations SET state='expired',record=? WHERE id=?")?;
+            for (id, record) in expired {
+                update.execute([record, id])?;
+            }
+        }
+        tx.commit()?;
+    }
+}
+
+fn abandoned_query(unsettled: Unsettled) -> String {
+    format!(
+        "SELECT runtime FROM operations WHERE state='running'
+         UNION SELECT runtime FROM download_records WHERE {}",
+        unsettled.condition()
+    )
+}
+
+fn recover_abandoned(connection: &mut Connection, path: &Path, unsettled: Unsettled) -> Result<()> {
     let abandoned = connection
-        .prepare(
-            "SELECT DISTINCT runtime FROM operations WHERE state='running'
-             UNION SELECT DISTINCT runtime FROM download_records",
-        )?
+        .prepare(&abandoned_query(unsettled))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for owner in abandoned {
@@ -379,7 +408,7 @@ fn recover_abandoned(connection: &mut Connection, path: &Path) -> Result<()> {
                     )?;
                 }
                 tx.commit()?;
-                crate::downloads::durable::recover(connection, &owner)?;
+                durable::recover(connection, &owner, unsettled)?;
             }
             Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {}
             Err(e) => return Err(e.into()),
@@ -388,3 +417,6 @@ fn recover_abandoned(connection: &mut Connection, path: &Path) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
