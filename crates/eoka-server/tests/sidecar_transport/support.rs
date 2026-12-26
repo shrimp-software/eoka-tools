@@ -30,6 +30,10 @@ impl Sidecar {
             .env("TMPDIR", temp)
             .env("TMP", temp)
             .env("TEMP", temp)
+            .env(
+                eoka_protocol::env::CHROME_ARGS,
+                "--host-resolver-rules=MAP *.google.com 127.0.0.1",
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
