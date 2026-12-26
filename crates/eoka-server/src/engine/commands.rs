@@ -33,8 +33,9 @@ impl Engine {
             }
         }
         .await?;
+        self.sync_fetch_interception().await?;
         let record = self.scope_of(Some(tab)).open(plan).await?;
-        self.sync_current_target_features().await?;
+        self.sync_network_recording().await?;
         Ok(Reply::Action(record))
     }
 

@@ -556,6 +556,65 @@ fn a_command_is_small_enough_to_run_on_a_worker_thread_stack() {
 
 #[tokio::test]
 #[ignore = "requires Chrome"]
+async fn rules_cover_the_first_load_of_every_page_opened_on_a_connected_chrome() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0u8; 2048];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: 39\r\nconnection: close\r\n\r\n<script src=/api/a></script><p>site</p>",
+            );
+        }
+    });
+    let port_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = port_listener.local_addr().unwrap().port();
+    drop(port_listener);
+    let browser = eoka::Browser::launch_with(|config| {
+        config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
+        config.launch.sandbox = false;
+        config.launch.extra_args.extend([
+            format!("--remote-debugging-port={port}"),
+            "--no-proxy-server".into(),
+        ]);
+    })
+    .await
+    .unwrap();
+    let ws_url = eoka::cdp::discover_browser_ws("127.0.0.1", port).unwrap();
+    let mut engine = Engine::new("first-load", LaunchSpec::Connect { ws_url });
+    let files = tempfile::tempdir().unwrap();
+    let mocked = files.path().join("mocked.js");
+    std::fs::write(&mocked, b"window.mocked = true").unwrap();
+    for (command, arguments) in [
+        ("open", json!({"url":"about:blank"})),
+        (
+            "intercept_add",
+            json!({"url_pattern":"*/api/*", "respond":mocked}),
+        ),
+        ("open", json!({"url":format!("{origin}/one")})),
+        ("tab_new", json!({"url":format!("{origin}/two")})),
+        ("open", json!({"url":format!("{origin}/three")})),
+    ] {
+        let response = engine.respond(request(command, arguments)).await;
+        assert!(response.ok, "{command}: {response:?}");
+    }
+    engine.settle_fetch_worker().await;
+    let actions: Vec<String> = engine
+        .intercept
+        .log()
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert_eq!(actions, ["responded"; 3]);
+    assert!(engine.respond(Request::Close).await.ok);
+    browser.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
 async fn network_wait_sees_a_response_mocked_while_it_waits() {
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", server.local_addr().unwrap());
