@@ -9,17 +9,43 @@ use futures_util::stream::FuturesUnordered;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 
+use super::Shared;
+
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
-pub const MAX_IN_FLIGHT: usize = 128;
-pub const MAX_MOVES_IN_FLIGHT: usize = 16;
-const MAX_QUEUED: usize = 64;
+pub const MAX_IN_FLIGHT: usize = 16;
+const MAX_QUEUED: usize = 1024;
 
 pub type Command = (&'static str, Value);
 
 pub enum ViewerInput {
     Events { viewer: u64, events: Vec<Command> },
     Left { viewer: u64 },
+    HandBack(HandBack),
+}
+
+pub struct HandBack {
+    shared: Arc<Shared>,
+    requested_at_ms: u64,
+    note: Option<String>,
+}
+
+impl HandBack {
+    pub fn of_open_handoff(shared: &Arc<Shared>, note: Option<String>) -> Option<Self> {
+        let requested_at_ms = shared.status.borrow().open_handoff()?.requested_at_ms;
+        Some(Self {
+            shared: shared.clone(),
+            requested_at_ms,
+            note,
+        })
+    }
+}
+
+impl Drop for HandBack {
+    fn drop(&mut self) {
+        self.shared
+            .hand_back(self.requested_at_ms, self.note.take());
+    }
 }
 
 #[derive(Clone)]
@@ -59,6 +85,14 @@ fn kind((method, params): &Command) -> Kind {
     }
 }
 
+fn is_passive(kind: Kind) -> bool {
+    matches!(kind, Kind::Move | Kind::Wheel)
+}
+
+fn is_release(params: &Value) -> bool {
+    matches!(event_type(params), "mouseReleased" | "keyUp")
+}
+
 fn control(params: &Value) -> (&Value, &Value) {
     let named = params["code"].as_str().is_some_and(|code| !code.is_empty());
     (
@@ -83,6 +117,7 @@ enum Step {
         event: Command,
     },
     ReleaseHeldBy(u64),
+    HandBack(HandBack),
 }
 
 pub struct Reply {
@@ -92,25 +127,27 @@ pub struct Reply {
 }
 
 pub struct InputPipeline {
+    shared: Arc<Shared>,
     session: PageSession,
     queue: VecDeque<Step>,
     replies: FuturesUnordered<BoxFuture<'static, Reply>>,
     batches: u64,
-    moves_in_flight: usize,
-    buttons_in_flight: usize,
+    passive_in_flight: usize,
+    pressed_last: Option<Value>,
     held: Vec<Held>,
     pointer: (Value, Value),
 }
 
 impl InputPipeline {
-    pub fn new(session: PageSession) -> Self {
+    pub fn new(shared: Arc<Shared>, session: PageSession) -> Self {
         Self {
+            shared,
             session,
             queue: VecDeque::new(),
             replies: FuturesUnordered::new(),
             batches: 0,
-            moves_in_flight: 0,
-            buttons_in_flight: 0,
+            passive_in_flight: 0,
+            pressed_last: None,
             held: Vec::new(),
             pointer: (json!(0), json!(0)),
         }
@@ -136,6 +173,7 @@ impl InputPipeline {
                 }
             }
             ViewerInput::Left { viewer } => self.queue.push_back(Step::ReleaseHeldBy(viewer)),
+            ViewerInput::HandBack(hand_back) => self.queue.push_back(Step::HandBack(hand_back)),
         }
         self.pump();
     }
@@ -149,16 +187,14 @@ impl InputPipeline {
         self.pump();
     }
 
-    pub fn release_all_when_idle(&mut self) {
-        if self.queue.is_empty() {
-            self.release(|_| true);
-        }
+    fn cancel(&mut self) {
+        self.queue.clear();
+        self.release(|_| true);
     }
 
     pub async fn drain(&mut self) {
         let answered = self.wait_for_replies().await;
-        self.queue.clear();
-        self.release(|_| true);
+        self.cancel();
         if answered {
             self.wait_for_replies().await;
         }
@@ -183,24 +219,32 @@ impl InputPipeline {
     }
 
     fn next_is_ready(&self) -> bool {
+        let idle = self.replies.is_empty();
         match self.queue.front() {
             None => false,
-            Some(Step::ReleaseHeldBy(_)) => true,
-            Some(Step::Send { event, .. }) => {
-                self.replies.len() < MAX_IN_FLIGHT
-                    && match kind(event) {
-                        Kind::Move => {
-                            self.moves_in_flight < MAX_MOVES_IN_FLIGHT || self.queue.len() > 1
-                        }
-                        Kind::Key => self.buttons_in_flight == 0,
-                        Kind::Button | Kind::Wheel => true,
-                    }
-            }
+            Some(Step::ReleaseHeldBy(_) | Step::HandBack(_)) => idle,
+            Some(Step::Send { event, .. }) => match kind(event) {
+                Kind::Move | Kind::Wheel => {
+                    self.replies.len() == self.passive_in_flight
+                        && self.passive_in_flight < MAX_IN_FLIGHT
+                }
+                Kind::Button | Kind::Key => idle || self.completes_the_press_in_flight(event),
+            },
         }
     }
 
-    fn pump(&mut self) {
-        while self.next_is_ready() {
+    fn completes_the_press_in_flight(&self, (method, params): &Command) -> bool {
+        is_release(params) && self.pressed_last == Some(json!([method, control(params)]))
+    }
+
+    pub fn pump(&mut self) {
+        loop {
+            if !self.shared.status.borrow().control() {
+                return self.cancel();
+            }
+            if !self.next_is_ready() {
+                return;
+            }
             match self.queue.pop_front() {
                 Some(Step::Send {
                     viewer,
@@ -211,13 +255,20 @@ impl InputPipeline {
                     self.dispatch(Some(batch), event);
                 }
                 Some(Step::ReleaseHeldBy(viewer)) => self.release(|held| held.viewer == viewer),
-                None => break,
+                Some(Step::HandBack(hand_back)) if !self.held.is_empty() => {
+                    self.queue.push_front(Step::HandBack(hand_back));
+                    self.release(|_| true);
+                }
+                Some(Step::HandBack(_)) | None => {}
             }
         }
     }
 
     fn dispatch(&mut self, batch: Option<u64>, event: Command) {
         let kind = kind(&event);
+        self.passive_in_flight += usize::from(is_passive(kind));
+        self.pressed_last = (!is_passive(kind) && !is_release(&event.1))
+            .then(|| json!([event.0, control(&event.1)]));
         let session = self.session.clone();
         let mut reply: BoxFuture<'static, Reply> = Box::pin(async move {
             let (method, params) = event;
@@ -227,11 +278,6 @@ impl InputPipeline {
                 result: session.send(method, params).await,
             }
         });
-        match kind {
-            Kind::Move => self.moves_in_flight += 1,
-            Kind::Button => self.buttons_in_flight += 1,
-            Kind::Wheel | Kind::Key => {}
-        }
         let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         match reply.as_mut().poll(&mut context) {
             Poll::Ready(reply) => self.settle(reply),
@@ -240,17 +286,21 @@ impl InputPipeline {
     }
 
     fn settle(&mut self, reply: Reply) {
-        match reply.kind {
-            Kind::Move => self.moves_in_flight -= 1,
-            Kind::Button => self.buttons_in_flight -= 1,
-            Kind::Wheel | Kind::Key => {}
-        }
+        self.passive_in_flight -= usize::from(is_passive(reply.kind));
         if let Err(error) = reply.result {
             tracing::debug!("live view input failed: {error}");
-            if let Some(failed) = reply.batch {
-                self.drop_rest_of(failed);
+            match reply.batch {
+                Some(_) if self.is_handing_back() => self.cancel(),
+                Some(failed) => self.drop_rest_of(failed),
+                None => {}
             }
         }
+    }
+
+    fn is_handing_back(&self) -> bool {
+        self.queue
+            .iter()
+            .any(|step| matches!(step, Step::HandBack(_)))
     }
 
     fn drop_rest_of(&mut self, failed: u64) {

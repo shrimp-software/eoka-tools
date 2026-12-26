@@ -62,7 +62,7 @@ async fn read_page_meta(transport: Arc<Transport>, target_id: String) -> Option<
 }
 
 impl Attached {
-    async fn open(focus: Focus) -> Result<Self, String> {
+    async fn open(focus: Focus, shared: &Arc<Shared>) -> Result<Self, String> {
         let events = focus.transport.subscribe();
         let attached: Value = focus
             .transport
@@ -88,7 +88,7 @@ impl Attached {
         Ok(Self {
             focus,
             events,
-            input: InputPipeline::new(session.clone()),
+            input: InputPipeline::new(shared.clone(), session.clone()),
             session,
             background: FuturesUnordered::new(),
             meta_read: None,
@@ -217,16 +217,10 @@ pub async fn run(
                 previous.close(&mut commands).await;
             }
             if let Some(wanted) = wanted {
-                match Attached::open(wanted).await {
+                match Attached::open(wanted, &shared).await {
                     Ok(opened) => attached = Some(opened),
                     Err(error) => tracing::debug!("live view could not attach: {error}"),
                 }
-            }
-        }
-        let controlled = status.borrow_and_update().control();
-        if let Some(attached) = &mut attached {
-            if !controlled && commands.is_empty() {
-                attached.input.release_all_when_idle();
             }
         }
         let has_room = attached
@@ -240,7 +234,11 @@ pub async fn run(
                 }
             }
             _ = viewers.changed() => {}
-            _ = status.changed() => {}
+            _ = status.changed() => {
+                if let Some(attached) = &mut attached {
+                    attached.input.pump();
+                }
+            }
             Some(input) = commands.recv(), if has_room => {
                 if let Some(attached) = &mut attached {
                     attached.input.accept(input);

@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::input::{clean_note, paste_commands, ViewerMessage};
-use super::pipeline::ViewerInput;
+use super::pipeline::{HandBack, ViewerInput};
 use super::{Frame, Shared};
 
 const VIEWER_PAGE: &str = include_str!("viewer.html");
@@ -272,7 +272,7 @@ fn frame_message(frame: &Frame) -> Message {
 
 type ViewerSocket = WebSocketStream<TcpStream>;
 
-async fn viewer(socket: ViewerSocket, shared: &Shared, id: u64) {
+async fn viewer(socket: ViewerSocket, shared: &Arc<Shared>, id: u64) {
     let (sink, incoming) = socket.split();
     tokio::select! {
         () = show(sink, shared) => {}
@@ -325,7 +325,7 @@ async fn show(mut sink: SplitSink<ViewerSocket, Message>, shared: &Shared) {
     }
 }
 
-async fn listen(mut incoming: SplitStream<ViewerSocket>, shared: &Shared, id: u64) {
+async fn listen(mut incoming: SplitStream<ViewerSocket>, shared: &Arc<Shared>, id: u64) {
     while let Some(Ok(message)) = incoming.next().await {
         if let Message::Text(text) = message {
             handle(shared, id, text.as_str()).await;
@@ -333,12 +333,14 @@ async fn listen(mut incoming: SplitStream<ViewerSocket>, shared: &Shared, id: u6
     }
 }
 
-async fn handle(shared: &Shared, viewer: u64, text: &str) {
+async fn handle(shared: &Arc<Shared>, viewer: u64, text: &str) {
     let Ok(message) = serde_json::from_str::<ViewerMessage>(text) else {
         return;
     };
     if let ViewerMessage::Handback { note } = message {
-        shared.hand_back(clean_note(note));
+        if let Some(hand_back) = HandBack::of_open_handoff(shared, clean_note(note)) {
+            let _ = shared.commands.send(ViewerInput::HandBack(hand_back)).await;
+        }
         return;
     }
     if !shared.status.borrow().control() {

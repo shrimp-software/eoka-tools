@@ -10,6 +10,7 @@ type Viewer = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 enum Do {
     FailFirst,
+    AnswerSent,
     AnswerAll,
     Emit(Value),
 }
@@ -46,8 +47,8 @@ impl SlowChrome {
                             "id": unanswered.remove(0),
                             "error": {"code": -32000, "message": "input failed"},
                         })],
-                        Do::AnswerAll => {
-                            answering = true;
+                        step @ (Do::AnswerSent | Do::AnswerAll) => {
+                            answering |= matches!(step, Do::AnswerAll);
                             unanswered.drain(..).map(|id| json!({"id": id, "result": {}})).collect()
                         }
                         Do::Emit(event) => vec![event],
@@ -184,6 +185,35 @@ impl Takeover {
         let viewer = takeover.viewer().await;
         (takeover, viewer)
     }
+
+    async fn handed_to_person() -> (Self, Viewer) {
+        let (takeover, viewer) = Self::with_viewer().await;
+        takeover.open_handoff(1);
+        (takeover, viewer)
+    }
+
+    fn open_handoff(&self, requested_at_ms: u64) {
+        self.running.shared.status.send_modify(|status| {
+            status.control = false;
+            status.handoff = Some(Handoff {
+                reason: "Log in".to_owned(),
+                state: HandoffState::WithHuman,
+                note: None,
+                requested_at_ms,
+                ended_at_ms: None,
+            });
+        });
+    }
+
+    fn with_person(&self) -> bool {
+        self.running.shared.status.borrow().with_human()
+    }
+
+    async fn sent_after_a_pause(&self, count: usize) -> Vec<String> {
+        self.chrome.sees("Input.", count).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        self.chrome.input()
+    }
 }
 
 async fn first_unacked_frame(takeover: &Takeover) -> u64 {
@@ -235,40 +265,52 @@ fn typed(text: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_click_after_many_moves_waits_for_no_reply_and_follows_the_last_move() {
+async fn a_click_after_many_moves_takes_two_round_trips_and_follows_the_last_move() {
     let (takeover, mut viewer) = Takeover::with_viewer().await;
     for x in 0..60 {
         mouse(&mut viewer, "mouseMoved", x).await;
     }
     mouse(&mut viewer, "mousePressed", 60).await;
     mouse(&mut viewer, "mouseReleased", 61).await;
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_MOVES_IN_FLIGHT + 3)
-        .await;
-    let mut expected: Vec<String> = (0..pipeline::MAX_MOVES_IN_FLIGHT)
+    let mut expected: Vec<String> = (0..pipeline::MAX_IN_FLIGHT)
         .map(|x| format!("mouseMoved {x}.0"))
         .collect();
-    expected.extend(
-        ["mouseMoved 59.0", "mousePressed 60.0", "mouseReleased 61.0"].map(ToOwned::to_owned),
+    assert_eq!(
+        takeover.sent_after_a_pause(pipeline::MAX_IN_FLIGHT).await,
+        expected
     );
-    assert_eq!(takeover.chrome.input(), expected);
+    takeover.chrome.step(Do::AnswerSent);
+    expected.push("mouseMoved 59.0".to_owned());
+    assert_eq!(takeover.sent_after_a_pause(expected.len()).await, expected);
+    takeover.chrome.step(Do::AnswerSent);
+    expected.extend(["mousePressed 60.0", "mouseReleased 61.0"].map(ToOwned::to_owned));
+    assert_eq!(takeover.sent_after_a_pause(expected.len()).await, expected);
 }
 
 #[tokio::test]
-async fn a_long_paste_is_typed_whole_and_in_order_with_a_bounded_number_in_flight() {
+async fn each_pasted_character_waits_for_the_answer_to_the_one_before() {
     let (takeover, mut viewer) = Takeover::with_viewer().await;
     let text: String = ('a'..='z').cycle().take(100).collect();
     send(&mut viewer, json!({"t": "text", "text": text})).await;
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_IN_FLIGHT)
-        .await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(takeover.chrome.input().len(), pipeline::MAX_IN_FLIGHT);
+    assert_eq!(takeover.sent_after_a_pause(2).await, typed("a"));
+    takeover.chrome.step(Do::AnswerSent);
+    assert_eq!(takeover.sent_after_a_pause(4).await, typed("ab"));
     takeover.chrome.step(Do::AnswerAll);
     takeover.chrome.sees("Input.", 200).await;
     assert_eq!(takeover.chrome.input(), typed(&text));
+}
+
+#[tokio::test]
+async fn wheel_steps_share_a_round_trip_and_none_is_dropped() {
+    let (takeover, mut viewer) = Takeover::with_viewer().await;
+    for x in 0..40 {
+        mouse(&mut viewer, "mouseWheel", x).await;
+    }
+    takeover.sent_after_a_pause(pipeline::MAX_IN_FLIGHT).await;
+    takeover.chrome.step(Do::AnswerAll);
+    takeover.chrome.sees("Input.", 40).await;
+    let expected: Vec<String> = (0..40).map(|x| format!("mouseWheel {x}.0")).collect();
+    assert_eq!(takeover.chrome.input(), expected);
 }
 
 #[tokio::test]
@@ -291,46 +333,157 @@ async fn buttons_wheels_and_keys_all_arrive_in_the_order_they_were_made() {
 }
 
 #[tokio::test]
-async fn a_key_waits_until_the_click_that_may_move_focus_is_answered() {
+async fn nothing_follows_a_click_or_a_key_until_it_is_answered() {
+    for next in ["mouseMoved", "mouseWheel", "mousePressed", "key"] {
+        for first in ["click", "Enter", "Tab"] {
+            let (takeover, mut viewer) = Takeover::with_viewer().await;
+            if first == "click" {
+                mouse(&mut viewer, "mousePressed", 1).await;
+                mouse(&mut viewer, "mouseReleased", 1).await;
+            } else {
+                key(&mut viewer, "down", first).await;
+                key(&mut viewer, "up", first).await;
+            }
+            if next == "key" {
+                key(&mut viewer, "down", "k").await;
+            } else {
+                mouse(&mut viewer, next, 2).await;
+            }
+            let sent = takeover.sent_after_a_pause(2).await;
+            assert_eq!(sent.len(), 2, "{next} overtook the answer to {first}");
+            takeover.chrome.step(Do::AnswerAll);
+            takeover.chrome.sees("Input.", 3).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_the_release_of_the_key_in_flight_goes_ahead_of_its_answer() {
     let (takeover, mut viewer) = Takeover::with_viewer().await;
-    mouse(&mut viewer, "mousePressed", 1).await;
-    mouse(&mut viewer, "mouseReleased", 1).await;
-    key(&mut viewer, "down", "k").await;
-    takeover.chrome.sees("Input.", 2).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(takeover.chrome.input().len(), 2);
-    takeover.chrome.step(Do::AnswerAll);
-    takeover.chrome.sees("Input.", 3).await;
+    key(&mut viewer, "down", "a").await;
+    key(&mut viewer, "up", "b").await;
+    assert_eq!(takeover.sent_after_a_pause(1).await, ["keyDown a"]);
 }
 
 #[tokio::test]
 async fn a_failed_key_stops_the_rest_of_its_paste_but_not_later_input() {
     let (takeover, mut viewer) = Takeover::with_viewer().await;
     send(&mut viewer, json!({"t": "text", "text": "x".repeat(100)})).await;
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_IN_FLIGHT)
-        .await;
-    takeover.chrome.step(Do::FailFirst);
     for kind in ["down", "up"] {
         key(&mut viewer, kind, "z").await;
     }
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_IN_FLIGHT + 1)
-        .await;
+    takeover.sent_after_a_pause(2).await;
+    takeover.chrome.step(Do::FailFirst);
     takeover.chrome.step(Do::AnswerAll);
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_IN_FLIGHT + 2)
-        .await;
-    let input = takeover.chrome.input();
-    assert_eq!(&input[pipeline::MAX_IN_FLIGHT..], typed("z"));
+    assert_eq!(takeover.sent_after_a_pause(4).await, typed("xz"));
+}
+
+#[tokio::test]
+async fn handing_back_waits_for_the_paste_and_for_held_keys_to_be_released() {
+    let (takeover, mut viewer) = Takeover::handed_to_person().await;
+    key(&mut viewer, "down", "Shift").await;
+    send(&mut viewer, json!({"t": "text", "text": "abc"})).await;
+    send(&mut viewer, json!({"t": "handback", "note": "done"})).await;
+    let expected = [
+        &["rawKeyDown Shift".to_owned()][..],
+        &typed("abc"),
+        &["keyUp Shift".to_owned()],
+    ]
+    .concat();
+    for sent in [1, 3, 5, 7, 8] {
+        assert_eq!(
+            takeover.sent_after_a_pause(sent).await,
+            expected[..sent],
+            "after {sent}"
+        );
+        assert!(
+            takeover.with_person(),
+            "handed back with {sent} sent and unanswered"
+        );
+        takeover.chrome.step(Do::AnswerSent);
+    }
+    until("the hand back", || !takeover.with_person()).await;
+    let handoff = takeover.running.shared.status.borrow().handoff.clone();
+    assert_eq!(handoff.unwrap().note.as_deref(), Some("done"));
+    assert_eq!(takeover.chrome.input(), expected);
+}
+
+#[tokio::test]
+async fn handing_back_drops_what_a_failing_page_has_not_taken() {
+    let (takeover, mut viewer) = Takeover::handed_to_person().await;
+    for name in ["a", "b", "c"] {
+        key(&mut viewer, "down", name).await;
+        key(&mut viewer, "up", name).await;
+    }
+    send(&mut viewer, json!({"t": "handback"})).await;
+    takeover.sent_after_a_pause(2).await;
+    takeover.chrome.step(Do::FailFirst);
+    until("the hand back", || !takeover.with_person()).await;
+    takeover.chrome.step(Do::AnswerAll);
+    assert_eq!(takeover.sent_after_a_pause(2).await, typed("a"));
+}
+
+#[tokio::test]
+async fn handing_back_still_ends_when_the_tab_goes_away_mid_paste() {
+    let (takeover, mut viewer) = Takeover::handed_to_person().await;
+    send(&mut viewer, json!({"t": "text", "text": "abc"})).await;
+    send(&mut viewer, json!({"t": "handback"})).await;
+    takeover.sent_after_a_pause(2).await;
+    assert!(takeover.with_person());
+    takeover.chrome.step(Do::Emit(json!({
+        "method": "Target.detachedFromTarget",
+        "params": {"sessionId": "session-one"},
+    })));
+    until("the hand back", || !takeover.with_person()).await;
+}
+
+#[tokio::test]
+async fn a_late_hand_back_does_not_end_the_next_handoff() {
+    let (takeover, mut viewer) = Takeover::handed_to_person().await;
+    key(&mut viewer, "down", "a").await;
+    key(&mut viewer, "up", "a").await;
+    send(&mut viewer, json!({"t": "handback"})).await;
+    takeover.sent_after_a_pause(2).await;
+    takeover.open_handoff(2);
+    takeover.chrome.step(Do::AnswerAll);
+    key(&mut viewer, "down", "b").await;
+    takeover.sent_after_a_pause(3).await;
+    assert!(takeover.with_person());
+}
+
+#[tokio::test]
+async fn nothing_unsent_is_typed_once_control_ends_or_the_view_stops() {
+    for stop in [false, true] {
+        let (takeover, mut viewer) = Takeover::with_viewer().await;
+        send(&mut viewer, json!({"t": "text", "text": "abc"})).await;
+        takeover.sent_after_a_pause(2).await;
+        if stop {
+            let live = Live {
+                running: Arc::new(Mutex::new(Some(takeover.running))),
+            };
+            let chrome = takeover.chrome;
+            let stopping = tokio::spawn(async move { live.stop().await });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            chrome.step(Do::AnswerAll);
+            assert!(stopping.await.unwrap().stopped);
+            assert_eq!(chrome.input(), typed("a"));
+        } else {
+            takeover
+                .running
+                .shared
+                .status
+                .send_modify(|status| status.control = false);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            takeover.chrome.step(Do::AnswerAll);
+            assert_eq!(takeover.sent_after_a_pause(2).await, typed("a"));
+        }
+    }
 }
 
 #[tokio::test]
 async fn ending_control_releases_what_is_still_held() {
     let (takeover, mut viewer) = Takeover::with_viewer().await;
+    takeover.chrome.step(Do::AnswerAll);
     key(&mut viewer, "down", "Shift").await;
     mouse(&mut viewer, "mousePressed", 5).await;
     mouse(&mut viewer, "mouseMoved", 9).await;
@@ -351,6 +504,7 @@ async fn ending_control_releases_what_is_still_held() {
 async fn a_leaving_viewer_releases_only_its_own_keys() {
     let (takeover, mut first) = Takeover::with_viewer().await;
     let mut second = takeover.viewer().await;
+    takeover.chrome.step(Do::AnswerAll);
     key(&mut first, "down", "a").await;
     takeover.chrome.sees("Input.", 1).await;
     key(&mut second, "down", "b").await;
@@ -368,10 +522,7 @@ async fn the_last_viewer_leaving_still_delivers_its_paste_before_detaching() {
     let text = "y".repeat(100);
     send(&mut viewer, json!({"t": "text", "text": text})).await;
     viewer.close(None).await.unwrap();
-    takeover
-        .chrome
-        .sees("Input.", pipeline::MAX_IN_FLIGHT)
-        .await;
+    takeover.chrome.sees("Input.", 2).await;
     takeover.chrome.step(Do::AnswerAll);
     takeover.chrome.sees("Target.detachFromTarget", 1).await;
     assert_eq!(takeover.chrome.input(), typed(&text));

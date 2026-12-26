@@ -163,7 +163,8 @@ the session is on. A view is watch-only unless started with `--control`.
 
 `live handoff REASON` asks a person to take over: it starts the view if
 needed, shows REASON at the top, and gives viewers mouse and keyboard until
-they press **Hand back** (with an optional note). `live wait` blocks until then
+they press **Hand back** (with an optional note). Text they pasted just before
+is typed to the end first. `live wait` blocks until then
 (`--timeout-ms`, default 30000, at most 600000) and prints the view with
 `handoff.state`: `returned` (continue, and observe the page first: it may have
 changed), `with_human` (timed out, wait again) or `cancelled` (`live stop` ran

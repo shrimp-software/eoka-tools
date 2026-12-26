@@ -43,10 +43,14 @@ pub struct ViewerStatus {
 }
 
 impl ViewerStatus {
-    fn with_human(&self) -> bool {
+    fn open_handoff(&self) -> Option<&Handoff> {
         self.handoff
             .as_ref()
-            .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+            .filter(|handoff| handoff.state == HandoffState::WithHuman)
+    }
+
+    fn with_human(&self) -> bool {
+        self.open_handoff().is_some()
     }
 
     fn control(&self) -> bool {
@@ -84,9 +88,13 @@ impl Shared {
         format!("http://127.0.0.1:{}/#{}", self.port, self.token)
     }
 
-    fn hand_back(&self, note: Option<String>) {
-        self.status
-            .send_if_modified(|status| status.end_handoff(HandoffState::Returned, note));
+    fn hand_back(&self, requested_at_ms: u64, note: Option<String>) {
+        self.status.send_if_modified(|status| {
+            status
+                .open_handoff()
+                .is_some_and(|handoff| handoff.requested_at_ms == requested_at_ms)
+                && status.end_handoff(HandoffState::Returned, note)
+        });
     }
 
     fn view(&self, tab_id: Option<String>) -> LiveView {
@@ -281,10 +289,10 @@ impl Live {
                 handoff: None,
             };
         };
-        running
-            .shared
-            .status
-            .send_if_modified(|status| status.end_handoff(HandoffState::Cancelled, None));
+        running.shared.status.send_modify(|status| {
+            status.control = false;
+            status.end_handoff(HandoffState::Cancelled, None);
+        });
         let handoff = running.shared.status.borrow().handoff.clone();
         Self::shut(running).await;
         LiveStopped {
