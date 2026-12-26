@@ -63,6 +63,7 @@ use persist::{
 };
 use script_policy::ScriptPolicyState;
 use state::BrowserState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use target::{add_init_script, click_once, json_str, title_nonblocking, wait_for_stable};
 
@@ -113,7 +114,8 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
-    api_tokens: HashMap<String, String>,
+    api_tokens: api::ApiTokens,
+    opened_tab: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -154,7 +156,8 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
-            api_tokens: HashMap::new(),
+            api_tokens: Default::default(),
+            opened_tab: Default::default(),
         }
     }
 
@@ -202,9 +205,9 @@ impl Engine {
     }
 
     async fn select(&mut self, tab_id: &str) -> Result<(), ServerError> {
-        let mut switched = false;
+        let mut switched = self.opened_tab.swap(false, Ordering::SeqCst);
         if let Some(state) = self.state.as_mut() {
-            switched = state.current_tab_id.as_deref() != Some(tab_id);
+            switched |= state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
         if switched {

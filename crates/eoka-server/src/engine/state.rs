@@ -70,6 +70,19 @@ impl crate::agent::AttachTab for BrowserState {
     }
 }
 
+pub async fn open_page(
+    browser: &Browser,
+    context: Option<&eoka::BrowserContext>,
+    url: Option<&str>,
+) -> eoka::Result<Page> {
+    match (context, url) {
+        (Some(context), Some(url)) => context.new_page(url).await,
+        (Some(context), None) => context.new_blank_page().await,
+        (None, Some(url)) => browser.new_page(url).await,
+        (None, None) => browser.new_blank_page().await,
+    }
+}
+
 impl BrowserState {
     pub fn is_connected(&self) -> bool {
         self.browser.is_connected()
@@ -265,12 +278,7 @@ impl BrowserState {
     }
 
     async fn open_page(&self, url: Option<&str>) -> eoka::Result<Page> {
-        match (&self.context, url) {
-            (Some(context), Some(url)) => context.new_page(url).await,
-            (Some(context), None) => context.new_blank_page().await,
-            (None, Some(url)) => self.browser.new_page(url).await,
-            (None, None) => self.browser.new_blank_page().await,
-        }
+        open_page(&self.browser, self.context.as_deref(), url).await
     }
 
     pub async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {

@@ -54,7 +54,7 @@ input.on('line', line => {
       } else if (mode === 'bad-session') {
         reply(id, { ownership: borrowed ? 'borrowed' : 'owned', browserVersion: ' ' });
       } else if (mode === 'shared-deadline' || mode === 'managed-deadline') {
-        setTimeout(() => reply(id, { ownership: 'owned', browserVersion }), mode === 'managed-deadline' ? 2000 : 700);
+        setTimeout(() => reply(id, { ownership: 'owned', browserVersion }), mode === 'managed-deadline' ? 6000 : 700);
       } else {
         reply(id, { ownership: mode === 'owned-connect' ? 'owned' : borrowed ? 'borrowed' : 'owned', browserVersion });
         if (mode === 'spontaneous-exit') setTimeout(() => process.exit(0), 120);
