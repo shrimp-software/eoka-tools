@@ -82,16 +82,7 @@ fn waits_are_independent_pending_ceiling_is_enforced_and_shutdown_cancels_all() 
         json!({"id":operation,"timeout_ms":30_000}),
     );
     assert_ne!(record["result"]["state"], "running");
-    let framed = server.request(
-        139,
-        "exec",
-        json!({"pageId":page,"raw":true,"code":"document.body.append(document.createElement('iframe'))"}),
-    );
-    assert!(framed.get("result").is_some(), "{framed}");
-    server.send(json!({
-        "id":5,"method":"frame_eval",
-        "params":{"pageId":page,"frame":"iframe","code":"new Promise(() => {})"}
-    }));
+    server.send(json!({"id":5,"method":"wait","params":{"pageId":page,"text":"never present","timeout":600_000}}));
     std::thread::sleep(Duration::from_millis(50));
     server.send(
         json!({"id":6,"method":"operations.wait","params":{"id":operation,"timeout_ms":30_000}}),

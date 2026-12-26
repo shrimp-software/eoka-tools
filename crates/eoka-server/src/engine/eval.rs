@@ -1,11 +1,8 @@
-use std::future::IntoFuture;
-
 use eoka::cdp::Session as CdpSession;
 use eoka_protocol::{FrameEvalArgs, ScriptArgs};
 use serde_json::{json, Value};
 
 use super::target::json_str;
-use crate::runtime::Turn;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply};
 
@@ -13,22 +10,7 @@ pub(crate) const SIDECAR_EVALUATION_BYTES: usize = 16 * 1024 * 1024 - 4096;
 const FUNCTION_RESULT_BYTES: usize = 1_048_576;
 pub(crate) const SESSION_EVALUATION_BYTES: usize = FUNCTION_RESULT_BYTES;
 
-async fn run<T>(
-    page: &eoka::Page,
-    turn: &Turn,
-    script: impl IntoFuture<Output = eoka::Result<T>>,
-) -> Result<T, ServerError> {
-    let script = script.into_future();
-    turn.leave_once_started(page, async { Ok(script.await?) })
-        .await
-}
-
-pub(crate) async fn evaluate(
-    page: &eoka::Page,
-    args: &ScriptArgs,
-    limit: usize,
-    turn: &Turn,
-) -> Answer {
+pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if !args.raw {
@@ -46,8 +28,7 @@ pub(crate) async fn evaluate(
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
-        let value: Value =
-            run(page, turn, page.eval_fn(&code, &args.arguments).json(limit)).await?;
+        let value: Value = page.eval_fn(&code, &args.arguments).json(limit).await?;
         return Ok(Reply::Data(value));
     }
     if args.json {
@@ -57,32 +38,40 @@ pub(crate) async fn evaluate(
             ));
         }
         let limit = args.max_size.unwrap_or(limit).min(limit);
-        let value: Value = run(page, turn, page.eval(&code).json(limit)).await?;
+        let value: Value = page.eval(&code).json(limit).await?;
         return Ok(Reply::Data(value));
     }
     let await_promise = !args.no_await;
     let session = page.session().clone();
     if let Some(max) = args.max_size {
-        let params = json!({
-            "expression": build_limited_eval_js(&code, max),
-            "returnByValue": true,
-            "awaitPromise": await_promise,
-        });
-        let result: Value = run(page, turn, session.send("Runtime.evaluate", &params)).await?;
+        let result: Value = session
+            .send(
+                "Runtime.evaluate",
+                &json!({
+                    "expression": build_limited_eval_js(&code, max),
+                    "returnByValue": true,
+                    "awaitPromise": await_promise,
+                }),
+            )
+            .await?;
         return Ok(Reply::text(runtime_eval_string_value(&result)?));
     }
-    let params = json!({
-        "expression": code,
-        "returnByValue": false,
-        "awaitPromise": await_promise,
-    });
-    let result: Value = run(page, turn, session.send("Runtime.evaluate", &params)).await?;
+    let result: Value = session
+        .send(
+            "Runtime.evaluate",
+            &json!({
+                "expression": code,
+                "returnByValue": false,
+                "awaitPromise": await_promise,
+            }),
+        )
+        .await?;
     Ok(Reply::text(
         format_runtime_remote_object(&session, runtime_eval_remote(&result)?).await?,
     ))
 }
 
-pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs, turn: &Turn) -> Answer {
+pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if args.json {
@@ -98,14 +87,14 @@ pub(crate) async fn execute(page: &eoka::Page, args: &ScriptArgs, turn: &Turn) -
         return Err(eoka_protocol::ErrorDetail::new("outcome_unknown", "Raw execution dispatched; asynchronous completion was not awaited. Inspect the page before further input.").into());
     }
     if args.raw {
-        run(page, turn, page.eval(&code).discard()).await?;
+        page.eval(&code).discard().await?;
     } else {
         let code = if args.function {
             function_script(&code)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
-        run(page, turn, page.eval_fn(&code, &args.arguments).discard()).await?;
+        page.eval_fn(&code, &args.arguments).discard().await?;
     }
     Ok(Reply::text("Executed successfully"))
 }
@@ -471,8 +460,7 @@ mod tests {
             ("const b = 2; return b * 3", json!(6)),
             ("if (true) { 'yes' }", json!("yes")),
         ] {
-            let Ok(Reply::Data(value)) =
-                evaluate(&page, &run(code), FUNCTION_RESULT_BYTES, &Turn::default()).await
+            let Ok(Reply::Data(value)) = evaluate(&page, &run(code), FUNCTION_RESULT_BYTES).await
             else {
                 panic!("{code}");
             };
@@ -494,7 +482,7 @@ mod tests {
                 max_size,
                 ..ScriptArgs::default()
             };
-            evaluate(&page, &args, SESSION_EVALUATION_BYTES, &Turn::default()).await
+            evaluate(&page, &args, SESSION_EVALUATION_BYTES).await
         };
         for (code, json, max_size, expected) in [
             (

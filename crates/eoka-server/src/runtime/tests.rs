@@ -505,6 +505,11 @@ fn requests_are_routed_by_the_page_they_address() {
             Lane::Page("tab".into()),
         ),
         (
+            "wait",
+            json!({ "pageId": "tab" }),
+            Lane::PageWait("tab".into()),
+        ),
+        (
             "info",
             json!({ "pageId": "tab" }),
             Lane::PageRead("tab".into()),
@@ -519,7 +524,6 @@ fn requests_are_routed_by_the_page_they_address() {
     }
     for method in [
         "eval",
-        "wait",
         "cookies",
         "page.capture_state",
         "browser.close_tab",
@@ -544,6 +548,26 @@ fn requests_are_routed_by_the_page_they_address() {
     }
 }
 
+#[test]
+fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
+    let methods = eoka_protocol::sidecar::method_names();
+    for (listed, read_only) in [(WAITS, true), (ACTIONS, false)] {
+        for method in listed {
+            assert!(methods.contains(method), "{method}");
+            assert!(runs_beside_waits(method), "{method}");
+            assert!(
+                eoka_protocol::all_operations()
+                    .iter()
+                    .any(|operation| operation.path == *method && operation.read_only == read_only),
+                "{method}"
+            );
+        }
+    }
+    for method in ["eval", "fetch", "snapshot", "browser.close_tab"] {
+        assert!(!runs_beside_waits(method), "{method}");
+    }
+}
+
 #[tokio::test]
 async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it() {
     let mut harness = Harness::start();
@@ -563,12 +587,14 @@ async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it()
     );
     harness.cancel(3);
     assert_eq!(harness.reply().await["error"]["code"], "Cancelled");
-    harness.send(5, "browser.close", json!({ "label": "close" }));
+    harness.send(5, "info", page("a", "title", "answer"));
+    harness.send(6, "browser.close", json!({ "label": "close" }));
     harness.quiet().await;
     harness.fake.gate.notify_one();
-    let replies = harness.replies(2).await;
+    let replies = harness.replies(3).await;
     assert_eq!(replies[0]["result"]["label"], "wait");
-    assert_eq!(replies[1]["result"]["label"], "close");
+    assert_eq!(replies[1]["result"]["label"], "title");
+    assert_eq!(replies[2]["result"]["label"], "close");
     harness.finish().await;
 }
 
@@ -600,42 +626,24 @@ impl Backend for Site {
         turn: Turn,
     ) -> Result<Value, ServerError> {
         let page = params["pageId"].as_str().unwrap();
+        let before = self.value(page);
         if method == "wait" {
             turn.leave();
         }
-        let before = self.value(page);
         let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
         self.peak.fetch_max(active, Ordering::AcqRel);
-        let yields = params["yields"].as_u64().unwrap();
-        for _ in 0..yields {
+        for _ in 0..params["yields"].as_u64().unwrap() {
             tokio::task::yield_now().await;
             assert!(
                 method == "wait" || self.value(page) == before,
                 "{params} was overtaken"
             );
         }
-        let seen = match params["step"].as_u64() {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        Ok(json!(match params["step"].as_u64() {
             Some(step) => self.change(page, step),
             None => before,
-        };
-        if method == "eval" && yields.is_multiple_of(2) {
-            let pending = async {
-                for _ in 0..yields * 3 {
-                    tokio::task::yield_now().await;
-                }
-            };
-            let leaving = async {
-                turn.wanted().await;
-                turn.leave();
-                std::future::pending::<()>().await;
-            };
-            tokio::select! {
-                () = pending => {}
-                () = leaving => {}
-            }
-        }
-        self.active.fetch_sub(1, Ordering::AcqRel);
-        Ok(json!(seen))
+        }))
     }
 
     fn overtakes(&self, _: &Request) -> bool {

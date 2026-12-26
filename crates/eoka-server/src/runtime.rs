@@ -27,6 +27,31 @@ pub use turn::Turn;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 
+const WAITS: &[&str] = &["wait", "network.wait", "download.wait"];
+const ACTIONS: &[&str] = &[
+    "actions.perform",
+    "agent.step",
+    "exec",
+    "open",
+    "back",
+    "forward",
+    "reload",
+    "click",
+    "click_shadow",
+    "double_click",
+    "hover",
+    "fill",
+    "select",
+    "key",
+    "scroll",
+    "mouse.down",
+    "mouse.move",
+    "mouse.up",
+    "key.down",
+    "key.up",
+    "release_all_inputs",
+];
+
 trait Backend: Clone + Send + Sync + 'static {
     fn dispatch(
         &self,
@@ -170,6 +195,9 @@ fn lane(request: &Request) -> Lane {
         .get("pageId")
         .and_then(Value::as_str)
         .map_or(Lane::Independent, |page| {
+            if WAITS.contains(&request.method.as_str()) {
+                return Lane::PageWait(page.to_owned());
+            }
             let http_method = request.params.get("method").and_then(Value::as_str);
             Lane::on_page(&request.method, http_method, page.to_owned())
         })
@@ -184,6 +212,8 @@ fn admit<B: Backend>(backend: &B, lanes: &mut Lanes<Job>, job: Job) {
         lanes.admit_after_operation(operation, job);
     } else if backend.overtakes(&job.request) {
         lanes.admit_overtaking(lane(&job.request), operation, job);
+    } else if runs_beside_waits(&job.request.method) {
+        lanes.admit_beside_waits(lane(&job.request), operation, job);
     } else {
         lanes.admit(lane(&job.request), operation, job);
     }
@@ -199,6 +229,10 @@ fn protected(request: &Request) -> bool {
                 | Method::AgentStep
         )
     ) || request.params.get("operation_id").is_some()
+}
+
+fn runs_beside_waits(method: &str) -> bool {
+    WAITS.contains(&method) || ACTIONS.contains(&method)
 }
 
 fn cancellable(request: &Request) -> bool {

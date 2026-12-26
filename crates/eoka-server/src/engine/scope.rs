@@ -401,11 +401,9 @@ impl PageScope {
                     Caller::Sidecar => eval::SIDECAR_EVALUATION_BYTES,
                     Caller::Session => eval::SESSION_EVALUATION_BYTES,
                 };
-                eval::evaluate(&self.require_tab()?.page, &args, limit, &self.turn).await
+                eval::evaluate(&self.require_tab()?.page, &args, limit).await
             }
-            Request::Exec(args) => {
-                eval::execute(&self.require_tab()?.page, &args, &self.turn).await
-            }
+            Request::Exec(args) => eval::execute(&self.require_tab()?.page, &args).await,
             Request::Fetch(args) => {
                 crate::url_policy::ensure_url_allowed(&args.url).map_err(|error| {
                     ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error)
@@ -452,6 +450,9 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
+            Request::Wait(args) => {
+                page_ops::wait(&self.require_tab()?.page, &args, &self.turn).await
+            }
             page_request => page_ops::execute(&self.require_tab()?.page, page_request).await,
         }
     }

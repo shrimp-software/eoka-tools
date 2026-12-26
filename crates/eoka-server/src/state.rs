@@ -147,10 +147,7 @@ impl AppState {
                 ENGINE_SESSION,
                 None,
             )
-            .taking(turn.clone());
-            if matches!(request, eoka_protocol::Request::Wait(_)) {
-                turn.leave();
-            }
+            .taking(turn);
             Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
         } else {
             let waits = matches!(
