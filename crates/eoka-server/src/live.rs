@@ -1,7 +1,9 @@
 mod input;
+mod pipeline;
 mod server;
 mod stream;
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +18,8 @@ use tokio::task::JoinHandle;
 
 use crate::operations::store::timestamp;
 use crate::sync::lock;
-use stream::{Commands, Focus};
+use pipeline::ViewerInput;
+use stream::Focus;
 
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
@@ -69,7 +72,8 @@ pub struct Shared {
     page: watch::Sender<PageMeta>,
     status: watch::Sender<ViewerStatus>,
     viewers: watch::Sender<u32>,
-    commands: mpsc::Sender<Commands>,
+    viewer_ids: AtomicU64,
+    commands: mpsc::Sender<ViewerInput>,
 }
 
 impl Shared {
@@ -103,6 +107,33 @@ struct Running {
 }
 
 impl Running {
+    fn open(listener: TcpListener, port: u16, control: bool) -> Self {
+        let (commands, command_rx) = mpsc::channel(64);
+        let shared = Arc::new(Shared {
+            token: token(),
+            port,
+            frames: watch::channel(None).0,
+            page: watch::channel(PageMeta::default()).0,
+            status: watch::channel(ViewerStatus {
+                control,
+                handoff: None,
+            })
+            .0,
+            viewers: watch::channel(0).0,
+            viewer_ids: AtomicU64::new(0),
+            commands,
+        });
+        let (focus, focus_rx) = watch::channel(None);
+        let (stop, stop_rx) = watch::channel(false);
+        Self {
+            server: tokio::spawn(server::serve(listener, shared.clone())),
+            stream: tokio::spawn(stream::run(shared.clone(), focus_rx, command_rx, stop_rx)),
+            shared,
+            focus,
+            stop,
+        }
+    }
+
     fn tab_id(&self) -> Option<String> {
         self.focus
             .borrow()
@@ -180,29 +211,7 @@ impl Live {
             .local_addr()
             .map_err(|error| ServerError::internal(error.to_string()))?
             .port();
-        let (commands, command_rx) = mpsc::channel(64);
-        let shared = Arc::new(Shared {
-            token: token(),
-            port,
-            frames: watch::channel(None).0,
-            page: watch::channel(PageMeta::default()).0,
-            status: watch::channel(ViewerStatus {
-                control: control.unwrap_or(false),
-                handoff: None,
-            })
-            .0,
-            viewers: watch::channel(0).0,
-            commands,
-        });
-        let (focus, focus_rx) = watch::channel(None);
-        let (stop, stop_rx) = watch::channel(false);
-        let running = Running {
-            server: tokio::spawn(server::serve(listener, shared.clone())),
-            stream: tokio::spawn(stream::run(shared.clone(), focus_rx, command_rx, stop_rx)),
-            shared,
-            focus,
-            stop,
-        };
+        let running = Running::open(listener, port, control.unwrap_or(false));
         running.follow(page);
         let view = running.view();
         let previous = lock(&self.running).replace(running);
@@ -293,5 +302,7 @@ impl Live {
     }
 }
 
+#[cfg(test)]
+mod takeover_tests;
 #[cfg(test)]
 mod tests;
