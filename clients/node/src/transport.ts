@@ -9,7 +9,7 @@ import { traced } from './call-site.js';
 import type { CallOptions, InvokeClient } from './client.js';
 import { duration, maximumTimer, serverGraceMs } from './duration.js';
 import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, type ErrorDetails, type RequestState } from './errors.js';
-import { processTree } from './platform.js';
+import { ProcessGroup, processTree } from './platform.js';
 import { object } from './object.js';
 
 /** How to start eoka-server for a `SidecarTransport`. */
@@ -201,6 +201,7 @@ export class SidecarTransport implements InvokeClient {
   private terminationConfirmed = false;
   private shutdownAcknowledged = false;
   private childClosed = false;
+  private ownedGroup: ProcessGroup | undefined;
   private windowsTreeTerminated = false;
 
   private constructor(
@@ -671,7 +672,9 @@ export class SidecarTransport implements InvokeClient {
   }
 
   private ownedGroupAlive(): boolean {
-    return this.child.pid !== undefined && processTree.exists(-this.child.pid);
+    if (this.child.pid === undefined) return false;
+    this.ownedGroup ??= new ProcessGroup(this.child.pid);
+    return this.ownedGroup.isRunning();
   }
 
   private async signalOwnedTree(force: boolean): Promise<boolean> {
