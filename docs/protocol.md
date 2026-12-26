@@ -35,7 +35,13 @@ consume those contracts.
   not cross this wire.
 - Requests are dispatched per page. Requests that name the same `pageId`,
   including action admission, catalog operations and `browser.close_tab`, run
-  one at a time in the order received. Requests for different pages run
+  one at a time in the order received, with one exception: `GET` and `HEAD`
+  `fetch` and the reads `info`, `text`, `content`, `get_text`, `get_attribute`,
+  `exists` and `frames` overlap each other, at most 32 fetches and 8 reads at
+  once on a page, and can answer in any order. Every other request still waits
+  for the ones received before it and holds back the ones after it. Cookies set
+  by overlapping fetches land in any order, so wait for the answer of a fetch
+  whose cookies the next one needs. Requests for different pages run
   concurrently, so a page whose request is slow or never answers delays only
   its own later requests. `browser.new_page` and `browser.tabs` belong to no
   page and are never queued behind one. `browser.launch`, `browser.connect` and
@@ -492,8 +498,9 @@ with these differences:
 - **Errors** keep the CLI's full detail: `error.data.detail` is the
   `ErrorDetail` (code, message, hint, retryable, context), and
   `error.data.result` carries any partial result, such as an operation record.
-- **Admission.** Commands on one tab run one at a time in arrival order; fetches,
-  waits and page reads leave other tabs free. A queued command is refused with
+- **Admission.** Commands on one tab run one at a time in arrival order, except
+  that the same fetches and reads overlap as in `eoka-server`; fetches, waits
+  and page reads leave other tabs free. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

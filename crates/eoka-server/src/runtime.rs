@@ -165,7 +165,10 @@ fn lane(request: &Request) -> Lane {
         .params
         .get("pageId")
         .and_then(Value::as_str)
-        .map_or(Lane::Independent, |page| Lane::Page(page.to_owned()))
+        .map_or(Lane::Independent, |page| {
+            let http_method = request.params.get("method").and_then(Value::as_str);
+            Lane::on_page(&request.method, http_method, page.to_owned())
+        })
 }
 
 fn admit<B: Backend>(backend: &B, lanes: &mut Lanes<Job>, job: Job) {
