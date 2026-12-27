@@ -1,6 +1,8 @@
 use crate::ipc::{connect, ClientStream};
 use std::process::Command as StdCommand;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::launch_spec::LaunchSpec;
 use crate::session;
@@ -30,6 +32,7 @@ macro_rules! forward_requests {
 pub struct EokaClient {
     session_name: String,
     spec: LaunchSpec,
+    sending: Arc<Mutex<()>>,
 }
 
 impl EokaClient {
@@ -37,6 +40,7 @@ impl EokaClient {
         Self {
             session_name: session_name.into(),
             spec,
+            sending: Arc::default(),
         }
     }
 
@@ -49,7 +53,14 @@ impl EokaClient {
     }
 
     pub async fn call(&self, request: Request) -> anyhow::Result<Response> {
-        send_command(&self.session_name, request, self.spec.clone()).await
+        let sending = self.sending.clone().lock_owned().await;
+        send_in_turn(
+            &self.session_name,
+            request,
+            self.spec.clone(),
+            Some(sending),
+        )
+        .await
     }
 
     pub async fn operation(&self, id: impl Into<String>) -> anyhow::Result<Response> {
@@ -173,13 +184,24 @@ impl EokaClient {
 
 pub async fn send_command(
     session_name: &str,
+    request: Request,
+    spec: LaunchSpec,
+) -> anyhow::Result<Response> {
+    send_in_turn(session_name, request, spec, None).await
+}
+
+type Sending = Option<OwnedMutexGuard<()>>;
+
+async fn send_in_turn(
+    session_name: &str,
     mut request: Request,
     spec: LaunchSpec,
+    sending: Sending,
 ) -> anyhow::Result<Response> {
     let mut reply_limit = None;
     if !matches!(request, Request::SessionHello) {
         if let Ok(stream) = connect(session_name).await {
-            let hello = match exchange(stream, None, HELLO_LIMIT).await {
+            let hello = match exchange(stream, None, HELLO_LIMIT, None).await {
                 Ok(response) if response.ok => response.data.unwrap_or_default(),
                 Ok(_) => return Ok(non_retryable_error("protocol_mismatch", "Daemon compatibility could not be verified. Upgrade explicitly; no browser was restarted and no action was sent.")),
                 Err(Lost::Disconnected) => return Ok(other_version(session_name)),
@@ -224,7 +246,7 @@ pub async fn send_command(
                 | Request::OperationCancel(_)
         )
     {
-        return send_operation(session_name, request, &spec, reply_limit).await;
+        return send_operation(session_name, request, &spec, reply_limit, sending).await;
     }
     if matches!(
         request,
@@ -234,10 +256,10 @@ pub async fn send_command(
             | Request::DownloadWait(_)
             | Request::DownloadCancel(_)
     ) {
-        return Ok(send_download(session_name, &request, &spec, reply_limit).await);
+        return Ok(send_download(session_name, &request, &spec, reply_limit, sending).await);
     }
     if let Request::CaptchaDatadome(args) = request {
-        return Ok(send_datadome(session_name, args, reply_limit).await);
+        return Ok(send_datadome(session_name, args, reply_limit, sending).await);
     }
     if matches!(request, Request::Frames | Request::FrameEval(_)) {
         return Ok(send_existing_session(
@@ -245,10 +267,11 @@ pub async fn send_command(
             &request,
             "frame_transport_error",
             reply_limit,
+            sending,
         )
         .await);
     }
-    send_command_once(session_name, request, &spec, reply_limit).await
+    send_command_once(session_name, request, &spec, reply_limit, sending).await
 }
 
 fn conflicting_setting(spec: &LaunchSpec, hello: &serde_json::Value) -> Option<String> {
@@ -283,10 +306,22 @@ async fn exchange(
     stream: ClientStream,
     frame: Option<&serde_json::Value>,
     limit: Duration,
+    sending: Sending,
 ) -> Result<Response, Lost> {
     let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = tokio::io::BufReader::new(reader);
-    let reply = wire::call(&mut reader, &mut writer, frame);
+    let reply = async {
+        let hello = wire::call(&mut reader, &mut writer, None).await?;
+        let Some(frame) = frame.filter(|_| hello.ok) else {
+            return Ok(hello);
+        };
+        wire::write_frame(&mut writer, frame).await?;
+        drop(sending);
+        let reply = wire::read_frame(&mut reader).await?;
+        reply
+            .map(wire::response)
+            .ok_or_else(|| std::io::Error::other("connection closed"))
+    };
     match tokio::time::timeout(limit, reply).await {
         Ok(Ok(response)) => Ok(response),
         Ok(Err(_)) => Err(Lost::Disconnected),
@@ -405,7 +440,7 @@ fn silent_daemon(session_name: &str) -> Response {
 
 pub async fn session_status(session_name: &str) -> Option<serde_json::Value> {
     let stream = connect(session_name).await.ok()?;
-    exchange(stream, None, STATUS_LIMIT)
+    exchange(stream, None, STATUS_LIMIT, None)
         .await
         .ok()
         .filter(|response| response.ok)
@@ -504,6 +539,7 @@ async fn send_download(
     request: &Request,
     spec: &LaunchSpec,
     reply_limit: Option<u64>,
+    sending: Sending,
 ) -> Response {
     use eoka_protocol::{ActionStatus, ErrorContext};
     let id = match request {
@@ -562,6 +598,7 @@ async fn send_download(
         stream,
         Some(&wire::request(&wire)),
         reply_budget(request, reply_limit),
+        sending,
     )
     .await
     .ok();
@@ -593,6 +630,7 @@ async fn send_datadome(
     session_name: &str,
     args: CaptchaDatadomeArgs,
     reply_limit: Option<u64>,
+    sending: Sending,
 ) -> Response {
     if let Err(message) = args.validate() {
         return non_retryable_error("invalid_input", message);
@@ -602,6 +640,7 @@ async fn send_datadome(
         &Request::CaptchaDatadome(args),
         "datadome_transport_error",
         reply_limit,
+        sending,
     )
     .await
 }
@@ -611,6 +650,7 @@ async fn send_existing_session(
     request: &Request,
     transport_error: &str,
     reply_limit: Option<u64>,
+    sending: Sending,
 ) -> Response {
     let Ok(stream) = connect(session_name).await else {
         return non_retryable_error(
@@ -622,6 +662,7 @@ async fn send_existing_session(
         stream,
         Some(&wire::request(request)),
         reply_budget(request, reply_limit),
+        sending,
     )
     .await
     .ok();
@@ -636,6 +677,7 @@ async fn send_command_once(
     request: Request,
     spec: &LaunchSpec,
     reply_limit: Option<u64>,
+    sending: Sending,
 ) -> anyhow::Result<Response> {
     let stream = match connect(session_name).await {
         Ok(s) => s,
@@ -651,7 +693,14 @@ async fn send_command_once(
 
     let wire = wire::request(&request);
     Ok(
-        match exchange(stream, Some(&wire), reply_budget(&request, reply_limit)).await {
+        match exchange(
+            stream,
+            Some(&wire),
+            reply_budget(&request, reply_limit),
+            sending,
+        )
+        .await
+        {
             Ok(response) => response,
             Err(lost) => unanswered(session_name, &request, lost).await,
         },
@@ -952,7 +1001,7 @@ pub fn kill_daemon(session_name: &str) -> anyhow::Result<bool> {
                         return false;
                     };
                     let frame = wire::request(&Request::Shutdown);
-                    exchange(stream, Some(&frame), Duration::from_secs(15))
+                    exchange(stream, Some(&frame), Duration::from_secs(15), None)
                         .await
                         .is_ok()
                 })
@@ -979,6 +1028,7 @@ async fn send_operation(
     request: Request,
     spec: &LaunchSpec,
     reply_limit: Option<u64>,
+    sending: Sending,
 ) -> anyhow::Result<Response> {
     let args = request.args_json();
     let id = args["operation_id"]
@@ -1014,7 +1064,14 @@ async fn send_operation(
             return Ok(response);
         }
     };
-    let lost = match exchange(stream, Some(&wire), reply_budget(&request, reply_limit)).await {
+    let lost = match exchange(
+        stream,
+        Some(&wire),
+        reply_budget(&request, reply_limit),
+        sending,
+    )
+    .await
+    {
         Ok(response) => return Ok(response),
         Err(lost) => lost,
     };

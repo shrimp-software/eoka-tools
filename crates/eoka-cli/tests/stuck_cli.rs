@@ -422,6 +422,24 @@ fn a_wait_ends_with_the_click_another_command_makes() {
 }
 
 #[test]
+#[ignore = "requires Chrome; a tack program can wait for what it does next"]
+fn a_tack_program_waits_and_acts_together() {
+    let site = Site::start(|_| Reply::html(ORDER));
+    let session = session("stuck-tack");
+    session.run(&["open", &site.url("/")]);
+    session.run(&["network", "record", "start"]);
+    let program = "const eoka = tools.eoka;
+        const answers = await Promise.all([
+            ...Array.from({length: 40}, () => eoka.wait({text: 'All done', timeout: 30000})),
+            eoka.network.wait({pattern: '*/api', timeout: 30000}),
+            eoka.click({target: 'css:#go', expect: {kind: 'visible', target: 'css:#done'}}),
+        ]);
+        return answers.filter(answer => !answer.ok).map(answer => answer.error);";
+    let failed = session.run(&["tack", "--all-tools", "--raw-json", program]);
+    assert_eq!(failed["result"], serde_json::json!([]), "{failed}");
+}
+
+#[test]
 #[ignore = "requires Chrome; fetches overlap and none is refused"]
 fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {
     let site = Site::start(|path| {
