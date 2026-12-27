@@ -7,6 +7,7 @@ use eoka_protocol::{
     NetworkBody, NetworkBodySummary, NetworkEntryDetail, NetworkLogEntry, NetworkRequestDetail,
     NetworkResponseDetail, NetworkStatus,
 };
+use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 
@@ -154,6 +155,7 @@ pub struct NetworkEntry {
     pub remote_ip: Option<String>,
     pub remote_port: Option<u64>,
     pub encoded_data_length: Option<f64>,
+    pub received_bytes: usize,
     pub response_timing: Option<BTreeMap<String, Number>>,
     pub redirect_url: Option<String>,
     pub response_body: Option<BodyCapture>,
@@ -301,6 +303,25 @@ struct Request {
     #[serde(default)]
     headers: Map<String, Value>,
     post_data: Option<String>,
+    post_data_entries: Option<IgnoredAny>,
+    #[serde(default)]
+    has_post_data: bool,
+}
+
+impl Request {
+    fn captured_body(&self, limit: usize, enabled: bool) -> Option<BodyCapture> {
+        match &self.post_data {
+            Some(data) => Some(BodyCapture::text(data, limit, enabled)),
+            None if self.has_post_data && self.post_data_entries.is_none() => {
+                Some(BodyCapture::omitted(if enabled {
+                    "too large, or sent from a Blob or file"
+                } else {
+                    "disabled"
+                }))
+            }
+            None => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -346,6 +367,13 @@ struct ExtraInfo {
     headers: Map<String, Value>,
     headers_text: Option<String>,
     status_code: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DataReceived {
+    request_id: String,
+    data_length: usize,
 }
 
 #[derive(Deserialize)]
@@ -563,15 +591,24 @@ impl NetworkStore {
                 entry.response_headers_text = e.headers_text;
                 Some(Applied::Changed)
             }),
+            "Network.dataReceived" => event(params).map(|e: DataReceived| {
+                let entry = self.in_flight_mut(session_id, &e.request_id)?;
+                entry.received_bytes = entry.received_bytes.saturating_add(e.data_length);
+                None
+            }),
             "Network.loadingFinished" => event(params).map(|e: LoadingFinished| {
                 let entry = self.finish(session_id, &e.request_id)?;
                 entry.finished_at = e.timestamp;
                 entry.encoded_data_length = e.encoded_data_length;
-                let entry_id = entry.id;
+                let (entry_id, received_bytes) = (entry.id, entry.received_bytes);
                 if !self.config.capture_bodies {
                     return Some(Applied::Changed);
                 }
                 self.body_pending += 1;
+                if received_bytes > self.config.max_body_bytes {
+                    self.store_body(entry_id, BodyCapture::omitted("too large"));
+                    return Some(Applied::Changed);
+                }
                 Some(Applied::FetchBody {
                     entry_id,
                     request_id: e.request_id,
@@ -615,6 +652,7 @@ impl NetworkStore {
             .filter(|entry| entry.session_id == session_id && entry.request_id == event.request_id)
             .count();
         let (limit, capture) = (self.config.max_body_bytes, self.config.capture_bodies);
+        let request_post_data = request.captured_body(limit, capture);
         self.push_entry(NetworkEntry {
             session_id: session_id.to_owned(),
             target_id,
@@ -626,9 +664,7 @@ impl NetworkStore {
             started_at: event.timestamp.unwrap_or_default(),
             wall_time: event.wall_time,
             request_headers: request.headers,
-            request_post_data: request
-                .post_data
-                .map(|data| BodyCapture::text(&data, limit, capture)),
+            request_post_data,
             ..NetworkEntry::default()
         });
         Some(Applied::Changed)

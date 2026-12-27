@@ -98,7 +98,7 @@ impl Engine {
         let Some(recorder) = self.network.clone() else {
             return Reply::json(self.network_idle());
         };
-        Reply::json(recorder.stop().await)
+        Reply::json(recorder.stop(&self.open_tabs()).await)
     }
 
     pub(super) async fn cmd_network_record_status(&mut self) -> Answer {

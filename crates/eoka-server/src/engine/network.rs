@@ -23,6 +23,9 @@ use model::{
     Applied, BodyCapture, NetworkEntry, NetworkStore, ResponseBody, DEFAULT_TOTAL_BUFFER_SIZE,
 };
 
+const NO_UPLOADS: usize = 1;
+const STOP_LIMIT: Duration = Duration::from_millis(250);
+
 #[derive(Clone)]
 pub struct NetworkRecorder {
     namespace: String,
@@ -150,8 +153,21 @@ impl NetworkRecorder {
         Ok(())
     }
 
-    pub async fn stop(&self) -> NetworkRecording {
-        self.update(NetworkStore::stop).await
+    pub async fn stop(&self, tabs: &[Arc<Tab>]) -> NetworkRecording {
+        let (config, recorded) = {
+            let store = self.store.lock().await;
+            (store.config.clone(), store.recorded.clone())
+        };
+        let recording = self.update(NetworkStore::stop).await;
+        if config.capture_bodies {
+            let sessions = tabs
+                .iter()
+                .map(|tab| tab.page.session())
+                .filter(|session| recorded.contains_key(session.session_id().as_str()));
+            let quiet = sessions.map(|session| configure(session, &config, NO_UPLOADS));
+            let _ = tokio::time::timeout(STOP_LIMIT, futures_util::future::join_all(quiet)).await;
+        }
+        recording
     }
 
     pub async fn clear(&self) -> NetworkCleared {
@@ -416,13 +432,31 @@ fn ids(session: &CdpSession) -> (String, String) {
 }
 
 async fn enable(session: &CdpSession, config: &NetworkConfig) -> Result<(), String> {
+    let uploads = if config.capture_bodies {
+        config.max_body_bytes.max(NO_UPLOADS)
+    } else {
+        NO_UPLOADS
+    };
+    configure(session, config, uploads).await
+}
+
+async fn configure(
+    session: &CdpSession,
+    config: &NetworkConfig,
+    max_upload_bytes: usize,
+) -> Result<(), String> {
+    let (total, resource) = if config.capture_bodies {
+        (DEFAULT_TOTAL_BUFFER_SIZE, config.max_body_bytes)
+    } else {
+        (0, 0)
+    };
     session
         .send::<_, Value>(
             "Network.enable",
             &json!({
-                "maxTotalBufferSize": DEFAULT_TOTAL_BUFFER_SIZE,
-                "maxResourceBufferSize": config.max_body_bytes,
-                "maxPostDataSize": config.max_body_bytes,
+                "maxTotalBufferSize": total,
+                "maxResourceBufferSize": resource,
+                "maxPostDataSize": max_upload_bytes,
             }),
         )
         .await
@@ -911,6 +945,76 @@ mod tests {
             fetch.headers.unwrap(),
             json!({"Accept": "application/json", "X-Page": "2"})
         );
+    }
+
+    #[test]
+    fn a_body_chrome_left_out_is_marked_and_not_replayed_as_empty() {
+        let left_out = json!({"url": "https://a.test/api", "method": "POST", "hasPostData": true});
+        let mut empty = left_out.clone();
+        empty["postDataEntries"] = json!([{"bytes": ""}]);
+        for (capture_bodies, request, omitted) in [
+            (
+                true,
+                &left_out,
+                Some("too large, or sent from a Blob or file"),
+            ),
+            (false, &left_out, Some("disabled")),
+            (true, &empty, None),
+        ] {
+            let config = NetworkConfig {
+                capture_bodies,
+                ..NetworkConfig::default()
+            };
+            let mut store = NetworkStore::default();
+            store.start("s".into(), "t".into(), config);
+            store.apply(
+                "s",
+                "Network.requestWillBeSent",
+                &json!({"requestId": "r", "timestamp": 1.0, "request": request}),
+            );
+            let entry = &store.entries[&1];
+            let body = entry.request_post_data.as_ref();
+            assert_eq!(body.and_then(|body| body.omitted.as_deref()), omitted);
+            assert_eq!(
+                replay_args(entry, NetworkReplayArgs::default()).is_err(),
+                omitted.is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn a_response_known_to_be_over_the_limit_is_not_fetched() {
+        for (last, fetched) in [(40, true), (41, false)] {
+            let mut store = NetworkStore::default();
+            let config = NetworkConfig {
+                max_body_bytes: 100,
+                ..NetworkConfig::default()
+            };
+            store.start("s".into(), "t".into(), config);
+            store.apply(
+                "s",
+                "Network.requestWillBeSent",
+                &json!({"requestId": "r", "request": {"url": "https://a.test/app.js"}}),
+            );
+            for length in [60, last] {
+                store.apply(
+                    "s",
+                    "Network.dataReceived",
+                    &json!({"requestId": "r", "timestamp": 1.0, "dataLength": length, "encodedDataLength": 0}),
+                );
+            }
+            let applied = store.apply("s", "Network.loadingFinished", &json!({"requestId": "r"}));
+            assert_eq!(matches!(applied, Applied::FetchBody { .. }), fetched);
+            assert_eq!(store.body_pending, usize::from(fetched));
+            assert_eq!(store.body_failed, usize::from(!fetched));
+            assert_eq!(
+                store.entries[&1]
+                    .response_body
+                    .as_ref()
+                    .and_then(|body| body.omitted.as_deref()),
+                (!fetched).then_some("too large")
+            );
+        }
     }
 
     #[test]
