@@ -74,13 +74,22 @@ jobs:
   build:
     needs: source
     if: needs.source.outputs.qualify == 'true'
-    name: Native release build (${{ matrix.platform }})
+    name: Native ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        # The binaries that ship and the target tests build with different
+        # settings and share nothing, so they run side by side.
+        work: [release build, target tests]
+        platform: [linux-x64-gnu, linux-arm64-gnu, darwin-x64, darwin-arm64, win32-x64]
+        # macOS runners are scarce, and a job that gets none within 15 minutes
+        # fails the release, so one job tests both macOS targets.
+        exclude:
+          - work: target tests
+            platform: darwin-x64
         include:
           - platform: linux-x64-gnu
             target: x86_64-unknown-linux-gnu
@@ -95,8 +104,8 @@ jobs:
             asset: eoka-server-linux-arm64
             ext: ''
           # Cross-compiled on Apple silicon (the Intel runner pool is the
-          # slowest to schedule and build); its target tests run under
-          # Rosetta 2, and packed qualification still runs on Intel hardware.
+          # slowest to schedule and build); its --version checks and target
+          # tests run under Rosetta 2, and packed qualification still runs on Intel hardware.
           - platform: darwin-x64
             target: x86_64-apple-darwin
             os: macos-15
@@ -127,9 +136,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
-          targets: ${{ matrix.target }}
-      - name: Ensure Rosetta 2 for x86_64 target tests
-        if: matrix.platform == 'darwin-x64'
+          targets: ${{ matrix.target }}${{ runner.os == 'macOS' && matrix.work == 'target tests' && ',x86_64-apple-darwin' || '' }}
+      - name: Ensure Rosetta 2 for x86_64 programs
+        if: runner.os == 'macOS'
         run: /usr/bin/pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
       # Caches are written only by publication runs on main, which pull_request
       # runs can read but never write into. A publication build therefore only
@@ -138,9 +147,13 @@ jobs:
         env:
           CARGO_HOME: ${{ runner.temp }}/qualification-cargo
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }} ${{ matrix.work }}
           save-if: ${{ inputs.publication && github.ref == 'refs/heads/main' }}
+      # One build makes every binary of the release: eoka, eoka-mcp and
+      # eoka-server are thin programs over the same library, so building them
+      # together costs little more than building one.
       - name: Build immutable native source
+        if: matrix.work == 'release build'
         env:
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.asset }}
@@ -148,20 +161,40 @@ jobs:
           CARGO_HOME: ${{ runner.temp }}/qualification-cargo
         run: |
           set -euo pipefail
-          mkdir -p "$CARGO_HOME" dist
-          cargo build --release --locked --target "$TARGET" -p eoka-server
+          mkdir -p "$CARGO_HOME" dist cli
+          cargo build --release --locked --target "$TARGET" -p eoka-server -p eoka-cli -p eoka-mcp
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)"
+          for binary in eoka eoka-mcp; do
+            test "$("target/$TARGET/release/$binary$EXT" --version | tr -d '\r')" = "$binary $version"
+          done
           cp "target/$TARGET/release/eoka-server$EXT" "dist/$ASSET"
-          # The copy above is what ships; the packed runtime job tests it. Here
-          # --lib skips the integration tests, which cargo would compile only
-          # to run none of them, and the test build of eoka-server itself is
-          # left unoptimized: optimizing it took longer than the release build.
-          cargo test --release --locked --target "$TARGET" -p eoka-server --lib \
-            --config 'profile.release.package.eoka-server.opt-level=0' -- \
+          tar -czf "cli/eoka-$TARGET.tar.gz" -C "target/$TARGET/release" "eoka$EXT" "eoka-mcp$EXT"
+      # The packed runtime job tests the shipped server itself. --lib skips the
+      # integration tests, which cargo would compile only to run none of them.
+      - name: Run target tests
+        if: matrix.work == 'target tests'
+        env:
+          TARGET: ${{ matrix.target }}
+          CARGO_HOME: ${{ runner.temp }}/qualification-cargo
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_HOME"
+          targets=(--target "$TARGET")
+          if [ "$RUNNER_OS" = macOS ]; then targets+=(--target x86_64-apple-darwin); fi
+          cargo test --locked "${targets[@]}" -p eoka-server --lib -- \
             recordings:: operations::tests::live_runtime_is_not_recovered_by_a_second_owner
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.work == 'release build'
         with:
           name: node-native-${{ matrix.platform }}
           path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.work == 'release build'
+        with:
+          name: cli-${{ matrix.target }}
+          path: cli/
           if-no-files-found: error
           retention-days: 14
 
