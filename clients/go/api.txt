@@ -2590,6 +2590,11 @@ type TabInfo struct {
 	Title string `json:"title"`
 	// URL is the tab's address.
 	URL string `json:"url"`
+	// Unresponsive reports that the tab has not answered since this connection
+	// found it: a busy script, an open dialog or a crash. Using it waits for
+	// it, then fails with [CodeUnresponsive]. A tab that freezes later is not
+	// marked.
+	Unresponsive bool `json:"unresponsive,omitempty"`
 }
     TabInfo describes one open tab.
 

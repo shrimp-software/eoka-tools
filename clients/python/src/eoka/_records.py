@@ -144,6 +144,10 @@ class TabInfo:
     """The document title."""
     url: str
     """The tab's address."""
+    unresponsive: bool = False
+    """Whether the tab has not answered since this connection found it: a busy script, an open
+    dialog or a crash. Using it waits for it, then fails with code ``unresponsive``. A tab that
+    freezes later is not marked."""
 
 
 @dataclass(frozen=True, slots=True)

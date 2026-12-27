@@ -4974,6 +4974,9 @@
         "title": {
           "type": "string"
         },
+        "unresponsive": {
+          "type": "boolean"
+        },
         "url": {
           "type": "string"
         }

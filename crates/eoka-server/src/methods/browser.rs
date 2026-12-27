@@ -202,9 +202,10 @@ pub async fn tabs(state: &AppState, _params: Value) -> Result<Value, ServerError
     let tabs = tabs
         .into_iter()
         .map(|tab| Tab {
-            id: tab.id.into(),
-            title: tab.title,
-            url: tab.url,
+            id: tab.info.id.into(),
+            title: tab.info.title,
+            url: tab.info.url,
+            unresponsive: tab.unresponsive,
         })
         .collect();
     encode(TabsResult { tabs })
@@ -216,6 +217,10 @@ async fn close_tab_impl(
     state: &AppState,
     page_id: &str,
 ) -> Result<Option<ServerError>, ServerError> {
+    if state.is_unattached(page_id) {
+        state.close_page(page_id).await?;
+        return Ok(None);
+    }
     let page = state.page(page_id)?;
     let recording_error = state.recordings.cancel_page(page_id).await.err();
     let release_error =
