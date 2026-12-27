@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import eoka
-from eoka import Code, ErrorClass, InputMode, OperationError, css, expect_text, expect_url_contains, expect_value, label, role, sync
+from eoka import Code, ErrorClass, InputMode, OperationError, css, expect_text, expect_text_contains, expect_url_contains, expect_value, label, role, sync
 
 SERVER = os.environ.get("EOKA_RELIABILITY_SERVER")
 CHROME = os.environ.get("EOKA_RELIABILITY_CHROME") or None
@@ -179,6 +179,17 @@ async def test_fetches_of_one_page_run_together(slow_site: str) -> None:
         assert title == "Fixture"
         assert [reply.status for reply in replies] == [200] * 5
         assert SlowHandler.peak == 5
+
+
+async def test_a_wait_runs_beside_the_click_that_satisfies_it(slow_site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(slow_site + "/")
+        await page.wait_for("#status")
+        _, receipt = await asyncio.gather(
+            page.wait_for_text("Saved", timeout=20),
+            page.click(role("button", name="Save"), expect=expect_text_contains(css("#status"), "Saved")),
+        )
+        assert receipt.outcome == eoka.Outcome.VERIFIED_COMPLETE
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses pkill")

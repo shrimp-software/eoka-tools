@@ -35,7 +35,8 @@ consume those contracts.
   not cross this wire.
 - Requests are dispatched per page. Requests that name the same `pageId`,
   including action admission, catalog operations and `browser.close_tab`, run
-  one at a time in the order received, with one exception: `GET` and `HEAD`
+  one at a time in the order received, with two exceptions. Waits let some
+  requests past (see below), and `GET` and `HEAD`
   `fetch` and the reads `info`, `text`, `content`, `get_text`, `get_attribute`,
   `exists` and `frames` overlap each other, at most 32 fetches and 8 reads at
   once on a page, and can answer in any order. Every other request still waits
@@ -63,6 +64,15 @@ consume those contracts.
   `captcha.inject`, `captcha.datadome`, catalog recordings) and run one at a
   time across pages. `agent.observe` and `agent.step` run per page; their
   observation targets are kept per page.
+- `wait`, `network.wait` and `download.wait` start in the order received. While
+  one waits, requests that act on the page run beside it: input, navigation,
+  `actions.perform`, `agent.step`, `exec` and other waits. So the request that
+  satisfies a wait can be sent right after it. A `wait` for one condition checks
+  it before anything runs beside it, so one that already holds is not lost to the
+  next request. Every other request received
+  after a wait, such as a read, `eval` or `fetch`, still runs after it, and `wait`
+  for a fixed time or for network idle lets nothing past. A client that wants the
+  wait to finish before it acts must read its reply before sending the action.
 - `live.wait`, which waits for a person to hand the browser back, runs outside
   the page queues, so the page keeps answering while it waits.
 - `operations.wait` and `operations.list` run outside the page queues, and so do
@@ -500,7 +510,7 @@ with these differences:
   `error.data.result` carries any partial result, such as an operation record.
 - **Admission.** Commands on one tab run one at a time in arrival order, except
   that the same fetches and reads overlap as in `eoka-server`; fetches, waits
-  and page reads leave other tabs free. A queued command is refused with
+  and page reads leave other tabs free, and a wait holds its own tab. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

@@ -229,3 +229,130 @@ fn losing_chrome_ends_every_overlapping_call_at_once() {
     }
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+fn waited(tabs: &mut Blocked, id: u64) -> Value {
+    let reply = answer(tabs, id);
+    assert!(reply.get("result").is_some(), "{reply}");
+    reply["result"].clone()
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_wait_lets_the_call_that_satisfies_it_run() {
+    let (mut tabs, _, page) = overlapping();
+    let click = json!({"pageId":page,"target":"css:#go","expect":shows("#s", "clicked")});
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"expect":shows("#s", "clicked"),"timeout":15_000}),
+    );
+    let trigger = tabs.send("click", click);
+    assert_eq!(waited(&mut tabs, trigger)["outcome"], "verified_complete");
+    waited(&mut tabs, wait);
+
+    tabs.ok("network.record.start", json!({"pageId":page}));
+    for round in 0..20 {
+        let wait = tabs.send(
+            "network.wait",
+            json!({"pageId":page,"pattern":format!("*round{round}"),"timeout":15_000}),
+        );
+        let trigger = tabs.send(
+            "exec",
+            json!({"pageId":page,"raw":true,"code":format!("void fetch('/data?round{round}')")}),
+        );
+        waited(&mut tabs, trigger);
+        assert_eq!(waited(&mut tabs, wait)["matched"], true);
+    }
+
+    let url = format!("{}/next", tabs.origin);
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"url":"/next","timeout":15_000}),
+    );
+    let idle = tabs.send(
+        "wait",
+        json!({"pageId":page,"expect":shows("#s", "idle"),"timeout":15_000}),
+    );
+    let opened = tabs.send("open", json!({"pageId":page,"url":url}));
+    assert_eq!(waited(&mut tabs, opened)["outcome"], "verified_complete");
+    waited(&mut tabs, wait);
+    waited(&mut tabs, idle);
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn waits_in_flight_end_with_a_dialog_and_a_cancel() {
+    let (mut tabs, _, page) = overlapping();
+    let other = tabs.page();
+    let never = json!({"pageId":page,"text":"never shown","timeout":60_000});
+    let waits: Vec<u64> = (0..20).map(|_| tabs.send("wait", never.clone())).collect();
+    tabs.open_alert(&page);
+    for id in waits {
+        assert_dialog_open(&answer(&mut tabs, id), "wait");
+    }
+    tabs.ok("dialog.dismiss", json!({"pageId":page}));
+    let waits = [(); 2].map(|()| tabs.send("wait", never.clone()));
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{document.title='acted'}"}),
+    );
+    let title = tabs.send("info", json!({"pageId":page}));
+    tabs.title(&other, QUICK);
+    assert!(!tabs.inbox.held.contains_key(&title));
+    for id in waits {
+        tabs.ok("requests.cancel", json!({"requestId":id}));
+        assert_eq!(answer(&mut tabs, id)["error"]["code"], "Cancelled");
+    }
+    assert_eq!(answer(&mut tabs, title)["result"]["title"], "acted");
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn calls_sent_after_a_wait_see_the_page_it_waited_for() {
+    let (mut tabs, _, page) = overlapping();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,
+            "code":"()=>{const s=document.getElementById('s');setTimeout(()=>{s.textContent='loaded'},700)}"}),
+    );
+    let wait = tabs.send(
+        "wait",
+        json!({"pageId":page,"text":"loaded","timeout":15_000}),
+    );
+    let read = tabs.send("get_text", json!({"pageId":page,"selector":"#s"}));
+    let evaluated = tabs.send(
+        "eval",
+        json!({"pageId":page,"function":true,"code":"()=>document.getElementById('s').textContent"}),
+    );
+    waited(&mut tabs, wait);
+    assert_eq!(waited(&mut tabs, read), "loaded");
+    assert_eq!(waited(&mut tabs, evaluated), "loaded");
+
+    let started = Instant::now();
+    let pause = tabs.send("wait", json!({"pageId":page,"ms":700}));
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{}"}),
+    );
+    assert!(started.elapsed() >= Duration::from_millis(700));
+    waited(&mut tabs, pause);
+
+    for round in 0..20 {
+        let shown = format!("shown {round}");
+        tabs.ok(
+            "exec",
+            json!({"pageId":page,"function":true,
+                "code":"text=>{const s=document.getElementById('s');s.textContent=text;s.hidden=false}","arguments":[shown]}),
+        );
+        let wait = tabs.send("wait", json!({"pageId":page,"text":shown,"timeout":5_000}));
+        let hide = tabs.send(
+            "exec",
+            json!({"pageId":page,"function":true,
+                "code":"()=>{document.getElementById('s').hidden=true}"}),
+        );
+        waited(&mut tabs, hide);
+        waited(&mut tabs, wait);
+    }
+    tabs.finish();
+}

@@ -70,6 +70,7 @@ pub struct PageScope {
     pub(super) operations: crate::operations::OperationManager,
     session: String,
     spoken: Option<String>,
+    turn: crate::runtime::Turn,
 }
 
 pub struct OpenPlan {
@@ -156,6 +157,7 @@ impl Engine {
             operations: self.operations.clone(),
             session: self.session_name.clone(),
             spoken: self.spoken.clone(),
+            turn: crate::runtime::Turn::default(),
         }
     }
 
@@ -218,8 +220,13 @@ impl Engine {
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
-            Request::NetworkWait(args) => {
+            Request::NetworkWait(mut args) => {
                 let recorder = self.network.clone();
+                if let (Some(recorder), None, false) =
+                    (&recorder, args.since, args.include_existing)
+                {
+                    args.since = Some(recorder.high_water_id().await);
+                }
                 let request = Request::NetworkWait(args.clone());
                 let args_json = request.args_json();
                 let waiter = self.guard();
@@ -326,7 +333,13 @@ impl PageScope {
             operations,
             session: session.to_owned(),
             spoken: spoken.map(str::to_owned),
+            turn: crate::runtime::Turn::default(),
         }
+    }
+
+    pub(crate) fn taking(mut self, turn: crate::runtime::Turn) -> Self {
+        self.turn = turn;
+        self
     }
 
     pub fn serves(request: &Request) -> bool {
@@ -437,6 +450,9 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
+            Request::Wait(args) => {
+                page_ops::wait(&self.require_tab()?.page, &args, &self.turn).await
+            }
             page_request => page_ops::execute(&self.require_tab()?.page, page_request).await,
         }
     }
