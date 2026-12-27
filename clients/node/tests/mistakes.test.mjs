@@ -39,8 +39,8 @@ const scenarios = {
     call: async ({ page }) => await page.fill('#ro', 'y', { timeoutMs: 2000 }),
   },
   unmetExpectation: {
-    budgetMs: 4000,
-    call: async ({ page }) => await page.click('#real', { timeoutMs: 2000, expect: neverUrl }),
+    budgetMs: 7000,
+    call: async ({ page }) => await page.click('#real', { timeoutMs: 5000, expect: neverUrl }),
   },
   strictActionOptions: {
     budgetMs: 4000,

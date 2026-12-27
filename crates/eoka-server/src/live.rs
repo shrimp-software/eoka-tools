@@ -192,6 +192,10 @@ fn invalid_state(message: &str) -> ServerError {
 }
 
 impl Live {
+    pub fn is_running(&self) -> bool {
+        lock(&self.running).is_some()
+    }
+
     pub fn is_busy(&self) -> bool {
         lock(&self.running).as_ref().is_some_and(|running| {
             *running.shared.viewers.borrow() > 0 || running.shared.status.borrow().with_human()

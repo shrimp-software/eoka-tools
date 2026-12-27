@@ -1074,3 +1074,34 @@ async fn a_page_that_changes_between_pieces_does_not_mix_two_texts() {
     assert!(after.contains("is past the end"), "{after}");
     finish(client).await;
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; an idle page that keeps drawing rests until the next call"]
+async fn a_server_rests_between_calls_and_wakes_for_the_next() {
+    let mut server = EokaServer::listing(false);
+    server.rest = eoka_server::rest::Rest::after(Duration::from_millis(100));
+    let engine = server.engine.clone();
+    let client = connect(server).await;
+    let page = "data:text/html,<button id=b>Go</button><script>(function draw(){const until=performance.now()%2B3;while(performance.now()<until);b.style.opacity=Math.random();requestAnimationFrame(draw)})()</script>";
+    done(&client, "navigate", json!({ "url": page })).await;
+    let page = engine.lock().await.current_page().unwrap();
+    tokio::time::timeout(Duration::from_mins(1), async {
+        while page
+            .eval::<String>("document.visibilityState")
+            .await
+            .unwrap()
+            != "hidden"
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        page_value(&client, "document.visibilityState").await,
+        "visible"
+    );
+    drop(page);
+    finish(client).await;
+}

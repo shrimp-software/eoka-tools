@@ -35,6 +35,7 @@ async fn delayed_idle_file_operation_keeps_commands_and_shutdown_serviceable() {
                     &daemon_name,
                     eoka_protocol::LaunchSpec::launch(true),
                     Duration::from_mins(30),
+                    eoka_server::rest::Rest::default(),
                 )
                 .await
             });

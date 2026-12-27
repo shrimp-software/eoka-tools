@@ -125,6 +125,7 @@ pub struct Engine {
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    feeds_camera: bool,
     loaded_page: Option<Result<eoka::Page, ServerError>>,
     api_tokens: api::ApiTokens,
     opened_tab: Arc<AtomicBool>,
@@ -168,6 +169,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            feeds_camera: false,
             loaded_page: None,
             api_tokens: Default::default(),
             opened_tab: Default::default(),
@@ -274,6 +276,23 @@ impl Engine {
         self.recordings.is_active()
     }
 
+    pub async fn pages_to_rest(&self) -> Vec<eoka::Page> {
+        match &self.state {
+            Some(state) if state.may_rest() && !self.is_watched().await => state.tabs.pages(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub async fn is_watched(&self) -> bool {
+        self.recordings.is_active()
+            || self.operations.is_active()
+            || self.downloads.is_active()
+            || self.live.is_running()
+            || self.feeds_camera
+            || !self.intercept.is_empty()
+            || self.is_network_recording().await
+    }
+
     async fn forget_lost_browser(&mut self) -> bool {
         let lost = self
             .state
@@ -372,6 +391,7 @@ impl Engine {
         }
         self.state = Some(state);
         self.browser_lost = false;
+        self.feeds_camera = false;
         Ok(())
     }
 
@@ -417,6 +437,14 @@ impl Engine {
             command_limit_ms: None,
             activity: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tabs(&self) -> crate::tabs::Tabs {
+        self.state
+            .as_ref()
+            .map(|state| state.tabs.clone())
+            .unwrap_or_default()
     }
 
     #[cfg(test)]
