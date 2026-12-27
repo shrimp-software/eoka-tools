@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, DetailCode, ErrorDetail, Reply};
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -201,26 +202,28 @@ pub fn response(result: Result<impl serde::Serialize>) -> Answer {
 }
 
 impl super::OperationManager {
-    pub async fn query(&self, cmd: &str, args: &Value) -> Option<Answer> {
-        let id = args["id"].as_str().unwrap_or_default();
-        Some(match cmd {
-            "operation_get" => response(self.get(id).await),
-            "operation_cancel" => response(self.cancel(id).await),
-            "operation_wait" => match self
-                .wait(id, args["timeout_ms"].as_u64().unwrap_or(30_000))
-                .await
-            {
-                Ok(record) => Ok(Reply::Action(record)),
-                Err(error) => Err(operation_error(error)),
-            },
-            "operation_list" => match serde_json::from_value(args.clone()) {
-                Ok(args) => response(self.list(args).await),
-                Err(error) => Err(ServerError::coded(
-                    eoka_protocol::DetailCode::InvalidInput,
-                    error.to_string(),
-                )),
-            },
-            _ => return self.script_query(cmd, args),
+    pub fn query<'a>(&'a self, cmd: &'a str, args: &'a Value) -> BoxFuture<'a, Option<Answer>> {
+        Box::pin(async move {
+            let id = args["id"].as_str().unwrap_or_default();
+            Some(match cmd {
+                "operation_get" => response(self.get(id).await),
+                "operation_cancel" => response(self.cancel(id).await),
+                "operation_wait" => match self
+                    .wait(id, args["timeout_ms"].as_u64().unwrap_or(30_000))
+                    .await
+                {
+                    Ok(record) => Ok(Reply::Action(record)),
+                    Err(error) => Err(operation_error(error)),
+                },
+                "operation_list" => match serde_json::from_value(args.clone()) {
+                    Ok(args) => response(self.list(args).await),
+                    Err(error) => Err(ServerError::coded(
+                        eoka_protocol::DetailCode::InvalidInput,
+                        error.to_string(),
+                    )),
+                },
+                _ => return self.script_query(cmd, args),
+            })
         })
     }
 }
