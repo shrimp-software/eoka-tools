@@ -1,6 +1,8 @@
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -11,13 +13,15 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::input::{clean_note, paste_commands, ViewerMessage};
-use super::Shared;
+use super::pipeline::{HandBack, ViewerInput};
+use super::{Frame, Shared};
 
 const VIEWER_PAGE: &str = include_str!("viewer.html");
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 const MAX_CONNECTIONS: usize = 32;
 pub const MAX_VIEWERS: u32 = 8;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+pub const VIEWER_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_VIEWER_MESSAGE: usize = 64 * 1024;
 
 pub struct Head {
@@ -176,7 +180,7 @@ async fn upgrade(mut stream: TcpStream, head: &Head, shared: Arc<Shared>) {
     if !token_matches(head.query("token"), &shared.token) {
         return respond(&mut stream, "401 Unauthorized", "text/plain", "Bad token").await;
     }
-    let Some(_viewer) = ViewerSlot::claim(&shared) else {
+    let Some(slot) = ViewerSlot::claim(&shared) else {
         return respond(
             &mut stream,
             "429 Too Many Requests",
@@ -196,10 +200,15 @@ async fn upgrade(mut stream: TcpStream, head: &Head, shared: Arc<Shared>) {
     config.max_message_size = Some(MAX_VIEWER_MESSAGE);
     config.max_frame_size = Some(MAX_VIEWER_MESSAGE);
     let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
-    viewer(socket, &shared).await;
+    viewer(socket, &shared, slot.id).await;
+    let _ = shared
+        .commands
+        .send(ViewerInput::Left { viewer: slot.id })
+        .await;
 }
 
 struct ViewerSlot<'a> {
+    id: u64,
     shared: &'a Shared,
 }
 
@@ -213,7 +222,10 @@ impl<'a> ViewerSlot<'a> {
             }
             claimed
         });
-        claimed.then_some(Self { shared })
+        claimed.then(|| Self {
+            id: shared.viewer_ids.fetch_add(1, Ordering::Relaxed),
+            shared,
+        })
     }
 }
 
@@ -246,9 +258,8 @@ fn status_message(shared: &Shared) -> Message {
     )
 }
 
-fn frame_message(shared: &Shared) -> Option<Message> {
-    let frame = shared.frames.borrow().clone()?;
-    Some(Message::text(
+fn frame_message(frame: &Frame) -> Message {
+    Message::text(
         serde_json::json!({
             "t": "frame",
             "data": frame.data,
@@ -256,59 +267,86 @@ fn frame_message(shared: &Shared) -> Option<Message> {
             "h": frame.height,
         })
         .to_string(),
-    ))
+    )
 }
 
-async fn viewer(socket: WebSocketStream<TcpStream>, shared: &Shared) {
-    let (mut sink, mut incoming) = socket.split();
+type ViewerSocket = WebSocketStream<TcpStream>;
+
+async fn viewer(socket: ViewerSocket, shared: &Arc<Shared>, id: u64) {
+    let (sink, incoming) = socket.split();
+    tokio::select! {
+        () = show(sink, shared) => {}
+        () = listen(incoming, shared, id) => {}
+    }
+}
+
+async fn deliver(sink: &mut SplitSink<ViewerSocket, Message>, message: Message) -> bool {
+    matches!(
+        tokio::time::timeout(VIEWER_STALL_TIMEOUT, sink.send(message)).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn show(mut sink: SplitSink<ViewerSocket, Message>, shared: &Shared) {
     let mut frames = shared.frames.subscribe();
     let mut status = shared.status.subscribe();
     let mut page = shared.page.subscribe();
-    let mut greeting = vec![status_message(shared)];
-    greeting.extend(frame_message(shared));
-    for message in greeting {
-        if sink.send(message).await.is_err() {
+    frames.mark_changed();
+    status.mark_unchanged();
+    page.mark_unchanged();
+    if !deliver(&mut sink, status_message(shared)).await {
+        return;
+    }
+    loop {
+        let delivered = tokio::select! {
+            _ = frames.changed() => {
+                let frame = frames.borrow_and_update().clone();
+                match frame {
+                    Some(frame) => {
+                        let delivered = deliver(&mut sink, frame_message(&frame)).await;
+                        if delivered {
+                            shared.last_taken.send_if_modified(|taken| {
+                                let newer = frame.number > *taken;
+                                *taken = frame.number.max(*taken);
+                                newer
+                            });
+                        }
+                        delivered
+                    }
+                    None => true,
+                }
+            }
+            _ = status.changed() => deliver(&mut sink, status_message(shared)).await,
+            _ = page.changed() => deliver(&mut sink, status_message(shared)).await,
+        };
+        if !delivered {
             return;
         }
     }
-    frames.mark_unchanged();
-    status.mark_unchanged();
-    page.mark_unchanged();
-    loop {
-        let outgoing = tokio::select! {
-            _ = frames.changed() => frame_message(shared),
-            _ = status.changed() => Some(status_message(shared)),
-            _ = page.changed() => Some(status_message(shared)),
-            message = incoming.next() => match message {
-                Some(Ok(Message::Text(text))) => {
-                    handle(shared, text.as_str()).await;
-                    None
-                }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
-                Some(Ok(_)) => None,
-            },
-        };
-        if let Some(message) = outgoing {
-            if sink.send(message).await.is_err() {
-                break;
-            }
-        }
-    }
-    let _ = sink.close().await;
 }
 
-async fn handle(shared: &Shared, text: &str) {
+async fn listen(mut incoming: SplitStream<ViewerSocket>, shared: &Arc<Shared>, id: u64) {
+    while let Some(Ok(message)) = incoming.next().await {
+        if let Message::Text(text) = message {
+            handle(shared, id, text.as_str()).await;
+        }
+    }
+}
+
+async fn handle(shared: &Arc<Shared>, viewer: u64, text: &str) {
     let Ok(message) = serde_json::from_str::<ViewerMessage>(text) else {
         return;
     };
     if let ViewerMessage::Handback { note } = message {
-        shared.hand_back(clean_note(note));
+        if let Some(hand_back) = HandBack::of_open_handoff(shared, clean_note(note)) {
+            let _ = shared.commands.send(ViewerInput::HandBack(hand_back)).await;
+        }
         return;
     }
     if !shared.status.borrow().control() {
         return;
     }
-    let commands = match message {
+    let events = match message {
         ViewerMessage::Mouse(mouse) => mouse
             .command()
             .map(|params| vec![("Input.dispatchMouseEvent", params)]),
@@ -323,8 +361,11 @@ async fn handle(shared: &Shared, text: &str) {
         ),
         ViewerMessage::Handback { .. } => None,
     };
-    if let Some(commands) = commands {
-        let _ = shared.commands.send(commands).await;
+    if let Some(events) = events {
+        let _ = shared
+            .commands
+            .send(ViewerInput::Events { viewer, events })
+            .await;
     }
 }
 

@@ -337,7 +337,7 @@ impl AgentSession {
         browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
-    ) -> Result<(AgentObservation, Option<Box<AgentChanges>>)> {
+    ) -> Result<(AgentObservation, Option<AgentObservation>)> {
         let mut document = document_identity(page).await?;
         if !self.seen(page, &document) {
             let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
@@ -506,62 +506,42 @@ impl AgentSession {
                 args.max_controls,
             )
             .await?;
-        let shown = paginate(&observation, 0, args.max_controls)?;
-        let changes = match before {
-            Some(before) => {
-                self.changes(page.target_id().as_str(), &before, &shown)
-                    .await
-            }
-            None => None,
-        };
-        Ok((shown, changes))
+        Ok((paginate(&observation, 0, args.max_controls)?, before))
     }
 
-    pub async fn labels(&self, page: &Page) -> Result<(crate::snapshot::Labels, AgentObservation)> {
+    pub async fn list(&self, page: &Page) -> Result<AgentObservation> {
         let args = AgentObserveArgs {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        let (observation, _) = self.capture(None::<&Browser>, page, &args).await?;
+        Ok(self.capture(None::<&Browser>, page, &args).await?.0)
+    }
+
+    pub async fn labelled(
+        &self,
+        page: &Page,
+    ) -> Result<(
+        std::sync::Arc<Controls>,
+        Vec<(usize, String)>,
+        AgentObservation,
+    )> {
+        let observation = self.list(page).await?;
         let views = self.views();
-        let labels = views
+        let view = views
             .get(page.target_id().as_str())
-            .map(|view| {
-                view.targets
-                    .iter()
-                    .map(|(label, pinned)| {
-                        (
-                            (pinned.frame_id.clone(), pinned.backend_node_id),
-                            label.clone(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Ok((labels, observation))
+            .filter(|view| view.observation.observation_id == observation.observation_id)
+            .ok_or_else(|| anyhow!("Page view unavailable; observe again"))?;
+        let labels = observation
+            .controls
+            .iter()
+            .zip(&view.shown)
+            .map(|(control, &position)| (position, control.target.clone()))
+            .collect();
+        Ok((view.capture.clone(), labels, observation))
     }
 
     pub async fn snapshot(&self, page: &Page, include_all: bool) -> Result<String> {
-        let args = AgentObserveArgs {
-            max_controls: MAX_LABELS,
-            ..Default::default()
-        };
-        self.capture(None::<&Browser>, page, &args).await?;
-        let (capture, refs) = {
-            let views = self.views();
-            let view = views
-                .get(page.target_id().as_str())
-                .ok_or_else(|| anyhow!("Page view unavailable; observe again"))?;
-            let refs: Vec<(usize, String)> = view
-                .observation
-                .controls
-                .iter()
-                .zip(&view.shown)
-                .filter(|(control, _)| !control.target.is_empty())
-                .map(|(control, &position)| (position, control.target.clone()))
-                .collect();
-            (view.capture.clone(), refs)
-        };
+        let (capture, refs, _) = self.labelled(page).await?;
         capture.snapshot(&refs, include_all).await
     }
 
@@ -1249,7 +1229,15 @@ impl AgentSession {
                     .timeout(budget.min(FIRST_LOOK_BUDGET))
                     .await;
             }
-            self.capture(Some(browser), page, &observe_args).await
+            let (view, before) = self.capture(Some(browser), page, &observe_args).await?;
+            let changes = match before {
+                Some(before) => {
+                    self.changes(page.target_id().as_str(), &before, &view)
+                        .await
+                }
+                None => None,
+            };
+            anyhow::Ok((view, changes))
         })
         .await
         {

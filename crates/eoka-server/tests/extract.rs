@@ -10,6 +10,14 @@ const WRAPPED: &str = "<title>Wrapped</title><main><h1>Store</h1><div style=disp
 
 const STATE: &str = r#"<title>Deals</title><main><h2>Deals</h2><ul class=deals><li><a href=/d/1>Solar lamp</a> <span>$12.50</span></li><li><a href=/d/2>Rain jacket</a> <span>$80.00</span></li><li><a href=/d/3>Trail mix</a> <span>$4.25</span></li></ul></main><script id=__NEXT_DATA__ type=application/json>{"props":{"pageProps":{"deals":[{"id":1,"title":"Solar lamp","price":{"amount":12.5,"formatted":"$12.50"},"inStock":true},{"id":2,"title":"Rain jacket","price":{"amount":80,"formatted":"$80.00"},"inStock":false},{"id":3,"title":"Trail mix","price":{"amount":4.25,"formatted":"$4.25"},"inStock":true},{"id":4,"title":"Camp stove","price":{"amount":45,"formatted":"$45.00"},"inStock":true}],"previous":[{"title":"Gone kettle","sku":"K1"},{"title":"Gone toaster","sku":"T1"}]}}}</script><script>window.__STATE__ = JSON.parse('{"cart":{"items":[{"name":"Old cart item","qty":1},{"name":"Other cart item","qty":2}]}}')</script>"#;
 
+const ENTITIES: &str = r"const cache = {};
+for (let i = 0; i < 6; i++) {
+    cache[`Lamp:${i}`] = {__typename: 'Lamp', name: `Solar lamp ${i}`, price: 10.5 + i, sku: `L-${i}`};
+    cache[`Shop:${i}`] = {__typename: 'Shop', name: `Corner shop ${i}`, city: `Town ${i}`, phone: `555-${i}`};
+}
+const list = (type) => `<ul>${Object.values(cache).filter((item) => item.__typename === type).map((item) => `<li><b>${item.name}</b> <span>${item.price || item.city}</span></li>`).join('')}</ul>`;
+document.body.innerHTML = `<main>${list('Lamp')}${list('Shop')}</main><script>window.__APOLLO_STATE__=${JSON.stringify(cache)}<\/script>`;";
+
 const PRODUCT: &str = "<title>Arc lamp | Acme Home</title><main><h1>Arc lamp</h1><table><tr><th>Price</th><td>\u{a3}51.77</td></tr><tr><th>Availability</th><td>In stock (22 available)</td></tr></table></main>";
 
 const CODE: &str = "<title>Code</title><main><h1>Markdown help</h1><p>Wrap code in backticks, as in <code>`print(1)`</code> or <code>a``b</code>, and keep reading after it.</p><pre><code class=language-md>Fence a block like this:\n```py\nprint(1)\n```</code></pre><p>The end of the guide for writing code.</p></main>";
@@ -368,4 +376,28 @@ async fn read_keeps_backticks_inside_code() {
         &text,
         "````md\nFence a block like this:\n```py\nprint(1)\n```\n````",
     );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn extract_groups_cached_entities_by_type_in_page_order() {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval(ENTITIES).discard().await.unwrap();
+    let groups = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap()
+        .groups;
+    let names = |kind: &str| -> Vec<String> {
+        let name = format!("__APOLLO_STATE__.{kind}:*");
+        groups
+            .iter()
+            .filter(|group| group.name == name)
+            .flat_map(|group| group.rows.iter().map(|row| row[0].clone()))
+            .collect()
+    };
+    let expected =
+        |label: &str| -> Vec<String> { (0..6).map(|i| format!("{label} {i}")).collect() };
+    assert_eq!(names("Lamp"), expected("Solar lamp"));
+    assert_eq!(names("Shop"), expected("Corner shop"));
 }

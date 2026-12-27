@@ -41,6 +41,7 @@ flate2 = "1"
 tar = "0.4"
 
 [dev-dependencies]
+serde = { workspace = true }
 serde_yaml = "0.9"
 tempfile = "3"
 shlex = "2.0"

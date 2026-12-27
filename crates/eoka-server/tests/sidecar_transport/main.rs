@@ -15,3 +15,4 @@ mod pages;
 mod pointer;
 mod script;
 mod support;
+mod tabs;
