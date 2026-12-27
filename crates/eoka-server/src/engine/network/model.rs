@@ -411,6 +411,7 @@ pub(super) enum Applied {
 #[derive(Default)]
 pub struct NetworkStore {
     pub(super) active: bool,
+    pub(super) disconnected: bool,
     pub(super) session_id: Option<String>,
     pub(super) target_id: Option<String>,
     pub(super) recorded: HashMap<String, String>,
@@ -454,6 +455,7 @@ impl NetworkStore {
     pub(super) fn clear(&mut self) {
         *self = Self {
             active: self.active,
+            disconnected: self.disconnected,
             session_id: self.session_id.take(),
             target_id: self.target_id.take(),
             recorded: std::mem::take(&mut self.recorded),
