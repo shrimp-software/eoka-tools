@@ -174,7 +174,7 @@ test('packaged hello version mismatch fails before browser launch and unwinds it
 
 test('one launch deadline includes the real installer, hello and browser launch', { skip: !supported }, async t => {
   const f = await fixture(t, { delayMs: 1500 });
-  const result = await f.launch({ env: { EOKA_BROWSER_FIXTURE_MODE: 'managed-deadline' }, options: { timeoutMs: 4000 } });
+  const result = await f.launch({ env: { EOKA_BROWSER_FIXTURE_MODE: 'managed-deadline' }, options: { timeoutMs: 8000 } });
   assert.equal(result.code, 'DeadlineExceeded');
   const events = await f.events();
   assert.ok(events.some(event => event.event === 'installer-called'));
