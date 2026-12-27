@@ -1,5 +1,6 @@
 use super::*;
 use eoka_protocol::{FetchArgs, NetworkReplayArgs};
+use futures_util::future::BoxFuture;
 
 impl Engine {
     pub(super) fn network_recorder(&mut self) -> Result<NetworkRecorder, ServerError> {
@@ -46,11 +47,13 @@ impl Engine {
         self.sync_network_recording().await
     }
 
-    pub async fn is_network_recording(&self) -> bool {
-        match self.network.as_ref() {
-            Some(recorder) => recorder.is_active().await,
-            None => false,
-        }
+    pub fn is_network_recording(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            match self.network.as_ref() {
+                Some(recorder) => recorder.is_active().await,
+                None => false,
+            }
+        })
     }
 
     pub(super) async fn cmd_network_record_start(

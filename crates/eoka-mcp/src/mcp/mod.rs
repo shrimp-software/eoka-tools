@@ -278,7 +278,7 @@ impl EokaServer {
             if needs == OperationNeeds::Page && engine.current_page().is_none() {
                 return Ok((Err(not_open(DetailCode::NoActiveTab, "tab")), None));
             }
-            let response = Box::pin(engine.answer_as(Some(&spoken), operation)).await;
+            let response = engine.answer_as(Some(&spoken), operation).await;
             Ok((response, engine.current_page()))
         })
         .await
@@ -295,7 +295,7 @@ impl EokaServer {
         let mut engine = self.engine.lock().await;
         if !engine.is_open() {
             let proxy = proxy_from_env().map_err(internal)?;
-            return Ok(Box::pin(engine.launch_with(launch_spec(self.headless, proxy))).await);
+            return Ok(engine.launch_with(launch_spec(self.headless, proxy)).await);
         }
         Ok(Ok(()))
     }
@@ -468,7 +468,7 @@ async fn cleanup_browser(engine: &Arc<Mutex<eoka_server::engine::Engine>>) {
     let mut engine = engine.lock().await;
     if engine.is_open() {
         eprintln!("[eoka-mcp] closing browser...");
-        let _ = Box::pin(engine.handle_as(None, Operation::Close)).await;
+        let _ = engine.handle_as(None, Operation::Close).await;
         eprintln!("[eoka-mcp] browser closed.");
     }
 }

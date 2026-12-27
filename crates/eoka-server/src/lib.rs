@@ -11,6 +11,7 @@ pub mod controls;
 pub mod dispatch;
 pub mod downloads;
 pub mod engine;
+mod entry;
 pub mod extract;
 pub mod features;
 pub mod file_policy;
@@ -36,6 +37,7 @@ pub mod transport;
 pub mod url_policy;
 pub mod warm;
 
+pub use entry::main;
 pub use eoka;
 pub use eoka::{Browser, BrowserConfig, Error};
 pub use opened::opened_text;
