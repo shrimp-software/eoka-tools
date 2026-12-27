@@ -83,6 +83,14 @@ eoka script list
 `script save login.yaml` writes a file instead, and `script run login.yaml`
 runs one.
 
+A replay clicks and types at a person's pace, about four characters a second,
+because bot-protected sites refuse faster input: typing a name and an email
+takes 8 s. On your own apps and other sites without bot protection, `script run
+NAME --fast` sends the same input at machine speed with stealth still on. The
+ten tasks of [`eval/replay`](eval/replay/README.md) take 7 s instead of
+32 s that way. It pauses 0.5 s after each typed field; don't use it on a page
+that takes longer than that to notice typing.
+
 `--inline-values` writes typed text and URL secrets, passwords included, into
 the file instead of params; `--from-step N` starts the script at a later recorded step;
 `script clear` forgets the recording. MCP and the SDKs offer the same recording

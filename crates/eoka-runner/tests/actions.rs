@@ -170,6 +170,7 @@ async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
         yaml: yaml.to_owned(),
         name: None,
         params: [("who".to_owned(), "Ada".to_owned())].into(),
+        fast: false,
         timeout_ms: 60_000,
         base_dir: None,
     };
@@ -207,5 +208,16 @@ async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
     assert!(failed.operation_id.is_some());
     assert_eq!(result.completed, 3);
     assert!(result.remaining.is_empty());
+
+    let debounced = "data:text/html,<input id=name><button id=go>Go</button><p id=s>wait</p><script>let kept='',t,moves=0;onmousemove=()=>moves++;document.getElementById('name').oninput=e=>{clearTimeout(t);t=setTimeout(()=>kept=e.target.value,300)};go.onclick=()=>s.textContent='saw '+kept</script>".replace('\'', "\"");
+    let yaml = format!("name: debounced\nparams: {{ who: {{ required: true }} }}\ntarget: {{ url: '{debounced}' }}\nactions:\n  - if_selector_exists: {{ selector: '#name', then: [ {{ fill: {{ selector: '#name', value: '${{who}}' }} }} ] }}\n  - click: {{ selector: '#go', expect: {{ kind: text, target: 'css:#s', value: saw Ada }} }}\n");
+    let fast = ScriptRunArgs {
+        fast: true,
+        ..run(&yaml)
+    };
+    let answer = hook(runner.page().clone(), fast).await;
+    assert!(matches!(answer, Ok(Reply::Script(_, None))), "{answer:?}");
+    let moves: u64 = runner.page().eval("moves").await.unwrap();
+    assert!(moves <= 2, "{moves} pointer moves");
     runner.close().await.unwrap();
 }

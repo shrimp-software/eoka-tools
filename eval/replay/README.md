@@ -37,7 +37,9 @@ listed below, and `eoka text` with a fixed pattern to read the value the task
 asks for (the agent's "answer"). Success is decided by `Fixture.score`, exactly
 as in `agent-browsing/run.py`: side effects seen by the server, visited paths,
 downloaded bytes, and the answer. "Driven" time runs from `script run` to the
-answer; "with launch" adds starting the browser.
+answer; "with launch" adds starting the browser. Each task runs twice per repeat:
+as `script run` does by default, at a person's pace, and with `--fast`, at
+machine speed (`--paces` picks one).
 
 ```sh
 mkdir -p /tmp/chromebin && ln -sf /path/to/real/chrome /tmp/chromebin/google-chrome
@@ -52,7 +54,38 @@ python3 eval/replay/report.py eval/replay/results/$(date +%F)
 `summary.json`, plus one directory per case. `report.py` joins the replay with
 the baseline, prints the table and writes `comparison.json`.
 
+## Results (2026-12-26)
+
+eoka 0.64.4 plus `script run --fast`, release build, Chrome for Testing 159
+headless, 5 replays per task and pace, on 4 cores. Same agent baseline as below.
+
+| Task | Agent s | Replay steps | Replay s (driven / with launch) | Passed | Pure replay | Speedup (with launch) | Replay with --fast s (driven / with launch) | Passed | Pure replay | Speedup (with launch) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| pricing | 14.2 | 2 | 0.58 / 0.97 | 5/5 | 5/5 | 15x | 0.10 / 0.47 | 5/5 | 5/5 | 30x |
+| form | 32.6 | 5 | 8.69 / 9.10 | 5/5 | 5/5 | 4x | 1.54 / 1.93 | 5/5 | 5/5 | 17x |
+| tabs | 23.7 | 2 | 0.45 / 0.81 | 5/5 | 5/5 | 29x | 0.12 / 0.51 | 5/5 | 5/5 | 47x |
+| download | 17.9 | 1 | 0.55 / 0.90 | 5/5 | 0/5 | 20x | 0.61 / 0.95 | 5/5 | 0/5 | 19x |
+| dynamic | 60.6 | 3 | 2.67 / 3.06 | 5/5 | 5/5 | 20x | 1.34 / 1.71 | 5/5 | 5/5 | 36x |
+| pagination | 41.5 | 3 | 0.81 / 1.19 | 5/5 | 5/5 | 35x | 0.16 / 0.52 | 5/5 | 5/5 | 80x |
+| dialog | 15.0 | 3 | 5.40 / 5.77 | 5/5 | 5/5 | 3x | 0.80 / 1.17 | 5/5 | 5/5 | 13x |
+| silent | 31.7 | 2 | 0.65 / 1.05 | 5/5 | 5/5 | 30x | 0.10 / 0.49 | 5/5 | 5/5 | 65x |
+| login | 35.7 | 4 | 5.68 / 6.06 | 5/5 | 5/5 | 6x | 1.19 / 1.58 | 5/5 | 5/5 | 23x |
+| leave | 26.5 | 3 | 6.86 / 7.28 | 5/5 | 5/5 | 4x | 0.82 / 1.21 | 5/5 | 5/5 | 22x |
+| **Total (10 tasks)** | 299.5 |  | 32.35 / 36.19 |  |  | 8x | 6.79 / 10.53 |  |  | 28x |
+
+A replay now takes 3.6 s per task with the launch (3.2 s without), 8x faster
+than the agent; the 0.25 s of 2026-12-10 no longer holds. Since eoka 0.27 a
+stealth session clicks and types at a person's pace, about four characters a
+second, because bot-protected sites refuse faster input. `--fast` brings it to
+1.05 s (0.68 s without), 28x faster. Of its 6.8 s in total, 3.0 s is the 0.5 s
+pause after each of the six typed fields, which lets a page that reads a field
+late catch up. These fixtures have no bot protection; see
+[docs/cli.md](../../docs/cli.md#save-and-replay) for when not to use `--fast`.
+
 ## Results (2026-12-10)
+
+These numbers are from before scripts replayed at a person's pace.
+
 
 eoka 0.52.0 release build, Chrome for Testing 158 headless, 5 replays per task.
 Same agent baseline as below.

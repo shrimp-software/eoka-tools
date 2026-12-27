@@ -1301,7 +1301,7 @@ export type MethodScriptListResult = { "scripts": Array<MethodScriptListResult__
 export type MethodScriptListResult__KeptScript = { "name": string; "params": Array<string>; "steps": number; "title": string; "url": string; };
 
 /** The protocol type MethodScriptRunParams, generated from the eoka-protocol schema. */
-export type MethodScriptRunParams = { "base_dir"?: (string | null); "name"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml"?: string; };
+export type MethodScriptRunParams = { "base_dir"?: (string | null); "fast"?: boolean; "name"?: (string | null); "pageId": string; "params"?: Record<string, string>; "timeout_ms"?: number; "yaml"?: string; };
 
 /** The protocol type MethodScriptRunResult, generated from the eoka-protocol schema. */
 export type MethodScriptRunResult = { "completed": number; "failed_step"?: (MethodScriptRunResult__ScriptFailedStep | null); "name": string; "next"?: (string | null); "observation"?: (MethodScriptRunResult__AgentObservation | null); "observation_error"?: (string | null); "remaining": Array<MethodScriptRunResult__ScriptStepSummary>; "retargeted"?: Array<MethodScriptRunResult__ScriptRetarget>; "status": MethodScriptRunResult__OperationStatus; "steps": Array<MethodScriptRunResult__ScriptStepSummary>; "total": number; };

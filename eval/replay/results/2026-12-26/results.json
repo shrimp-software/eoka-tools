@@ -1,0 +1,3752 @@
+[
+  {
+    "task": "pricing",
+    "pace": "human",
+    "repetition": 1,
+    "run": "7936a02d2797",
+    "launch_s": 0.451,
+    "script_s": 0.532,
+    "driven_s": 0.55,
+    "total_s": 1.001,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.532
+      },
+      {
+        "command": "text",
+        "seconds": 0.017
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "5e27095c8cc6",
+    "launch_s": 0.449,
+    "script_s": 0.086,
+    "driven_s": 0.1,
+    "total_s": 0.55,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.086
+      },
+      {
+        "command": "text",
+        "seconds": 0.014
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "form",
+    "pace": "human",
+    "repetition": 1,
+    "run": "8463bf4c2c5f",
+    "launch_s": 0.425,
+    "script_s": 8.062,
+    "driven_s": 8.062,
+    "total_s": 8.487,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 8.062
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/8463bf4c2c5f/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "form",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "397dbdb56d2d",
+    "launch_s": 0.381,
+    "script_s": 1.564,
+    "driven_s": 1.564,
+    "total_s": 1.944,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.564
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/397dbdb56d2d/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "tabs",
+    "pace": "human",
+    "repetition": 1,
+    "run": "9dd6c0dde361",
+    "launch_s": 0.38,
+    "script_s": 0.418,
+    "driven_s": 0.433,
+    "total_s": 0.813,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.418
+      },
+      {
+        "command": "text",
+        "seconds": 0.014
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "tabs",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "dcf1c9305ce7",
+    "launch_s": 0.351,
+    "script_s": 0.105,
+    "driven_s": 0.117,
+    "total_s": 0.467,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.105
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "download",
+    "pace": "human",
+    "repetition": 1,
+    "run": "17b9919f6196",
+    "launch_s": 0.351,
+    "script_s": 0.029,
+    "driven_s": 0.548,
+    "total_s": 0.899,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.029
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.519
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/17b9919f6196/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "download",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "5f1de585a8a2",
+    "launch_s": 0.34,
+    "script_s": 0.033,
+    "driven_s": 0.576,
+    "total_s": 0.915,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.033
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.542
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/5f1de585a8a2/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "human",
+    "repetition": 1,
+    "run": "f1d06d7af755",
+    "launch_s": 0.384,
+    "script_s": 3.119,
+    "driven_s": 3.119,
+    "total_s": 3.503,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 3.119
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/f1d06d7af755/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "99811376c0c2",
+    "launch_s": 0.456,
+    "script_s": 1.388,
+    "driven_s": 1.388,
+    "total_s": 1.844,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.388
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/99811376c0c2/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "pagination",
+    "pace": "human",
+    "repetition": 1,
+    "run": "2fac58d7c4cd",
+    "launch_s": 0.451,
+    "script_s": 0.814,
+    "driven_s": 0.825,
+    "total_s": 1.276,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.814
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pagination",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "613ed722afdf",
+    "launch_s": 0.404,
+    "script_s": 0.152,
+    "driven_s": 0.167,
+    "total_s": 0.571,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.152
+      },
+      {
+        "command": "text",
+        "seconds": 0.015
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "dialog",
+    "pace": "human",
+    "repetition": 1,
+    "run": "fc422295897b",
+    "launch_s": 0.395,
+    "script_s": 5.236,
+    "driven_s": 5.236,
+    "total_s": 5.631,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.236
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/fc422295897b/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "dialog",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "10f65bbbde8a",
+    "launch_s": 0.409,
+    "script_s": 0.8,
+    "driven_s": 0.8,
+    "total_s": 1.21,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.8
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/10f65bbbde8a/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "silent",
+    "pace": "human",
+    "repetition": 1,
+    "run": "183b2c6ef9a8",
+    "launch_s": 0.357,
+    "script_s": 0.719,
+    "driven_s": 0.729,
+    "total_s": 1.086,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.719
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "silent",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "59c69570e7de",
+    "launch_s": 0.379,
+    "script_s": 0.099,
+    "driven_s": 0.109,
+    "total_s": 0.488,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.099
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "login",
+    "pace": "human",
+    "repetition": 1,
+    "run": "060c1ea76da6",
+    "launch_s": 0.395,
+    "script_s": 5.201,
+    "driven_s": 5.212,
+    "total_s": 5.607,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.201
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/060c1ea76da6/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "login",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "a9eb943a473e",
+    "launch_s": 0.386,
+    "script_s": 1.182,
+    "driven_s": 1.194,
+    "total_s": 1.581,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.182
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/a9eb943a473e/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "leave",
+    "pace": "human",
+    "repetition": 1,
+    "run": "e9abfcd5086b",
+    "launch_s": 0.368,
+    "script_s": 6.111,
+    "driven_s": 6.126,
+    "total_s": 6.493,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 6.111
+      },
+      {
+        "command": "text",
+        "seconds": 0.014
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "leave",
+    "pace": "fast",
+    "repetition": 1,
+    "run": "643c64675492",
+    "launch_s": 0.392,
+    "script_s": 0.805,
+    "driven_s": 0.814,
+    "total_s": 1.207,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.805
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "human",
+    "repetition": 2,
+    "run": "5a91625d2ba3",
+    "launch_s": 0.409,
+    "script_s": 0.478,
+    "driven_s": 0.489,
+    "total_s": 0.898,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.478
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "d2f4c62d2b4d",
+    "launch_s": 0.349,
+    "script_s": 0.087,
+    "driven_s": 0.097,
+    "total_s": 0.446,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.087
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "form",
+    "pace": "human",
+    "repetition": 2,
+    "run": "d532079f9b26",
+    "launch_s": 0.42,
+    "script_s": 8.931,
+    "driven_s": 8.931,
+    "total_s": 9.351,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 8.931
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/d532079f9b26/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "form",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "f75b1b5fffff",
+    "launch_s": 0.386,
+    "script_s": 1.544,
+    "driven_s": 1.544,
+    "total_s": 1.931,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.544
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/f75b1b5fffff/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "tabs",
+    "pace": "human",
+    "repetition": 2,
+    "run": "70d56075a984",
+    "launch_s": 0.337,
+    "script_s": 0.522,
+    "driven_s": 0.53,
+    "total_s": 0.867,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.522
+      },
+      {
+        "command": "text",
+        "seconds": 0.009
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "tabs",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "b5260bb8a3b6",
+    "launch_s": 0.373,
+    "script_s": 0.108,
+    "driven_s": 0.121,
+    "total_s": 0.494,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.108
+      },
+      {
+        "command": "text",
+        "seconds": 0.013
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "download",
+    "pace": "human",
+    "repetition": 2,
+    "run": "de44c09ff4b3",
+    "launch_s": 0.328,
+    "script_s": 0.024,
+    "driven_s": 0.422,
+    "total_s": 0.75,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.024
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.398
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/de44c09ff4b3/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "download",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "4e9fe2621dd3",
+    "launch_s": 0.36,
+    "script_s": 0.035,
+    "driven_s": 0.589,
+    "total_s": 0.95,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.035
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.554
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/4e9fe2621dd3/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "human",
+    "repetition": 2,
+    "run": "d7855b785f80",
+    "launch_s": 0.359,
+    "script_s": 2.658,
+    "driven_s": 2.658,
+    "total_s": 3.017,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 2.658
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/d7855b785f80/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "9d13720db4c3",
+    "launch_s": 0.351,
+    "script_s": 1.339,
+    "driven_s": 1.339,
+    "total_s": 1.689,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.339
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/9d13720db4c3/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "pagination",
+    "pace": "human",
+    "repetition": 2,
+    "run": "f6aa0e33ab37",
+    "launch_s": 0.376,
+    "script_s": 0.799,
+    "driven_s": 0.809,
+    "total_s": 1.185,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.799
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pagination",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "3d7975e470c0",
+    "launch_s": 0.371,
+    "script_s": 0.128,
+    "driven_s": 0.143,
+    "total_s": 0.514,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.128
+      },
+      {
+        "command": "text",
+        "seconds": 0.015
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "dialog",
+    "pace": "human",
+    "repetition": 2,
+    "run": "d9e22099caa3",
+    "launch_s": 0.345,
+    "script_s": 5.226,
+    "driven_s": 5.226,
+    "total_s": 5.571,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.226
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/d9e22099caa3/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "dialog",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "77e01659c480",
+    "launch_s": 0.365,
+    "script_s": 0.807,
+    "driven_s": 0.808,
+    "total_s": 1.172,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.807
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/77e01659c480/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "silent",
+    "pace": "human",
+    "repetition": 2,
+    "run": "2f8c8cab9aad",
+    "launch_s": 0.396,
+    "script_s": 0.638,
+    "driven_s": 0.65,
+    "total_s": 1.046,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.638
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "silent",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "addcb7cd0c06",
+    "launch_s": 0.372,
+    "script_s": 0.081,
+    "driven_s": 0.091,
+    "total_s": 0.464,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.081
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "login",
+    "pace": "human",
+    "repetition": 2,
+    "run": "91b110ce045a",
+    "launch_s": 0.389,
+    "script_s": 5.666,
+    "driven_s": 5.677,
+    "total_s": 6.066,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.666
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/91b110ce045a/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "login",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "43a4979143f1",
+    "launch_s": 0.4,
+    "script_s": 1.169,
+    "driven_s": 1.179,
+    "total_s": 1.579,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.169
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/43a4979143f1/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "leave",
+    "pace": "human",
+    "repetition": 2,
+    "run": "a7c9eb1a0e1b",
+    "launch_s": 0.357,
+    "script_s": 7.244,
+    "driven_s": 7.255,
+    "total_s": 7.613,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 7.244
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "leave",
+    "pace": "fast",
+    "repetition": 2,
+    "run": "3966b2018672",
+    "launch_s": 0.387,
+    "script_s": 0.809,
+    "driven_s": 0.819,
+    "total_s": 1.206,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.809
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "human",
+    "repetition": 3,
+    "run": "4ee2aeb50a97",
+    "launch_s": 0.384,
+    "script_s": 0.612,
+    "driven_s": 0.623,
+    "total_s": 1.007,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.612
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "50727a769e44",
+    "launch_s": 0.372,
+    "script_s": 0.087,
+    "driven_s": 0.099,
+    "total_s": 0.471,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.087
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "form",
+    "pace": "human",
+    "repetition": 3,
+    "run": "d8347ac66cba",
+    "launch_s": 0.369,
+    "script_s": 9.171,
+    "driven_s": 9.171,
+    "total_s": 9.54,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 9.171
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/d8347ac66cba/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "form",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "1067505824e5",
+    "launch_s": 0.366,
+    "script_s": 1.523,
+    "driven_s": 1.523,
+    "total_s": 1.889,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.523
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/1067505824e5/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "tabs",
+    "pace": "human",
+    "repetition": 3,
+    "run": "dafb83e67ad9",
+    "launch_s": 0.371,
+    "script_s": 0.378,
+    "driven_s": 0.401,
+    "total_s": 0.772,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.378
+      },
+      {
+        "command": "text",
+        "seconds": 0.023
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "tabs",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "e4d33e72b469",
+    "launch_s": 0.381,
+    "script_s": 0.108,
+    "driven_s": 0.124,
+    "total_s": 0.505,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.108
+      },
+      {
+        "command": "text",
+        "seconds": 0.016
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "download",
+    "pace": "human",
+    "repetition": 3,
+    "run": "242885a4f281",
+    "launch_s": 0.364,
+    "script_s": 0.032,
+    "driven_s": 0.503,
+    "total_s": 0.867,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.032
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.471
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/242885a4f281/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "download",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "656bfa421f59",
+    "launch_s": 0.383,
+    "script_s": 0.034,
+    "driven_s": 0.707,
+    "total_s": 1.09,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.034
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.672
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/656bfa421f59/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "human",
+    "repetition": 3,
+    "run": "729246cbb581",
+    "launch_s": 0.383,
+    "script_s": 2.675,
+    "driven_s": 2.675,
+    "total_s": 3.058,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 2.675
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/729246cbb581/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "417ba56fdc6b",
+    "launch_s": 0.372,
+    "script_s": 1.332,
+    "driven_s": 1.333,
+    "total_s": 1.705,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.332
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/417ba56fdc6b/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "pagination",
+    "pace": "human",
+    "repetition": 3,
+    "run": "afae80715d1d",
+    "launch_s": 0.387,
+    "script_s": 0.833,
+    "driven_s": 0.844,
+    "total_s": 1.231,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.833
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pagination",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "26417c132507",
+    "launch_s": 0.384,
+    "script_s": 0.145,
+    "driven_s": 0.158,
+    "total_s": 0.541,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.145
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "dialog",
+    "pace": "human",
+    "repetition": 3,
+    "run": "f920be0b34ff",
+    "launch_s": 0.383,
+    "script_s": 5.665,
+    "driven_s": 5.665,
+    "total_s": 6.049,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.665
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/f920be0b34ff/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "dialog",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "738f04506fc6",
+    "launch_s": 0.378,
+    "script_s": 0.779,
+    "driven_s": 0.779,
+    "total_s": 1.157,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.779
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/738f04506fc6/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "silent",
+    "pace": "human",
+    "repetition": 3,
+    "run": "ba6ffc6b9f25",
+    "launch_s": 0.38,
+    "script_s": 0.605,
+    "driven_s": 0.616,
+    "total_s": 0.996,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.605
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "silent",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "58d9982b378f",
+    "launch_s": 0.385,
+    "script_s": 0.09,
+    "driven_s": 0.103,
+    "total_s": 0.488,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.09
+      },
+      {
+        "command": "text",
+        "seconds": 0.013
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "login",
+    "pace": "human",
+    "repetition": 3,
+    "run": "1c82e2f3d749",
+    "launch_s": 0.384,
+    "script_s": 5.664,
+    "driven_s": 5.677,
+    "total_s": 6.06,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.664
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/1c82e2f3d749/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "login",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "b5d8272bd42f",
+    "launch_s": 0.359,
+    "script_s": 1.188,
+    "driven_s": 1.203,
+    "total_s": 1.562,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.188
+      },
+      {
+        "command": "text",
+        "seconds": 0.015
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/b5d8272bd42f/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "leave",
+    "pace": "human",
+    "repetition": 3,
+    "run": "f77d8e2aeb1c",
+    "launch_s": 0.361,
+    "script_s": 7.074,
+    "driven_s": 7.085,
+    "total_s": 7.446,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 7.074
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "leave",
+    "pace": "fast",
+    "repetition": 3,
+    "run": "54068dd0044b",
+    "launch_s": 0.371,
+    "script_s": 0.823,
+    "driven_s": 0.833,
+    "total_s": 1.205,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.823
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "human",
+    "repetition": 4,
+    "run": "e9ad50392efb",
+    "launch_s": 0.374,
+    "script_s": 0.589,
+    "driven_s": 0.6,
+    "total_s": 0.974,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.589
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "53d0761726b4",
+    "launch_s": 0.362,
+    "script_s": 0.089,
+    "driven_s": 0.1,
+    "total_s": 0.462,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.089
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "form",
+    "pace": "human",
+    "repetition": 4,
+    "run": "7cd6289a8188",
+    "launch_s": 0.406,
+    "script_s": 8.691,
+    "driven_s": 8.691,
+    "total_s": 9.097,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 8.691
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/7cd6289a8188/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "form",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "e1294ea21eab",
+    "launch_s": 0.377,
+    "script_s": 1.525,
+    "driven_s": 1.525,
+    "total_s": 1.902,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.525
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/e1294ea21eab/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "tabs",
+    "pace": "human",
+    "repetition": 4,
+    "run": "88041589de1f",
+    "launch_s": 0.372,
+    "script_s": 0.833,
+    "driven_s": 0.848,
+    "total_s": 1.22,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.833
+      },
+      {
+        "command": "text",
+        "seconds": 0.015
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "tabs",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "0d279fea5931",
+    "launch_s": 0.388,
+    "script_s": 0.107,
+    "driven_s": 0.119,
+    "total_s": 0.507,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.107
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "download",
+    "pace": "human",
+    "repetition": 4,
+    "run": "6843a72fc435",
+    "launch_s": 0.35,
+    "script_s": 0.033,
+    "driven_s": 0.584,
+    "total_s": 0.933,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.033
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.551
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/6843a72fc435/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "download",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "834ada1e1774",
+    "launch_s": 0.336,
+    "script_s": 0.028,
+    "driven_s": 0.613,
+    "total_s": 0.949,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.028
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.585
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/834ada1e1774/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "human",
+    "repetition": 4,
+    "run": "078343de3f33",
+    "launch_s": 0.356,
+    "script_s": 2.589,
+    "driven_s": 2.589,
+    "total_s": 2.946,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 2.589
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/078343de3f33/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "df533a2d9a24",
+    "launch_s": 0.338,
+    "script_s": 1.331,
+    "driven_s": 1.331,
+    "total_s": 1.669,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.331
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/df533a2d9a24/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "pagination",
+    "pace": "human",
+    "repetition": 4,
+    "run": "d28361a9735e",
+    "launch_s": 0.331,
+    "script_s": 0.647,
+    "driven_s": 0.657,
+    "total_s": 0.988,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.647
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pagination",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "befa3ec67bd9",
+    "launch_s": 0.348,
+    "script_s": 0.132,
+    "driven_s": 0.142,
+    "total_s": 0.49,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.132
+      },
+      {
+        "command": "text",
+        "seconds": 0.009
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "dialog",
+    "pace": "human",
+    "repetition": 4,
+    "run": "ce577583aa55",
+    "launch_s": 0.365,
+    "script_s": 5.569,
+    "driven_s": 5.569,
+    "total_s": 5.934,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.569
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/ce577583aa55/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "dialog",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "280f61290d41",
+    "launch_s": 0.332,
+    "script_s": 0.743,
+    "driven_s": 0.743,
+    "total_s": 1.075,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.743
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/280f61290d41/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "silent",
+    "pace": "human",
+    "repetition": 4,
+    "run": "302d9947df95",
+    "launch_s": 0.378,
+    "script_s": 0.725,
+    "driven_s": 0.735,
+    "total_s": 1.113,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.725
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "silent",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "83290dcedbc4",
+    "launch_s": 0.38,
+    "script_s": 0.092,
+    "driven_s": 0.102,
+    "total_s": 0.483,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.092
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "login",
+    "pace": "human",
+    "repetition": 4,
+    "run": "04d024d28af3",
+    "launch_s": 0.375,
+    "script_s": 5.153,
+    "driven_s": 5.164,
+    "total_s": 5.54,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.153
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/04d024d28af3/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "login",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "a402eb90da20",
+    "launch_s": 0.362,
+    "script_s": 1.186,
+    "driven_s": 1.207,
+    "total_s": 1.569,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.186
+      },
+      {
+        "command": "text",
+        "seconds": 0.022
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/a402eb90da20/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "leave",
+    "pace": "human",
+    "repetition": 4,
+    "run": "c3d7dcf2453a",
+    "launch_s": 0.351,
+    "script_s": 6.059,
+    "driven_s": 6.069,
+    "total_s": 6.421,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 6.059
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "leave",
+    "pace": "fast",
+    "repetition": 4,
+    "run": "1b6f3f4d25c2",
+    "launch_s": 0.354,
+    "script_s": 0.774,
+    "driven_s": 0.785,
+    "total_s": 1.139,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.774
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "human",
+    "repetition": 5,
+    "run": "a8355c0e31ad",
+    "launch_s": 0.378,
+    "script_s": 0.574,
+    "driven_s": 0.585,
+    "total_s": 0.963,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.574
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pricing",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "b3e1462b88d6",
+    "launch_s": 0.377,
+    "script_s": 0.081,
+    "driven_s": 0.093,
+    "total_s": 0.47,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.081
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "29",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "form",
+    "pace": "human",
+    "repetition": 5,
+    "run": "3376fb48721f",
+    "launch_s": 0.374,
+    "script_s": 7.845,
+    "driven_s": 7.845,
+    "total_s": 8.219,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 7.845
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/3376fb48721f/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "form",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "056f7e425b0d",
+    "launch_s": 0.382,
+    "script_s": 1.562,
+    "driven_s": 1.562,
+    "total_s": 1.944,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 5,
+    "steps_completed": 5,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.562
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/056f7e425b0d/form",
+        "body": "name=Ava+Park&email=ava%40example.test&role=analyst"
+      }
+    ]
+  },
+  {
+    "task": "tabs",
+    "pace": "human",
+    "repetition": 5,
+    "run": "393a77f24fef",
+    "launch_s": 0.361,
+    "script_s": 0.445,
+    "driven_s": 0.454,
+    "total_s": 0.815,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.445
+      },
+      {
+        "command": "text",
+        "seconds": 0.009
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "tabs",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "ff6e6442bd9f",
+    "launch_s": 0.376,
+    "script_s": 0.115,
+    "driven_s": 0.129,
+    "total_s": 0.505,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.115
+      },
+      {
+        "command": "text",
+        "seconds": 0.014
+      }
+    ],
+    "answer": "ZX-4821",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "download",
+    "pace": "human",
+    "repetition": 5,
+    "run": "3bd4d99aa47f",
+    "launch_s": 0.365,
+    "script_s": 0.032,
+    "driven_s": 0.56,
+    "total_s": 0.925,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.032
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.528
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/3bd4d99aa47f/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "download",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "da74c56bf408",
+    "launch_s": 0.367,
+    "script_s": 0.028,
+    "driven_s": 0.82,
+    "total_s": 1.187,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 1,
+    "steps_completed": 1,
+    "failed_step": null,
+    "pure_replay": false,
+    "handed_back": false,
+    "extra_commands": 1,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.028
+      },
+      {
+        "command": "download --click",
+        "exit_code": 0,
+        "ok": true,
+        "seconds": 0.791
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/da74c56bf408/download/report.csv",
+        "download": true
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "human",
+    "repetition": 5,
+    "run": "0fb769e4751a",
+    "launch_s": 0.377,
+    "script_s": 2.865,
+    "driven_s": 2.865,
+    "total_s": 3.243,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 2.865
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/0fb769e4751a/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "dynamic",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "1d3f8c666de7",
+    "launch_s": 0.373,
+    "script_s": 1.344,
+    "driven_s": 1.344,
+    "total_s": 1.716,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.344
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/1d3f8c666de7/dynamic",
+        "body": "generate"
+      }
+    ]
+  },
+  {
+    "task": "pagination",
+    "pace": "human",
+    "repetition": 5,
+    "run": "c0e4200e0e34",
+    "launch_s": 0.383,
+    "script_s": 0.679,
+    "driven_s": 0.69,
+    "total_s": 1.073,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.679
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "pagination",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "79ba66de4074",
+    "launch_s": 0.365,
+    "script_s": 0.145,
+    "driven_s": 0.157,
+    "total_s": 0.522,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.145
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "mira@example.test",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "dialog",
+    "pace": "human",
+    "repetition": 5,
+    "run": "748151b768af",
+    "launch_s": 0.371,
+    "script_s": 5.402,
+    "driven_s": 5.402,
+    "total_s": 5.773,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 5.402
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/748151b768af/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "dialog",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "3ce2b4944153",
+    "launch_s": 0.402,
+    "script_s": 0.797,
+    "driven_s": 0.797,
+    "total_s": 1.199,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.797
+      }
+    ],
+    "answer": "",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/3ce2b4944153/dialog",
+        "body": "email=ava%40example.test"
+      }
+    ]
+  },
+  {
+    "task": "silent",
+    "pace": "human",
+    "repetition": 5,
+    "run": "aebcaab1b8e8",
+    "launch_s": 0.411,
+    "script_s": 0.497,
+    "driven_s": 0.509,
+    "total_s": 0.921,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.497
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "silent",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "06cf78945c22",
+    "launch_s": 0.396,
+    "script_s": 0.109,
+    "driven_s": 0.12,
+    "total_s": 0.515,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 2,
+    "steps_completed": 2,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.109
+      },
+      {
+        "command": "text",
+        "seconds": 0.011
+      }
+    ],
+    "answer": "$48,210",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "login",
+    "pace": "human",
+    "repetition": 5,
+    "run": "e134dd41897e",
+    "launch_s": 0.38,
+    "script_s": 6.132,
+    "driven_s": 6.144,
+    "total_s": 6.524,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 6.132
+      },
+      {
+        "command": "text",
+        "seconds": 0.012
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/e134dd41897e/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "login",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "88ca0ad1ad70",
+    "launch_s": 0.396,
+    "script_s": 1.176,
+    "driven_s": 1.19,
+    "total_s": 1.586,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 4,
+    "steps_completed": 4,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 1.176
+      },
+      {
+        "command": "text",
+        "seconds": 0.014
+      }
+    ],
+    "answer": "AC-7731",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 1,
+    "duplicate_effects": 0,
+    "events": [
+      {
+        "path": "/88ca0ad1ad70/login/session",
+        "body": "username=ava&password=hunter2-test"
+      }
+    ]
+  },
+  {
+    "task": "leave",
+    "pace": "human",
+    "repetition": 5,
+    "run": "f876d4ac8db7",
+    "launch_s": 0.425,
+    "script_s": 6.846,
+    "driven_s": 6.856,
+    "total_s": 7.281,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 6.846
+      },
+      {
+        "command": "text",
+        "seconds": 0.01
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  },
+  {
+    "task": "leave",
+    "pace": "fast",
+    "repetition": 5,
+    "run": "03c181ad6b46",
+    "launch_s": 0.35,
+    "script_s": 0.849,
+    "driven_s": 0.858,
+    "total_s": 1.208,
+    "script_exit_code": 0,
+    "script_status": "verified_complete",
+    "steps_total": 3,
+    "steps_completed": 3,
+    "failed_step": null,
+    "pure_replay": true,
+    "handed_back": false,
+    "extra_commands": 0,
+    "commands": [
+      {
+        "command": "script run",
+        "exit_code": 0,
+        "seconds": 0.849
+      },
+      {
+        "command": "text",
+        "seconds": 0.009
+      }
+    ],
+    "answer": "SM-2096",
+    "success": true,
+    "valid": true,
+    "non_browser_requests": [],
+    "side_effects": 0,
+    "duplicate_effects": 0,
+    "events": []
+  }
+]

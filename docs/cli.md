@@ -315,6 +315,28 @@ unknown). Continue by hand from that step and `script save` again (`script save
 --name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
 
+In a stealth session (the default) a replay clicks, hovers and types at a
+person's pace, about four characters a second. `script run --fast` (`fast: true`
+on `script.run` and MCP `script_run`) does it at machine speed. Stealth's other
+measures stay on, and typing still sends real key presses.
+
+- A step that names a `pace` (`human`, `native`) or an `input_mode` (`human`,
+  `sequential`, `bulk`) keeps it.
+- After each field typed at machine speed the run waits 0.5 s, so a page that
+  reads or checks a field a moment after typing (a debounce) has done so before
+  the next step. Without the wait such a page can submit an empty or old value
+  while the step still verifies.
+- The recording that a fast run leaves behind names no pace the script did not
+  name, so saving it again keeps the default.
+
+Do not use `--fast`:
+
+- on sites with bot protection, which can block or challenge input this fast;
+- on a page that reacts to typing later than 0.5 s, unless the next step waits
+  for that reaction (a target or `expect` that appears only then);
+- on a field whose list opens only on a mouse click, because fast typing focuses
+  the field without clicking it. Set `input_mode: human` on that step.
+
 ## Site APIs
 
 `api compile --name NAME` turns the JSON calls (XHR and fetch, 2xx) that

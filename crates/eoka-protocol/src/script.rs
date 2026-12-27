@@ -70,6 +70,11 @@ pub struct ScriptRunArgs {
         description = "Values for the script's ${name} params, for example {\"email\":\"ada@example.com\",\"password\":\"...\"}. Every required param needs a value."
     )]
     pub params: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(
+        description = "Machine-speed clicks and typing for the steps that name no pace, instead of a person's pace, with a 0.5 s pause after each typed field so the page can react. Stealth stays on, but bot-protected sites can refuse input this fast. Off by default."
+    )]
+    pub fast: bool,
     #[serde(default = "run_timeout")]
     #[schemars(
         range(min = 1, max = 3600000),

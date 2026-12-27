@@ -36,6 +36,7 @@ pub struct Recorder {
     url: Option<String>,
     awaiting: Option<String>,
     answers: std::collections::HashMap<String, ScriptDialog>,
+    hastened: std::collections::HashSet<String>,
 }
 
 fn without_query(url: &str) -> &str {
@@ -209,6 +210,7 @@ impl Recorder {
         self.dropped = 0;
         self.awaiting = None;
         self.answers.clear();
+        self.hastened.clear();
         cleared
     }
 
@@ -222,8 +224,21 @@ impl Recorder {
         }
     }
 
-    pub fn forget_answer(&mut self, operation_id: &str) {
+    pub fn hastened(&mut self, operation_id: &str) {
+        self.hastened.insert(operation_id.to_owned());
+    }
+
+    fn as_asked(&self, operation_id: &str, action: &Action) -> Action {
+        if self.hastened.contains(operation_id) {
+            super::fast::unpaced(action)
+        } else {
+            action.clone()
+        }
+    }
+
+    pub fn forget(&mut self, operation_id: &str) {
         self.answers.remove(operation_id);
+        self.hastened.remove(operation_id);
     }
 
     pub fn record(
@@ -236,7 +251,8 @@ impl Recorder {
     ) {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
-        self.store(origin, action, options, frames, false, dialog);
+        let action = self.as_asked(operation_id, action);
+        self.store(origin, &action, options, frames, false, dialog);
     }
 
     pub fn record_unverified(
@@ -250,7 +266,8 @@ impl Recorder {
     ) {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
-        if self.store(origin, action, options, frames, true, dialog) {
+        let action = self.as_asked(operation_id, action);
+        if self.store(origin, &action, options, frames, true, dialog) {
             self.awaiting = Some(target_id.to_owned());
         }
     }
