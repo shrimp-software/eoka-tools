@@ -148,7 +148,11 @@ pub(crate) fn directories() -> (TempDir, std::path::PathBuf, std::path::PathBuf)
 }
 
 pub(crate) fn launch(server: &mut Sidecar, profile: &Path) -> String {
-    let mut params = json!({"headless":true,"userDataDir":profile});
+    let mut params = json!({
+        "headless": true,
+        "userDataDir": profile,
+        "extraArgs": ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE *.localhost"],
+    });
     if let Ok(executable) = std::env::var("EOKA_TEST_CHROME_PATH") {
         params["executablePath"] = json!(executable);
     }
