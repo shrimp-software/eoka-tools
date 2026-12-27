@@ -26,6 +26,8 @@ try {
 
 The first launch downloads a pinned Chrome for Testing build (about 200 MB) into a per-user cache. Later launches reuse it, and installing a newer pinned build removes builds installed more than a week earlier.
 
+`Browser.launch()` hashes every file of the cached Chrome before starting it, unless the same files passed that check in the last 24 hours. Within that time, a launch on Linux or macOS hashes them again only when a file's size, times, inode or mode changed. It catches changed, missing and extra files at once; disk corruption that leaves those values alone is caught by the next full check. A failed check rejects the launch with `IntegrityMismatch`. Launches in the first minute after the download, launches on Windows, launches from a cache the SDK cannot write to, and `installBrowser()` hash every file each time.
+
 A browser that is never closed keeps Chrome and your Node.js process running. On Node.js 24, `await using browser = await Browser.launch();` closes it when the enclosing block ends, including when it throws.
 
 ## Pages
@@ -131,7 +133,18 @@ The SDK waits 10 seconds past the action deadline for the server's answer before
 
 The sidecar accepts a limited number of requests at once (`browser.hello.limits.maxInFlight`). Calls beyond that limit wait inside the SDK and are sent as earlier ones finish, so `Promise.all` over many calls works. A waiting call still honors its `timeoutMs` and `signal`, and then rejects with `requestState: "not_sent"`.
 
-Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page, `evaluate` and waits included, runs one call at a time in the order sent, so a call that changes the page never runs beside another. Await a fetch whose cookies the next one needs.
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `getText`, `getAttribute`, `exists` and `frames` (up to 8). Everything else on that page runs one call at a time in the order sent, except the calls below. Await a fetch whose cookies the next one needs.
+
+`evaluate` calls that pass arguments to the same function run together, so `Promise.all(urls.map(url => page.evaluate(fetchStatus, [url])))` takes as long as the slowest one. They start in the order sent, each once the one before it has returned or reached its first `await`. Any other call sent after them, such as a read, a click or a different function, starts when all of them have finished. Await each call of a function whose steps after an `await` must not mix with those of the next.
+
+A wait (`waitFor`, `waitForVisible`, `waitForText`, `waitUntil`) starts in the order sent and lets calls that act on the page (clicks and other input, navigation, `execute`) run while it waits, so start it together with the call that satisfies it. Everything else sent after it, such as a read, `evaluate` or `fetch`, still waits for it. Await a wait that must finish before a click.
+
+```js
+await Promise.all([
+  page.waitForVisible("#result"),
+  page.click("#search", { expect: expectURLContains("/results") }),
+]);
+```
 
 An aborted call rejects with an `EokaError` whose `name` is `"AbortError"` (or `"TimeoutError"` for `AbortSignal.timeout`) and whose `cause` is `signal.reason`. Aborting a verified action (`click`, `fill`, `goto` and the rest), `perform` or `step` also asks the server to cancel it when it may have been sent; read the final record with `page.operation(error.operationId).get()`. Aborting any other call stops waiting, not the work. `Page` and `Browser` support `await using`.
 

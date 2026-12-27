@@ -237,3 +237,35 @@ func TestReliabilityFetchesOfOnePageRunTogether(t *testing.T) {
 		t.Fatalf("%d fetches ran together", peak.Load())
 	}
 }
+
+func TestReliabilityWaitRunsBesideTheClickThatSatisfiesIt(t *testing.T) {
+	ctx, page, _, _ := overlappingPage(t)
+	waited := make(chan error, 1)
+	go func() { waited <- page.WaitForText(ctx, "shown", Timeout(20*time.Second)) }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := page.Click(ctx, CSS("#go"), ExpectText(CSS("#late"), "shown")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReliabilityEvaluationsThatWaitRunTogether(t *testing.T) {
+	ctx, page, _, peak := overlappingPage(t)
+	var calls sync.WaitGroup
+	for index := range 5 {
+		calls.Add(1)
+		go func() {
+			defer calls.Done()
+			status, err := EvaluateAs[int](ctx, page, "async index => (await fetch(`/slow?${index}`)).status", index)
+			if err != nil || status != 200 {
+				t.Errorf("evaluate: %d %v", status, err)
+			}
+		}()
+	}
+	calls.Wait()
+	if peak.Load() != 5 {
+		t.Fatalf("%d evaluations ran together", peak.Load())
+	}
+}

@@ -1,10 +1,15 @@
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eoka::cdp::{CdpEvent, Transport};
+use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
+use futures_util::StreamExt;
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc, watch};
 
+use super::pipeline::{InputPipeline, PageSession, Reply, ViewerInput};
 use super::{Frame, PageMeta, Shared};
 
 const PAGE_META_INTERVAL: Duration = Duration::from_secs(1);
@@ -22,17 +27,42 @@ impl Focus {
     }
 }
 
-pub type Commands = Vec<(&'static str, Value)>;
-
 struct Attached {
     focus: Focus,
-    session_id: String,
+    session: PageSession,
     events: broadcast::Receiver<Arc<CdpEvent>>,
+    input: InputPipeline,
+    background: FuturesUnordered<BoxFuture<'static, ()>>,
     meta_read: Option<Instant>,
 }
 
+enum Activity {
+    Event(Result<Arc<CdpEvent>, broadcast::error::RecvError>),
+    InputReply(Reply),
+    BackgroundDone,
+}
+
+async fn read_page_meta(transport: Arc<Transport>, target_id: String) -> Option<PageMeta> {
+    let params = json!({"targetId": target_id});
+    let info = transport.send::<_, Value>("Target.getTargetInfo", &params);
+    let info = tokio::time::timeout(COMMAND_TIMEOUT, info)
+        .await
+        .ok()?
+        .ok()?;
+    let text = |name: &str| {
+        info["targetInfo"][name]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Some(PageMeta {
+        url: text("url"),
+        title: text("title"),
+    })
+}
+
 impl Attached {
-    async fn open(focus: Focus) -> Result<Self, String> {
+    async fn open(focus: Focus, shared: &Arc<Shared>) -> Result<Self, String> {
         let events = focus.transport.subscribe();
         let attached: Value = focus
             .transport
@@ -42,54 +72,54 @@ impl Attached {
             )
             .await
             .map_err(|error| error.to_string())?;
-        let session_id = attached["sessionId"]
-            .as_str()
-            .ok_or("Target.attachToTarget returned no session")?
-            .to_owned();
-        let attached = Self {
-            focus,
-            session_id,
-            events,
-            meta_read: None,
+        let session = PageSession {
+            transport: focus.transport.clone(),
+            id: attached["sessionId"]
+                .as_str()
+                .ok_or("Target.attachToTarget returned no session")?
+                .into(),
         };
-        attached
+        session
             .send(
                 "Page.startScreencast",
                 json!({"format": "jpeg", "quality": 70, "maxWidth": 1920, "maxHeight": 1920}),
             )
             .await?;
-        Ok(attached)
+        Ok(Self {
+            focus,
+            events,
+            input: InputPipeline::new(shared.clone(), session.clone()),
+            session,
+            background: FuturesUnordered::new(),
+            meta_read: None,
+        })
     }
 
-    async fn send(&self, method: &str, params: Value) -> Result<Value, String> {
-        match tokio::time::timeout(
-            COMMAND_TIMEOUT,
-            self.focus.transport.send_to_session::<_, Value>(
-                &eoka::SessionId::from(self.session_id.as_str()),
-                method,
-                &params,
-            ),
-        )
-        .await
-        {
-            Ok(result) => result.map_err(|error| error.to_string()),
-            Err(_) => Err(format!("{method} timed out")),
+    async fn close(mut self, commands: &mut mpsc::Receiver<ViewerInput>) {
+        while let Ok(input) = commands.try_recv() {
+            self.input.accept(input);
         }
-    }
-
-    async fn close(self) {
-        let _ = self.send("Page.stopScreencast", json!({})).await;
+        self.input.drain().await;
+        let _ = self.session.send("Page.stopScreencast", json!({})).await;
         let _ = tokio::time::timeout(
             COMMAND_TIMEOUT,
             self.focus.transport.send::<_, Value>(
                 "Target.detachFromTarget",
-                &json!({"sessionId": self.session_id}),
+                &json!({"sessionId": self.session.id.as_str()}),
             ),
         )
         .await;
     }
 
-    async fn refresh_meta(&mut self, shared: &Shared) {
+    async fn activity(&mut self) -> Activity {
+        tokio::select! {
+            event = self.events.recv() => Activity::Event(event),
+            Some(reply) = self.input.next_reply() => Activity::InputReply(reply),
+            Some(()) = self.background.next() => Activity::BackgroundDone,
+        }
+    }
+
+    fn refresh_meta(&mut self, shared: &Arc<Shared>) {
         if self
             .meta_read
             .is_some_and(|read| read.elapsed() < PAGE_META_INTERVAL)
@@ -97,72 +127,67 @@ impl Attached {
             return;
         }
         self.meta_read = Some(Instant::now());
-        let info = tokio::time::timeout(
-            COMMAND_TIMEOUT,
-            self.focus.transport.send::<_, Value>(
-                "Target.getTargetInfo",
-                &json!({"targetId": self.focus.target_id}),
-            ),
-        )
-        .await;
-        if let Ok(Ok(info)) = info {
-            let meta = PageMeta {
-                url: info["targetInfo"]["url"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned(),
-                title: info["targetInfo"]["title"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned(),
-            };
-            shared.page.send_if_modified(|current| {
-                let changed = *current != meta;
-                *current = meta;
-                changed
-            });
-        }
+        let shared = shared.clone();
+        let read = read_page_meta(self.focus.transport.clone(), self.focus.target_id.clone());
+        self.background.push(Box::pin(async move {
+            if let Some(meta) = read.await {
+                shared.page.send_if_modified(|current| {
+                    let changed = *current != meta;
+                    *current = meta;
+                    changed
+                });
+            }
+        }));
     }
 
-    async fn event(&mut self, event: &CdpEvent, shared: &Shared) -> bool {
+    fn event(&mut self, event: &CdpEvent, shared: &Arc<Shared>) -> bool {
         match event.method.as_str() {
-            "Page.screencastFrame"
-                if event.session_id.as_ref().map(eoka::SessionId::as_str)
-                    == Some(self.session_id.as_str()) =>
-            {
+            "Page.screencastFrame" if event.session_id.as_ref() == Some(&self.session.id) => {
                 let params = &event.params;
-                let _ = self
-                    .send(
-                        "Page.screencastFrameAck",
-                        json!({"sessionId": params["sessionId"]}),
-                    )
-                    .await;
+                let ack = json!({"sessionId": params["sessionId"]});
+                let session = self.session.clone();
+                let number = shared.frame_numbers.fetch_add(1, Ordering::Relaxed);
+                let mut last_taken = shared.last_taken.subscribe();
+                self.background.push(Box::pin(async move {
+                    let _ = last_taken.wait_for(|taken| *taken >= number).await;
+                    let _ = session.send("Page.screencastFrameAck", ack).await;
+                }));
                 if let Some(data) = params["data"].as_str() {
                     let metadata = &params["metadata"];
                     shared.frames.send_replace(Some(Arc::new(Frame {
+                        number,
                         data: data.to_owned(),
                         width: metadata["deviceWidth"].as_f64().unwrap_or_default(),
                         height: metadata["deviceHeight"].as_f64().unwrap_or_default(),
                     })));
                 }
-                self.refresh_meta(shared).await;
+                self.refresh_meta(shared);
                 true
             }
-            "Target.detachedFromTarget"
-                if event.params["sessionId"].as_str() == Some(&self.session_id) =>
-            {
-                false
+            "Target.detachedFromTarget" => {
+                event.params["sessionId"].as_str() != Some(self.session.id.as_str())
             }
             _ => true,
         }
     }
+
+    fn handle(&mut self, activity: Activity, shared: &Arc<Shared>) -> bool {
+        match activity {
+            Activity::Event(Ok(event)) => self.event(&event, shared),
+            Activity::Event(Err(broadcast::error::RecvError::Closed)) => false,
+            Activity::InputReply(reply) => {
+                self.input.finish(reply);
+                true
+            }
+            Activity::Event(Err(broadcast::error::RecvError::Lagged(_)))
+            | Activity::BackgroundDone => true,
+        }
+    }
 }
 
-async fn next_event(
-    attached: &mut Option<Attached>,
-) -> Result<Arc<CdpEvent>, broadcast::error::RecvError> {
+async fn next_activity(attached: &mut Option<Attached>) -> Activity {
     match attached {
-        Some(attached) => attached.events.recv().await,
+        Some(attached) => attached.activity().await,
         None => std::future::pending().await,
     }
 }
@@ -170,10 +195,11 @@ async fn next_event(
 pub async fn run(
     shared: Arc<Shared>,
     mut focus: watch::Receiver<Option<Focus>>,
-    mut commands: mpsc::Receiver<Commands>,
+    mut commands: mpsc::Receiver<ViewerInput>,
     mut stop: watch::Receiver<bool>,
 ) {
     let mut viewers = shared.viewers.subscribe();
+    let mut status = shared.status.subscribe();
     let mut attached: Option<Attached> = None;
     loop {
         let wanted = focus
@@ -188,15 +214,18 @@ pub async fn run(
         };
         if stale {
             if let Some(previous) = attached.take() {
-                previous.close().await;
+                previous.close(&mut commands).await;
             }
             if let Some(wanted) = wanted {
-                match Attached::open(wanted).await {
+                match Attached::open(wanted, &shared).await {
                     Ok(opened) => attached = Some(opened),
                     Err(error) => tracing::debug!("live view could not attach: {error}"),
                 }
             }
         }
+        let has_room = attached
+            .as_ref()
+            .is_none_or(|attached| attached.input.has_room());
         tokio::select! {
             _ = stop.changed() => break,
             changed = focus.changed() => {
@@ -205,25 +234,20 @@ pub async fn run(
                 }
             }
             _ = viewers.changed() => {}
-            Some(command) = commands.recv() => {
-                if let Some(attached) = &attached {
-                    for (method, params) in command {
-                        if let Err(error) = attached.send(method, params).await {
-                            tracing::debug!("live view input failed: {error}");
-                            break;
-                        }
-                    }
+            _ = status.changed() => {
+                if let Some(attached) = &mut attached {
+                    attached.input.pump();
                 }
             }
-            event = next_event(&mut attached) => {
-                let keep = match event {
-                    Ok(event) => match attached.as_mut() {
-                        Some(current) => current.event(&event, &shared).await,
-                        None => true,
-                    },
-                    Err(broadcast::error::RecvError::Lagged(_)) => true,
-                    Err(broadcast::error::RecvError::Closed) => false,
-                };
+            Some(input) = commands.recv(), if has_room => {
+                if let Some(attached) = &mut attached {
+                    attached.input.accept(input);
+                }
+            }
+            activity = next_activity(&mut attached) => {
+                let keep = attached
+                    .as_mut()
+                    .is_none_or(|attached| attached.handle(activity, &shared));
                 if !keep {
                     attached = None;
                     shared.frames.send_replace(None);
@@ -233,6 +257,6 @@ pub async fn run(
         }
     }
     if let Some(attached) = attached.take() {
-        attached.close().await;
+        attached.close(&mut commands).await;
     }
 }

@@ -1,5 +1,5 @@
 import { checkOptionKeys } from './options.js';
-import { createBrowserInstaller } from './browser-install-engine.js';
+import { createBrowserInstaller, type InstallationCheck } from './browser-install-engine.js';
 import { detectPlatform, type PlatformId } from './platform.js';
 import { releaseManifest } from './release.js';
 
@@ -43,9 +43,17 @@ export interface BrowserInstallation {
   source: 'cache' | 'download';
 }
 
-/** Downloads and verifies the Chrome build pinned by this SDK release, or reuses a verified cached copy. */
+function pinnedInstaller(check: InstallationCheck): (options: InstallBrowserOptions) => Promise<BrowserInstallation> {
+  const platform = detectPlatform();
+  return createBrowserInstaller({ platform, buildId: releaseManifest.chrome.buildId, pin: releaseManifest.chrome.platforms[platform] }, check);
+}
+
+/** Downloads and verifies the Chrome build pinned by this SDK release, or reuses a cached copy after hashing every file in it. */
 export async function installBrowser(options: InstallBrowserOptions = {}): Promise<BrowserInstallation> {
   checkOptionKeys(options, ['browserCacheDir', 'download', 'signal', 'timeoutMs', 'onProgress', 'env'], 'installBrowser');
-  const platform = detectPlatform();
-  return await createBrowserInstaller({ platform, buildId: releaseManifest.chrome.buildId, pin: releaseManifest.chrome.platforms[platform] })(options);
+  return await pinnedInstaller('full')(options);
+}
+
+export async function installBrowserForLaunch(options: InstallBrowserOptions): Promise<BrowserInstallation> {
+  return await pinnedInstaller('changes')(options);
 }

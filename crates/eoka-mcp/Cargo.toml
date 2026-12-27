@@ -34,6 +34,9 @@ schemars = "1.0"
 anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 rmcp = { version = "3.0.1", features = ["client"] }
 tempfile = "3"

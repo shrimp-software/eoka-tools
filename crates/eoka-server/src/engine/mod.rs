@@ -14,6 +14,8 @@ mod intercept;
 mod intercept_files;
 mod network;
 mod network_ops;
+#[cfg(test)]
+mod network_sync_tests;
 mod operations;
 pub mod page_ops;
 mod persist;
@@ -110,7 +112,7 @@ pub struct Engine {
     network: Option<NetworkRecorder>,
     fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    fetch_sessions: HashMap<String, CdpSession>,
+    fetch_sessions: HashMap<String, RoutedSession>,
     recordings: crate::recordings::RecordingManager,
     live: crate::live::Live,
     patch_binary: Option<bool>,
