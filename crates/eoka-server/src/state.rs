@@ -67,7 +67,7 @@ struct Shared {
     browser: Mutex<Option<Arc<Browser>>>,
     tabs: crate::tabs::Tabs,
     engine: tokio::sync::Mutex<Option<crate::engine::Engine>>,
-    topology: tokio::sync::Mutex<()>,
+    topology: tokio::sync::RwLock<()>,
     shutdown: AtomicBool,
 }
 
@@ -114,7 +114,7 @@ impl AppState {
 
     pub async fn open_page(&self) -> Result<Page, ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        let _topology = self.shared.topology.read().await;
         let page = browser.new_blank_page().await?;
         self.shared.tabs.insert(page.target_id(), page.clone());
         Ok(page)
@@ -122,7 +122,10 @@ impl AppState {
 
     pub async fn attach_page(&self, id: &str) -> Result<Page, ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        if let Ok(page) = self.page(id) {
+            return Ok(page);
+        }
+        let _topology = self.shared.topology.write().await;
         if let Ok(page) = self.page(id) {
             return Ok(page);
         }
@@ -190,7 +193,16 @@ impl AppState {
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        if self.shared.tabs.contains(id) {
+            let _topology = self.shared.topology.read().await;
+            self.close_target(&browser, id).await
+        } else {
+            let _topology = self.shared.topology.write().await;
+            self.close_target(&browser, id).await
+        }
+    }
+
+    async fn close_target(&self, browser: &Browser, id: &str) -> Result<(), ServerError> {
         browser.close_tab(&eoka::TargetId::from(id)).await?;
         self.shared.tabs.remove(id);
         Ok(())
@@ -209,7 +221,7 @@ impl AppState {
 
     pub async fn reconcile_pages(&self) -> Result<Vec<TabInfo>, ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        let _topology = self.shared.topology.write().await;
         let mut tabs = browser.tabs().await?;
         self.attach_untracked(&browser, &tabs).await?;
         tabs = browser.tabs().await?;
@@ -406,3 +418,6 @@ fn noted(error: Option<ServerError>, note: &str) -> ServerError {
         None => ServerError::internal(note),
     }
 }
+
+#[cfg(test)]
+mod tests;

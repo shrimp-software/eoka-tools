@@ -5,6 +5,7 @@
     reason = "tests and examples fail loudly"
 )]
 
+mod api;
 mod blocked;
 mod catalog;
 mod clearance;
