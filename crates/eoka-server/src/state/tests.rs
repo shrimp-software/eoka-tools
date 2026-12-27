@@ -284,7 +284,7 @@ async fn listing_tabs_waits_for_opening_pages_and_attaches_none_twice() {
         .unwrap()
         .unwrap()
         .into_iter()
-        .map(|tab| tab.id.to_string())
+        .map(|tab| tab.info.id.to_string())
         .collect();
     assert_eq!(listed.len(), 3);
     opened.push(soon(late).await.unwrap().unwrap().target_id().to_string());
@@ -361,7 +361,7 @@ async fn a_cancelled_open_frees_the_tab_list() {
 async fn a_cancelled_listing_frees_new_pages() {
     let chrome = FakeChrome::start().await;
     chrome.hold("Target.getTargets");
-    let listing = chrome.spawn(|state| async move { state.reconcile_pages().await });
+    let listing = chrome.spawn(|state| async move { state.reconcile_pages().await.map(drop) });
     chrome.sees("Target.getTargets", 1).await;
     listing.abort();
     assert!(listing.await.unwrap_err().is_cancelled());

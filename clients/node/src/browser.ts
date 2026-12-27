@@ -425,7 +425,7 @@ export class Browser implements InvokeClient {
 
   /** Every open tab with its URL and title. */
   async tabs(options?: CallOptions): Promise<TabInfo[]> {
-    return (await this.invoke('browser.tabs', {}, options)).tabs.map(tab => ({ id: tab.id, title: tab.title, url: tab.url }));
+    return (await this.invoke('browser.tabs', {}, options)).tabs.map(tab => ({ id: tab.id, title: tab.title, url: tab.url, unresponsive: tab.unresponsive ?? false }));
   }
 
   /** A `Page` for every open tab. */
