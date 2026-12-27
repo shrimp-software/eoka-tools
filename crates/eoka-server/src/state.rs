@@ -69,6 +69,8 @@ struct Shared {
     engine: tokio::sync::Mutex<Option<crate::engine::Engine>>,
     topology: tokio::sync::RwLock<()>,
     shutdown: AtomicBool,
+    may_rest: AtomicBool,
+    rest: crate::rest::Rest,
 }
 
 impl crate::agent::AttachTab for AppState {
@@ -86,6 +88,46 @@ impl AppState {
 
     pub fn set_browser(&self, browser: Browser) {
         *lock(&self.shared.browser) = Some(Arc::new(browser));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resting_after(after: Duration) -> Self {
+        let shared = Shared {
+            rest: crate::rest::Rest::after(after),
+            ..Default::default()
+        };
+        Self {
+            shared: Arc::new(shared),
+            ..Default::default()
+        }
+    }
+
+    pub fn let_rest(&self, may_rest: bool) {
+        self.shared.may_rest.store(may_rest, Ordering::Release);
+    }
+
+    pub async fn wake(&self) -> crate::rest::Awake {
+        self.shared.rest.wake().await
+    }
+
+    pub async fn rest_when_idle(self) {
+        let rest = self.shared.rest.clone();
+        rest.park_when_due(|| Some(self.pages_to_rest())).await;
+    }
+
+    async fn pages_to_rest(&self) -> Vec<Page> {
+        let engine = self.shared.engine.lock().await;
+        let watched = match engine.as_ref() {
+            Some(engine) => engine.is_watched().await,
+            None => self.recordings.is_active() || self.operations.is_active(),
+        };
+        if watched
+            || !self.shared.may_rest.load(Ordering::Acquire)
+            || self.shared.tabs.watches_cloudflare()
+        {
+            return Vec::new();
+        }
+        self.pages()
     }
 
     pub async fn take_browser(&self) -> Option<Arc<Browser>> {

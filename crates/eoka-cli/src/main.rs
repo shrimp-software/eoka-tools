@@ -75,7 +75,14 @@ async fn main() {
             eprintln!("[eoka] {e}");
             std::process::exit(1);
         });
-        if let Err(e) = daemon::run(&cli.session, spec, daemon::idle_timeout()).await {
+        if let Err(e) = daemon::run(
+            &cli.session,
+            spec,
+            daemon::idle_timeout(),
+            eoka_server::rest::Rest::default(),
+        )
+        .await
+        {
             eprintln!("[eoka] daemon error: {e}");
             std::process::exit(1);
         }

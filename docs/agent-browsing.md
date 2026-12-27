@@ -216,6 +216,22 @@ waiting for its read, script or wait; an action already admitted keeps running
 under its operation ID. The CLI applies a reply deadline to every request and
 reports `reply_timeout` or `daemon_unresponsive` rather than blocking.
 
+## Idle sessions
+
+After 10 minutes without a command, tabs that are still drawing (a spinner, an
+animated background, a canvas) are minimized until the next one, so a session
+left open does not keep a processor busy. Before that command runs the window is
+restored, and it sees the page as before. In between the page has
+`document.visibilityState` `hidden`, `requestAnimationFrame` and CSS animations
+stop, and timers, workers, requests and WebSockets go on at full speed. A page
+that must keep animating while nobody looks needs a command at least every 10
+minutes, or a video recording.
+
+Only headless browsers that eoka launched rest, and only tabs that use at least
+1% of a processor. A session stays awake while a command, wait, operation or
+eoka download runs, and with a video or network recording, an intercept rule, a
+live view, a fake camera or automatic Cloudflare solving.
+
 ## Recovery identity
 
 CLI and Rust/Go SDK adapters generate an operation UUID before sending when one

@@ -12,6 +12,7 @@ use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
 use eoka_server::engine::{Begun, Engine, LoadedTab, TabLoad};
 use eoka_server::operations::OperationManager;
+use eoka_server::rest::{Awake, Rest};
 use eoka_server::session_lanes::{tab_loads_at_once, Admission, Pass, Place, SessionLanes};
 use serde_json::Value;
 use tokio::{
@@ -109,6 +110,7 @@ impl NotStarted {
 pub(super) struct Replier {
     writer: WriteHalf<ServerStream>,
     id: Value,
+    awake: Option<Awake>,
 }
 
 impl Replier {
@@ -129,6 +131,7 @@ pub(super) struct Board {
     turns: Arc<Semaphore>,
     loads_tabs_together: AtomicBool,
     pub lanes: SessionLanes,
+    pub rest: Rest,
     running: Mutex<Option<Running>>,
     page: Mutex<Option<eoka::Page>>,
     last_request: Mutex<Instant>,
@@ -167,7 +170,7 @@ fn queue_wait() -> Duration {
 }
 
 impl Board {
-    pub fn new(session: &str, hello: eoka_protocol::SessionHello) -> Arc<Self> {
+    pub fn new(session: &str, hello: eoka_protocol::SessionHello, rest: Rest) -> Arc<Self> {
         Arc::new(Self {
             session: session.to_owned(),
             hello,
@@ -175,6 +178,7 @@ impl Board {
             turns: Arc::new(Semaphore::new(tab_loads_at_once())),
             loads_tabs_together: AtomicBool::new(false),
             lanes: Default::default(),
+            rest,
             running: Mutex::new(None),
             page: Mutex::new(None),
             last_request: Mutex::new(Instant::now()),
@@ -392,6 +396,7 @@ async fn connection_task(
     let mut writer = Replier {
         writer,
         id: Value::Null,
+        awake: None,
     };
     let Some(hello) = admitted_frame(&mut reader, &mut writer).await else {
         return;
@@ -415,6 +420,7 @@ async fn connection_task(
         return;
     }
     let arguments = incoming.params;
+    writer.awake = Some(board.rest.wake().await);
     if matches!(request, Request::OperationWait(_)) {
         if board.waiting.load(Ordering::SeqCst) >= 64 {
             reply(
@@ -766,7 +772,7 @@ mod tests {
 
     fn board() -> Arc<Board> {
         let engine = eoka_server::engine::Engine::new("work", eoka_protocol::LaunchSpec::Reuse);
-        Board::new("work", engine.hello())
+        Board::new("work", engine.hello(), Rest::default())
     }
 
     #[tokio::test]

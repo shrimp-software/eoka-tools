@@ -47,6 +47,7 @@ pub struct EokaServer {
     downloads: eoka_server::downloads::DownloadManager,
     operations: eoka_server::operations::OperationManager,
     live: eoka_server::live::Live,
+    rest: eoka_server::rest::Rest,
 }
 
 impl EokaServer {
@@ -80,6 +81,7 @@ impl EokaServer {
             operations: engine.operation_manager(),
             downloads: engine.download_manager(),
             live: engine.live(),
+            rest: Default::default(),
             engine: Arc::new(Mutex::new(engine)),
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
@@ -408,6 +410,11 @@ impl EokaServer {
             transport: transport.into_transport(),
             arrivals: self.arrivals.clone(),
         };
+        let engine = Arc::downgrade(&self.engine);
+        tokio::spawn(self.rest.clone().park_when_due(move || {
+            let engine = engine.upgrade()?;
+            Some(async move { engine.lock().await.pages_to_rest().await })
+        }));
         Ok(self.serve(transport).await?)
     }
 
@@ -505,6 +512,7 @@ impl ServerHandler for EokaServer {
             turn: place,
             landing,
         } = self.arrivals.of(&request, &context.extensions);
+        let _awake = self.rest.wake().await;
         let route = routes::route(&tool);
         if route.is_none() {
             if let Some(api) = api_tools::find(&tool, |name| self.tool_router.has_route(name)) {
