@@ -394,7 +394,8 @@ fn a_fast_run_skips_the_human_pace_but_not_the_pages_reaction() {
     assert!(yaml.contains("kind: click"), "{yaml}");
     std::fs::write(
         library.join("own-pace.yaml"),
-        yaml.replace("kind: click", "kind: click\n      pace: human"),
+        yaml.replace("kind: click", "kind: click\n      pace: human")
+            .replace("kind: fill", "kind: fill\n      input_mode: human"),
     )
     .unwrap();
     let (_, moves) = replay("own-pace", true);
