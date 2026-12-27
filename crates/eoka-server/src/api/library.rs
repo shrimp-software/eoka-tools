@@ -26,30 +26,37 @@ pub fn load_from(directory: &Path, name: &str) -> Result<Option<ApiSpec>, String
     }
 }
 
-pub fn list_in(directory: &Path, url: Option<&str>) -> ApiList {
-    let wanted = url.map(site);
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return ApiList::default();
-    };
-    let mut apis: Vec<ApiSpec> = entries
+pub fn kept_in(directory: &Path, wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = ApiSpec> {
+    let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
             if path.extension()? != EXTENSION {
                 return None;
             }
-            let mut spec: ApiSpec =
-                serde_yaml::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
-            spec.name = path.file_stem()?.to_str()?.to_owned();
-            Some(spec)
+            let name = path.file_stem()?.to_str()?.to_owned();
+            wanted(&name).then_some((name, path))
         })
+        .collect();
+    files.sort();
+    files.into_iter().filter_map(|(name, path)| {
+        let mut spec: ApiSpec = serde_yaml::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        spec.name = name;
+        Some(spec)
+    })
+}
+
+pub fn list_in(directory: &Path, url: Option<&str>) -> ApiList {
+    let wanted = url.map(site);
+    let apis = kept_in(directory, |_| true)
         .filter(|spec| {
             wanted
                 .as_ref()
                 .is_none_or(|wanted| wanted.is_some() && site(&spec.site) == *wanted)
         })
         .collect();
-    apis.sort_by(|a, b| a.name.cmp(&b.name));
     ApiList { apis }
 }
 
