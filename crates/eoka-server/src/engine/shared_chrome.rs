@@ -1,3 +1,4 @@
+use futures_util::future::BoxFuture;
 use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -227,43 +228,45 @@ pub fn host_directory_argument() -> Option<PathBuf> {
     arguments.next().map(PathBuf::from)
 }
 
-pub async fn run_host(directory: &Path) -> anyhow::Result<()> {
-    let flavor: Flavor =
-        serde_json::from_str(&std::fs::read_to_string(directory.join("flavor.json"))?)?;
-    let browser = Browser::launch().config(flavor.host_config()).await?;
-    let endpoint = browser
-        .endpoint()
-        .ok_or_else(|| anyhow::anyhow!("launched Chrome has no DevTools endpoint"))?
-        .to_owned();
-    let endpoint_path = directory.join("endpoint");
-    write_private_atomic(&endpoint_path, endpoint.as_bytes())?;
-    eprintln!("[eoka] shared Chrome ready (pid {})", std::process::id());
-    let mut idle_since = None;
-    loop {
-        tokio::time::sleep(IDLE_POLL).await;
-        if !browser.is_connected() {
-            let _ = std::fs::remove_file(&endpoint_path);
-            anyhow::bail!("Chrome exited");
-        }
-        let lock = HostLock::acquire(directory).await?;
-        if browser
-            .execute(&GetBrowserContexts {})
-            .await?
-            .browser_context_ids
-            .is_empty()
-        {
-            let since = *idle_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= IDLE_EXIT {
+pub fn run_host(directory: &Path) -> BoxFuture<'_, anyhow::Result<()>> {
+    Box::pin(async move {
+        let flavor: Flavor =
+            serde_json::from_str(&std::fs::read_to_string(directory.join("flavor.json"))?)?;
+        let browser = Browser::launch().config(flavor.host_config()).await?;
+        let endpoint = browser
+            .endpoint()
+            .ok_or_else(|| anyhow::anyhow!("launched Chrome has no DevTools endpoint"))?
+            .to_owned();
+        let endpoint_path = directory.join("endpoint");
+        write_private_atomic(&endpoint_path, endpoint.as_bytes())?;
+        eprintln!("[eoka] shared Chrome ready (pid {})", std::process::id());
+        let mut idle_since = None;
+        loop {
+            tokio::time::sleep(IDLE_POLL).await;
+            if !browser.is_connected() {
                 let _ = std::fs::remove_file(&endpoint_path);
-                drop(lock);
-                eprintln!("[eoka] shared Chrome idle, closing");
-                browser.close().await?;
-                return Ok(());
+                anyhow::bail!("Chrome exited");
             }
-        } else {
-            idle_since = None;
+            let lock = HostLock::acquire(directory).await?;
+            if browser
+                .execute(&GetBrowserContexts {})
+                .await?
+                .browser_context_ids
+                .is_empty()
+            {
+                let since = *idle_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= IDLE_EXIT {
+                    let _ = std::fs::remove_file(&endpoint_path);
+                    drop(lock);
+                    eprintln!("[eoka] shared Chrome idle, closing");
+                    browser.close().await?;
+                    return Ok(());
+                }
+            } else {
+                idle_since = None;
+            }
         }
-    }
+    })
 }
 
 #[derive(Serialize)]
