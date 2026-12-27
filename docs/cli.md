@@ -78,10 +78,15 @@ waiting for a server that never answers, is reported within about half a second
 as `dialog_open` or `navigation_pending` with the command that clears it, instead
 of a 30-second protocol timeout per command. A navigation that gets no response
 before its deadline is stopped and reported as `navigation_timeout`, leaving the
-tab on its previous page. While one command runs, another waits at most 5 s and
-is then refused with `daemon_busy`, naming the running command. `eoka status`
-reports what a session is running and what blocks its tab. MCP tools and Tack
-receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
+tab on its previous page. Commands on one tab run in the order they arrive. A
+`GET` or `HEAD` fetch, wait or page read that is still running does not hold up
+commands on other tabs, and those fetches and simple reads (`text`, `info`,
+`exists` and the like) also overlap on the same tab. A fetch
+with any other method, such as `POST`, runs alone in the session. Several
+`tab new URL` commands started together load pages of different sites together. A command that
+has to wait waits at most 5 s and is then refused with `daemon_busy`, naming the
+running command. `eoka status` reports what a session is running and
+what blocks its tab. MCP tools and Tack receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
 
 ## Page evidence and download diagnostics
 
@@ -92,7 +97,9 @@ Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow
 roots and form values (controls carry those). The `observe` command was removed; `view --json` gives
-the structured form and `snapshot` the full accessibility tree.
+the structured form and `snapshot` the full accessibility tree. With `--agent`
+the tree is printed 40000 characters at a time (`--max-chars`, `--offset`);
+`snapshot --json` is always whole.
 
 Download failures can include `error_detail.context`: optional `page`,
 `download_id`, and `action_status` (`not_attempted` or `may_have_executed`). Missing,
@@ -163,7 +170,8 @@ the session is on. A view is watch-only unless started with `--control`.
 
 `live handoff REASON` asks a person to take over: it starts the view if
 needed, shows REASON at the top, and gives viewers mouse and keyboard until
-they press **Hand back** (with an optional note). `live wait` blocks until then
+they press **Hand back** (with an optional note). Text they pasted just before
+is typed to the end first. `live wait` blocks until then
 (`--timeout-ms`, default 30000, at most 600000) and prints the view with
 `handoff.state`: `returned` (continue, and observe the page first: it may have
 changed), `with_human` (timed out, wait again) or `cancelled` (`live stop` ran
@@ -306,6 +314,28 @@ observation; the exit code is the failed step's (1 not dispatched, 4 outcome
 unknown). Continue by hand from that step and `script save` again (`script save
 --name NAME` for a kept script).
 `script.run` also bounds the whole run with `timeout_ms` (default 300000).
+
+In a stealth session (the default) a replay clicks, hovers and types at a
+person's pace, about four characters a second. `script run --fast` (`fast: true`
+on `script.run` and MCP `script_run`) does it at machine speed. Stealth's other
+measures stay on, and typing still sends real key presses.
+
+- A step that names a `pace` (`human`, `native`) or an `input_mode` (`human`,
+  `sequential`, `bulk`) keeps it.
+- After each field typed at machine speed the run waits 0.5 s, so a page that
+  reads or checks a field a moment after typing (a debounce) has done so before
+  the next step. Without the wait such a page can submit an empty or old value
+  while the step still verifies.
+- The recording that a fast run leaves behind names no pace the script did not
+  name, so saving it again keeps the default.
+
+Do not use `--fast`:
+
+- on sites with bot protection, which can block or challenge input this fast;
+- on a page that reacts to typing later than 0.5 s, unless the next step waits
+  for that reaction (a target or `expect` that appears only then);
+- on a field whose list opens only on a mouse click, because fast typing focuses
+  the field without clicking it. Set `input_mode: human` on that step.
 
 ## Site APIs
 

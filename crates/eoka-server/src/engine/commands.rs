@@ -13,14 +13,9 @@ impl Engine {
                 state.new_tab(None).await?;
                 if let Some(recorder) = active_recorder.as_ref() {
                     if recorder.is_active().await {
-                        let session = state
-                            .current_tab()
-                            .ok_or_else(no_tab)?
-                            .page
-                            .session()
-                            .clone();
+                        let tab = state.current_tab().ok_or_else(no_tab)?;
                         recorder
-                            .update_session(&session)
+                            .follow_tab(&tab)
                             .await
                             .coded(eoka_protocol::DetailCode::Operation)?;
                     }
@@ -33,8 +28,9 @@ impl Engine {
             }
         }
         .await?;
+        self.sync_fetch_interception().await?;
         let record = self.scope_of(Some(tab)).open(plan).await?;
-        self.sync_current_target_features().await?;
+        self.sync_network_recording().await?;
         Ok(Reply::Action(record))
     }
 
@@ -206,6 +202,7 @@ impl Engine {
 
 fn controls_text(
     mut observation: eoka_protocol::AgentObservation,
+    render: fn(&eoka_protocol::AgentObservation) -> String,
     keep: impl Fn(&eoka_protocol::AgentControl) -> bool,
 ) -> String {
     observation.controls.retain(|control| keep(control));
@@ -213,14 +210,14 @@ fn controls_text(
     observation.tabs.clear();
     observation.warnings.clear();
     observation.truncated = false;
-    eoka_protocol::observation_text(&observation)
+    render(&observation)
 }
 
 impl super::scope::PageScope {
     pub(super) async fn cmd_snapshot(&self, args: &SnapshotArgs) -> Answer {
         let tab = self.require_tab()?;
         if args.interactive {
-            let (_, observation) = self.agent.labels(&tab.page).await?;
+            let observation = self.agent.list(&tab.page).await?;
             return Ok(Reply::text(eoka_protocol::observation_text(&observation)));
         }
         Ok(Reply::text(self.agent.snapshot(&tab.page, args.all).await?))
@@ -234,13 +231,12 @@ impl super::scope::PageScope {
         }
         let tab = self.require_tab()?;
         let page = &tab.page;
-        let (labels, observation) = self.agent.labels(page).await?;
-        let boxes = annotate::boxes(page, &labels).await;
+        let (controls, labels, observation) = self.agent.labelled(page).await?;
         let mut result = super::page_ops::publish_screenshot(&capture, async {
-            Ok(annotate::annotated_screenshot(page, &boxes).await?)
+            Ok(annotate::annotated_screenshot(page, &controls, &labels).await?)
         })
         .await?;
-        let list = controls_text(observation, |_| true);
+        let list = controls_text(observation, eoka_protocol::observation_text, |_| true);
         match &mut result {
             eoka_protocol::ScreenshotResult::Inline(inline) => inline.elements = Some(list),
             eoka_protocol::ScreenshotResult::File(file) => file.elements = Some(list),
@@ -304,8 +300,8 @@ impl super::scope::PageScope {
             ));
         }
         let tab = self.require_tab()?;
-        let (_, observation) = self.agent.labels(&tab.page).await?;
-        let found = controls_text(observation, |control| {
+        let observation = self.agent.list(&tab.page).await?;
+        let found = controls_text(observation, eoka_protocol::whole_lists_text, |control| {
             control.name.to_lowercase().contains(&needle)
         });
         Ok(Reply::text(if found.is_empty() {

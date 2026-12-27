@@ -1,0 +1,222 @@
+{
+  "pricing": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.574,
+      "median_driven_s": 0.585,
+      "median_total_s": 0.974,
+      "steps": 2
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.087,
+      "median_driven_s": 0.099,
+      "median_total_s": 0.47,
+      "steps": 2
+    }
+  },
+  "form": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 8.691,
+      "median_driven_s": 8.691,
+      "median_total_s": 9.097,
+      "steps": 5
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 1.544,
+      "median_driven_s": 1.544,
+      "median_total_s": 1.931,
+      "steps": 5
+    }
+  },
+  "tabs": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.445,
+      "median_driven_s": 0.454,
+      "median_total_s": 0.815,
+      "steps": 2
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.108,
+      "median_driven_s": 0.121,
+      "median_total_s": 0.505,
+      "steps": 2
+    }
+  },
+  "download": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 0,
+      "handed_back": 0,
+      "median_script_s": 0.032,
+      "median_driven_s": 0.548,
+      "median_total_s": 0.899,
+      "steps": 1
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 0,
+      "handed_back": 0,
+      "median_script_s": 0.033,
+      "median_driven_s": 0.613,
+      "median_total_s": 0.95,
+      "steps": 1
+    }
+  },
+  "dynamic": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 2.675,
+      "median_driven_s": 2.675,
+      "median_total_s": 3.058,
+      "steps": 3
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 1.339,
+      "median_driven_s": 1.339,
+      "median_total_s": 1.705,
+      "steps": 3
+    }
+  },
+  "pagination": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.799,
+      "median_driven_s": 0.809,
+      "median_total_s": 1.185,
+      "steps": 3
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.145,
+      "median_driven_s": 0.157,
+      "median_total_s": 0.522,
+      "steps": 3
+    }
+  },
+  "dialog": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 5.402,
+      "median_driven_s": 5.402,
+      "median_total_s": 5.773,
+      "steps": 3
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.797,
+      "median_driven_s": 0.797,
+      "median_total_s": 1.172,
+      "steps": 3
+    }
+  },
+  "silent": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.638,
+      "median_driven_s": 0.65,
+      "median_total_s": 1.046,
+      "steps": 2
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.092,
+      "median_driven_s": 0.103,
+      "median_total_s": 0.488,
+      "steps": 2
+    }
+  },
+  "login": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 5.664,
+      "median_driven_s": 5.677,
+      "median_total_s": 6.06,
+      "steps": 4
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 1.182,
+      "median_driven_s": 1.194,
+      "median_total_s": 1.579,
+      "steps": 4
+    }
+  },
+  "leave": {
+    "human": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 6.846,
+      "median_driven_s": 6.856,
+      "median_total_s": 7.281,
+      "steps": 3
+    },
+    "fast": {
+      "runs": 5,
+      "passed": 5,
+      "pure_replays": 5,
+      "handed_back": 0,
+      "median_script_s": 0.809,
+      "median_driven_s": 0.819,
+      "median_total_s": 1.206,
+      "steps": 3
+    }
+  }
+}

@@ -1,8 +1,11 @@
+use std::future::IntoFuture as _;
+
 use eoka::cdp::Session as CdpSession;
 use eoka_protocol::{FrameEvalArgs, ScriptArgs};
 use serde_json::{json, Value};
 
 use super::target::json_str;
+use crate::runtime::Turn;
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, Reply};
 
@@ -10,7 +13,16 @@ pub(crate) const SIDECAR_EVALUATION_BYTES: usize = 16 * 1024 * 1024 - 4096;
 const FUNCTION_RESULT_BYTES: usize = 1_048_576;
 pub(crate) const SESSION_EVALUATION_BYTES: usize = FUNCTION_RESULT_BYTES;
 
-pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize) -> Answer {
+async fn first_await_reached(page: &eoka::Page) -> bool {
+    page.eval::<Value>("0").no_await().await.is_ok()
+}
+
+pub(crate) async fn evaluate(
+    page: &eoka::Page,
+    args: &ScriptArgs,
+    limit: usize,
+    turn: &Turn,
+) -> Answer {
     let code = resolve_js(args.file.as_deref(), args.code.as_deref())?;
     check_modes(args)?;
     if !args.raw {
@@ -28,7 +40,10 @@ pub(crate) async fn evaluate(page: &eoka::Page, args: &ScriptArgs, limit: usize)
         } else {
             prepare_script(page, &code, &args.arguments).await?
         };
-        let value: Value = page.eval_fn(&code, &args.arguments).json(limit).await?;
+        let script = page.eval_fn(&code, &args.arguments).json(limit);
+        let value: Value = turn
+            .leave_once_wanted(script.into_future(), first_await_reached(page))
+            .await?;
         return Ok(Reply::Data(value));
     }
     if args.json {
@@ -460,7 +475,8 @@ mod tests {
             ("const b = 2; return b * 3", json!(6)),
             ("if (true) { 'yes' }", json!("yes")),
         ] {
-            let Ok(Reply::Data(value)) = evaluate(&page, &run(code), FUNCTION_RESULT_BYTES).await
+            let Ok(Reply::Data(value)) =
+                evaluate(&page, &run(code), FUNCTION_RESULT_BYTES, &Turn::default()).await
             else {
                 panic!("{code}");
             };
@@ -482,7 +498,7 @@ mod tests {
                 max_size,
                 ..ScriptArgs::default()
             };
-            evaluate(&page, &args, SESSION_EVALUATION_BYTES).await
+            evaluate(&page, &args, SESSION_EVALUATION_BYTES, &Turn::default()).await
         };
         for (code, json, max_size, expected) in [
             (

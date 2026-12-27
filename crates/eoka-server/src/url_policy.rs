@@ -36,6 +36,17 @@ fn contains_local_file_url(value: &Value) -> bool {
     }
 }
 
+pub(crate) fn cookie_site(url: &str) -> String {
+    match url::Url::parse(url).as_ref().ok().and_then(url::Url::host) {
+        Some(url::Host::Domain(domain)) => {
+            let labels: Vec<&str> = domain.trim_end_matches('.').rsplit('.').take(2).collect();
+            labels.into_iter().rev().collect::<Vec<_>>().join(".")
+        }
+        Some(address) => address.to_string(),
+        None => String::new(),
+    }
+}
+
 pub fn blocked(message: &str) -> eoka_protocol::sidecar::ServerError {
     eoka_protocol::sidecar::ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, message)
 }
@@ -57,6 +68,23 @@ pub fn ensure_args_allowed(arguments: &Value) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_that_can_share_a_cookie_are_one_site() {
+        for (url, site) in [
+            ("https://shop.example.com/a", "example.com"),
+            ("http://Example.com.:8080/", "example.com"),
+            ("https://a.b.example.co.uk/", "co.uk"),
+            ("http://localhost:3000/", "localhost"),
+            ("http://127.0.0.1:3000/", "127.0.0.1"),
+            ("http://10.0.0.1/", "10.0.0.1"),
+            ("http://[::1]:80/", "[::1]"),
+            ("data:text/html,x", ""),
+            ("not a url", ""),
+        ] {
+            assert_eq!(cookie_site(url), site, "{url}");
+        }
+    }
 
     #[test]
     fn local_file_urls_are_recognised_through_browser_url_cleanup() {

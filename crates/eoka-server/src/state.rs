@@ -76,7 +76,7 @@ struct Shared {
     tabs: crate::tabs::Tabs,
     attachments: attaching::Attachments,
     engine: tokio::sync::Mutex<Option<crate::engine::Engine>>,
-    topology: tokio::sync::Mutex<()>,
+    topology: tokio::sync::RwLock<()>,
     shutdown: AtomicBool,
 }
 
@@ -128,7 +128,7 @@ impl AppState {
 
     pub async fn open_page(&self) -> Result<Page, ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        let _topology = self.shared.topology.read().await;
         let page = browser.new_blank_page().await?;
         self.shared.tabs.insert(page.target_id(), page.clone());
         Ok(page)
@@ -136,8 +136,11 @@ impl AppState {
 
     pub async fn attach_page(&self, id: &str) -> Result<Page, ServerError> {
         let browser = self.browser()?;
+        if let Ok(page) = self.page(id) {
+            return Ok(page);
+        }
         let attachment = {
-            let _topology = self.shared.topology.lock().await;
+            let _topology = self.shared.topology.write().await;
             if let Ok(page) = self.page(id) {
                 return Ok(page);
             }
@@ -161,7 +164,7 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
+        turn: crate::runtime::Turn,
     ) -> Result<serde_json::Value, ServerError> {
         let page = self.page(page_id)?;
         let response = if crate::engine::PageScope::serves(&request) {
@@ -176,11 +179,19 @@ impl AppState {
                 self.agent.clone(),
                 self.operations.clone(),
                 ENGINE_SESSION,
-                spoken,
-            );
+                None,
+            )
+            .taking(turn);
             Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
         } else {
-            let begun = self.begin(page_id, request, spoken).await?;
+            let waits = matches!(
+                request,
+                eoka_protocol::Request::NetworkWait(_) | eoka_protocol::Request::DownloadWait(_)
+            );
+            let begun = self.begin(page_id, request).await?;
+            if waits {
+                turn.leave();
+            }
             begun.await
         };
         catalog_result(response, Some(&page))
@@ -190,7 +201,6 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
     ) -> Result<crate::engine::Begun, ServerError> {
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
@@ -204,12 +214,21 @@ impl AppState {
                 self.agent.clone(),
             )
         });
-        Ok(Box::pin(engine.begin_on(page_id, request, spoken)).await)
+        Ok(Box::pin(engine.begin_on(page_id, request, None)).await)
     }
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        if self.shared.tabs.contains(id) {
+            let _topology = self.shared.topology.read().await;
+            self.close_target(&browser, id).await
+        } else {
+            let _topology = self.shared.topology.write().await;
+            self.close_target(&browser, id).await
+        }
+    }
+
+    async fn close_target(&self, browser: &Browser, id: &str) -> Result<(), ServerError> {
         self.shared.attachments.stop(id).await;
         browser.close_tab(&eoka::TargetId::from(id)).await?;
         self.shared.tabs.remove(id);
@@ -236,7 +255,7 @@ impl AppState {
         patience: impl FnOnce(Duration) -> Duration,
     ) -> Result<Vec<ListedTab>, ServerError> {
         let browser = self.browser()?;
-        let _topology = self.shared.topology.lock().await;
+        let _topology = self.shared.topology.write().await;
         let asked = Instant::now();
         let tabs = browser.tabs().await?;
         let patience = patience(asked.elapsed());
@@ -438,3 +457,6 @@ fn noted(error: Option<ServerError>, note: &str) -> ServerError {
         None => ServerError::internal(note),
     }
 }
+
+#[cfg(test)]
+mod tests;

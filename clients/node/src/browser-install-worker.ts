@@ -1,17 +1,11 @@
 import { spawn } from 'node:child_process';
 import { Browser, install, getDownloadUrl, type BrowserPlatform } from '@puppeteer/browsers';
 import path from 'node:path';
-import { createMarker, verifyInstallation } from './browser-install-inventory.js';
-import type { ChromePlatformRelease } from './release.js';
+import { createMarker, verifyInstallation, type InstallationTarget } from './browser-install-inventory.js';
 import { sanitizeInstallationDiagnostic } from './browser-install-diagnostics.js';
 
-export interface WorkerRequest {
+export interface WorkerRequest extends InstallationTarget {
   action: 'verify' | 'install';
-  root: string;
-  buildId: string;
-  platform: string;
-  pin: ChromePlatformRelease;
-  executablePath: string;
 }
 export type WorkerMessage = { type: 'result'; verified: boolean } | { type: 'progress'; downloadedBytes: number; totalBytes: number } | { type: 'error'; code: string; message: string };
 
@@ -26,7 +20,7 @@ process.once('disconnect', () => {
 process.once('message', async (request: WorkerRequest) => {
   try {
     if (request.action === 'verify') {
-      const verified = await verifyInstallation(request.root, request.buildId, request.platform, request.pin, request.executablePath);
+      const verified = await verifyInstallation(request);
       process.send?.({ type: 'result', verified } satisfies WorkerMessage);
     } else {
       if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('Browser downloads require TLS certificate verification; remove NODE_TLS_REJECT_UNAUTHORIZED=0');

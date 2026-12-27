@@ -6,6 +6,7 @@ use serde_json::Value;
 use eoka_protocol::{input_schema_for_cmd, operation_by_cmd, OperationExposure, OperationSpec};
 
 use super::lean::lean;
+use super::limit::with_window;
 use super::EokaServer;
 
 #[derive(Clone, Copy)]
@@ -274,10 +275,11 @@ pub(super) struct Route {
 
 impl Route {
     fn schema(&self) -> Value {
-        match self.alias {
+        let schema = match self.alias {
             Some(alias) => alias.schema(),
             None => without_unused_definitions(lean(input_schema_for_cmd(self.operation.cmd))),
-        }
+        };
+        with_window(self.operation.cmd, schema)
     }
 
     fn description(&self) -> &'static str {

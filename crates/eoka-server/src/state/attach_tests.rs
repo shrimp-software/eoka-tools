@@ -247,6 +247,7 @@ impl FakeChrome {
             &self.state,
             "release_all_inputs",
             params,
+            crate::runtime::Turn::default(),
         ))
         .await
     }
@@ -451,7 +452,12 @@ async fn a_stuck_tab_closes_without_answering() {
         "browser.close_tab",
         &params
     ));
-    let closing = crate::dispatch::dispatch_shared(&chrome.state, "browser.close_tab", params);
+    let closing = crate::dispatch::dispatch_shared(
+        &chrome.state,
+        "browser.close_tab",
+        params,
+        crate::runtime::Turn::default(),
+    );
     soon(closing).await.unwrap();
     assert!(soon(using).await.unwrap().is_err());
     let left = [0, 2].map(|tab| (tab_id(tab), false));

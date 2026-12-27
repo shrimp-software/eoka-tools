@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { SidecarTransport } from '../dist/transport.js';
 import { ConfigurationError, EokaError, ProtocolError, ServerOperationError, TransportError, isEokaError } from '../dist/errors.js';
 import { protocolVersion } from '../dist/generated/protocol.js';
@@ -555,6 +556,17 @@ async function running(pid) {
   }
 }
 
+async function holdsOnlyAZombieIn(group, parent) {
+  const children = await readFile(`/proc/${parent}/task/${parent}/children`, 'utf8');
+  const child = children.trim();
+  if (!child) return false;
+  const [parentFields, childFields] = await Promise.all([parent, child].map(async pid => {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  }));
+  return parentFields[2] !== String(group) && childFields[2] === String(group) && childFields[0] === 'Z';
+}
+
 for (const mode of ['owned-descendant', 'owned-descendant-exiting']) {
   test(`${mode} forced teardown kills its private group and preserves external processes`, { timeout: 6000, skip: process.platform === 'win32' }, async t => {
     const descendantPath = fileURLToPath(new URL('../fixtures/wire/transport-descendant.mjs', import.meta.url));
@@ -592,6 +604,20 @@ test('a helper that briefly outlives a cleanly closed sidecar is awaited, not es
   assert.equal(transport.escalating, false);
   assert.equal(await running(helper), false);
   await transport.whenClosed();
+  clean(transport);
+});
+
+test('a finished helper that nobody reaps does not delay or fail a clean close', { timeout: 15_000, skip: process.platform !== 'linux' }, async t => {
+  const transport = await start(t, 'unreaped-zombie', {}, { shutdownTimeoutMs: 4000 });
+  const zombieParent = transport.hello.ownedDescendantPid;
+  t.after(() => process.kill(zombieParent, 'SIGKILL'));
+  const group = transport.child.pid;
+  while (!await holdsOnlyAZombieIn(group, zombieParent)) await delay(5);
+  await transport.close();
+  assert.equal(await holdsOnlyAZombieIn(group, zombieParent), true);
+  assert.equal(transport.cleanupError, undefined);
+  assert.equal(transport.escalating, false);
+  assert.equal(transport.ownedProcessesTerminated, true);
   clean(transport);
 });
 

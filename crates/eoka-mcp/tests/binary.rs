@@ -52,6 +52,56 @@ fn eoka_mcp_answers_the_mcp_handshake_on_stdio() {
     assert!(tools.iter().any(|tool| tool["name"] == "navigate"));
 }
 
+#[cfg(unix)]
+#[test]
+fn the_server_answers_while_its_clients_job_is_suspended() {
+    use std::os::unix::process::CommandExt;
+    let mut job = Command::new("sh")
+        .args(["-c", "\"$0\"; exit $?", env!("CARGO_BIN_EXE_eoka-mcp")])
+        .env(
+            eoka_protocol::env::MCP_FILE_ROOTS,
+            std::env::temp_dir().join("eoka-mcp-binary-tests"),
+        )
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let group = format!("-{}", job.id());
+    let signal_job = |signal: &str| {
+        let status = Command::new("kill")
+            .args([signal, "--", &group])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    let mut stdin = job.stdin.take().unwrap();
+    let stdout = BufReader::new(job.stdout.take().unwrap());
+    let (reply, replies) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in stdout.lines().map_while(Result::ok) {
+            let _ = reply.send(line);
+        }
+    });
+    let patience = std::time::Duration::from_secs(60);
+    writeln!(stdin, "{}", serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"binary-test","version":"0"}}})).unwrap();
+    replies.recv_timeout(patience).unwrap();
+    signal_job("-STOP");
+    writeln!(
+        stdin,
+        "{}\n{}",
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})
+    )
+    .unwrap();
+    let answered = replies.recv_timeout(patience);
+    signal_job("-CONT");
+    drop(stdin);
+    assert!(job.wait().unwrap().success());
+    assert!(answered.unwrap().contains("navigate"));
+}
+
 #[expect(
     clippy::unwrap_used,
     clippy::expect_used,

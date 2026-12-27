@@ -6,7 +6,7 @@ description: "Control a real Chrome browser with the Eoka CLI. Use for browser n
 # eoka
 
 Use `eoka` when the task needs a real Chrome browser. This guide targets CLI
-**0.64 / protocol 4**. Check the binary first:
+**0.65 / protocol 4**. Check the binary first:
 
 ```bash
 command -v eoka
@@ -60,7 +60,8 @@ eoka --agent --session work step '{"action":{"kind":"click","target":"@e3"},"exp
 `view` prints the page as text: `title | url`, `# heading`, `! message`, one
 line per control (`@e3 link "Learn more"`, then a field's `value="..."`, any of
 `disabled focused readonly required checked expanded collapsed invalid`, and a
-select's `options`), `frame URL` before the
+select's `options`; over 20 it shows 5 and `and N more`, `select` still takes
+any label, and `view --name NAME` prints them all), `frame URL` before the
 controls inside that iframe, and `text:` with the visible page text. A flag that
 is not printed is off: a checkbox without `checked` is unchecked. `step` prints
 its outcome, then only what changed on the same page: `url`, `title`, new `#`
@@ -107,8 +108,9 @@ further input.
 
 ## Save and replay
 
-A task done once can be replayed without reasoning step by step, in well under
-a second. `open` ends with the scripts kept for that site, if any:
+A task done once can be replayed without reasoning step by step. Clicks and
+typing keep a person's pace, about four characters a second, so a short form
+takes 5 to 10 s. `open` ends with the scripts kept for that site, if any:
 
 ```text
 kept scripts for this site; if one does your task, run it instead of doing it by hand:
@@ -120,6 +122,13 @@ When one does your task, run it by name instead of exploring:
 ```bash
 eoka --agent --session work script run log-in --param email=ada@example.com --param password=SECRET
 ```
+
+Add `--fast` only for sites without bot protection, such as the user's own app:
+it clicks and types at machine speed, about 1 s for the same form. Sites like
+Amazon can block that. It waits 0.5 s after each typed field, so do not use it
+on a page that reacts later than that. A field whose list opens only on a mouse
+click needs `input_mode: human` on its step in the YAML; steps that name a
+`pace` or `input_mode` keep it.
 
 `eoka script list` lists every kept script; `script run` also takes a YAML file
 (a path with a directory or a `.yaml` extension). Exit 0 means every step was
@@ -243,7 +252,8 @@ commands without their own timeout).
 
 | Need | Use |
 | --- | --- |
-| Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs |
+| Page state for the next decision | `view`; `snapshot` for the full accessibility tree with the same `@eN` refs, 40000 characters at a time (`--offset`) |
+| Read a page | `read` (paged) or `extract`; `text`, `content` and `eval` print everything, however long |
 | One verified action plus fresh state | `step` |
 | Run JavaScript | `eval` (returns JSON), `exec` (side effects), `frame-eval` (inside a frame; IDs from `frames`) |
 | Text from an API with the page's cookies (clears bot challenges once, then reuses the cookie) | `fetch` |

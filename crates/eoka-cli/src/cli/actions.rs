@@ -280,7 +280,7 @@ pub enum ScriptAction {
     Save(ScriptSave),
     #[command(
         about = "Run a kept script by name, a script file, or any eoka-runner YAML in this session, stopping at the first failed step",
-        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nSCRIPT is the name of a kept script (`script save --name`, listed by `script list`) or a YAML file: a path with a directory or a .yaml/.yml extension, or an existing file, is a file. Starts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. With --agent it prints the page it ended on. Any other eoka-runner YAML (waits, screenshots, conditionals, success checks) runs through the runner on the session's current tab; the runner's `browser` settings do not apply there. With no session running, this starts one."
+        long_about = "Replay a saved script in this session's browser without a model: open target.url, then each goto and perform step with a fresh operation ID and its recorded expectation.\n\nSCRIPT is the name of a kept script (`script save --name`, listed by `script list`) or a YAML file: a path with a directory or a .yaml/.yml extension, or an existing file, is a file. Starts a fresh recording, so a later `script save` captures the replayed steps plus anything done by hand. At the first step that is not verified it stops, exits non-zero and reports the step, its error, the steps not run and a fresh view of the page. With --agent it prints the page it ended on. Any other eoka-runner YAML (waits, screenshots, conditionals, success checks) runs through the runner on the session's current tab; the runner's `browser` settings do not apply there. In a stealth session (the default) the steps click and type at a person's pace, about 4 characters a second; --fast sends the same input at machine speed, with a 0.5 s pause after each typed field so the page can react, and leaves steps that name a `pace` or `input_mode` alone. Keep the default on sites with bot protection. With no session running, this starts one."
     )]
     Run {
         #[arg(
@@ -294,6 +294,11 @@ pub enum ScriptAction {
             help = "Value for a ${NAME} param; repeat for each param"
         )]
         params: Vec<String>,
+        #[arg(
+            long,
+            help = "Click and type at machine speed, not a person's pace, in steps that name no pace; bot-protected sites can refuse it"
+        )]
+        fast: bool,
     },
     #[command(
         about = "List kept scripts: name, start URL and the params each needs",

@@ -12355,6 +12355,10 @@
               "null"
             ]
           },
+          "fast": {
+            "description": "Machine-speed clicks and typing for the steps that name no pace, instead of a person's pace, with a 0.5 s pause after each typed field so the page can react. Stealth stays on, but bot-protected sites can refuse input this fast. Off by default.",
+            "type": "boolean"
+          },
           "name": {
             "description": "Name of a script kept with script_save keep, as script_list shows it. Give yaml or name.",
             "type": [

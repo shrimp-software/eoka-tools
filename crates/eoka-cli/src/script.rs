@@ -311,6 +311,7 @@ pub fn run_request(
     session: &str,
     script: &str,
     params: &[String],
+    fast: bool,
 ) -> Result<ScriptRunArgs, ErrorDetail> {
     let path = Path::new(script);
     let (yaml, base_dir) = if is_file(script) {
@@ -336,6 +337,7 @@ pub fn run_request(
         yaml,
         name: None,
         params,
+        fast,
         timeout_ms: 300_000,
         base_dir,
     })
@@ -391,9 +393,10 @@ async fn run_script(
     spec: LaunchSpec,
     script: &str,
     params: &[String],
+    fast: bool,
     agent_text: bool,
 ) -> (Response, i32, Option<String>) {
-    let request = match run_request(session, script, params) {
+    let request = match run_request(session, script, params, fast) {
         Ok(request) => request,
         Err(detail) => return (Response::err_detail(detail), 1, None),
     };
@@ -490,9 +493,11 @@ pub async fn run(
             let code = i32::from(!response.ok);
             (response, code, text)
         }
-        ScriptAction::Run { script, params } => {
-            run_script(session, spec, script, params, agent_text).await
-        }
+        ScriptAction::Run {
+            script,
+            params,
+            fast,
+        } => run_script(session, spec, script, params, *fast, agent_text).await,
         ScriptAction::List { url } => {
             let list = eoka_server::script::library::list(url.as_deref());
             let text = list_text(&list);

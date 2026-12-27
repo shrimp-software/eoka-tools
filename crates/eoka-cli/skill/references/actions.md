@@ -29,7 +29,8 @@ Fill verifies the value, not application acceptance. `step` fill takes `value` (
 With stealth (the default) fill clicks the field and types at a person's pace,
 about four characters a second, and clicks follow a human pointer path; bot
 checks such as Amazon's flag machine-speed typing. `input_mode: "sequential"`
-types at machine speed and `"bulk"` inserts the value at once.
+types at machine speed and `"bulk"` inserts the value at once. `script run --fast`
+replays a saved script at machine speed.
 Focus changes or target replacement stop per-character input; already-sent characters
 can leave an uncertain partial action. `step` also supports `focus` when needed.
 Choose evidence specific to the action: an already-visible generic heading does

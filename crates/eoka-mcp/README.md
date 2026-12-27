@@ -15,6 +15,10 @@ claude mcp add eoka -- eoka-mcp
 
 From source (Rust 1.94 or newer): `cargo install --locked eoka-mcp`. `eoka update` keeps it current with the CLI. Rust programs can call `eoka_mcp::run_server()` to serve it themselves.
 
+The server keeps running when its client is suspended with Ctrl-Z, because a
+suspended server would keep every other session of the [shared Chrome](https://github.com/shrimp-software/eoka-tools/blob/main/docs/cli.md#sessions-share-one-chrome)
+from opening a page. It exits when the client closes its stdin.
+
 Includes CAPTCHA tools. For AWS WAF, provide `website_key`, `iv`, and `context` from `window.gokuProps`; use the returned `token` as the `aws-waf-token` cookie and retain the returned `user_agent`.
 
 ## Choosing Chrome
@@ -73,7 +77,8 @@ With a `name` and `keep: true` it also keeps the script in a local library:
 `navigate` then lists the kept scripts for that site, and `script_list` lists
 them all. `script_run` replays YAML, or a kept script by `name`, with new
 `params`, ending with an observation of the page it reached, or stopping at the
-first step that fails with the steps left and a fresh observation. `script_run` also runs any other eoka-runner YAML on the
+first step that fails with the steps left and a fresh observation. It clicks and types at a person's pace;
+`fast: true` does so at machine speed, for sites without bot protection. `script_run` also runs any other eoka-runner YAML on the
 current tab; `script_show` and `script_clear` read and reset the recording.
 
 Every endpoint of an API kept with `api_compile` is listed as a tool of its
@@ -116,3 +121,4 @@ left out of `EOKA_MCP_TOOLS` can't be called either.
 - `fill` and `select` find fields by label. Several matches return `ambiguous_target` instead of a guess.
 - `agent_step` accepts the same targets as `click` and `fill`, as well as refs.
 - `eval` and `exec` accept a function (called with `arguments`), an expression such as `document.title`, or statements run as an async function body (`return` gives the value). Syntax is checked before the code runs, so it runs exactly once. `raw=true` sends the code to CDP unchanged.
+- `page_text`, `content`, `snapshot` and `find_text` return at most 40000 characters and end with the `offset` to continue from; `max_chars` changes the limit. If the next call asks for that offset, it continues the text already read, even if the page has changed; any other call in between makes it read the page again. A cut reply also carries `_meta["eoka/cut"]` with `offset`, `end` and `total`. `eval`, `get_text`, storage and other replies that programs parse are never cut.

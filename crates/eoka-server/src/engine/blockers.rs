@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use futures_util::future::BoxFuture;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -257,6 +258,7 @@ struct Ended {
 struct SessionState {
     dialog: Option<Dialog>,
     navigations: HashMap<String, Navigation>,
+    scheduled: HashSet<String>,
     ended: Option<Ended>,
     probed: Option<Instant>,
     verified: u64,
@@ -361,14 +363,43 @@ impl Sessions {
                 }
                 true
             }
+            "Page.frameRequestedNavigation" | "Page.frameScheduledNavigation" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    let state = self.states.entry(session.to_owned()).or_default();
+                    state.scheduled.insert(frame.to_owned());
+                }
+                false
+            }
+            "Page.frameClearedScheduledNavigation" => {
+                self.unschedule(session, params["frameId"].as_str());
+                false
+            }
             "Page.frameNavigated" => {
+                self.unschedule(session, params["frame"]["id"].as_str());
                 self.finish(session, params["frame"]["id"].as_str(), true, now)
             }
-            "Page.frameStoppedLoading" | "Page.frameDetached" => {
+            "Page.frameDetached" => {
+                self.unschedule(session, params["frameId"].as_str());
+                self.finish(session, params["frameId"].as_str(), false, now)
+            }
+            "Page.frameStoppedLoading" => {
                 self.finish(session, params["frameId"].as_str(), false, now)
             }
             _ => false,
         }
+    }
+
+    fn unschedule(&mut self, session: &str, frame: Option<&str>) {
+        if let (Some(frame), Some(state)) = (frame, self.states.get_mut(session)) {
+            state.scheduled.remove(frame);
+        }
+    }
+
+    fn leaving(&self, session: &str, target: &str) -> bool {
+        self.unverified(session)
+            || self.states.get(session).is_some_and(|state| {
+                state.scheduled.contains(target) || state.navigations.contains_key(target)
+            })
     }
 
     fn finish(
@@ -519,6 +550,13 @@ pub fn current(page: &Page) -> Option<Blocker> {
     )
 }
 
+pub fn leaving(page: &Page) -> bool {
+    watcher(page).sessions().leaving(
+        page.session().session_id().as_str(),
+        page.target_id().as_str(),
+    )
+}
+
 pub fn stopped_recently(page: &Page, within: Duration) -> Option<Navigation> {
     watcher(page).sessions().stopped(
         page.session().session_id().as_str(),
@@ -574,68 +612,73 @@ pub async fn dialog(page: &Page) -> Option<Dialog> {
     }
 }
 
-pub async fn confirmed(page: &Page, grace: Duration) -> Option<Blocker> {
-    reverify(page).await;
-    let blocker = match current(page)? {
-        Blocker::Navigation(navigation) if navigation.since.elapsed() < grace => return None,
-        blocker => blocker,
-    };
-    let session = page.session().session_id().as_str();
-    let watcher = watcher(page);
-    let fresh = watcher.sessions().probed_recently(session).is_some();
-    let heard = matches!(blocker, Blocker::Dialog(_)) && !watcher.sessions().unverified(session);
-    if fresh || heard {
-        return Some(blocker);
-    }
-    if responsive(page).await {
-        clear(page);
-        return None;
-    }
-    if let Some(state) = watcher.sessions().states.get_mut(session) {
-        state.probed = Some(Instant::now());
-    }
-    Some(blocker)
+pub fn confirmed(page: &Page, grace: Duration) -> BoxFuture<'_, Option<Blocker>> {
+    Box::pin(async move {
+        reverify(page).await;
+        let blocker = match current(page)? {
+            Blocker::Navigation(navigation) if navigation.since.elapsed() < grace => return None,
+            blocker => blocker,
+        };
+        let session = page.session().session_id().as_str();
+        let watcher = watcher(page);
+        let fresh = watcher.sessions().probed_recently(session).is_some();
+        let heard =
+            matches!(blocker, Blocker::Dialog(_)) && !watcher.sessions().unverified(session);
+        if fresh || heard {
+            return Some(blocker);
+        }
+        if responsive(page).await {
+            clear(page);
+            return None;
+        }
+        if let Some(state) = watcher.sessions().states.get_mut(session) {
+            state.probed = Some(Instant::now());
+        }
+        Some(blocker)
+    })
 }
 
-pub async fn interrupted(page: &Page, navigation: bool) -> Blocker {
-    let watcher = watcher(page);
-    let mut changes = watcher.changed.subscribe();
-    loop {
-        let pause = match current(page) {
-            Some(Blocker::Dialog(_)) => Some(Duration::ZERO),
-            Some(Blocker::Navigation(pending)) if navigation => {
-                Some(NAVIGATION_GRACE.saturating_sub(pending.since.elapsed()))
-            }
-            _ => None,
-        }
-        .or_else(|| {
-            let sessions = watcher.sessions();
-            let session = page.session().session_id().as_str();
-            sessions.unverified(session).then(|| {
-                sessions
-                    .probed_recently(session)
-                    .map_or(Duration::ZERO, |elapsed| {
-                        PROBE_REUSE.saturating_sub(elapsed)
-                    })
-            })
-        });
-        let due = async {
-            match pause {
-                Some(pause) => tokio::time::sleep(pause).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            () = due => {
-                match confirmed(page, NAVIGATION_GRACE).await {
-                    Some(Blocker::Navigation(_)) if !navigation => {}
-                    Some(blocker) => return blocker,
-                    None => {}
+pub fn interrupted(page: &Page, navigation: bool) -> BoxFuture<'_, Blocker> {
+    Box::pin(async move {
+        let watcher = watcher(page);
+        let mut changes = watcher.changed.subscribe();
+        loop {
+            let pause = match current(page) {
+                Some(Blocker::Dialog(_)) => Some(Duration::ZERO),
+                Some(Blocker::Navigation(pending)) if navigation => {
+                    Some(NAVIGATION_GRACE.saturating_sub(pending.since.elapsed()))
                 }
+                _ => None,
             }
-            _ = changes.changed() => {}
+            .or_else(|| {
+                let sessions = watcher.sessions();
+                let session = page.session().session_id().as_str();
+                sessions.unverified(session).then(|| {
+                    sessions
+                        .probed_recently(session)
+                        .map_or(Duration::ZERO, |elapsed| {
+                            PROBE_REUSE.saturating_sub(elapsed)
+                        })
+                })
+            });
+            let due = async {
+                match pause {
+                    Some(pause) => tokio::time::sleep(pause).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = due => {
+                    match confirmed(page, NAVIGATION_GRACE).await {
+                        Some(Blocker::Navigation(_)) if !navigation => {}
+                        Some(blocker) => return blocker,
+                        None => {}
+                    }
+                }
+                _ = changes.changed() => {}
+            }
         }
-    }
+    })
 }
 
 mod control;

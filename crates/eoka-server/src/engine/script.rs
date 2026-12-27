@@ -7,6 +7,31 @@ impl Driver for Engine {
     }
 }
 
+struct Fast<'a>(&'a mut Engine);
+
+impl Driver for Fast<'_> {
+    fn send(&mut self, mut request: Request) -> Sent<'_> {
+        let mut types = false;
+        if let Request::ActionPerform(perform) = &mut request {
+            if crate::script::hasten(&mut perform.action) {
+                self.0.operations.script().hastened(&perform.operation_id);
+            }
+            types = crate::script::types_fast(&perform.action);
+        }
+        Box::pin(async move {
+            let response = self.0.send(request).await;
+            let typed = response
+                .data
+                .as_ref()
+                .is_some_and(|record| record["dispatch_intent"] == true);
+            if types && typed {
+                tokio::time::sleep(crate::script::AFTER_TYPING).await;
+            }
+            response
+        })
+    }
+}
+
 impl Engine {
     pub(super) async fn script_run(&mut self, mut run: eoka_protocol::ScriptRunArgs) -> Answer {
         run.yaml = crate::script::source(&run)
@@ -39,8 +64,17 @@ impl Engine {
         self.operations.script().clear();
         let session = self.session_name.clone();
         let remedies = blockers::Remedies::new(Some(&session));
-        let (result, detail) =
-            Box::pin(crate::script::replay(&plan, self, run.timeout_ms, remedies)).await;
+        let (result, detail) = if run.fast {
+            Box::pin(crate::script::replay(
+                &plan,
+                &mut Fast(self),
+                run.timeout_ms,
+                remedies,
+            ))
+            .await
+        } else {
+            Box::pin(crate::script::replay(&plan, self, run.timeout_ms, remedies)).await
+        };
         Ok(Reply::Script(result, detail))
     }
 

@@ -91,7 +91,7 @@ sidecar protocol **4.0**. The client locates the binary in this order:
 3. `eoka-server` on `PATH`. It must report the pinned version in its handshake, or `Launch` fails with
    `CodeProtocolMismatch` (a binary you name in steps 1 and 2 is trusted as is).
 4. A prebuilt binary downloaded from this repo's GitHub Releases, pinned to
-   [`v0.64.4`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.64.4).
+   [`v0.65.0`](https://github.com/shrimp-software/eoka-tools/releases/tag/v0.65.0).
    Assets are available for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
@@ -236,6 +236,24 @@ run for 30s, or for `eoka.Timeout(d)` passed as a trailing option
 when `ctx` does. `RunScript` takes `ScriptRunOptions.Timeout` (default 5m).
 `AgentObserve` waits up to 3s for the page to settle and `AgentStep` up to 10s,
 less when `ctx` ends sooner.
+
+A `Browser` and its pages are safe to use from several goroutines. Calls on
+different pages run at the same time. On one page, `GET` and `HEAD` calls of
+`Fetch` run at the same time (up to 32) and so do the reads `Title`, `URL`,
+`Text`, `Content`, `GetText`, `GetAttribute`, `Exists` and `Frames` (up to 8).
+Everything else on that page runs one call at a time in the order sent, except
+the calls below. Wait for a fetch whose cookies the next one needs.
+
+`Evaluate` calls that pass arguments to the same function run together. They
+start in the order sent, each once the one before it has returned or reached its
+first `await`. Any other call sent after them, such as a read, a click or a
+different function, starts when all of them have finished. Wait for each call of
+a function whose steps after an `await` must not mix with those of the next.
+
+A wait (`WaitFor`, `WaitForVisible`, `WaitForText`, `WaitUntil`) lets calls that
+act on the page (clicks and other input, navigation, `Execute`) run while it
+waits, so another goroutine can run the call that satisfies it. Everything else
+sent after it, such as a read, `Evaluate` or `Fetch`, still waits for it.
 
 ## Managed launch options
 

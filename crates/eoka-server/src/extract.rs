@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use eoka::{FrameSession, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{DetailCode, ExtractArgs, ExtractedGroup, PageExtract, PageRead, ReadArgs};
+use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -25,6 +26,7 @@ const READ_JS: &str = with_dom!("js/read.js");
 const EXTRACT_JS: &str = with_dom!("js/extract.js");
 const STATE_JS: &str = include_str!("js/state.js");
 const BUDGET_MS: u64 = 4000;
+const NODE_LOOKUPS: usize = 256;
 const FRAME_MARK: char = '\u{0}';
 
 #[derive(Deserialize, Default)]
@@ -126,93 +128,81 @@ impl World {
         })
     }
 
-    async fn closed_roots(&self) -> Vec<String> {
-        let Ok(document) = self
-            .frame
-            .session()
-            .send::<_, Value>("DOM.getDocument", &json!({"depth": -1, "pierce": true}))
+    async fn document(&self) -> Option<Value> {
+        let session = self.frame.session();
+        if self.frame.info.parent_id.is_none() || self.frame.is_out_of_process() {
+            let mut document: Value = session
+                .send("DOM.getDocument", &json!({"depth": -1, "pierce": true}))
+                .await
+                .ok()?;
+            return Some(document["root"].take());
+        }
+        let document: Value = session
+            .send(
+                "Runtime.evaluate",
+                &json!({"expression": "document", "contextId": self.context}),
+            )
             .await
-        else {
+            .ok()?;
+        let mut described: Value = session
+            .send(
+                "DOM.describeNode",
+                &json!({
+                    "objectId": document["result"]["objectId"],
+                    "depth": -1,
+                    "pierce": true,
+                }),
+            )
+            .await
+            .ok()?;
+        Some(described["node"].take())
+    }
+
+    async fn closed_roots(&self) -> Vec<String> {
+        let Some(document) = self.document().await else {
             return Vec::new();
         };
-        let mut pairs = Vec::new();
-        let root = &document["root"];
-        let start = if self.frame.info.parent_id.is_none() || self.frame.is_out_of_process() {
-            Some(root)
-        } else {
-            find_frame_document(root, self.frame.info.id.as_str())
-        };
-        if let Some(start) = start {
-            collect_closed(start, &mut pairs);
-        }
-        let mut objects = Vec::new();
-        for (host, shadow) in pairs {
-            if let (Some(host), Some(shadow)) = (self.object(host).await, self.object(shadow).await)
-            {
-                objects.push(host);
-                objects.push(shadow);
-            }
-        }
-        objects
+        let mut roots = Vec::new();
+        collect_closed(&document, &mut roots);
+        stream::iter(roots)
+            .map(|root| self.object(root))
+            .buffered(NODE_LOOKUPS)
+            .filter_map(std::future::ready)
+            .collect()
+            .await
     }
-}
 
-fn find_frame_document<'a>(node: &'a Value, frame_id: &str) -> Option<&'a Value> {
-    if node["frameId"].as_str() == Some(frame_id) && node.get("contentDocument").is_some() {
-        return node.get("contentDocument");
-    }
-    let nested = node["children"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .chain(node["shadowRoots"].as_array().into_iter().flatten())
-        .chain(node.get("contentDocument"));
-    for child in nested {
-        if let Some(found) = find_frame_document(child, frame_id) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn collect_closed(node: &Value, pairs: &mut Vec<(i64, i64)>) {
-    for shadow in node["shadowRoots"].as_array().into_iter().flatten() {
-        if shadow["shadowRootType"] == "closed" {
-            if let (Some(host), Some(root)) = (
-                node["backendNodeId"].as_i64(),
-                shadow["backendNodeId"].as_i64(),
-            ) {
-                pairs.push((host, root));
-            }
-        }
-        collect_closed(shadow, pairs);
-    }
-    for child in node["children"].as_array().into_iter().flatten() {
-        collect_closed(child, pairs);
-    }
-}
-
-async fn owners(world: &World, children: &[FrameSession]) -> (Vec<String>, Vec<String>) {
-    let mut ids = Vec::new();
-    let mut objects = Vec::new();
-    for child in children {
-        let Ok(owner) = world
+    async fn owner(&self, child: FrameSession) -> Option<(String, String)> {
+        let owner: Value = self
             .frame
             .session()
-            .send::<_, Value>("DOM.getFrameOwner", &json!({"frameId": child.info.id}))
+            .send("DOM.getFrameOwner", &json!({"frameId": child.info.id}))
             .await
-        else {
-            continue;
-        };
-        let Some(backend) = owner["backendNodeId"].as_i64() else {
-            continue;
-        };
-        if let Some(object) = world.object(backend).await {
-            ids.push(child.info.id.to_string());
-            objects.push(object);
-        }
+            .ok()?;
+        let object = self.object(owner["backendNodeId"].as_i64()?).await?;
+        Some((child.info.id.to_string(), object))
     }
-    (ids, objects)
+
+    async fn owners(&self, children: Vec<FrameSession>) -> (Vec<String>, Vec<String>) {
+        stream::iter(children)
+            .map(|child| self.owner(child))
+            .buffered(NODE_LOOKUPS)
+            .filter_map(std::future::ready)
+            .unzip()
+            .await
+    }
+}
+
+fn collect_closed(node: &Value, roots: &mut Vec<i64>) {
+    for shadow in node["shadowRoots"].as_array().into_iter().flatten() {
+        if shadow["shadowRootType"] == "closed" {
+            roots.extend(shadow["backendNodeId"].as_i64());
+        }
+        collect_closed(shadow, roots);
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        collect_closed(child, roots);
+    }
 }
 
 async fn read_frame(
@@ -222,7 +212,7 @@ async fn read_frame(
     top: bool,
 ) -> Result<(FrameRead, Vec<String>), ServerError> {
     let world = World::open(frame, "eoka-read").await?;
-    let (frames, mut objects) = owners(&world, &children).await;
+    let (frames, mut objects) = world.owners(children).await;
     let options = json!({
         "frames": frames,
         "budget_ms": BUDGET_MS,
@@ -281,11 +271,7 @@ fn missing_selector(selector: &str) -> ServerError {
 }
 
 pub async fn read(page: &Page, args: ReadArgs) -> Result<PageRead, ServerError> {
-    if args.max_chars == 0 {
-        return Err(ServerError::invalid_params(
-            "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
-        ));
-    }
+    check_max_chars(args.max_chars)?;
     let sessions = page.frames().await?;
     let reads = gather(
         sessions
@@ -388,6 +374,59 @@ fn tidy(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
+pub fn check_max_chars(max_chars: usize) -> Result<(), ServerError> {
+    if max_chars == 0 {
+        return Err(ServerError::invalid_params(
+            "max_chars must be at least 1; a page is read in pieces of max_chars from offset",
+        ));
+    }
+    Ok(())
+}
+
+pub struct Piece {
+    pub text: String,
+    pub end: usize,
+    pub total: usize,
+}
+
+impl Piece {
+    pub fn of(text: &str, offset: usize, max_chars: usize) -> Self {
+        let total = text.chars().count();
+        let start = offset.min(total);
+        if offset > 0 && offset >= total {
+            return Self {
+                text: format!("[offset {offset} is past the end: the page has {total} characters]"),
+                end: total,
+                total,
+            };
+        }
+        Self {
+            text: text.chars().skip(start).take(max_chars).collect(),
+            end: start.saturating_add(max_chars).min(total),
+            total,
+        }
+    }
+
+    pub fn next_offset(&self) -> Option<usize> {
+        (self.end < self.total).then_some(self.end)
+    }
+
+    pub fn into_text(self) -> String {
+        let rest = format!("; continue with offset {}", self.end);
+        self.into_text_naming(&rest)
+    }
+
+    pub fn into_text_naming(self, rest: &str) -> String {
+        if self.next_offset().is_none() {
+            return self.text;
+        }
+        format!(
+            "{}\n\n[cut at character {} of {}{rest}]",
+            self.text, self.end, self.total
+        )
+    }
+}
+
 fn paginate(
     text: String,
     url: String,
@@ -395,23 +434,10 @@ fn paginate(
     truncated: bool,
     args: &ReadArgs,
 ) -> PageRead {
-    let total = text.chars().count();
-    let start = args.offset.min(total);
-    let mut body: String = text.chars().skip(start).take(args.max_chars).collect();
-    let end = start + body.chars().count();
-    let next_offset = (end < total).then_some(end);
-    if let Some(next) = next_offset {
-        body.push_str(&format!(
-            "\n\n[cut at character {next} of {total}; continue with offset {next}]"
-        ));
-    } else if args.offset > 0 && args.offset >= total {
-        body = format!(
-            "[offset {} is past the end: the page has {total} characters]",
-            args.offset
-        );
-    }
+    let piece = Piece::of(&text, args.offset, args.max_chars);
+    let next_offset = piece.next_offset();
     PageRead {
-        text: body,
+        text: piece.into_text(),
         url,
         title,
         truncated: truncated || next_offset.is_some(),

@@ -124,18 +124,19 @@ fn a_run_is_checked_before_it_reaches_a_daemon() {
     )
     .unwrap();
     let path = path.to_str().unwrap();
-    let detail = run_request("work", path, &[]).unwrap_err();
+    let detail = run_request("work", path, &[], false).unwrap_err();
     assert_eq!(detail.code, "script_invalid");
     assert!(
         detail.message.contains("--param NAME=VALUE"),
         "{}",
         detail.message
     );
-    let request = run_request("work", path, &["email=ada@example.com".into()]).unwrap();
+    let request = run_request("work", path, &["email=ada@example.com".into()], true).unwrap();
+    assert!(request.fast);
     assert_eq!(request.params["email"], "ada@example.com");
     assert!(request.yaml.contains("${email}"));
     let missing = directory.path().join("none.yaml");
-    let unreadable = run_request("work", missing.to_str().unwrap(), &[]).unwrap_err();
+    let unreadable = run_request("work", missing.to_str().unwrap(), &[], false).unwrap_err();
     assert_eq!(unreadable.code, "script_invalid");
 }
 
