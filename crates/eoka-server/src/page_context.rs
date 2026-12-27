@@ -53,11 +53,8 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
 }
 
 async fn top_context(page: &Page) -> Option<PageContext> {
-    let sessions = page.frames().await.ok()?;
-    let top = sessions
-        .iter()
-        .find(|frame| frame.info.parent_id.is_none())?;
-    serde_json::from_value(isolated_eval(top, WORLD, SCRIPT).await.ok()?).ok()
+    let context = evaluate_in_world(page.session(), page.target_id().as_str(), WORLD, SCRIPT);
+    serde_json::from_value(context.await.ok()?).ok()
 }
 
 pub(crate) async fn isolated_eval(

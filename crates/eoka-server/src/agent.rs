@@ -105,6 +105,55 @@ impl std::fmt::Display for RejectedAction {
 }
 impl std::error::Error for RejectedAction {}
 
+#[derive(Debug)]
+struct NewDocument;
+
+impl std::fmt::Display for NewDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("document_changed: observe again after navigation")
+    }
+}
+impl std::error::Error for NewDocument {}
+
+struct Look {
+    document: String,
+    listed: Instant,
+    capture: Controls,
+    context: Option<eoka_protocol::PageContext>,
+    tabs: eoka::Result<Option<Vec<eoka::TabInfo>>>,
+}
+
+async fn look(
+    browser: Option<&impl ListTabs>,
+    page: &Page,
+    accept: impl Fn(&str) -> bool,
+) -> Result<Look> {
+    let listed = Instant::now();
+    let (document, capture, context, tabs) = tokio::try_join!(
+        biased;
+        async {
+            let document = document_identity(page).await?;
+            anyhow::ensure!(accept(&document), NewDocument);
+            Ok(document)
+        },
+        controls::capture(page),
+        async { Ok(page_context::capture(page).await) },
+        async {
+            Ok(match browser {
+                Some(browser) => browser.list_tabs().await.map(Some),
+                None => Ok(None),
+            })
+        },
+    )?;
+    Ok(Look {
+        document,
+        listed,
+        capture,
+        context,
+        tabs,
+    })
+}
+
 fn is_icon_glyph(c: char) -> bool {
     matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
 }
@@ -253,6 +302,23 @@ fn control_role(role: &str) -> bool {
     )
 }
 
+fn shown(nodes: &[Control], args: &AgentObserveArgs) -> Vec<usize> {
+    let name = args.name.as_ref().map(|name| name.to_lowercase());
+    nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| {
+            control_role(&node.role)
+                && !node.in_select
+                && args.role.as_ref().is_none_or(|role| &node.role == role)
+                && name
+                    .as_ref()
+                    .is_none_or(|name| node.name.to_lowercase().contains(name))
+        })
+        .map(|(position, _)| position)
+        .collect()
+}
+
 fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
     if !(1..=200).contains(&max_controls) {
         bail!("max_controls must be between 1 and 200");
@@ -327,6 +393,27 @@ impl AgentSession {
         }
     }
 
+    fn viewed(&self, page: &Page) -> bool {
+        self.views().contains_key(page.target_id().as_str())
+    }
+
+    async fn settled_look(
+        &self,
+        browser: Option<&impl ListTabs>,
+        page: &Page,
+        args: &AgentObserveArgs,
+    ) -> Result<Look> {
+        if self.viewed(page) {
+            match look(browser, page, |document| self.seen(page, document)).await {
+                Err(error) if error.is::<NewDocument>() => {}
+                looked => return looked,
+            }
+        }
+        let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
+        let _ = settle::quiet_or_settled(page, FIRST_LOOK_QUIET, budget).await;
+        look(browser, page, |_| true).await
+    }
+
     fn seen(&self, page: &Page, document: &str) -> bool {
         self.views()
             .get(page.target_id().as_str())
@@ -339,26 +426,20 @@ impl AgentSession {
         page: &Page,
         args: &AgentObserveArgs,
     ) -> Result<(AgentObservation, Option<AgentObservation>)> {
-        let mut document = document_identity(page).await?;
-        if !self.seen(page, &document) {
-            let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
-            let _ = settle::quiet_or_settled(page, FIRST_LOOK_QUIET, budget).await;
-            document = document_identity(page).await?;
-        }
-        let listed = Instant::now();
-        let (capture, context, tabs) = tokio::join!(
-            controls::capture(page),
-            page_context::capture(page),
-            async {
-                match browser {
-                    Some(browser) => browser.list_tabs().await.map(Some),
-                    None => Ok(None),
-                }
-            }
-        );
-        let capture = capture?;
-        if document != document_identity(page).await? {
-            bail!("document_changed: observe again after navigation");
+        let Look {
+            document,
+            listed,
+            capture,
+            context,
+            tabs,
+        } = self.settled_look(browser, page, args).await?;
+        let shown = shown(&capture.nodes, args);
+        let first = &shown[..shown.len().min(args.max_controls)];
+        let (current, found) = tokio::join!(document_identity(page), capture.backend_ids(first));
+        anyhow::ensure!(document == current?, NewDocument);
+        let mut backends = vec![None; capture.nodes.len()];
+        for (&position, backend) in first.iter().zip(found?) {
+            backends[position] = Some(backend);
         }
         let id = format!(
             "o{}",
@@ -391,20 +472,8 @@ impl AgentSession {
                 }),
             )
         };
-        let mut shown = Vec::new();
         let mut controls = Vec::new();
-        for (position, node) in capture.nodes.iter().enumerate() {
-            if !control_role(&node.role)
-                || node.in_select
-                || args.role.as_ref().is_some_and(|role| &node.role != role)
-                || args
-                    .name
-                    .as_ref()
-                    .is_some_and(|name| !node.name.to_lowercase().contains(&name.to_lowercase()))
-            {
-                continue;
-            }
-            shown.push(position);
+        for node in shown.iter().map(|&position| &capture.nodes[position]) {
             controls.push(AgentControl {
                 focused: node.focused,
                 readonly: node.readonly,
@@ -473,7 +542,6 @@ impl AgentSession {
             next_cursor: None,
             warnings,
         };
-        let backends = vec![None; capture.nodes.len()];
         let observation_id = observation.observation_id.clone();
         self.views().insert(
             page.target_id().into(),
@@ -580,26 +648,30 @@ impl AgentSession {
         let (capture, pins) = {
             let views = self.views();
             let view = views.get(tab)?;
-            let pins: Vec<Option<Pinned>> = gone
+            let pins: Vec<(&str, Pinned)> = gone
                 .iter()
-                .map(|control| view.earlier.get(&control.target).cloned())
+                .filter_map(|control| {
+                    let pinned = view.earlier.get(&control.target)?;
+                    Some((control.target.as_str(), pinned.clone()))
+                })
                 .collect();
             (view.capture.clone(), pins)
         };
-        for (control, pinned) in gone.into_iter().zip(pins) {
-            let present = match pinned {
-                Some(pinned) => capture
-                    .position_of(pinned.frame_id.as_deref(), pinned.backend_node_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .is_some(),
-                None => false,
-            };
-            if !present {
-                changes.removed.push(control.target.clone());
-            }
-        }
+        let elements: Vec<(Option<&str>, i64)> = pins
+            .iter()
+            .map(|(_, pinned)| (pinned.frame_id.as_deref(), pinned.backend_node_id))
+            .collect();
+        let still_there: std::collections::HashSet<&str> = pins
+            .iter()
+            .zip(capture.contains(&elements).await)
+            .filter(|(_, present)| *present)
+            .map(|((target, _), _)| *target)
+            .collect();
+        changes.removed = gone
+            .iter()
+            .filter(|control| !still_there.contains(control.target.as_str()))
+            .map(|control| control.target.clone())
+            .collect();
         if changes.added.len() + changes.changed.len() + changes.removed.len()
             > after.controls.len().max(1)
         {

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::{anyhow, bail, Result};
 use eoka::{cdp::Session, FrameSession, Page};
 use serde::Deserialize;
@@ -10,7 +12,7 @@ const DRAW_LABELS: &str = include_str!("js/annotate.js");
 const PICK: &str = "function (indexes) { return indexes.map((index) => this.elements[index]); }";
 const WORLD: &str = "eoka-view";
 const CLOSED_ROUNDS: usize = 8;
-const CLOSED_HOSTS: usize = 256;
+const MAX_HOSTS: usize = 256;
 
 const FOCUSED: u32 = 1;
 const DISABLED: u32 = 2;
@@ -120,7 +122,51 @@ struct Source {
     context: Value,
     capture: String,
     group: String,
-    frame: FrameSession,
+    child: Option<FrameSession>,
+}
+
+struct Report {
+    controls: Vec<Raw>,
+    hosts: usize,
+    closed_roots: Vec<i64>,
+}
+
+impl Report {
+    fn read(reply: &Value) -> Result<Self> {
+        let unreadable = || anyhow!("Control collection returned no report");
+        let properties: HashMap<&str, &Value> = result(reply)?["deepSerializedValue"]["value"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|property| Some((property[0].as_str()?, &property[1])))
+            .collect();
+        let listed = properties
+            .get("listed")
+            .and_then(|listed| listed["value"].as_str())
+            .ok_or_else(unreadable)?;
+        let hosts = properties
+            .get("hosts")
+            .and_then(|hosts| hosts["value"].as_array())
+            .ok_or_else(unreadable)?;
+        Ok(Self {
+            controls: serde_json::from_str(listed)?,
+            hosts: hosts.len(),
+            closed_roots: hosts
+                .iter()
+                .map(|host| &host["value"]["shadowRoot"]["value"])
+                .filter(|root| root["mode"] == "closed")
+                .filter_map(|root| root["backendNodeId"].as_i64())
+                .collect(),
+        })
+    }
+}
+
+fn nodes_by_id(depth: usize, shadow_tree: &str) -> Value {
+    json!({
+        "serialization": "deep",
+        "maxDepth": depth,
+        "additionalParameters": { "maxNodeDepth": 0, "includeShadowTree": shadow_tree },
+    })
 }
 
 impl Drop for Source {
@@ -157,43 +203,16 @@ impl std::fmt::Debug for Controls {
 }
 
 pub async fn capture(page: &Page) -> Result<Controls> {
-    let frames = page.frames().await?;
-    let mut frame_errors = Vec::new();
-    let (main, children): (Vec<_>, Vec<_>) = frames
-        .into_iter()
-        .partition(|frame| frame.info.parent_id.is_none());
-    let main = main
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("The page has no main frame"))?;
-    if children.len() > MAX_FRAMES {
-        frame_errors.push(format!(
-            "{} embedded frames; only the first {MAX_FRAMES} were read",
-            children.len()
-        ));
-    }
-    let reads: Vec<_> = children
-        .into_iter()
-        .take(MAX_FRAMES)
-        .map(|frame| tokio::spawn(collect(frame)))
-        .collect();
+    let ((source, raw), (children, mut frame_errors)) = tokio::try_join!(
+        collect(page.session(), page.target_id().as_str(), None),
+        children(page),
+    )?;
     let mut nodes = Vec::new();
     let mut sources = Vec::new();
-    let (source, raw) = collect(main).await?;
-    append(&mut nodes, &mut sources, source, raw, None);
-    for read in reads {
-        match read
-            .await
-            .map_err(anyhow::Error::from)
-            .and_then(|read| read)
-        {
-            Ok((source, raw)) => {
-                let reference = FrameRef {
-                    id: source.frame.info.id.to_string(),
-                    url: source.frame.info.url.clone(),
-                };
-                append(&mut nodes, &mut sources, source, raw, Some(reference));
-            }
+    append(&mut nodes, &mut sources, source, raw);
+    for child in children {
+        match child {
+            Ok((source, raw)) => append(&mut nodes, &mut sources, source, raw),
             Err(error) => frame_errors.push(format!("Frame unreadable: {error:#}")),
         }
     }
@@ -204,14 +223,48 @@ pub async fn capture(page: &Page) -> Result<Controls> {
     })
 }
 
-fn append(
-    nodes: &mut Vec<Control>,
-    sources: &mut Vec<Source>,
-    source: Source,
-    raw: Vec<Raw>,
-    frame: Option<FrameRef>,
-) {
+type Collected = (Source, Vec<Raw>);
+
+async fn children(page: &Page) -> Result<(Vec<Result<Collected>>, Vec<String>)> {
+    let children: Vec<_> = page
+        .frames()
+        .await?
+        .into_iter()
+        .filter(|frame| frame.info.parent_id.is_some())
+        .collect();
+    let mut frame_errors = Vec::new();
+    if children.len() > MAX_FRAMES {
+        frame_errors.push(format!(
+            "{} embedded frames; only the first {MAX_FRAMES} were read",
+            children.len()
+        ));
+    }
+    let reads: Vec<_> = children
+        .into_iter()
+        .take(MAX_FRAMES)
+        .map(|frame| {
+            tokio::spawn(async move {
+                collect(frame.session(), frame.info.id.as_str(), Some(frame.clone())).await
+            })
+        })
+        .collect();
+    let mut collected = Vec::new();
+    for read in reads {
+        collected.push(
+            read.await
+                .map_err(anyhow::Error::from)
+                .and_then(|read| read),
+        );
+    }
+    Ok((collected, frame_errors))
+}
+
+fn append(nodes: &mut Vec<Control>, sources: &mut Vec<Source>, source: Source, raw: Vec<Raw>) {
     let slot = sources.len();
+    let frame = source.child.as_ref().map(|child| FrameRef {
+        id: child.info.id.to_string(),
+        url: child.info.url.clone(),
+    });
     sources.push(source);
     nodes.extend(
         raw.into_iter()
@@ -220,12 +273,15 @@ fn append(
     );
 }
 
-async fn collect(frame: FrameSession) -> Result<(Source, Vec<Raw>)> {
-    let session = frame.session().clone();
+async fn collect(
+    session: &Session,
+    frame_id: &str,
+    child: Option<FrameSession>,
+) -> Result<Collected> {
     let world: Value = session
         .send(
             "Page.createIsolatedWorld",
-            &json!({ "frameId": frame.info.id, "worldName": WORLD }),
+            &json!({ "frameId": frame_id, "worldName": WORLD }),
         )
         .await?;
     let group = format!("eoka-view-{}", uuid::Uuid::new_v4());
@@ -235,6 +291,7 @@ async fn collect(frame: FrameSession) -> Result<(Source, Vec<Raw>)> {
             &json!({
                 "expression": SCRIPT,
                 "contextId": world["executionContextId"],
+                "serializationOptions": nodes_by_id(2, "all"),
                 "objectGroup": group,
             }),
         )
@@ -242,20 +299,12 @@ async fn collect(frame: FrameSession) -> Result<(Source, Vec<Raw>)> {
     let source = Source {
         capture: object_id(&evaluated)?,
         context: world["executionContextId"].clone(),
-        session,
+        session: session.clone(),
         group,
-        frame,
+        child,
     };
-    source.pierce_closed_roots().await?;
-    let listed: Value = source
-        .call(
-            "function () { return JSON.stringify(this.controls); }",
-            &[],
-            true,
-        )
-        .await?;
-    let raw = serde_json::from_str(listed["value"].as_str().unwrap_or("[]"))?;
-    Ok((source, raw))
+    let report = source.pierce(Report::read(&evaluated)?).await?;
+    Ok((source, report.controls))
 }
 
 fn result(reply: &Value) -> Result<&Value> {
@@ -317,45 +366,15 @@ impl Source {
         result(&reply).cloned()
     }
 
-    async fn pierce_closed_roots(&self) -> Result<()> {
+    async fn pierce(&self, mut report: Report) -> Result<Report> {
         let mut seen = 0;
         for _ in 0..CLOSED_ROUNDS {
-            let hosts = self
-                .call("function () { return this.takeHosts(); }", &[], false)
-                .await?;
-            let hosts = self.items(&hosts).await?;
-            if hosts.is_empty() || seen >= CLOSED_HOSTS {
-                return Ok(());
+            if report.closed_roots.is_empty() || seen >= MAX_HOSTS {
+                break;
             }
-            seen += hosts.len();
-            let described = futures_util::future::join_all(hosts.iter().take(CLOSED_HOSTS).map(
-                |host| async move {
-                    self.session
-                        .send::<_, Value>(
-                            "DOM.describeNode",
-                            &json!({ "objectId": host, "depth": 1, "pierce": true }),
-                        )
-                        .await
-                },
-            ))
-            .await;
-            let roots: Vec<i64> = described
-                .into_iter()
-                .filter_map(Result::ok)
-                .flat_map(|described| {
-                    described["node"]["shadowRoots"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                })
-                .filter(|root| root["shadowRootType"] == "closed")
-                .filter_map(|root| root["backendNodeId"].as_i64())
-                .collect();
-            if roots.is_empty() {
-                return Ok(());
-            }
+            seen += report.hosts;
             let resolved = futures_util::future::try_join_all(
-                roots.into_iter().map(|root| self.resolve(root)),
+                report.closed_roots.iter().map(|root| self.resolve(*root)),
             )
             .await?;
             let roots: Vec<Value> = resolved
@@ -363,14 +382,22 @@ impl Source {
                 .filter_map(|resolved| resolved["object"]["objectId"].as_str())
                 .map(|root| json!({ "objectId": root }))
                 .collect();
-            self.call_with(
-                "function (...roots) { for (const root of roots) this.scan(root); }",
-                roots,
-                true,
-            )
-            .await?;
+            let scanned: Value = self
+                .session
+                .send(
+                    "Runtime.callFunctionOn",
+                    &json!({
+                        "objectId": self.capture,
+                        "functionDeclaration": "function (...roots) { return this.scan(...roots); }",
+                        "arguments": roots,
+                        "serializationOptions": nodes_by_id(2, "all"),
+                        "objectGroup": self.group,
+                    }),
+                )
+                .await?;
+            report = Report::read(&scanned)?;
         }
-        Ok(())
+        Ok(report)
     }
 
     async fn resolve(&self, backend: i64) -> eoka::Result<Value> {
@@ -386,23 +413,35 @@ impl Source {
             .await
     }
 
-    async fn index_of(&self, backend: i64) -> Result<Option<usize>> {
-        let Ok(resolved) = self.resolve(backend).await else {
-            return Ok(None);
-        };
-        let Some(element) = resolved["object"]["objectId"].as_str() else {
-            return Ok(None);
-        };
+    async fn indexes_of(&self, backends: &[i64]) -> Result<Vec<Option<usize>>> {
+        let resolved =
+            futures_util::future::join_all(backends.iter().map(|backend| self.resolve(*backend)))
+                .await;
+        let elements: Vec<Value> = resolved
+            .into_iter()
+            .map(|resolved| match resolved {
+                Ok(resolved) => json!({ "objectId": resolved["object"]["objectId"] }),
+                Err(_) => json!({ "value": null }),
+            })
+            .collect();
+        if elements
+            .iter()
+            .all(|element| element.get("value").is_some())
+        {
+            return Ok(vec![None; backends.len()]);
+        }
         let found = self
             .call_with(
-                "function (element) { return this.elements.indexOf(element); }",
-                vec![json!({ "objectId": element })],
+                "function (...elements) { return elements.map((element) => this.elements.indexOf(element)); }",
+                elements,
                 true,
             )
             .await?;
-        Ok(found["value"]
-            .as_i64()
-            .and_then(|index| usize::try_from(index).ok()))
+        let indexes: Vec<i64> = serde_json::from_value(found["value"].clone())?;
+        Ok(indexes
+            .into_iter()
+            .map(|index| usize::try_from(index).ok())
+            .collect())
     }
 
     async fn items(&self, array: &Value) -> Result<Vec<String>> {
@@ -436,11 +475,7 @@ impl Source {
                     "objectId": self.capture,
                     "functionDeclaration": PICK,
                     "arguments": [{ "value": indexes }],
-                    "serializationOptions": {
-                        "serialization": "deep",
-                        "maxDepth": 1,
-                        "additionalParameters": { "maxNodeDepth": 0, "includeShadowTree": "none" },
-                    },
+                    "serializationOptions": nodes_by_id(1, "none"),
                     "objectGroup": self.group,
                 }),
             )
@@ -484,7 +519,7 @@ impl Controls {
             .iter()
             .zip(&by_source)
             .map(|(source, refs)| async move {
-                let depth = usize::from(source.frame.info.parent_id.is_some());
+                let depth = usize::from(source.child.is_some());
                 let text = source
                     .call(
                         "function (refs, all, depth) { return this.snapshot(refs, all, depth); }",
@@ -502,13 +537,13 @@ impl Controls {
         {
             let text = match text {
                 Ok(text) => text,
-                Err(error) if source.frame.info.parent_id.is_none() => return Err(error),
+                Err(error) if source.child.is_none() => return Err(error),
                 Err(_) => continue,
             };
-            if source.frame.info.parent_id.is_some() {
+            if let Some(child) = &source.child {
                 tree.push_str(&format!(
                     "frame {}\n",
-                    serde_json::to_string(&source.frame.info.url)?
+                    serde_json::to_string(&child.info.url)?
                 ));
             }
             tree.push_str(&text);
@@ -521,7 +556,7 @@ impl Controls {
         let Some(main) = self
             .sources
             .iter()
-            .position(|source| source.frame.info.parent_id.is_none())
+            .position(|source| source.child.is_none())
         else {
             return Ok(false);
         };
@@ -537,21 +572,49 @@ impl Controls {
         Ok(drawn["value"] == true)
     }
 
+    fn source_of(&self, frame_id: Option<&str>) -> Option<usize> {
+        self.sources.iter().position(|source| {
+            source.child.as_ref().map(|child| child.info.id.as_str()) == frame_id
+        })
+    }
+
     pub async fn position_of(&self, frame_id: Option<&str>, backend: i64) -> Result<Option<usize>> {
-        let Some(source) = self.sources.iter().position(|source| {
-            frame_id.map_or(source.frame.info.parent_id.is_none(), |id| {
-                source.frame.info.id == id
-            })
-        }) else {
+        let Some(source) = self.source_of(frame_id) else {
             return Ok(None);
         };
-        let Some(index) = self.sources[source].index_of(backend).await? else {
+        let Some(index) = self.sources[source].indexes_of(&[backend]).await?[0] else {
             return Ok(None);
         };
         Ok(self
             .nodes
             .iter()
             .position(|node| node.source == source && node.index == index))
+    }
+
+    pub async fn contains(&self, elements: &[(Option<&str>, i64)]) -> Vec<bool> {
+        let mut found = vec![false; elements.len()];
+        let mut by_source: Vec<(Vec<usize>, Vec<i64>)> =
+            vec![Default::default(); self.sources.len()];
+        for (slot, &(frame_id, backend)) in elements.iter().enumerate() {
+            if let Some(source) = self.source_of(frame_id) {
+                by_source[source].0.push(slot);
+                by_source[source].1.push(backend);
+            }
+        }
+        let reads = self
+            .sources
+            .iter()
+            .zip(&by_source)
+            .filter(|(_, (slots, _))| !slots.is_empty())
+            .map(|(source, (slots, backends))| async move {
+                (slots, source.indexes_of(backends).await.unwrap_or_default())
+            });
+        for (slots, indexes) in futures_util::future::join_all(reads).await {
+            for (&slot, index) in slots.iter().zip(indexes) {
+                found[slot] = index.is_some();
+            }
+        }
+        found
     }
 
     pub async fn backend_ids(&self, positions: &[usize]) -> Result<Vec<i64>> {
