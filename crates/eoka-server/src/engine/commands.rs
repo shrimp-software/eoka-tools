@@ -13,14 +13,9 @@ impl Engine {
                 state.new_tab(None).await?;
                 if let Some(recorder) = active_recorder.as_ref() {
                     if recorder.is_active().await {
-                        let session = state
-                            .current_tab()
-                            .ok_or_else(no_tab)?
-                            .page
-                            .session()
-                            .clone();
+                        let tab = state.current_tab().ok_or_else(no_tab)?;
                         recorder
-                            .update_session(&session)
+                            .follow_tab(&tab)
                             .await
                             .coded(eoka_protocol::DetailCode::Operation)?;
                     }

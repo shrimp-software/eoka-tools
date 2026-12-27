@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,14 +9,31 @@ use crate::cloudflare::CloudflareWatcher;
 use crate::sync::lock;
 
 pub struct Tab {
+    network_changes: AtomicU64,
     pub page: Page,
     console_injected: AtomicBool,
     extra_headers: Mutex<HashMap<String, String>>,
 }
 
+struct NetworkChange<'a>(&'a AtomicU64);
+
+impl<'a> NetworkChange<'a> {
+    fn begin(changes: &'a AtomicU64) -> Self {
+        changes.fetch_add(1, Ordering::AcqRel);
+        Self(changes)
+    }
+}
+
+impl Drop for NetworkChange<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
 impl Tab {
     fn new(page: Page) -> Self {
         Self {
+            network_changes: AtomicU64::new(0),
             page,
             console_injected: AtomicBool::new(false),
             extra_headers: Mutex::new(HashMap::new()),
@@ -34,7 +51,12 @@ impl Tab {
     }
 
     pub async fn apply_headers(&self, headers: HashMap<String, String>) -> eoka::Result<()> {
+        let _change = NetworkChange::begin(&self.network_changes);
         self.page.set_extra_headers(headers).await
+    }
+
+    pub fn network_changes(&self) -> u64 {
+        self.network_changes.load(Ordering::Acquire)
     }
 
     pub fn console_injected(&self) -> bool {
@@ -125,6 +147,10 @@ impl Tabs {
             .values()
             .map(|tab| tab.page.clone())
             .collect()
+    }
+
+    pub fn all(&self) -> Vec<Arc<Tab>> {
+        lock(&self.registry).tabs.values().cloned().collect()
     }
 
     pub fn remove(&self, id: &str) -> Option<Arc<Tab>> {

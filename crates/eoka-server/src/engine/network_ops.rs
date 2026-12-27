@@ -23,15 +23,15 @@ impl Engine {
         if !recorder.is_active().await {
             return Ok(());
         }
-        let current = self.require_tab()?.page.session().clone();
-        for page in self.open_pages() {
-            let session = page.session();
-            if session.session_id() != current.session_id() {
-                let _ = recorder.update_session(session).await;
-            }
-        }
+        let current = self.require_tab()?;
+        let others: Vec<_> = self
+            .open_tabs()
+            .into_iter()
+            .filter(|tab| tab.page.session().session_id() != current.page.session().session_id())
+            .collect();
+        futures_util::future::join_all(others.iter().map(|tab| recorder.follow_tab(tab))).await;
         recorder
-            .update_session(&current)
+            .follow_tab(&current)
             .await
             .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)
     }
@@ -40,6 +40,12 @@ impl Engine {
         self.state
             .as_ref()
             .map_or_else(Default::default, |state| state.tabs.pages())
+    }
+
+    fn open_tabs(&self) -> Vec<Arc<Tab>> {
+        self.state
+            .as_ref()
+            .map_or_else(Default::default, |state| state.tabs.all())
     }
 
     pub(super) async fn sync_current_target_features(&mut self) -> Result<(), ServerError> {
@@ -75,13 +81,13 @@ impl Engine {
             max_body_bytes,
             ..NetworkConfig::default()
         };
-        let session = self.require_tab()?.page.session().clone();
+        let tab = self.require_tab()?;
         let recorder = self.network_recorder()?;
         if clear {
             recorder.clear().await;
         }
         recorder
-            .start(&session, config)
+            .start(&tab, config)
             .await
             .coded(eoka_protocol::DetailCode::NetworkRecorderFailed)?;
         self.sync_network_recording().await?;

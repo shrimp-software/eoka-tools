@@ -18,7 +18,11 @@ impl Engine {
     }
 
     pub(super) async fn disable_all_fetch_sessions(&mut self) {
-        let sessions: Vec<CdpSession> = self.fetch_sessions.values().cloned().collect();
+        let sessions: Vec<CdpSession> = self
+            .fetch_sessions
+            .values()
+            .map(|routed| routed.session.clone())
+            .collect();
         for session in sessions {
             self.disable_fetch_session(&session).await;
         }
@@ -66,16 +70,17 @@ impl Engine {
                     .iter()
                     .any(|session| session.session_id() == id.as_str())
             })
-            .map(|(_, session)| session.clone())
+            .map(|(_, routed)| routed.session.clone())
             .collect();
         for session in stale {
             self.disable_fetch_session(&session).await;
         }
         if self.fetch_worker.is_none() {
-            for existing in self.fetch_sessions.values() {
-                existing
+            for routed in self.fetch_sessions.values() {
+                routed
+                    .session
                     .transport()
-                    .remove_request_route(existing.session_id());
+                    .remove_request_route(routed.session.session_id());
             }
             self.fetch_sessions.clear();
             self.fetch_worker = Some(FetchWorker::spawn(FetchContext {
@@ -86,52 +91,70 @@ impl Engine {
         }
         let patterns = self.intercept.fetch_patterns();
         let sender = self.fetch_worker.as_ref().unwrap().sender.clone();
-        if let Err(error) = self
-            .enable_fetch_session(&current, &patterns, &sender)
-            .await
-        {
+        let (current, others) = sessions.split_at(1);
+        let failed = self.route_fetch(current, &patterns, &sender).await;
+        if let Some((_, error)) = failed.into_iter().next() {
             self.intercept.enabled = false;
             return Err(error);
         }
-        for session in &sessions[1..] {
-            if self
-                .enable_fetch_session(session, &patterns, &sender)
-                .await
-                .is_err()
-            {
-                self.disable_fetch_session(session).await;
-            }
+        for (session, _) in self.route_fetch(others, &patterns, &sender).await {
+            self.disable_fetch_session(&session).await;
         }
         self.intercept.enabled = true;
         Ok(())
     }
 
-    async fn enable_fetch_session(
+    async fn route_fetch(
         &mut self,
-        session: &CdpSession,
+        sessions: &[CdpSession],
         patterns: &[Value],
         sender: &tokio::sync::mpsc::Sender<RequestPause>,
-    ) -> Result<(), ServerError> {
-        let session_id = session.session_id();
-        if !self.fetch_sessions.contains_key(session_id.as_str()) {
-            session.transport().install_request_route(
-                session_id,
-                sender.clone(),
-                self.fetch_dropped.clone(),
-            )?;
+    ) -> Vec<(CdpSession, ServerError)> {
+        let mut failed = Vec::new();
+        let mut outdated = Vec::new();
+        for session in sessions {
+            let session_id = session.session_id();
+            if let Some(routed) = self.fetch_sessions.get_mut(session_id.as_str()) {
+                if routed.patterns.as_deref() == Some(patterns) {
+                    continue;
+                }
+                routed.patterns = None;
+            } else {
+                if let Err(error) = session.transport().install_request_route(
+                    session_id,
+                    sender.clone(),
+                    self.fetch_dropped.clone(),
+                ) {
+                    failed.push((session.clone(), error.into()));
+                    continue;
+                }
+                self.fetch_sessions.insert(
+                    session_id.to_string(),
+                    RoutedSession {
+                        session: session.clone(),
+                        patterns: None,
+                    },
+                );
+            }
+            outdated.push(session);
         }
-        if let Err(error) = session
-            .transport()
-            .set_request_interception(session_id, Some(patterns.to_vec()))
-            .await
-        {
-            session.transport().remove_request_route(session_id);
-            self.fetch_sessions.remove(session_id.as_str());
-            return Err(error.into());
+        let enabled = futures_util::future::join_all(outdated.iter().map(|session| {
+            session
+                .transport()
+                .set_request_interception(session.session_id(), Some(patterns.to_vec()))
+        }))
+        .await;
+        for (session, enabled) in outdated.into_iter().zip(enabled) {
+            let session_id = session.session_id();
+            if let Err(error) = enabled {
+                session.transport().remove_request_route(session_id);
+                self.fetch_sessions.remove(session_id.as_str());
+                failed.push((session.clone(), error.into()));
+            } else if let Some(routed) = self.fetch_sessions.get_mut(session_id.as_str()) {
+                routed.patterns = Some(patterns.to_vec());
+            }
         }
-        self.fetch_sessions
-            .insert(session_id.to_string(), session.clone());
-        Ok(())
+        failed
     }
 
     #[cfg(feature = "datadome")]
@@ -141,6 +164,11 @@ impl Engine {
                 && self.fetch_worker.is_some()
                 && !self.fetch_sessions.is_empty())
     }
+}
+
+pub(super) struct RoutedSession {
+    session: CdpSession,
+    patterns: Option<Vec<Value>>,
 }
 
 #[derive(Clone)]
