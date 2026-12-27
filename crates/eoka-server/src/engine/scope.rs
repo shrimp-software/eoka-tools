@@ -401,7 +401,7 @@ impl PageScope {
                     Caller::Sidecar => eval::SIDECAR_EVALUATION_BYTES,
                     Caller::Session => eval::SESSION_EVALUATION_BYTES,
                 };
-                eval::evaluate(&self.require_tab()?.page, &args, limit).await
+                eval::evaluate(&self.require_tab()?.page, &args, limit, &self.turn).await
             }
             Request::Exec(args) => eval::execute(&self.require_tab()?.page, &args).await,
             Request::Fetch(args) => {

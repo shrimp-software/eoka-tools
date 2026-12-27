@@ -250,3 +250,22 @@ func TestReliabilityWaitRunsBesideTheClickThatSatisfiesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReliabilityEvaluationsThatWaitRunTogether(t *testing.T) {
+	ctx, page, _, peak := overlappingPage(t)
+	var calls sync.WaitGroup
+	for index := range 5 {
+		calls.Add(1)
+		go func() {
+			defer calls.Done()
+			status, err := EvaluateAs[int](ctx, page, "async index => (await fetch(`/slow?${index}`)).status", index)
+			if err != nil || status != 200 {
+				t.Errorf("evaluate: %d %v", status, err)
+			}
+		}()
+	}
+	calls.Wait()
+	if peak.Load() != 5 {
+		t.Fatalf("%d evaluations ran together", peak.Load())
+	}
+}

@@ -568,6 +568,45 @@ fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
     }
 }
 
+#[test]
+fn only_calls_of_the_same_function_with_arguments_share_a_page() {
+    let eval = json!({ "pageId": "tab", "function": true, "code": "a => a", "arguments": [1] });
+    let lane_with = |method: &str, name: &str, value: Value| {
+        let mut params = eval.clone();
+        params[name] = value;
+        lane(&Request {
+            id: json!(1),
+            method: method.to_owned(),
+            params,
+        })
+    };
+    let shared = lane_with("eval", "arguments", json!([1]));
+    assert!(matches!(shared, Lane::PageScript(..)));
+    assert_eq!(lane_with("eval", "arguments", json!([{"b": 2}, 3])), shared);
+    for (name, value) in [
+        ("code", json!("a => a + 1")),
+        ("max_size", json!(10)),
+        ("pageId", json!("other")),
+    ] {
+        let other = lane_with("eval", name, value);
+        assert!(matches!(other, Lane::PageScript(..)), "{name}");
+        assert_ne!(other, shared, "{name}");
+    }
+    for (method, name, value) in [
+        ("eval", "arguments", json!([])),
+        ("eval", "arguments", Value::Null),
+        ("eval", "function", json!(false)),
+        ("exec", "arguments", json!([1])),
+        ("frame_eval", "arguments", json!([1])),
+    ] {
+        assert_eq!(
+            lane_with(method, name, value),
+            Lane::Page("tab".into()),
+            "{method} {name}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it() {
     let mut harness = Harness::start();
@@ -601,6 +640,7 @@ async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it()
 #[derive(Clone, Default)]
 struct Site {
     pages: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    pending: Arc<std::sync::Mutex<Vec<(String, Value)>>>,
     active: Arc<AtomicUsize>,
     peak: Arc<AtomicUsize>,
 }
@@ -626,24 +666,46 @@ impl Backend for Site {
         turn: Turn,
     ) -> Result<Value, ServerError> {
         let page = params["pageId"].as_str().unwrap();
+        let yields = params["yields"].as_u64().unwrap();
+        for (pending, code) in self.pending.lock().unwrap().iter() {
+            assert!(
+                pending != page || (method == "eval" && *code == params["code"]),
+                "{params} overtook {code}"
+            );
+        }
         let before = self.value(page);
         if method == "wait" {
             turn.leave();
         }
         let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
         self.peak.fetch_max(active, Ordering::AcqRel);
-        for _ in 0..params["yields"].as_u64().unwrap() {
+        for _ in 0..yields {
             tokio::task::yield_now().await;
             assert!(
                 method == "wait" || self.value(page) == before,
                 "{params} was overtaken"
             );
         }
-        self.active.fetch_sub(1, Ordering::AcqRel);
-        Ok(json!(match params["step"].as_u64() {
+        let seen = match params["step"].as_u64() {
             Some(step) => self.change(page, step),
             None => before,
-        }))
+        };
+        if method == "eval" {
+            let script = (page.to_owned(), params["code"].clone());
+            self.pending.lock().unwrap().push(script.clone());
+            let settles = async {
+                for _ in 0..yields * 3 {
+                    tokio::task::yield_now().await;
+                }
+            };
+            turn.leave_once_wanted(settles, std::future::ready(true))
+                .await;
+            let mut pending = self.pending.lock().unwrap();
+            let settled = pending.iter().position(|entry| *entry == script).unwrap();
+            pending.remove(settled);
+        }
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        Ok(json!(seen))
     }
 
     fn overtakes(&self, _: &Request) -> bool {
@@ -686,7 +748,10 @@ async fn random_pipelines_give_every_page_its_serial_results() {
             let method = if changes {
                 params["step"] = json!(id);
                 params["method"] = json!("POST");
-                ["fetch", "click", "eval", "set_cookie"][random.below(4) as usize]
+                params["function"] = json!(true);
+                params["code"] = json!(random.below(2));
+                params["arguments"] = json!([id]);
+                ["fetch", "click", "eval", "eval", "eval", "set_cookie"][random.below(6) as usize]
             } else {
                 ["fetch", "info", "text", "exists", "wait"][random.below(5) as usize]
             };

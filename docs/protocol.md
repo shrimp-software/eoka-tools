@@ -35,19 +35,20 @@ consume those contracts.
   not cross this wire.
 - Requests are dispatched per page. Requests that name the same `pageId`,
   including action admission, catalog operations and `browser.close_tab`, run
-  one at a time in the order received, with two exceptions. Waits let some
-  requests past (see below), and `GET` and `HEAD`
-  `fetch` and the reads `info`, `text`, `content`, `get_text`, `get_attribute`,
-  `exists` and `frames` overlap each other, at most 32 fetches and 8 reads at
-  once on a page, and can answer in any order. Every other request still waits
-  for the ones received before it and holds back the ones after it. Cookies set
-  by overlapping fetches land in any order, so wait for the answer of a fetch
-  whose cookies the next one needs. Requests for different pages run
-  concurrently, so a page whose request is slow or never answers delays only
-  its own later requests. `browser.new_page` and `browser.tabs` belong to no
-  page and are never queued behind one. `browser.launch`, `browser.connect` and
-  `browser.close` are barriers: each waits for every request received before it
-  and holds back every request received after it until it finishes.
+  one at a time in the order received, with three exceptions. Waits let some
+  requests past, `eval` requests that call one function overlap (see below for
+  both), and `GET` and `HEAD` `fetch` and the reads `info`, `text`, `content`,
+  `get_text`, `get_attribute`, `exists` and `frames` overlap each other, at most
+  32 fetches and 8 reads at once on a page, and can answer in any order. Every
+  other request still waits for the ones received before it and holds back the
+  ones after it. Cookies set by overlapping fetches land in any order, so wait
+  for the answer of a fetch whose cookies the next one needs. Requests for
+  different pages run concurrently, so a page whose request is slow or never
+  answers delays only its own later requests. `browser.new_page` and
+  `browser.tabs` belong to no page and are never queued behind one.
+  `browser.launch`, `browser.connect` and `browser.close` are barriers: each
+  waits for every request received before it and holds back every request
+  received after it until it finishes.
 - Requests that clear a blocked page skip its queue: `dialog.accept` and
   `dialog.dismiss` always, and `browser.close_tab` while the page has an open
   dialog or a pending navigation. Later requests for the page still wait for them.
@@ -73,6 +74,12 @@ consume those contracts.
   after a wait, such as a read, `eval` or `fetch`, still runs after it, and `wait`
   for a fixed time or for network idle lets nothing past. A client that wants the
   wait to finish before it acts must read its reply before sending the action.
+- `eval` requests with `function: true` that differ only in non-empty
+  `arguments` overlap: they start in the order received, each once the script of
+  the one before it has returned or awaits something, and can answer in any
+  order. Every other request received after them, `exec` and `eval` of other code
+  included, runs once all of them have finished, so what a script does after an
+  `await` is still done before any other request starts.
 - `live.wait`, which waits for a person to hand the browser back, runs outside
   the page queues, so the page keeps answering while it waits.
 - `operations.wait` and `operations.list` run outside the page queues, and so do
