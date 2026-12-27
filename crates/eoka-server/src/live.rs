@@ -3,6 +3,7 @@ mod pipeline;
 mod server;
 mod stream;
 
+use futures_util::future::BoxFuture;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -259,26 +260,31 @@ impl Live {
         Ok(running.view())
     }
 
-    pub async fn wait(&self, args: &HandoffWaitArgs) -> Result<LiveView, ServerError> {
-        args.validate()
-            .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
-        let (shared, tab_id) = {
-            let running = lock(&self.running);
-            let running = running
-                .as_ref()
-                .ok_or_else(|| invalid_state("No handoff is open; call handoff first"))?;
-            (running.shared.clone(), running.tab_id())
-        };
-        if shared.status.borrow().handoff.is_none() {
-            return Err(invalid_state("No handoff is open; call handoff first"));
-        }
-        let mut status = shared.status.subscribe();
-        let _ = tokio::time::timeout(
-            Duration::from_millis(args.timeout_ms),
-            status.wait_for(|status| !status.with_human()),
-        )
-        .await;
-        Ok(shared.view(tab_id))
+    pub fn wait<'a>(
+        &'a self,
+        args: &'a HandoffWaitArgs,
+    ) -> BoxFuture<'a, Result<LiveView, ServerError>> {
+        Box::pin(async move {
+            args.validate()
+                .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
+            let (shared, tab_id) = {
+                let running = lock(&self.running);
+                let running = running
+                    .as_ref()
+                    .ok_or_else(|| invalid_state("No handoff is open; call handoff first"))?;
+                (running.shared.clone(), running.tab_id())
+            };
+            if shared.status.borrow().handoff.is_none() {
+                return Err(invalid_state("No handoff is open; call handoff first"));
+            }
+            let mut status = shared.status.subscribe();
+            let _ = tokio::time::timeout(
+                Duration::from_millis(args.timeout_ms),
+                status.wait_for(|status| !status.with_human()),
+            )
+            .await;
+            Ok(shared.view(tab_id))
+        })
     }
 
     pub async fn stop(&self) -> LiveStopped {
@@ -307,11 +313,13 @@ impl Live {
         let _ = tokio::time::timeout(STOP_GRACE, running.stream).await;
     }
 
-    pub async fn query(&self, request: &Request) -> Option<Answer> {
-        match request {
-            Request::HandoffWait(args) => Some(self.wait(args).await.and_then(Reply::json)),
-            _ => None,
-        }
+    pub fn query<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, Option<Answer>> {
+        Box::pin(async move {
+            match request {
+                Request::HandoffWait(args) => Some(self.wait(args).await.and_then(Reply::json)),
+                _ => None,
+            }
+        })
     }
 }
 
