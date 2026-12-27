@@ -153,7 +153,7 @@ their target into view), and `fill`/`type` have no `human` (use
 ### Clicking
 - `click: { selector | text, human, expect, operation_id?, timeout_ms? }`
 - `try_click: { selector | text, expect }` — Skip only a target unavailable before dispatch
-- `try_click_any: { selectors?, texts?, expect }` — Try candidates in order (selectors first) until one completes; stops at the first uncertain result
+- `try_click_any: { selectors?, texts?, expect }` — Try the candidates on the page in order (selectors first) until one completes; stops at the first uncertain result. It does not wait for a candidate to appear, and passes when none is there
 
 ### Input
 - `fill: { selector | text, value, input_mode?, expect? }` — Replace the value; `input_mode` is `human` (default), `sequential` or `bulk`

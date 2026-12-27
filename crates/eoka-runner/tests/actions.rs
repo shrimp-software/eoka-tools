@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "tests and examples fail loudly")]
+
 use eoka_runner::{Config, Runner};
 use serde_json::json;
 
@@ -219,5 +221,141 @@ async fn runner_yaml_runs_on_a_session_page_and_names_the_failed_step() {
     assert!(matches!(answer, Ok(Reply::Script(_, None))), "{answer:?}");
     let moves: u64 = runner.page().eval("moves").await.unwrap();
     assert!(moves <= 2, "{moves} pointer moves");
+    runner.close().await.unwrap();
+}
+
+#[derive(Clone, Default)]
+struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn clicks_tried(
+    runner: &mut Runner,
+    html: &str,
+    step: serde_json::Value,
+) -> (usize, Result<(), String>) {
+    let config = Config::parse(
+        &json!({
+            "name": "Cookie banner",
+            "browser": {"headless": true},
+            "target": {"url": format!("data:text/html,{html}")},
+            "actions": [{"try_click_any": step}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    let result = runner.run(&config).await;
+    drop(guard);
+    let lines = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    (
+        lines.matches("Trying durable click candidate").count(),
+        match result {
+            Ok(result) if result.success => Ok(()),
+            Ok(result) => Err(format!("{result:?}")),
+            Err(error) => Err(error.to_string()),
+        },
+    )
+}
+
+const BANNER: &str = "<body><p id=clicked></p><script>const banner=(label,root=document.body)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>clicked.textContent=label;root.append(b);return b}</script>";
+
+fn clicked(label: &str) -> serde_json::Value {
+    json!({"kind": "text", "target": "css:#clicked", "value": label})
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; try_click_any runs an action only for a candidate on the page"]
+async fn a_banner_step_tries_only_the_candidates_on_the_page() {
+    let config = Config::parse("name: host\ntarget: { url: 'about:blank' }\n").unwrap();
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    let texts = [
+        "Accept",
+        "Accept All",
+        "OK",
+        "Got it",
+        "I agree",
+        "Allow all",
+        "Agree",
+        "Continue",
+        "Close",
+        "Dismiss",
+        "Fine",
+    ];
+    let absent = json!({"selectors": ["#cookies"], "texts": texts, "expect": clicked("Accept")});
+    let (tried, result) = clicks_tried(&mut runner, BANNER, absent).await;
+    assert_eq!((tried, result), (0, Ok(())));
+
+    let gone = json!({"texts": texts, "expect": {"kind": "hidden", "target": "css:#cookies"}});
+    let (tried, result) = clicks_tried(&mut runner, BANNER, gone.clone()).await;
+    assert_eq!((tried, result), (0, Ok(())));
+    let html = format!("{BANNER}<button>OK</button>");
+    let (tried, result) = clicks_tried(&mut runner, &html, gone).await;
+    assert_eq!(tried, 1);
+    assert!(result.unwrap_err().contains("proves a new result"));
+
+    let places = [
+        "banner('Accept All cookies')",
+        "banner('Accept All cookies').innerHTML='<b>Accept</b><br>All cookies'",
+        "banner('Accept All cookies',document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'}))",
+        "banner('Accept All cookies',document.body.appendChild(document.createElement('div')).attachShadow({mode:'closed'}))",
+        "const f=document.body.appendChild(document.createElement('iframe'));banner('Accept All cookies',f.contentDocument.body)",
+    ];
+    for place in places {
+        let html = format!("{BANNER}<script>{place}</script><button hidden>Reject</button><button id=off style='display:none'>x</button>");
+        let step = json!({
+            "selectors": ["#none", "#off"],
+            "texts": ["Reject", "Nothing", "accept all", "cookies"],
+            "expect": clicked("Accept All cookies")
+        });
+        let (tried, result) = clicks_tried(&mut runner, &html, step).await;
+        assert_eq!((tried, result), (2, Ok(())), "{place}");
+    }
+    runner.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; try_click_any keeps the click's own order and refusals"]
+async fn a_banner_step_looks_again_after_a_failed_try_and_stops_at_an_ambiguous_one() {
+    let config = Config::parse("name: host\ntarget: { url: 'about:blank' }\n").unwrap();
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    let both = format!("{BANNER}<script>banner('Second');banner('First')</script>");
+    let step = json!({"texts": ["First", "Second"], "expect": clicked("First")});
+    assert_eq!(clicks_tried(&mut runner, &both, step).await, (1, Ok(())));
+
+    let late = format!("{BANNER}<div style='height:3000px'></div><button id=covered>Covered</button><div style='position:fixed;inset:0'></div><script>addEventListener('scroll',()=>banner('Late').style='position:fixed;top:0;left:0;z-index:9',{{once:true}})</script>");
+    let step =
+        json!({"selectors": ["#covered"], "texts": ["None", "Late"], "expect": clicked("Late")});
+    assert_eq!(clicks_tried(&mut runner, &late, step).await, (2, Ok(())));
+
+    let twice = format!("{BANNER}<script>banner('Accept');banner('Accept')</script>");
+    let step = json!({"texts": ["None", "Accept", "OK"], "expect": clicked("Accept")});
+    let (tried, result) = clicks_tried(&mut runner, &twice, step).await;
+    assert_eq!(tried, 1);
+    assert!(result.unwrap_err().contains("matched 2 elements"));
+
+    let step = json!({"selectors": ["#none", "##"], "expect": clicked("Accept")});
+    let (tried, result) = clicks_tried(&mut runner, BANNER, step).await;
+    assert_eq!(tried, 1);
+    assert!(result.unwrap_err().contains("invalid CSS selector"));
+
+    let asking = format!("{BANNER}<script>setTimeout(()=>alert('hi'))</script>");
+    let step = json!({"texts": ["Accept", "OK"], "expect": clicked("Accept")});
+    let (_, result) = clicks_tried(&mut runner, &asking, step).await;
+    assert!(result.unwrap_err().contains("dialog"));
     runner.close().await.unwrap();
 }
