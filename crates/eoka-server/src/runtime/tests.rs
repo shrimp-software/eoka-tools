@@ -37,7 +37,12 @@ impl Fake {
 }
 
 impl Backend for Fake {
-    async fn dispatch(&self, method: &str, params: Value) -> Result<Value, ServerError> {
+    async fn dispatch(
+        &self,
+        method: &str,
+        params: Value,
+        turn: Turn,
+    ) -> Result<Value, ServerError> {
         let label = params["label"].as_str().unwrap_or(method).to_owned();
         self.started.lock().unwrap().push(label.clone());
         match params["behaviour"].as_str().unwrap_or("answer") {
@@ -46,6 +51,10 @@ impl Backend for Fake {
                 self.rendezvous.wait().await;
             }
             "gate" => self.gate.notified().await,
+            "leave" => {
+                turn.leave();
+                self.gate.notified().await;
+            }
             "sleep" => {
                 tokio::time::sleep(Duration::from_millis(params["ms"].as_u64().unwrap())).await;
             }
@@ -70,8 +79,8 @@ impl Backend for Fake {
     }
 }
 
-struct Harness {
-    fake: Fake,
+struct Harness<B = Fake> {
+    fake: B,
     jobs: mpsc::Sender<Job>,
     cancels: mpsc::UnboundedSender<Value>,
     responses: mpsc::Receiver<Outgoing>,
@@ -82,7 +91,12 @@ struct Harness {
 
 impl Harness {
     fn start() -> Self {
-        let fake = Fake::new();
+        Self::over(Fake::new())
+    }
+}
+
+impl<B: Backend> Harness<B> {
+    fn over(fake: B) -> Self {
         let (jobs, job_receiver) = mpsc::channel(MAX_IN_FLIGHT);
         let (cancels, cancel_receiver) = mpsc::unbounded_channel();
         let (output, responses) = mpsc::channel(MAX_IN_FLIGHT + 1);
@@ -150,7 +164,7 @@ impl Harness {
         );
     }
 
-    async fn finish(self) -> Fake {
+    async fn finish(self) -> B {
         self.stop.send_replace(true);
         tokio::time::timeout(PATIENCE, self.worker)
             .await
@@ -474,10 +488,44 @@ fn requests_are_routed_by_the_page_they_address() {
     for method in ["browser.launch", "browser.connect", "browser.close"] {
         assert_eq!(lane(&request(method, json!({}))), Lane::Barrier);
     }
+    for (method, params, shared) in [
+        (
+            "fetch",
+            json!({ "pageId": "tab" }),
+            Lane::PageFetch("tab".into()),
+        ),
+        (
+            "fetch",
+            json!({ "pageId": "tab", "method": "HEAD" }),
+            Lane::PageFetch("tab".into()),
+        ),
+        (
+            "fetch",
+            json!({ "pageId": "tab", "method": "POST" }),
+            Lane::Page("tab".into()),
+        ),
+        (
+            "wait",
+            json!({ "pageId": "tab" }),
+            Lane::PageWait("tab".into()),
+        ),
+        (
+            "info",
+            json!({ "pageId": "tab" }),
+            Lane::PageRead("tab".into()),
+        ),
+        (
+            "text",
+            json!({ "pageId": "tab" }),
+            Lane::PageRead("tab".into()),
+        ),
+    ] {
+        assert_eq!(lane(&request(method, params)), shared, "{method}");
+    }
     for method in [
-        "info",
         "eval",
-        "text",
+        "cookies",
+        "page.capture_state",
         "browser.close_tab",
         "actions.perform",
         "agent.step",
@@ -498,4 +546,386 @@ fn requests_are_routed_by_the_page_they_address() {
     ] {
         assert_eq!(lane(&request(method, params)), Lane::Independent);
     }
+}
+
+#[test]
+fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
+    let methods = eoka_protocol::sidecar::method_names();
+    for (listed, read_only) in [(WAITS, true), (ACTIONS, false)] {
+        for method in listed {
+            assert!(methods.contains(method), "{method}");
+            assert!(runs_beside_waits(method), "{method}");
+            assert!(
+                eoka_protocol::all_operations()
+                    .iter()
+                    .any(|operation| operation.path == *method && operation.read_only == read_only),
+                "{method}"
+            );
+        }
+    }
+    for method in ["eval", "fetch", "snapshot", "browser.close_tab"] {
+        assert!(!runs_beside_waits(method), "{method}");
+    }
+}
+
+#[test]
+fn only_calls_of_the_same_function_with_arguments_share_a_page() {
+    let eval = json!({ "pageId": "tab", "function": true, "code": "a => a", "arguments": [1] });
+    let lane_with = |method: &str, name: &str, value: Value| {
+        let mut params = eval.clone();
+        params[name] = value;
+        lane(&Request {
+            id: json!(1),
+            method: method.to_owned(),
+            params,
+        })
+    };
+    let shared = lane_with("eval", "arguments", json!([1]));
+    assert!(matches!(shared, Lane::PageScript(..)));
+    assert_eq!(lane_with("eval", "arguments", json!([{"b": 2}, 3])), shared);
+    for (name, value) in [
+        ("code", json!("a => a + 1")),
+        ("max_size", json!(10)),
+        ("pageId", json!("other")),
+    ] {
+        let other = lane_with("eval", name, value);
+        assert!(matches!(other, Lane::PageScript(..)), "{name}");
+        assert_ne!(other, shared, "{name}");
+    }
+    for (method, name, value) in [
+        ("eval", "arguments", json!([])),
+        ("eval", "arguments", Value::Null),
+        ("eval", "function", json!(false)),
+        ("exec", "arguments", json!([1])),
+        ("frame_eval", "arguments", json!([1])),
+    ] {
+        assert_eq!(
+            lane_with(method, name, value),
+            Lane::Page("tab".into()),
+            "{method} {name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_wait_starts_in_its_place_and_leaves_the_page_to_the_calls_behind_it() {
+    let mut harness = Harness::start();
+    harness.send(1, "click", page("a", "earlier", "gate"));
+    harness.send(2, "wait", page("a", "wait", "leave"));
+    harness.send(3, "wait", page("a", "abandoned", "leave"));
+    harness.send(4, "click", page("a", "trigger", "answer"));
+    harness.quiet().await;
+    assert_eq!(harness.fake.started(), ["earlier"]);
+    harness.fake.gate.notify_one();
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["result"]["label"], "earlier");
+    assert_eq!(replies[1]["result"]["label"], "trigger");
+    assert_eq!(
+        harness.fake.started(),
+        ["earlier", "wait", "abandoned", "trigger"]
+    );
+    harness.cancel(3);
+    assert_eq!(harness.reply().await["error"]["code"], "Cancelled");
+    harness.send(5, "info", page("a", "title", "answer"));
+    harness.send(6, "browser.close", json!({ "label": "close" }));
+    harness.quiet().await;
+    harness.fake.gate.notify_one();
+    let replies = harness.replies(3).await;
+    assert_eq!(replies[0]["result"]["label"], "wait");
+    assert_eq!(replies[1]["result"]["label"], "title");
+    assert_eq!(replies[2]["result"]["label"], "close");
+    harness.finish().await;
+}
+
+#[derive(Clone, Default)]
+struct Site {
+    pages: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    pending: Arc<std::sync::Mutex<Vec<(String, Value)>>>,
+    active: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+}
+
+impl Site {
+    fn value(&self, page: &str) -> u64 {
+        let pages = self.pages.lock().unwrap();
+        pages.get(page).copied().unwrap_or_default()
+    }
+
+    fn change(&self, page: &str, step: u64) -> u64 {
+        let next = (self.value(page) * 31 + step) % 1_000_003;
+        self.pages.lock().unwrap().insert(page.to_owned(), next);
+        next
+    }
+}
+
+impl Backend for Site {
+    async fn dispatch(
+        &self,
+        method: &str,
+        params: Value,
+        turn: Turn,
+    ) -> Result<Value, ServerError> {
+        let page = params["pageId"].as_str().unwrap();
+        let yields = params["yields"].as_u64().unwrap();
+        for (pending, code) in self.pending.lock().unwrap().iter() {
+            assert!(
+                pending != page || (method == "eval" && *code == params["code"]),
+                "{params} overtook {code}"
+            );
+        }
+        let before = self.value(page);
+        if method == "wait" {
+            turn.leave();
+        }
+        let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
+        self.peak.fetch_max(active, Ordering::AcqRel);
+        for _ in 0..yields {
+            tokio::task::yield_now().await;
+            assert!(
+                method == "wait" || self.value(page) == before,
+                "{params} was overtaken"
+            );
+        }
+        let seen = match params["step"].as_u64() {
+            Some(step) => self.change(page, step),
+            None => before,
+        };
+        if method == "eval" {
+            let script = (page.to_owned(), params["code"].clone());
+            self.pending.lock().unwrap().push(script.clone());
+            let settles = async {
+                for _ in 0..yields * 3 {
+                    tokio::task::yield_now().await;
+                }
+            };
+            turn.leave_once_wanted(settles, std::future::ready(true))
+                .await;
+            let mut pending = self.pending.lock().unwrap();
+            let settled = pending.iter().position(|entry| *entry == script).unwrap();
+            pending.remove(settled);
+        }
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        Ok(json!(seen))
+    }
+
+    fn overtakes(&self, _: &Request) -> bool {
+        false
+    }
+
+    fn should_shutdown(&self) -> bool {
+        false
+    }
+
+    async fn shutdown(&self) -> Result<(), ServerError> {
+        Ok(())
+    }
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+#[tokio::test]
+async fn random_pipelines_give_every_page_its_serial_results() {
+    const CALLS: u64 = 100;
+    let mut peak = 0;
+    for seed in 1..=200 {
+        let mut random = Random(seed * 0x9E37_79B9);
+        let serial = Site::default();
+        let mut harness = Harness::over(Site::default());
+        let mut expected = Vec::new();
+        for id in 1..=CALLS {
+            let page = ["a", "b", "c"][random.below(3) as usize];
+            let mut params = json!({ "pageId": page, "yields": random.below(12) });
+            let changes = random.below(4) == 0;
+            let method = if changes {
+                params["step"] = json!(id);
+                params["method"] = json!("POST");
+                params["function"] = json!(true);
+                params["code"] = json!(random.below(2));
+                params["arguments"] = json!([id]);
+                ["fetch", "click", "eval", "eval", "eval", "set_cookie"][random.below(6) as usize]
+            } else {
+                ["fetch", "info", "text", "exists", "wait"][random.below(5) as usize]
+            };
+            expected.push(if changes {
+                serial.change(page, id)
+            } else {
+                serial.value(page)
+            });
+            harness.send(id, method, params);
+            if !changes && random.below(10) == 0 {
+                harness.cancel(id);
+            }
+            if random.below(4) == 0 {
+                tokio::task::yield_now().await;
+            }
+        }
+        for reply in harness.replies(CALLS as usize).await {
+            let id = reply["id"].as_u64().unwrap();
+            if reply["error"]["code"] != "Cancelled" {
+                assert_eq!(
+                    reply["result"],
+                    expected[id as usize - 1],
+                    "seed {seed}, call {id}"
+                );
+            }
+        }
+        let site = harness.finish().await;
+        for page in ["a", "b", "c"] {
+            assert_eq!(site.value(page), serial.value(page), "seed {seed}");
+        }
+        peak = peak.max(site.peak.load(Ordering::Acquire));
+    }
+    assert!(peak > 3, "calls never overlapped: {peak}");
+}
+
+#[tokio::test]
+async fn overlapping_reads_of_one_page_are_cancelled_and_shut_down_one_by_one() {
+    let mut harness = Harness::start();
+    harness.send(1, "fetch", page("a", "first", "never"));
+    harness.send(2, "info", page("a", "second", "never"));
+    harness.send(3, "fetch", page("a", "third", "gate"));
+    harness.send(4, "click", page("a", "change", "answer"));
+    harness.send(5, "fetch", page("a", "after the change", "never"));
+    harness.quiet().await;
+    assert_eq!(harness.fake.started(), ["first", "second", "third"]);
+    harness.cancel(1);
+    assert_eq!(harness.reply().await["error"]["code"], "Cancelled");
+    harness.fake.gate.notify_one();
+    assert_eq!(harness.reply().await["result"]["label"], "third");
+    harness.quiet().await;
+    harness.cancel(2);
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["error"]["code"], "Cancelled");
+    assert_eq!(replies[1]["result"]["label"], "change");
+    harness.quiet().await;
+    harness.send(6, "text", page("a", "last", "never"));
+    harness.quiet().await;
+    harness.stop.send_replace(true);
+    for reply in harness.replies(2).await {
+        assert_eq!(reply["error"]["code"], "Cancelled", "{reply}");
+    }
+    let fake = harness.finish().await;
+    assert_eq!(fake.shutdowns.load(Ordering::Acquire), 1);
+}
+
+const PIPE: usize = 64;
+const STALL: Duration = Duration::from_secs(3600);
+const HANG_UP: Duration = Duration::from_secs(5);
+
+struct Client {
+    input: tokio::io::DuplexStream,
+    output: tokio::io::BufReader<tokio::io::DuplexStream>,
+    server: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl Client {
+    async fn stalled(requests: usize) -> Self {
+        let (input, server_input) = tokio::io::duplex(1 << 20);
+        let (server_output, output) = tokio::io::duplex(PIPE);
+        let server = tokio::spawn(serve(
+            tokio::io::BufReader::new(server_input),
+            server_output,
+            AppState::new(),
+        ));
+        let mut client = Self {
+            input,
+            output: tokio::io::BufReader::new(output),
+            server,
+        };
+        for id in 1..=requests {
+            client.hello(id).await;
+        }
+        tokio::time::sleep(STALL).await;
+        client
+    }
+
+    async fn send(&mut self, id: usize, method: &str, params: Value) {
+        let mut line =
+            serde_json::to_vec(&json!({"id": id, "method": method, "params": params})).unwrap();
+        line.push(b'\n');
+        self.input.write_all(&line).await.unwrap();
+    }
+
+    async fn hello(&mut self, id: usize) {
+        let protocol = eoka_protocol::sidecar::PROTOCOL_VERSION;
+        self.send(id, "server.hello", json!({ "protocol": protocol }))
+            .await;
+    }
+
+    async fn reply(&mut self) -> Value {
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut self.output, &mut line)
+            .await
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    async fn ended(server: tokio::task::JoinHandle<anyhow::Result<()>>) -> anyhow::Result<()> {
+        tokio::time::timeout(HANG_UP, server)
+            .await
+            .expect("the server must stop promptly")
+            .unwrap()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_stops_reading_gets_every_reply_when_it_returns() {
+    let mut client = Client::stalled(MAX_IN_FLIGHT).await;
+    assert!(!client.server.is_finished());
+    for id in 1..=MAX_IN_FLIGHT {
+        let reply = client.reply().await;
+        assert_eq!(reply["id"], id);
+        assert!(reply.get("result").is_some(), "{reply}");
+    }
+    client.hello(MAX_IN_FLIGHT + 1).await;
+    assert_eq!(client.reply().await["id"], MAX_IN_FLIGHT + 1);
+    client
+        .send(MAX_IN_FLIGHT + 2, "server.shutdown", json!({}))
+        .await;
+    assert_eq!(client.reply().await["result"], json!({}));
+    Client::ended(client.server).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_vanishes_mid_reply_ends_the_server() {
+    let Client {
+        input,
+        output,
+        server,
+    } = Client::stalled(2).await;
+    assert!(!server.is_finished());
+    drop(output);
+    Client::ended(server).await.unwrap();
+    drop(input);
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_stdin_ends_the_server_while_replies_are_unread() {
+    let Client {
+        input,
+        output,
+        server,
+    } = Client::stalled(2).await;
+    assert!(!server.is_finished());
+    drop(input);
+    Client::ended(server).await.unwrap();
+    drop(output);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_does_not_wait_for_a_client_that_stopped_reading() {
+    let mut client = Client::stalled(2).await;
+    assert!(!client.server.is_finished());
+    client.send(3, "server.shutdown", json!({})).await;
+    let error = Client::ended(client.server).await.unwrap_err();
+    assert!(error.to_string().contains("response drain"), "{error}");
 }

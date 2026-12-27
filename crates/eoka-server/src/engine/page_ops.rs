@@ -116,7 +116,6 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
             page.release_all_inputs().await?;
             Ok(Reply::text("Released all held inputs"))
         }
-        Request::Wait(args) => wait(page, &args).await,
         Request::CaptchaTurnstile(args) => {
             let receipt =
                 crate::cloudflare::solve_turnstile(page, Duration::from_millis(args.timeout_ms))
@@ -327,8 +326,29 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
     Ok(())
 }
 
-async fn wait(page: &Page, args: &WaitArgs) -> Answer {
+fn another_call_may_satisfy(args: &WaitArgs) -> bool {
+    match &args.expect {
+        Some(expect) => !matches!(expect, Expectation::NetworkIdle { .. }),
+        None => args.text.is_some() || args.url.is_some() || args.selector.is_some(),
+    }
+}
+
+async fn looked_at(page: &Page) -> bool {
+    let _ = page.locator(LocatorSpec::css("html")).state().await;
+    true
+}
+
+pub(super) async fn wait(page: &Page, args: &WaitArgs, turn: &crate::runtime::Turn) -> Answer {
     check_wait(args)?;
+    let satisfied = until_satisfied(page, args);
+    if another_call_may_satisfy(args) {
+        turn.leave_once_wanted(satisfied, looked_at(page)).await
+    } else {
+        satisfied.await
+    }
+}
+
+async fn until_satisfied(page: &Page, args: &WaitArgs) -> Answer {
     if let Some(ms) = args.ms {
         let ms = ms.min(30_000);
         tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -399,12 +419,16 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
         };
         return Ok(Reply::text(format!("\"{selector}\" is {outcome}")));
     }
-    if args.network_idle.is_some() || args.load.is_some() {
+    if let Some(quiet) = args.network_idle {
         page.wait_until(eoka::Expectation::network_idle(Duration::from_millis(
-            args.network_idle.unwrap_or(500),
+            quiet,
         )))
         .timeout(timeout_duration)
         .await?;
+        return Ok(Reply::text("Network idle"));
+    }
+    if args.load.is_some() {
+        crate::settle::quiet_or_settled(page, LOAD_QUIET, timeout_duration).await?;
         return Ok(Reply::text("Network idle"));
     }
     Err(ServerError::invalid_params(
@@ -412,6 +436,7 @@ async fn wait(page: &Page, args: &WaitArgs) -> Answer {
     ))
 }
 
+const LOAD_QUIET: Duration = Duration::from_millis(500);
 const NAVIGATION_RETRY: Duration = Duration::from_millis(100);
 const ATTACHED_POLL: Duration = Duration::from_millis(50);
 

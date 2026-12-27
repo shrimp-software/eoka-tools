@@ -1,4 +1,5 @@
 use super::*;
+use futures_util::future::BoxFuture;
 
 pub enum Stop {
     Blocked(Blocker),
@@ -32,23 +33,25 @@ impl Stop {
     }
 }
 
-pub async fn admit(
-    operations: &crate::operations::OperationManager,
-    page: &Page,
+pub fn admit<'a>(
+    operations: &'a crate::operations::OperationManager,
+    page: &'a Page,
     policy: Policy,
-) -> Option<Blocker> {
-    watch(page);
-    if policy == Policy::Free {
-        return None;
-    }
-    match confirmed(page, grace(policy == Policy::Navigate)).await? {
-        Blocker::Navigation(_) if policy == Policy::Navigate => {
-            supersede_navigation(operations, page).await;
-            None
+) -> BoxFuture<'a, Option<Blocker>> {
+    Box::pin(async move {
+        watch(page);
+        if policy == Policy::Free {
+            return None;
         }
-        Blocker::Navigation(_) if matches!(policy, Policy::Wait | Policy::Capture) => None,
-        blocker => Some(blocker),
-    }
+        match confirmed(page, grace(policy == Policy::Navigate)).await? {
+            Blocker::Navigation(_) if policy == Policy::Navigate => {
+                supersede_navigation(operations, page).await;
+                None
+            }
+            Blocker::Navigation(_) if matches!(policy, Policy::Wait | Policy::Capture) => None,
+            blocker => Some(blocker),
+        }
+    })
 }
 
 pub async fn race<T>(
@@ -82,12 +85,14 @@ pub async fn race<T>(
     }
 }
 
-pub async fn after_timeout(page: &Page, probes: bool) -> Option<Stop> {
-    match confirmed(page, Duration::ZERO).await {
-        Some(blocker) => Some(Stop::Blocked(blocker)),
-        None if probes && !responsive(page).await => Some(Stop::Frozen),
-        None => None,
-    }
+pub fn after_timeout(page: &Page, probes: bool) -> BoxFuture<'_, Option<Stop>> {
+    Box::pin(async move {
+        match confirmed(page, Duration::ZERO).await {
+            Some(blocker) => Some(Stop::Blocked(blocker)),
+            None if probes && !responsive(page).await => Some(Stop::Frozen),
+            None => None,
+        }
+    })
 }
 
 tokio::task_local! {
@@ -112,7 +117,7 @@ pub async fn abandoned() {
     }
 }
 
-pub(super) fn caller_left(command: &str) -> ServerError {
+pub fn caller_left(command: &str) -> ServerError {
     ServerError::from_detail(
         ErrorDetail::new(
             "caller_left",
@@ -235,35 +240,37 @@ pub enum DialogAnswer<'a> {
     Dismiss,
 }
 
-pub async fn answer(
-    operations: &crate::operations::OperationManager,
-    page: &Page,
-    answer: DialogAnswer<'_>,
-) -> Result<String, eoka_protocol::sidecar::ServerError> {
-    let waiting: Vec<String> = running_on(operations, page)
-        .await
-        .into_iter()
-        .map(|record| record.id)
-        .collect();
-    let (reply, recorded) = match answer {
-        DialogAnswer::Accept { prompt_text } => (
-            page.handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
-                eoka::DialogResponse::Prompt(text.to_owned())
-            }))
+pub fn answer<'a>(
+    operations: &'a crate::operations::OperationManager,
+    page: &'a Page,
+    answer: DialogAnswer<'a>,
+) -> BoxFuture<'a, Result<String, eoka_protocol::sidecar::ServerError>> {
+    Box::pin(async move {
+        let waiting: Vec<String> = running_on(operations, page)
             .await
-            .map(|()| "Dialog accepted".into()),
-            prompt_text.map_or(eoka_protocol::ScriptDialog::Accept, |text| {
-                eoka_protocol::ScriptDialog::Prompt(text.to_owned())
-            }),
-        ),
-        DialogAnswer::Dismiss => (
-            dismiss(operations, page).await,
-            eoka_protocol::ScriptDialog::Dismiss,
-        ),
-    };
-    let reply = reply.map_err(unanswered)?;
-    operations.script().answered(waiting, &recorded);
-    Ok(reply)
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        let (reply, recorded) = match answer {
+            DialogAnswer::Accept { prompt_text } => (
+                page.handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
+                    eoka::DialogResponse::Prompt(text.to_owned())
+                }))
+                .await
+                .map(|()| "Dialog accepted".into()),
+                prompt_text.map_or(eoka_protocol::ScriptDialog::Accept, |text| {
+                    eoka_protocol::ScriptDialog::Prompt(text.to_owned())
+                }),
+            ),
+            DialogAnswer::Dismiss => (
+                dismiss(operations, page).await,
+                eoka_protocol::ScriptDialog::Dismiss,
+            ),
+        };
+        let reply = reply.map_err(unanswered)?;
+        operations.script().answered(waiting, &recorded);
+        Ok(reply)
+    })
 }
 
 const NO_DIALOG: &str =
@@ -322,32 +329,34 @@ pub async fn dismiss(
     })
 }
 
-pub async fn finish_navigation(
-    operations: &crate::operations::OperationManager,
-    page: &Page,
+pub fn finish_navigation<'a>(
+    operations: &'a crate::operations::OperationManager,
+    page: &'a Page,
     navigation_action: bool,
     timed_out: bool,
-) -> Option<Navigation> {
-    let mut running = running_on(operations, page).await;
-    if navigation_action && !running.is_empty() {
-        for record in running.iter().filter(|record| navigates(&record.action)) {
-            settle(operations, &record.id).await;
+) -> BoxFuture<'a, Option<Navigation>> {
+    Box::pin(async move {
+        let mut running = running_on(operations, page).await;
+        if navigation_action && !running.is_empty() {
+            for record in running.iter().filter(|record| navigates(&record.action)) {
+                settle(operations, &record.id).await;
+            }
+            running = running_on(operations, page).await;
         }
-        running = running_on(operations, page).await;
-    }
-    if !matches!(current(page), Some(Blocker::Navigation(_))) {
-        return (navigation_action && timed_out && running.is_empty())
-            .then(|| stopped_recently(page, RECENTLY_STOPPED))
-            .flatten();
-    }
-    if !running.is_empty() {
-        for record in running {
-            let navigation = navigation_action || navigates(&record.action);
-            release_when_finished(page.clone(), operations.clone(), record.id, navigation);
+        if !matches!(current(page), Some(Blocker::Navigation(_))) {
+            return (navigation_action && timed_out && running.is_empty())
+                .then(|| stopped_recently(page, RECENTLY_STOPPED))
+                .flatten();
         }
-        return None;
-    }
-    abandon_navigation(page, grace(navigation_action)).await
+        if !running.is_empty() {
+            for record in running {
+                let navigation = navigation_action || navigates(&record.action);
+                release_when_finished(page.clone(), operations.clone(), record.id, navigation);
+            }
+            return None;
+        }
+        abandon_navigation(page, grace(navigation_action)).await
+    })
 }
 
 fn failure(answer: &Answer) -> Option<(ErrorDetail, String)> {

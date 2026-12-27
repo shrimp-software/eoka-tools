@@ -1,7 +1,10 @@
 mod input;
+mod pipeline;
 mod server;
 mod stream;
 
+use futures_util::future::BoxFuture;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,11 +19,13 @@ use tokio::task::JoinHandle;
 
 use crate::operations::store::timestamp;
 use crate::sync::lock;
-use stream::{Commands, Focus};
+use pipeline::ViewerInput;
+use stream::Focus;
 
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
 pub struct Frame {
+    number: u64,
     data: String,
     width: f64,
     height: f64,
@@ -39,10 +44,14 @@ pub struct ViewerStatus {
 }
 
 impl ViewerStatus {
-    fn with_human(&self) -> bool {
+    fn open_handoff(&self) -> Option<&Handoff> {
         self.handoff
             .as_ref()
-            .is_some_and(|handoff| handoff.state == HandoffState::WithHuman)
+            .filter(|handoff| handoff.state == HandoffState::WithHuman)
+    }
+
+    fn with_human(&self) -> bool {
+        self.open_handoff().is_some()
     }
 
     fn control(&self) -> bool {
@@ -66,10 +75,13 @@ pub struct Shared {
     token: String,
     port: u16,
     frames: watch::Sender<Option<Arc<Frame>>>,
+    frame_numbers: AtomicU64,
+    last_taken: watch::Sender<u64>,
     page: watch::Sender<PageMeta>,
     status: watch::Sender<ViewerStatus>,
     viewers: watch::Sender<u32>,
-    commands: mpsc::Sender<Commands>,
+    viewer_ids: AtomicU64,
+    commands: mpsc::Sender<ViewerInput>,
 }
 
 impl Shared {
@@ -77,9 +89,13 @@ impl Shared {
         format!("http://127.0.0.1:{}/#{}", self.port, self.token)
     }
 
-    fn hand_back(&self, note: Option<String>) {
-        self.status
-            .send_if_modified(|status| status.end_handoff(HandoffState::Returned, note));
+    fn hand_back(&self, requested_at_ms: u64, note: Option<String>) {
+        self.status.send_if_modified(|status| {
+            status
+                .open_handoff()
+                .is_some_and(|handoff| handoff.requested_at_ms == requested_at_ms)
+                && status.end_handoff(HandoffState::Returned, note)
+        });
     }
 
     fn view(&self, tab_id: Option<String>) -> LiveView {
@@ -103,6 +119,35 @@ struct Running {
 }
 
 impl Running {
+    fn open(listener: TcpListener, port: u16, control: bool) -> Self {
+        let (commands, command_rx) = mpsc::channel(64);
+        let shared = Arc::new(Shared {
+            token: token(),
+            port,
+            frames: watch::channel(None).0,
+            frame_numbers: AtomicU64::new(1),
+            last_taken: watch::channel(0).0,
+            page: watch::channel(PageMeta::default()).0,
+            status: watch::channel(ViewerStatus {
+                control,
+                handoff: None,
+            })
+            .0,
+            viewers: watch::channel(0).0,
+            viewer_ids: AtomicU64::new(0),
+            commands,
+        });
+        let (focus, focus_rx) = watch::channel(None);
+        let (stop, stop_rx) = watch::channel(false);
+        Self {
+            server: tokio::spawn(server::serve(listener, shared.clone())),
+            stream: tokio::spawn(stream::run(shared.clone(), focus_rx, command_rx, stop_rx)),
+            shared,
+            focus,
+            stop,
+        }
+    }
+
     fn tab_id(&self) -> Option<String> {
         self.focus
             .borrow()
@@ -180,29 +225,7 @@ impl Live {
             .local_addr()
             .map_err(|error| ServerError::internal(error.to_string()))?
             .port();
-        let (commands, command_rx) = mpsc::channel(64);
-        let shared = Arc::new(Shared {
-            token: token(),
-            port,
-            frames: watch::channel(None).0,
-            page: watch::channel(PageMeta::default()).0,
-            status: watch::channel(ViewerStatus {
-                control: control.unwrap_or(false),
-                handoff: None,
-            })
-            .0,
-            viewers: watch::channel(0).0,
-            commands,
-        });
-        let (focus, focus_rx) = watch::channel(None);
-        let (stop, stop_rx) = watch::channel(false);
-        let running = Running {
-            server: tokio::spawn(server::serve(listener, shared.clone())),
-            stream: tokio::spawn(stream::run(shared.clone(), focus_rx, command_rx, stop_rx)),
-            shared,
-            focus,
-            stop,
-        };
+        let running = Running::open(listener, port, control.unwrap_or(false));
         running.follow(page);
         let view = running.view();
         let previous = lock(&self.running).replace(running);
@@ -237,26 +260,31 @@ impl Live {
         Ok(running.view())
     }
 
-    pub async fn wait(&self, args: &HandoffWaitArgs) -> Result<LiveView, ServerError> {
-        args.validate()
-            .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
-        let (shared, tab_id) = {
-            let running = lock(&self.running);
-            let running = running
-                .as_ref()
-                .ok_or_else(|| invalid_state("No handoff is open; call handoff first"))?;
-            (running.shared.clone(), running.tab_id())
-        };
-        if shared.status.borrow().handoff.is_none() {
-            return Err(invalid_state("No handoff is open; call handoff first"));
-        }
-        let mut status = shared.status.subscribe();
-        let _ = tokio::time::timeout(
-            Duration::from_millis(args.timeout_ms),
-            status.wait_for(|status| !status.with_human()),
-        )
-        .await;
-        Ok(shared.view(tab_id))
+    pub fn wait<'a>(
+        &'a self,
+        args: &'a HandoffWaitArgs,
+    ) -> BoxFuture<'a, Result<LiveView, ServerError>> {
+        Box::pin(async move {
+            args.validate()
+                .map_err(|error| ServerError::coded(DetailCode::InvalidInput, error))?;
+            let (shared, tab_id) = {
+                let running = lock(&self.running);
+                let running = running
+                    .as_ref()
+                    .ok_or_else(|| invalid_state("No handoff is open; call handoff first"))?;
+                (running.shared.clone(), running.tab_id())
+            };
+            if shared.status.borrow().handoff.is_none() {
+                return Err(invalid_state("No handoff is open; call handoff first"));
+            }
+            let mut status = shared.status.subscribe();
+            let _ = tokio::time::timeout(
+                Duration::from_millis(args.timeout_ms),
+                status.wait_for(|status| !status.with_human()),
+            )
+            .await;
+            Ok(shared.view(tab_id))
+        })
     }
 
     pub async fn stop(&self) -> LiveStopped {
@@ -267,10 +295,10 @@ impl Live {
                 handoff: None,
             };
         };
-        running
-            .shared
-            .status
-            .send_if_modified(|status| status.end_handoff(HandoffState::Cancelled, None));
+        running.shared.status.send_modify(|status| {
+            status.control = false;
+            status.end_handoff(HandoffState::Cancelled, None);
+        });
         let handoff = running.shared.status.borrow().handoff.clone();
         Self::shut(running).await;
         LiveStopped {
@@ -285,13 +313,17 @@ impl Live {
         let _ = tokio::time::timeout(STOP_GRACE, running.stream).await;
     }
 
-    pub async fn query(&self, request: &Request) -> Option<Answer> {
-        match request {
-            Request::HandoffWait(args) => Some(self.wait(args).await.and_then(Reply::json)),
-            _ => None,
-        }
+    pub fn query<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, Option<Answer>> {
+        Box::pin(async move {
+            match request {
+                Request::HandoffWait(args) => Some(self.wait(args).await.and_then(Reply::json)),
+                _ => None,
+            }
+        })
     }
 }
 
+#[cfg(test)]
+mod takeover_tests;
 #[cfg(test)]
 mod tests;

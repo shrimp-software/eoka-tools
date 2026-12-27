@@ -34,6 +34,11 @@ if (ownsDescendant || leavesHelper) {
   });
 }
 
+if (mode === 'unreaped-zombie') {
+  const parent = spawn('sh', ['-c', 'sleep 0 & exec setsid sleep 30'], { stdio: 'ignore' });
+  ownedDescendantPid = parent.pid;
+}
+
 function reply(id, result) {
   const frame = `${JSON.stringify({ id, result })}\n`;
   process.stdout.write(mode === 'hello-malformed' && id === 1 ? `${frame}{broken}\n` : frame);

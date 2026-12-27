@@ -1,3 +1,5 @@
+use futures_util::future::BoxFuture;
+use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -108,7 +110,20 @@ impl Drop for HostLock {
 
 pub struct Connection {
     pub browser: Browser,
+    pub endpoint: String,
     pub lock: HostLock,
+}
+
+pub async fn aligned_to_host_exit(endpoint: &str, cdp_timeout: Duration) -> Option<Browser> {
+    let mut stealth = eoka::Stealth::default();
+    stealth.timezone = eoka::Timezone::GeoAligned;
+    let connect = Browser::connect(endpoint)
+        .cdp_timeout(cdp_timeout)
+        .stealth(stealth, eoka::Viewport::default());
+    let lookup_that_closes_its_tab_when_abandoned = tokio::spawn(connect.into_future());
+    let looked_up =
+        tokio::time::timeout(CONNECT_TIMEOUT, lookup_that_closes_its_tab_when_abandoned);
+    looked_up.await.ok()?.ok()?.ok()
 }
 
 pub async fn connect(
@@ -121,7 +136,11 @@ pub async fn connect(
     let endpoint_path = directory.join("endpoint");
     if let Ok(endpoint) = std::fs::read_to_string(&endpoint_path) {
         if let Ok(browser) = connect_to(endpoint.trim(), stealth.clone(), cdp_timeout).await {
-            return Ok(Connection { browser, lock });
+            return Ok(Connection {
+                browser,
+                endpoint,
+                lock,
+            });
         }
         let _ = std::fs::remove_file(&endpoint_path);
     }
@@ -149,7 +168,11 @@ pub async fn connect(
     };
     std::thread::spawn(move || host.wait());
     let browser = connect_to(endpoint.trim(), stealth, cdp_timeout).await?;
-    Ok(Connection { browser, lock })
+    Ok(Connection {
+        browser,
+        endpoint,
+        lock,
+    })
 }
 
 async fn connect_to(
@@ -205,43 +228,45 @@ pub fn host_directory_argument() -> Option<PathBuf> {
     arguments.next().map(PathBuf::from)
 }
 
-pub async fn run_host(directory: &Path) -> anyhow::Result<()> {
-    let flavor: Flavor =
-        serde_json::from_str(&std::fs::read_to_string(directory.join("flavor.json"))?)?;
-    let browser = Browser::launch().config(flavor.host_config()).await?;
-    let endpoint = browser
-        .endpoint()
-        .ok_or_else(|| anyhow::anyhow!("launched Chrome has no DevTools endpoint"))?
-        .to_owned();
-    let endpoint_path = directory.join("endpoint");
-    write_private_atomic(&endpoint_path, endpoint.as_bytes())?;
-    eprintln!("[eoka] shared Chrome ready (pid {})", std::process::id());
-    let mut idle_since = None;
-    loop {
-        tokio::time::sleep(IDLE_POLL).await;
-        if !browser.is_connected() {
-            let _ = std::fs::remove_file(&endpoint_path);
-            anyhow::bail!("Chrome exited");
-        }
-        let lock = HostLock::acquire(directory).await?;
-        if browser
-            .execute(&GetBrowserContexts {})
-            .await?
-            .browser_context_ids
-            .is_empty()
-        {
-            let since = *idle_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= IDLE_EXIT {
+pub fn run_host(directory: &Path) -> BoxFuture<'_, anyhow::Result<()>> {
+    Box::pin(async move {
+        let flavor: Flavor =
+            serde_json::from_str(&std::fs::read_to_string(directory.join("flavor.json"))?)?;
+        let browser = Browser::launch().config(flavor.host_config()).await?;
+        let endpoint = browser
+            .endpoint()
+            .ok_or_else(|| anyhow::anyhow!("launched Chrome has no DevTools endpoint"))?
+            .to_owned();
+        let endpoint_path = directory.join("endpoint");
+        write_private_atomic(&endpoint_path, endpoint.as_bytes())?;
+        eprintln!("[eoka] shared Chrome ready (pid {})", std::process::id());
+        let mut idle_since = None;
+        loop {
+            tokio::time::sleep(IDLE_POLL).await;
+            if !browser.is_connected() {
                 let _ = std::fs::remove_file(&endpoint_path);
-                drop(lock);
-                eprintln!("[eoka] shared Chrome idle, closing");
-                browser.close().await?;
-                return Ok(());
+                anyhow::bail!("Chrome exited");
             }
-        } else {
-            idle_since = None;
+            let lock = HostLock::acquire(directory).await?;
+            if browser
+                .execute(&GetBrowserContexts {})
+                .await?
+                .browser_context_ids
+                .is_empty()
+            {
+                let since = *idle_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= IDLE_EXIT {
+                    let _ = std::fs::remove_file(&endpoint_path);
+                    drop(lock);
+                    eprintln!("[eoka] shared Chrome idle, closing");
+                    browser.close().await?;
+                    return Ok(());
+                }
+            } else {
+                idle_since = None;
+            }
         }
-    }
+    })
 }
 
 #[derive(Serialize)]

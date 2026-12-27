@@ -7,10 +7,11 @@ use eoka::cdp::Transport;
 use eoka::Page;
 use eoka_protocol::sidecar::ScreenshotSettings;
 use serde_json::{json, Value};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 const FRAME_DEMAND_DEADLINE: Duration = Duration::from_secs(2);
 const VISIBILITY_POLL: Duration = Duration::from_millis(100);
+const FRAME_HEAD_START: Duration = Duration::from_millis(10);
 const FRAME_GAP: Duration = Duration::from_millis(30);
 const FRAME_REQUEST_LIFETIME: Duration = Duration::from_secs(10);
 const SETTLE_DEADLINE: Duration = Duration::from_millis(250);
@@ -48,10 +49,9 @@ pub(crate) async fn quiet() {
 }
 
 pub async fn screenshot(page: &Page, options: &ScreenshotSettings) -> eoka::Result<Vec<u8>> {
-    let demand = FrameDemand::open(page).await;
-    let captured = options.apply(page.screenshot()).await;
-    demand.close().await;
-    captured
+    let (_frames, presenting) = Frames::for_capture(page);
+    let _ = tokio::time::timeout(FRAME_HEAD_START, presenting).await;
+    options.apply(page.screenshot()).await
 }
 
 pub async fn painting<T>(page: &Page, work: impl Future<Output = T>) -> T {
@@ -69,6 +69,13 @@ impl Frames {
         tokio::spawn(drive(page.clone(), stopped));
         Self { stop }
     }
+
+    fn for_capture(page: &Page) -> (Self, oneshot::Receiver<()>) {
+        let (stop, stopped) = watch::channel(false);
+        let (started, presenting) = oneshot::channel();
+        tokio::spawn(present_until_released(page.clone(), stopped, started));
+        (Self { stop }, presenting)
+    }
 }
 
 impl Drop for Frames {
@@ -79,6 +86,21 @@ impl Drop for Frames {
 
 async fn released(stopped: &mut watch::Receiver<bool>) {
     let _ = stopped.wait_for(|stop| *stop).await;
+}
+
+async fn present_until_released(
+    page: Page,
+    mut stopped: watch::Receiver<bool>,
+    started: oneshot::Sender<()>,
+) {
+    let _driving = Driving::begin();
+    let demand = FrameDemand::attach(&page).await;
+    if !*stopped.borrow() {
+        demand.present().await;
+        let _ = started.send(());
+        released(&mut stopped).await;
+    }
+    demand.close().await;
 }
 
 async fn drive(page: Page, mut stopped: watch::Receiver<bool>) {
@@ -140,12 +162,6 @@ struct FrameDemand {
 }
 
 impl FrameDemand {
-    async fn open(page: &Page) -> Self {
-        let demand = Self::attach(page).await;
-        demand.present().await;
-        demand
-    }
-
     async fn attach(page: &Page) -> Self {
         let transport = Arc::clone(page.session().transport());
         let target_id = page.target_id().to_string();
