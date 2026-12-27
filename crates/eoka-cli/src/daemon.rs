@@ -2,6 +2,9 @@ mod frontdoor;
 #[cfg(test)]
 #[cfg(unix)]
 mod idle_file_tests;
+#[cfg(test)]
+#[cfg(unix)]
+mod rest_tests;
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -11,6 +14,7 @@ use eoka_protocol::LaunchSpec;
 use eoka_protocol::{Request, Response};
 use eoka_sdk::session;
 use eoka_server::engine::Engine;
+use eoka_server::rest::Rest;
 
 pub fn idle_timeout() -> Duration {
     let ms = std::env::var(eoka_protocol::env::IDLE_TIMEOUT)
@@ -35,7 +39,12 @@ async fn stop(
     let _ = handler.handle(Request::Close).await;
 }
 
-pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> anyhow::Result<()> {
+pub async fn run(
+    session_name: &str,
+    spec: LaunchSpec,
+    timeout: Duration,
+    rest: Rest,
+) -> anyhow::Result<()> {
     let session_lock = session::acquire_daemon_lock(session_name)?;
     session::remove_stale_sessions();
 
@@ -77,7 +86,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     let mut hello = handler.hello();
     hello.command_limit_ms = Some(command_limit_ms);
     let (accepted, mut incoming) = mpsc::channel(1);
-    let board = frontdoor::Board::new(session_name, hello);
+    let board = frontdoor::Board::new(session_name, hello, rest);
     board.load_tabs_together(handler.loads_tabs_together().await);
     let frontdoor = tokio::spawn(frontdoor::serve(
         listener,
@@ -165,6 +174,10 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     break;
                 }
                 last_activity = Instant::now();
+            }
+            () = board.rest.due() => {
+                let pages = handler.pages_to_rest().await;
+                board.rest.park(pages).await;
             }
             _ = maintenance.tick() => {
                 last_activity = last_activity.max(board.last_request());
@@ -299,6 +312,7 @@ mod tests {
                 &session_name,
                 LaunchSpec::launch(true),
                 Duration::from_millis(50),
+                Rest::default(),
             ),
         )
         .await;

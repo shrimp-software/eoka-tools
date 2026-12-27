@@ -6273,7 +6273,7 @@
             ]
           },
           "timeout_ms": {
-            "default": 3000,
+            "default": 15000,
             "format": "uint64",
             "maximum": 60000,
             "minimum": 50,

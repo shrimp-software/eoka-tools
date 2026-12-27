@@ -21,7 +21,7 @@ struct FaultyCommand {
 
 #[derive(Clone, Default)]
 struct Relay {
-    sent: Arc<Mutex<Vec<String>>>,
+    sent: Arc<Mutex<Vec<(String, String)>>>,
     fault: Arc<Mutex<Option<FaultyCommand>>>,
     upload_events: Arc<Mutex<Vec<(String, usize)>>>,
 }
@@ -85,23 +85,12 @@ impl Relay {
         let session = command["sessionId"].as_str()?;
         if command["params"]["maxPostDataSize"] != 0 && command["params"]["maxTotalBufferSize"] != 0
         {
-            crate::sync::lock(&self.sent).push(method.into());
+            crate::sync::lock(&self.sent).push((session.into(), method.into()));
         }
         let mut fault = crate::sync::lock(&self.fault);
         fault
             .take_if(|faulty| faulty.method == method && faulty.session == session)
             .map(|faulty| (command["id"].clone(), faulty.fault))
-    }
-
-    fn take(&self, method: &str) -> usize {
-        let mut sent = crate::sync::lock(&self.sent);
-        let before = sent.len();
-        sent.retain(|sent| sent != method);
-        before - sent.len()
-    }
-
-    fn took(&self) -> (usize, usize) {
-        (self.take("Network.enable"), self.take("Fetch.enable"))
     }
 }
 
@@ -195,6 +184,16 @@ impl Fixture {
         state.tabs.page(&self.tabs[tab]).unwrap()
     }
 
+    fn took(&self) -> (usize, usize) {
+        let sessions: Vec<String> = (0..self.tabs.len())
+            .map(|tab| self.page(tab).session().session_id().to_string())
+            .collect();
+        let mut sent = std::mem::take(&mut *crate::sync::lock(&self.relay.sent));
+        sent.retain(|(session, _)| sessions.contains(session));
+        let count = |method| sent.iter().filter(|(_, sent)| sent == method).count();
+        (count("Network.enable"), count("Fetch.enable"))
+    }
+
     fn url(&self, host: &str, path: &str) -> String {
         format!("http://{host}:{}/{path}", self.port)
     }
@@ -263,7 +262,7 @@ impl Fixture {
 #[ignore = "requires Chrome"]
 async fn tabs_are_configured_once_until_their_settings_change() {
     let mut fixture = Fixture::open(4).await;
-    fixture.relay.took();
+    fixture.took();
     let start = |bytes: usize| json!({ "max_body_bytes": bytes });
     fixture
         .on(0, "network_record_start", start(200_000))
@@ -271,49 +270,49 @@ async fn tabs_are_configured_once_until_their_settings_change() {
         .unwrap();
     let rule = json!({"url_pattern": "*/post/*"});
     fixture.on(0, "intercept_add", rule).await.unwrap();
-    assert_eq!(fixture.relay.took(), (4, 4));
+    assert_eq!(fixture.took(), (4, 4));
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (0, 0), "nothing changed");
+    assert_eq!(fixture.took(), (0, 0), "nothing changed");
 
     fixture.new_tab().await;
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (1, 1), "only the new tab");
+    assert_eq!(fixture.took(), (1, 1), "only the new tab");
 
     let rule = json!({"url_pattern": "*/other/*"});
     fixture.on(1, "intercept_add", rule).await.unwrap();
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (0, 5), "a rule was added");
+    assert_eq!(fixture.took(), (0, 5), "a rule was added");
 
     fixture
         .on(2, "network_record_start", start(300_000))
         .await
         .unwrap();
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (5, 0), "another body limit");
+    assert_eq!(fixture.took(), (5, 0), "another body limit");
 
     fixture
         .on(3, "network_record_stop", json!({}))
         .await
         .unwrap();
-    assert_eq!(fixture.relay.took(), (5, 0), "stopped");
+    assert_eq!(fixture.took(), (5, 0), "stopped");
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (0, 0), "still stopped");
+    assert_eq!(fixture.took(), (0, 0), "still stopped");
     fixture
         .on(3, "network_record_start", start(300_000))
         .await
         .unwrap();
-    assert_eq!(fixture.relay.took(), (5, 0), "started again");
+    assert_eq!(fixture.took(), (5, 0), "started again");
 
     let removed = json!({"id": "all"});
     fixture.on(0, "intercept_remove", removed).await.unwrap();
     let rule = json!({"url_pattern": "*/post/*"});
     fixture.on(0, "intercept_add", rule).await.unwrap();
-    assert_eq!(fixture.relay.took(), (0, 5), "rules removed and added");
+    assert_eq!(fixture.took(), (0, 5), "rules removed and added");
 
     let headers = json!({"headers_json": "{\"x-a\":\"1\"}"});
     fixture.on(4, "headers", headers).await.unwrap();
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (2, 0), "headers and the repair");
+    assert_eq!(fixture.took(), (2, 0), "headers and the repair");
     fixture.close().await;
 }
 
@@ -481,7 +480,9 @@ async fn stopping_keeps_response_bodies_and_long_scripts_are_not_fetched() {
     fixture.on(0, "exec", script("long")).await.unwrap();
     let recorder = fixture.engine.network.clone().unwrap();
     recorder.settle(5000).await;
-    assert_eq!(fixture.relay.take("Network.getResponseBody"), 0);
+    assert!(!crate::sync::lock(&fixture.relay.sent)
+        .iter()
+        .any(|(_, method)| method == "Network.getResponseBody"));
     let shown = serde_json::to_value(recorder.show(1, true, None).await).unwrap();
     assert_eq!(shown["entry"]["response"]["body"]["omitted"], "too large");
 

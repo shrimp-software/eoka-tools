@@ -3,7 +3,7 @@ from __future__ import annotations
 
 SERVER_WAITS: dict[str, dict[str, int]] = {
     "actions.perform": {"options.timeout_ms": 30000},
-    "agent.observe": {"timeout_ms": 3000},
+    "agent.observe": {"timeout_ms": 15000},
     "agent.step": {"action_timeout_ms": 0, "timeout_ms": 10000},
     "back": {"timeout_ms": 0},
     "browser.connect": {"autoSolveCloudflare.timeoutMs": 30000},

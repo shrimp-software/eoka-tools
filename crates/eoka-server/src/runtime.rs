@@ -71,13 +71,14 @@ trait Backend: Clone + Send + Sync + 'static {
 }
 
 impl Backend for AppState {
-    fn dispatch(
+    async fn dispatch(
         &self,
         method: &str,
         params: Value,
         turn: Turn,
-    ) -> impl Future<Output = Result<Value, ServerError>> + Send {
-        dispatch::dispatch_shared(self, method, params, turn)
+    ) -> Result<Value, ServerError> {
+        let _awake = self.wake().await;
+        dispatch::dispatch_shared(self, method, params, turn).await
     }
 
     fn overtakes(&self, request: &Request) -> bool {
@@ -462,6 +463,7 @@ where
     let mut input = FrameReader::new(input);
     crate::engine::blockers::set_surface(crate::engine::blockers::Surface::Sidecar);
     state.operations.halt_on_dialog();
+    let resting = tokio::spawn(state.clone().rest_when_idle());
     let operations = state.operations.clone();
     let recordings = state.recordings.clone();
     let pending = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
@@ -630,6 +632,7 @@ where
             },
         }
     }
+    resting.abort();
     stop.send_replace(true);
     drop(jobs);
     let cleanup = match worker_result {
