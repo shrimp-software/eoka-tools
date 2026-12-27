@@ -73,3 +73,88 @@ fn tabs_opened_by_others_all_get_the_session_identity() {
     assert_eq!(tabs(&mut owner, id + 1), open);
     owner.shutdown(id + 2);
 }
+
+fn eval(server: &mut Sidecar, id: u64, page: &str, code: &str) -> Value {
+    server.request(
+        id,
+        "eval",
+        json!({"pageId":page,"raw":true,"json":true,"code":code}),
+    )
+}
+
+fn unresponsive(server: &mut Sidecar, id: u64) -> Vec<(String, bool)> {
+    let listed = server.request(id, "browser.tabs", json!({}));
+    listed["result"]["tabs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .map(|tab| {
+            let id = tab["id"].as_str().unwrap().to_owned();
+            (id, tab["unresponsive"] == json!(true))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn connecting_to_a_browser_with_a_frozen_tab_keeps_the_others_usable() {
+    let (root, state, scratch) = directories();
+    let profile = root.path().join("profile");
+    let origin = fixture_server();
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gate = held.local_addr().unwrap();
+    let mut params = json!({
+        "headless":true,"userDataDir":profile,"extraArgs":["--remote-debugging-port=0"],
+    });
+    if let Ok(executable) = std::env::var("EOKA_TEST_CHROME_PATH") {
+        params["executablePath"] = json!(executable);
+    }
+    let mut owner = Sidecar::start(&state, &scratch);
+    let launched = owner.request(1, "browser.launch", params);
+    assert_eq!(launched["result"]["ownership"], "owned", "{launched}");
+    let mut id = 1;
+    let mut pages = Vec::new();
+    for tab in 0..4 {
+        id += 1;
+        let url = format!("http://{origin}/{tab}");
+        let opened = owner.request(id, "browser.new_page", json!({"url":url}));
+        pages.push(opened["result"]["pageId"].as_str().unwrap().to_owned());
+    }
+    let frozen = pages[1].clone();
+    let freeze = format!(
+        "setTimeout(()=>{{const held=new XMLHttpRequest();held.open('GET','http://{gate}/',false);\
+         try{{held.send()}}catch{{}}}},0)&&1"
+    );
+    eval(&mut owner, id + 1, &frozen, &freeze);
+    let (holding, _) = held.accept().unwrap();
+
+    let endpoint = std::fs::read_to_string(profile.join("DevToolsActivePort")).unwrap();
+    let (port, path) = endpoint.trim().split_once('\n').unwrap();
+    let mut guest = Sidecar::start(&root.path().join("guest"), &scratch);
+    let connected = guest.request(
+        1,
+        "browser.connect",
+        json!({"wsEndpoint":format!("ws://127.0.0.1:{port}{path}")}),
+    );
+    assert_eq!(connected["result"]["ownership"], "borrowed", "{connected}");
+    let listed = unresponsive(&mut guest, 2);
+    for page in &pages {
+        assert!(
+            listed.contains(&(page.clone(), *page == frozen)),
+            "{page}: {listed:?}"
+        );
+    }
+    let title = eval(&mut guest, 3, &pages[2], "document.title");
+    assert_eq!(title["result"], "fixture", "{title}");
+    let refused = eval(&mut guest, 4, &frozen, "document.title");
+    assert_eq!(refused["error"]["code"], "PageUnresponsive", "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap();
+    assert!(message.contains(&frozen), "{message}");
+
+    drop((holding, held));
+    let title = eval(&mut guest, 5, &frozen, "document.title");
+    assert_eq!(title["result"], "fixture", "{title}");
+    assert!(unresponsive(&mut guest, 6).iter().all(|(_, stuck)| !stuck));
+    guest.shutdown(7);
+    owner.shutdown(id + 2);
+}

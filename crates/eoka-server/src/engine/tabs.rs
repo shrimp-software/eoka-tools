@@ -28,7 +28,7 @@ impl Engine {
         }
         let loaded = self.loaded_page.take().transpose()?;
         if loaded.is_none() {
-            self.ensure_browser().await?;
+            self.ensure_browser_with(FirstTab::Replaced).await?;
         }
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
@@ -106,7 +106,7 @@ impl Engine {
 
     pub(super) async fn cmd_tab_attach(&mut self, args: &TabIdArgs) -> Answer {
         let tab_id = args.tab_id.clone();
-        self.ensure_browser().await?;
+        self.ensure_browser_with(FirstTab::Replaced).await?;
         let state = self.require_state_mut()?;
         state.attach_existing_tab(&tab_id).await?;
         let (url, title) = {

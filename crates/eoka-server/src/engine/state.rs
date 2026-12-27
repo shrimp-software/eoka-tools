@@ -214,7 +214,11 @@ impl BrowserState {
             c.launch.chrome_path = chrome_path;
             c
         };
-        let browser = Browser::launch().config(config).await?;
+        let launched = Browser::launch().config(config).await;
+        if let Some(clone) = &mut cloned_profile {
+            clone.remove_abandoned_clones_in_background();
+        }
+        let browser = launched?;
         Ok(Self {
             may_rest,
             _proxy_forwarder: proxy_forwarder,

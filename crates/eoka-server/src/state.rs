@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use eoka::{Browser, Page, TabInfo};
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use tokio::time::Instant;
 
 use eoka_protocol::sidecar::ServerError;
 
@@ -13,9 +14,16 @@ use crate::sync::lock;
 
 #[cfg(test)]
 mod attach_tests;
+mod attaching;
 
 const ATTACHES_AT_ONCE: usize = 16;
+const ATTACH_PATIENCE: Duration = Duration::from_secs(2);
+const ATTACH_ROUND_TRIPS: u32 = 12;
 const ENGINE_SESSION: &str = "sidecar";
+
+pub(crate) fn attach_patience(round_trip: Duration) -> Duration {
+    ATTACH_PATIENCE + round_trip * ATTACH_ROUND_TRIPS
+}
 
 pub fn catalog_result(
     answer: eoka_protocol::Answer,
@@ -66,11 +74,17 @@ pub struct AppState {
 struct Shared {
     browser: Mutex<Option<Arc<Browser>>>,
     tabs: crate::tabs::Tabs,
+    attachments: attaching::Attachments,
     engine: tokio::sync::Mutex<Option<crate::engine::Engine>>,
     topology: tokio::sync::RwLock<()>,
     shutdown: AtomicBool,
     may_rest: AtomicBool,
     rest: crate::rest::Rest,
+}
+
+pub struct ListedTab {
+    pub info: TabInfo,
+    pub unresponsive: bool,
 }
 
 impl crate::agent::AttachTab for AppState {
@@ -167,13 +181,25 @@ impl AppState {
         if let Ok(page) = self.page(id) {
             return Ok(page);
         }
-        let _topology = self.shared.topology.write().await;
-        if let Ok(page) = self.page(id) {
-            return Ok(page);
+        let attachment = {
+            let _topology = self.shared.topology.write().await;
+            if let Ok(page) = self.page(id) {
+                return Ok(page);
+            }
+            self.shared
+                .attachments
+                .running_or_new(&browser, &self.shared.tabs, id)
+        };
+        drop(browser);
+        match attachment.attached.await {
+            Ok(()) => self.page(id),
+            Err(error) if attaching::unanswered(&error) => Err(attaching::not_answering(id)),
+            Err(error) => Err(error),
         }
-        let page = browser.attach_page(&eoka::TargetId::from(id)).await?;
-        self.shared.tabs.insert(id, page.clone());
-        Ok(page)
+    }
+
+    pub fn is_unattached(&self, id: &str) -> bool {
+        !self.shared.tabs.contains(id) && self.shared.attachments.contains(id)
     }
 
     pub async fn catalog(
@@ -245,6 +271,7 @@ impl AppState {
     }
 
     async fn close_target(&self, browser: &Browser, id: &str) -> Result<(), ServerError> {
+        self.shared.attachments.stop(id).await;
         browser.close_tab(&eoka::TargetId::from(id)).await?;
         self.shared.tabs.remove(id);
         Ok(())
@@ -261,13 +288,23 @@ impl AppState {
             .ok_or_else(|| ServerError::invalid_page(id))
     }
 
-    pub async fn reconcile_pages(&self) -> Result<Vec<TabInfo>, ServerError> {
+    pub async fn reconcile_pages(&self) -> Result<Vec<ListedTab>, ServerError> {
+        self.reconcile_within(attach_patience).await
+    }
+
+    async fn reconcile_within(
+        &self,
+        patience: impl FnOnce(Duration) -> Duration,
+    ) -> Result<Vec<ListedTab>, ServerError> {
         let browser = self.browser()?;
         let _topology = self.shared.topology.write().await;
-        let mut tabs = browser.tabs().await?;
-        self.attach_untracked(&browser, &tabs).await?;
-        tabs = browser.tabs().await?;
+        let asked = Instant::now();
+        let tabs = browser.tabs().await?;
+        let patience = patience(asked.elapsed());
+        self.attach_untracked(&browser, &tabs, patience).await?;
+        let tabs = browser.tabs().await?;
         let live_tabs: HashSet<&str> = tabs.iter().map(|tab| tab.id.as_str()).collect();
+        self.shared.attachments.retain_open(&live_tabs);
         let closed: Vec<(String, Page)> = self
             .shared
             .tabs
@@ -284,17 +321,24 @@ impl AppState {
         for (id, _) in &closed {
             self.shared.tabs.remove(id);
         }
-        tabs.retain(|tab| self.shared.tabs.contains(tab.id.as_str()));
-        match release_error {
-            Some(error) => Err(error.into()),
-            None => Ok(tabs),
+        if let Some(error) = release_error {
+            return Err(error.into());
         }
+        Ok(tabs
+            .into_iter()
+            .filter_map(|info| {
+                let unresponsive = self.is_unattached(info.id.as_str());
+                (unresponsive || self.shared.tabs.contains(info.id.as_str()))
+                    .then_some(ListedTab { info, unresponsive })
+            })
+            .collect())
     }
 
     async fn attach_untracked(
         &self,
-        browser: &Browser,
+        browser: &Arc<Browser>,
         tabs: &[TabInfo],
+        patience: Duration,
     ) -> Result<(), ServerError> {
         let mut waiting = tabs
             .iter()
@@ -304,31 +348,24 @@ impl AppState {
         loop {
             while result.is_ok() && attaching.len() < ATTACHES_AT_ONCE {
                 let Some(tab) = waiting.next() else { break };
-                attaching.push(self.attach_unless_closed(browser, tab));
+                let attachment = self.shared.attachments.running_or_new(
+                    browser,
+                    &self.shared.tabs,
+                    tab.id.as_str(),
+                );
+                attaching.push(tokio::time::timeout_at(
+                    attachment.since + patience,
+                    attachment.attached,
+                ));
             }
             match attaching.next().await {
-                Some(attached) => result = result.and(attached),
+                Some(Ok(Err(error))) if !attaching::unanswered(&error) => {
+                    result = result.and(Err(error));
+                }
+                Some(_) => {}
                 None => return result,
             }
         }
-    }
-
-    async fn attach_unless_closed(
-        &self,
-        browser: &Browser,
-        tab: &TabInfo,
-    ) -> Result<(), ServerError> {
-        let error = match browser.attach_page(&tab.id).await {
-            Ok(page) => {
-                self.shared.tabs.insert_missing(tab.id.as_str(), page);
-                return Ok(());
-            }
-            Err(error) => error,
-        };
-        if browser.tabs().await?.iter().any(|live| live.id == tab.id) {
-            return Err(error.into());
-        }
-        Ok(())
     }
 
     pub async fn cleanup_browser(&self) -> Result<(), ServerError> {
@@ -340,6 +377,7 @@ impl AppState {
         if let Some(engine) = self.shared.engine.lock().await.as_mut() {
             engine.release().await;
         }
+        self.shared.attachments.stop_all().await;
         let mut cleanup_error = self.recordings.shutdown().await.err();
         for page in self.pages() {
             if let Err(error) = page.release_all_inputs().await {
@@ -404,6 +442,7 @@ impl AppState {
 
     pub fn abandon_cleanup(&self) {
         self.shared.tabs.take_cloudflare();
+        self.shared.attachments.abort_all();
         self.clear_pages();
         self.abandon_browser();
     }

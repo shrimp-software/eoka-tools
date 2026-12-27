@@ -206,12 +206,16 @@ the same:
   `error_code` `dialog_open` and `outcome_unknown` if input had been dispatched
   (`not_dispatched` otherwise). Nothing is replayed, and input it still held is
   released before the page's next action.
-- A dialog is known from the event Chrome sends when it opens, and Chrome does
-  not send that event again to a session that attaches later. Attaching to a
-  tab whose dialog is already open does not answer until the dialog closes, so
-  `browser.connect` to a browser with such a tab, or `browser.tabs` picking up
-  a popup that alerted before it was attached, fails with a CDP timeout after
-  30 seconds. The tab gets no `pageId`; close the dialog in Chrome first.
+- A tab that does not answer while the server attaches to it (a busy script, a
+  dialog that was already open, a crash) holds up neither `browser.connect` nor
+  `browser.tabs` for more than about two seconds, plus twelve round trips to
+  Chrome. `browser.tabs` lists it with `unresponsive: true`; a tab that freezes
+  once attached is not marked. A request for it waits until it answers, and
+  after about ten seconds ends as `PageUnresponsive` with the detail code
+  `unresponsive`; retry once the tab recovers. `browser.close_tab` closes it at
+  once. Chrome does not repeat a dialog's event to a session that attaches
+  later, so `dialog.accept` cannot answer a dialog that was open before: close
+  it in Chrome.
 
 ## Methods
 

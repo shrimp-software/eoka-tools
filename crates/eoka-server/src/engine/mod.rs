@@ -100,6 +100,12 @@ pub(crate) fn host_version() -> &'static str {
         .unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
+#[derive(Clone, Copy)]
+enum FirstTab {
+    Needed,
+    Replaced,
+}
+
 pub struct Engine {
     spoken: Option<String>,
     agent: crate::agent::SharedAgentSession,
@@ -303,6 +309,10 @@ impl Engine {
     }
 
     async fn ensure_browser(&mut self) -> Result<(), ServerError> {
+        self.ensure_browser_with(FirstTab::Needed).await
+    }
+
+    async fn ensure_browser_with(&mut self, first_tab: FirstTab) -> Result<(), ServerError> {
         if self.state.is_some() {
             return Ok(());
         }
@@ -354,9 +364,15 @@ impl Engine {
         };
 
         if state.is_live && state.current_tab_id.is_none() {
+            let asked = tokio::time::Instant::now();
             if let Ok(tabs) = state.list_tabs().await {
                 if let Some(t) = tabs.into_iter().find(|t| !t.url.starts_with("devtools://")) {
-                    let _ = state.attach_existing_tab(t.id.as_str()).await;
+                    let patience = match first_tab {
+                        FirstTab::Needed => std::time::Duration::MAX,
+                        FirstTab::Replaced => crate::state::attach_patience(asked.elapsed()),
+                    };
+                    let attaching = state.attach_existing_tab(t.id.as_str());
+                    let _ = tokio::time::timeout(patience, attaching).await;
                 }
             }
         }

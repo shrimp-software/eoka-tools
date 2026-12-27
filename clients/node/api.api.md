@@ -1191,6 +1191,7 @@ export type StepStatus = 'running' | 'verified_complete' | 'not_dispatched' | 'o
 export interface TabInfo {
     readonly id: string;
     readonly title: string;
+    readonly unresponsive: boolean;
     readonly url: string;
 }
 

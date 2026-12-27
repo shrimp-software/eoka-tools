@@ -218,6 +218,13 @@ pub(crate) fn recover(
     Ok(())
 }
 
+fn published_by_us(output: &Path, evidence: &Evidence) -> bool {
+    evidence.publish_intent
+        && super::files::identity(output).is_ok_and(|(device, inode)| {
+            evidence.device == Some(device) && evidence.inode == Some(inode)
+        })
+}
+
 fn recover_file(
     connection: &mut Connection,
     id: &str,
@@ -237,6 +244,10 @@ fn recover_file(
     );
     let path = staging.join(guid);
     let output = Path::new(&record.output);
+    let output_exists = output.symlink_metadata().is_ok();
+    if output_exists && !published_by_us(output, &evidence) {
+        return Err(anyhow!("Unrelated output exists"));
+    }
     let source = if path.exists() { &path } else { output };
     let (hash, device, inode) =
         super::files::verify(source, evidence.received, evidence.total, evidence.expected)
@@ -248,7 +259,7 @@ fn recover_file(
     {
         return Err(anyhow!("Artifact digest changed"));
     }
-    if output.symlink_metadata().is_ok() {
+    if output_exists {
         let (out_hash, out_dev, out_inode) =
             super::files::verify(output, evidence.received, evidence.total, evidence.expected)
                 .map_err(|e| anyhow!(e.message))?;
@@ -361,6 +372,48 @@ mod tests {
             }
             std::process::exit(87);
         });
+    }
+
+    #[tokio::test]
+    async fn a_taken_name_is_noticed_without_reading_the_download() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(directory.path().join("state")).await.unwrap();
+        let output = directory.path().join("result");
+        std::fs::write(&output, b"someone else's file").unwrap();
+        let record = DownloadRecord {
+            native_guid: None,
+            native_complete: true,
+            sha256: None,
+            id: "ccf86eb4-e786-4f8f-9910-6a6f04c39857".into(),
+            tab_id: "page".into(),
+            state: DownloadState::Failed,
+            output: output.to_string_lossy().into(),
+            published_path: None,
+            staging_path: Some(directory.path().to_string_lossy().into()),
+            received_bytes: 8,
+            total_bytes: Some(8),
+            suggested_filename: None,
+            source_url: None,
+            created_at_ms: timestamp(),
+            updated_at_ms: timestamp(),
+            error: None,
+        };
+        let staged_file_is_missing = directory.path().join("guid");
+        assert!(!staged_file_is_missing.exists());
+        for publish_intent in [false, true] {
+            let evidence = Evidence {
+                guid: Some("guid".into()),
+                native_complete: true,
+                received: 8,
+                publish_intent,
+                device: Some(0),
+                inode: Some(0),
+                ..Default::default()
+            };
+            let mut connection = store.connection.lock().unwrap();
+            let error = recover_file(&mut connection, &record.id, &record, evidence).unwrap_err();
+            assert_eq!(error.to_string(), "Unrelated output exists");
+        }
     }
 
     #[cfg(unix)]

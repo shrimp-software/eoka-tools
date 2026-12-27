@@ -183,6 +183,38 @@ fn spawns_daemon_and_completes_a_real_command() {
     assert_eq!(status_after["data"]["running"], json!(false));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Chrome; a profile copy left by a killed session"]
+fn a_profile_session_removes_the_copy_a_killed_session_left() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("profile");
+    let leftover = temp.path().join("eoka-profile-clone-left");
+    for directory in [&profile, &leftover] {
+        std::fs::create_dir_all(directory.join("Default")).unwrap();
+    }
+    std::fs::write(leftover.join(".eoka-owner"), "").unwrap();
+    let clones = || {
+        std::fs::read_dir(temp.path())
+            .unwrap()
+            .filter_map(|entry| entry.unwrap().file_name().into_string().ok())
+            .filter(|name| name.starts_with("eoka-profile-clone-"))
+            .collect::<Vec<_>>()
+    };
+    let session = Session::new("profile")
+        .env("TMPDIR", temp.path().display())
+        .flags(&["--from-profile", profile.to_str().unwrap()]);
+
+    session.run(&["--json", "open", "about:blank"]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while clones().iter().any(|name| name.contains("-left")) {
+        assert!(std::time::Instant::now() < deadline, "{:?}", clones());
+        std::thread::yield_now();
+    }
+    assert_eq!(clones().len(), 1, "the live copy stays: {:?}", clones());
+    session.run(&["--json", "close"]);
+}
+
 #[test]
 #[ignore = "requires Chrome; the JavaScript policy applies to reloads and new tabs"]
 fn the_javascript_policy_follows_reloads_and_new_tabs() {
