@@ -116,7 +116,6 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
             page.release_all_inputs().await?;
             Ok(Reply::text("Released all held inputs"))
         }
-        Request::Wait(args) => wait(page, &args).await,
         Request::CaptchaTurnstile(args) => {
             let receipt =
                 crate::cloudflare::solve_turnstile(page, Duration::from_millis(args.timeout_ms))
@@ -327,8 +326,29 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
     Ok(())
 }
 
-async fn wait(page: &Page, args: &WaitArgs) -> Answer {
+fn another_call_may_satisfy(args: &WaitArgs) -> bool {
+    match &args.expect {
+        Some(expect) => !matches!(expect, Expectation::NetworkIdle { .. }),
+        None => args.text.is_some() || args.url.is_some() || args.selector.is_some(),
+    }
+}
+
+async fn looked_at(page: &Page) -> bool {
+    let _ = page.locator(LocatorSpec::css("html")).state().await;
+    true
+}
+
+pub(super) async fn wait(page: &Page, args: &WaitArgs, turn: &crate::runtime::Turn) -> Answer {
     check_wait(args)?;
+    let satisfied = until_satisfied(page, args);
+    if another_call_may_satisfy(args) {
+        turn.leave_once_wanted(satisfied, looked_at(page)).await
+    } else {
+        satisfied.await
+    }
+}
+
+async fn until_satisfied(page: &Page, args: &WaitArgs) -> Answer {
     if let Some(ms) = args.ms {
         let ms = ms.min(30_000);
         tokio::time::sleep(Duration::from_millis(ms)).await;

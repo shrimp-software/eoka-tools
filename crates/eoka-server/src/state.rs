@@ -4,12 +4,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eoka::{Browser, Page};
+use eoka::{Browser, Page, TabInfo};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 
 use eoka_protocol::sidecar::ServerError;
 
 use crate::sync::lock;
 
+#[cfg(test)]
+mod attach_tests;
+
+const ATTACHES_AT_ONCE: usize = 16;
 const ENGINE_SESSION: &str = "sidecar";
 
 pub fn catalog_result(
@@ -130,7 +135,7 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
+        turn: crate::runtime::Turn,
     ) -> Result<serde_json::Value, ServerError> {
         let page = self.page(page_id)?;
         let response = if crate::engine::PageScope::serves(&request) {
@@ -145,11 +150,19 @@ impl AppState {
                 self.agent.clone(),
                 self.operations.clone(),
                 ENGINE_SESSION,
-                spoken,
-            );
+                None,
+            )
+            .taking(turn);
             Box::pin(scope.handle(request, crate::engine::Prepared::Nothing)).await
         } else {
-            let begun = self.begin(page_id, request, spoken).await?;
+            let waits = matches!(
+                request,
+                eoka_protocol::Request::NetworkWait(_) | eoka_protocol::Request::DownloadWait(_)
+            );
+            let begun = self.begin(page_id, request).await?;
+            if waits {
+                turn.leave();
+            }
             begun.await
         };
         catalog_result(response, Some(&page))
@@ -159,7 +172,6 @@ impl AppState {
         &self,
         page_id: &str,
         request: eoka_protocol::Request,
-        spoken: Option<&str>,
     ) -> Result<crate::engine::Begun, ServerError> {
         let browser = self.browser()?;
         let mut engine = self.shared.engine.lock().await;
@@ -173,7 +185,7 @@ impl AppState {
                 self.agent.clone(),
             )
         });
-        Ok(Box::pin(engine.begin_on(page_id, request, spoken)).await)
+        Ok(Box::pin(engine.begin_on(page_id, request, None)).await)
     }
 
     pub async fn close_page(&self, id: &str) -> Result<(), ServerError> {
@@ -195,30 +207,11 @@ impl AppState {
             .ok_or_else(|| ServerError::invalid_page(id))
     }
 
-    pub async fn reconcile_pages(&self) -> Result<Vec<eoka::TabInfo>, ServerError> {
+    pub async fn reconcile_pages(&self) -> Result<Vec<TabInfo>, ServerError> {
         let browser = self.browser()?;
         let _topology = self.shared.topology.lock().await;
         let mut tabs = browser.tabs().await?;
-        let mut attached = Vec::new();
-        for tab in &tabs {
-            if !self.shared.tabs.contains(tab.id.as_str()) {
-                match browser.attach_page(&tab.id).await {
-                    Ok(page) => {
-                        attached.push((tab.id.clone(), page));
-                    }
-                    Err(error) => {
-                        if browser
-                            .tabs()
-                            .await?
-                            .iter()
-                            .any(|current| current.id == tab.id)
-                        {
-                            return Err(error.into());
-                        }
-                    }
-                }
-            }
-        }
+        self.attach_untracked(&browser, &tabs).await?;
         tabs = browser.tabs().await?;
         let live_tabs: HashSet<&str> = tabs.iter().map(|tab| tab.id.as_str()).collect();
         let closed: Vec<(String, Page)> = self
@@ -237,16 +230,51 @@ impl AppState {
         for (id, _) in &closed {
             self.shared.tabs.remove(id);
         }
-        for (id, page) in attached {
-            if live_tabs.contains(id.as_str()) {
-                self.shared.tabs.insert_missing(id, page);
-            }
-        }
         tabs.retain(|tab| self.shared.tabs.contains(tab.id.as_str()));
         match release_error {
             Some(error) => Err(error.into()),
             None => Ok(tabs),
         }
+    }
+
+    async fn attach_untracked(
+        &self,
+        browser: &Browser,
+        tabs: &[TabInfo],
+    ) -> Result<(), ServerError> {
+        let mut waiting = tabs
+            .iter()
+            .filter(|tab| !self.shared.tabs.contains(tab.id.as_str()));
+        let mut attaching = FuturesUnordered::new();
+        let mut result = Ok(());
+        loop {
+            while result.is_ok() && attaching.len() < ATTACHES_AT_ONCE {
+                let Some(tab) = waiting.next() else { break };
+                attaching.push(self.attach_unless_closed(browser, tab));
+            }
+            match attaching.next().await {
+                Some(attached) => result = result.and(attached),
+                None => return result,
+            }
+        }
+    }
+
+    async fn attach_unless_closed(
+        &self,
+        browser: &Browser,
+        tab: &TabInfo,
+    ) -> Result<(), ServerError> {
+        let error = match browser.attach_page(&tab.id).await {
+            Ok(page) => {
+                self.shared.tabs.insert_missing(tab.id.as_str(), page);
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        if browser.tabs().await?.iter().any(|live| live.id == tab.id) {
+            return Err(error.into());
+        }
+        Ok(())
     }
 
     pub async fn cleanup_browser(&self) -> Result<(), ServerError> {

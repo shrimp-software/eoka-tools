@@ -176,9 +176,25 @@ that another action left waiting for more than 5 s when that action ends, so the
 tab stays usable; the record reports the outcome as unknown. A load the page
 started on its own is reported as `navigation_pending` and left to the caller.
 
-The CLI daemon runs one command at a time. A command waits up to 5 s
-(`EOKA_QUEUE_WAIT_MS`) for its turn and is then refused with `daemon_busy`,
-naming the running command and its age. `eoka status` answers at any time with
+A CLI or MCP session takes commands in the order they arrive, and each one acts
+on the tab that is current at its turn. `GET` and `HEAD` fetches, waits and page
+reads (`text`, `read`, `extract`, `info`, `find`, `snapshot`) then run beside the
+commands that follow on other tabs, at most 32 at once. Commands on one tab never
+overtake each other; only `GET` and `HEAD` fetches and simple reads (`text`,
+`info`, `exists` and the like) overlap there, so wait for the answer of a fetch
+whose cookies the next needs. `tab new URL` (`new_tab` in MCP) commands that
+arrive one after another load their pages together when the sites differ, two per
+processor and at most 8 at once. Tabs of one site (hosts with the same last two
+labels) load in order, so their cookies do too. The replies, the current tab and
+the saved script steps stay as if each had waited for the one before, so a tab
+that is ready early answers after the earlier ones. Any other command waits for
+all of them. Tabs load one at a time in a headed or connected browser and while a
+network recording or a JavaScript policy is active. Everything else, such as `open`,
+actions, `view` and `eval`, runs one at a time, and commands that touch the whole
+session (`close`, batches, scripts, cookies, interception, network recording,
+fetches with any other method) wait until nothing else is running. A command waits up to 5 s
+(`EOKA_QUEUE_WAIT_MS`; 60 s in MCP) for its turn and is then refused with
+`daemon_busy`, naming the command it waited for and its age. `eoka status` answers at any time with
 `busy`, `queued` and `blocker`. When a caller disconnects, the daemon stops
 waiting for its read, script or wait; an action already admitted keeps running
 under its operation ID. The CLI applies a reply deadline to every request and

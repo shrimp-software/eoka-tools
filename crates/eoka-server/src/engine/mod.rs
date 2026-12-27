@@ -14,6 +14,8 @@ mod intercept;
 mod intercept_files;
 mod network;
 mod network_ops;
+#[cfg(test)]
+mod network_sync_tests;
 mod operations;
 pub mod page_ops;
 mod persist;
@@ -25,14 +27,16 @@ mod script_policy;
 pub mod shared_chrome;
 pub(crate) mod state;
 mod storage;
+mod tab_load;
 mod tabs;
 mod target;
 mod wasm;
 
 use fetch_worker::*;
 use futures_util::future::BoxFuture;
-pub use scope::{Begun, PageScope, Prepared};
+pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
+pub use tab_load::{LoadedTab, TabLoad};
 
 use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
@@ -108,12 +112,13 @@ pub struct Engine {
     network: Option<NetworkRecorder>,
     fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    fetch_sessions: HashMap<String, CdpSession>,
+    fetch_sessions: HashMap<String, RoutedSession>,
     recordings: crate::recordings::RecordingManager,
     live: crate::live::Live,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
+    loaded_page: Option<Result<eoka::Page, ServerError>>,
     api_tokens: HashMap<String, String>,
 }
 
@@ -155,6 +160,7 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
+            loaded_page: None,
             api_tokens: HashMap::new(),
         }
     }

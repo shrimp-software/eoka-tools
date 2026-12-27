@@ -16,14 +16,19 @@ fn keep_state_out_of_the_home_directory() {
     std::env::set_var(eoka_protocol::env::STATE_DIR, directory);
 }
 
-pub(super) async fn connect(server: EokaServer) -> Client {
+pub(super) fn attached(server: EokaServer) -> tokio::io::DuplexStream {
     keep_state_out_of_the_home_directory();
     let (server_io, client_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(async move {
-        if let Ok(service) = server.serve(server_io).await {
+        if let Ok(service) = server.listen(server_io).await {
             let _ = service.waiting().await;
         }
     });
+    client_io
+}
+
+pub(super) async fn connect(server: EokaServer) -> Client {
+    let client_io = attached(server);
     ().serve(client_io).await.expect("the client connects")
 }
 
