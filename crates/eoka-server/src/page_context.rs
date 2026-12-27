@@ -4,7 +4,7 @@ use serde_json::json;
 use std::{fmt::Write, time::Duration};
 
 const SCRIPT: &str = include_str!("js/page_context.js");
-const WORLD: &str = "eoka-context";
+pub(crate) const WORLD: &str = "eoka-context";
 const MAX_FRAMES: usize = 8;
 const FRAME_TEXT: usize = 1000;
 

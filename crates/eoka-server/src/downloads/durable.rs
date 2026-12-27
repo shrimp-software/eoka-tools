@@ -20,6 +20,39 @@ pub(crate) struct Evidence {
     pub inode: Option<u64>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Unsettled {
+    Unfinished,
+    FailedWithFile,
+}
+
+impl Unsettled {
+    pub fn condition(self) -> &'static str {
+        match self {
+            Self::Unfinished => {
+                "json_extract(record,'$.state') NOT IN ('completed','canceled','failed')"
+            }
+            Self::FailedWithFile => {
+                "json_extract(record,'$.state')='failed'
+                 AND json_extract(evidence,'$.native_complete')"
+            }
+        }
+    }
+}
+
+pub(crate) fn create_indexes(connection: &Connection) -> Result<()> {
+    for (name, unsettled) in [
+        ("download_records_unfinished", Unsettled::Unfinished),
+        ("download_records_rescuable", Unsettled::FailedWithFile),
+    ] {
+        connection.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS {name} ON download_records(runtime) WHERE {}",
+            unsettled.condition()
+        ))?;
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(crate) struct Journal {
     pub store: Arc<Store>,
@@ -46,7 +79,7 @@ impl Journal {
         }
         let runtime = self.store.runtime.clone();
         self.store.run(move |connection| {
-            connection.execute("INSERT INTO download_records(id,runtime,record) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record",params![record.id,runtime,serde_json::to_string(&record)?])?;
+            connection.execute("INSERT INTO download_records(id,runtime,record) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record WHERE record IS NOT excluded.record",params![record.id,runtime,serde_json::to_string(&record)?])?;
             Ok(())
         }).await
     }
@@ -148,19 +181,20 @@ fn complete(connection: &mut Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn recover(connection: &mut Connection, runtime: &str) -> Result<()> {
+pub(crate) fn recover(
+    connection: &mut Connection,
+    runtime: &str,
+    unsettled: Unsettled,
+) -> Result<()> {
     let rows: Vec<(String, String, Option<String>)> = connection
-        .prepare("SELECT id,record,evidence FROM download_records WHERE runtime=?")?
+        .prepare(&format!(
+            "SELECT id,record,evidence FROM download_records WHERE runtime=? AND {}",
+            unsettled.condition()
+        ))?
         .query_map([runtime], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, json, evidence) in rows {
         let mut record: DownloadRecord = serde_json::from_str(&json)?;
-        if matches!(
-            record.state,
-            DownloadState::Completed | DownloadState::Canceled
-        ) {
-            continue;
-        }
         let evidence = evidence
             .as_deref()
             .map(serde_json::from_str::<Evidence>)
@@ -171,7 +205,7 @@ pub(crate) fn recover(connection: &mut Connection, runtime: &str) -> Result<()> 
                 "No durable native completion event; partial bytes retained"
             )),
         };
-        if recovered.is_err() {
+        if recovered.is_err() && record.state != DownloadState::Failed {
             record.state = DownloadState::Failed;
             record.updated_at_ms = timestamp();
             record.error=Some(super::failure("download_interrupted","Runtime interrupted; completion could not be proven. Retained files were not deleted and the trigger was not replayed."));

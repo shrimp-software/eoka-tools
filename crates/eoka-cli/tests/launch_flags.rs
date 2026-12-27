@@ -1,0 +1,84 @@
+#![expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests and examples fail loudly"
+)]
+
+mod support;
+
+use eoka_protocol::{LaunchSpec, Request};
+use eoka_sdk::EokaClient;
+use support::Session;
+
+fn without_chrome(prefix: &str) -> Session {
+    Session::new(prefix)
+        .flags(&["--json"])
+        .env(eoka_protocol::env::CHROME_PATH, "/no/such/chrome")
+}
+
+async fn hello(session: &Session) -> serde_json::Value {
+    EokaClient::new(&session.name, LaunchSpec::Reuse)
+        .call(Request::SessionHello)
+        .await
+        .unwrap()
+        .data
+        .unwrap()
+}
+
+#[tokio::test]
+async fn every_launch_setting_reaches_the_daemon() {
+    let profile = tempfile::tempdir().unwrap();
+    let session = without_chrome("launch-flags").flags(&[
+        "--headed",
+        "--from-profile",
+        profile.path().to_str().unwrap(),
+        "--clone-state-from",
+        "ws://127.0.0.1:9/devtools/browser/none",
+        "--no-stealth",
+        "--proxy",
+        "http://user:pass@127.0.0.1:9",
+        "--no-js",
+        "--js-allow",
+        "allowed.test",
+        "--js-block",
+        "blocked.test",
+        "--persist",
+        "--geo-align",
+        "--auto-solve-cloudflare",
+        "--no-sandbox",
+    ]);
+    let started = session.output(&["open", "about:blank"]).1;
+    assert_eq!(started["ok"], false, "{started}");
+
+    let hello = hello(&session).await;
+    assert_eq!(hello["mode"], "headed");
+    for (setting, default) in LaunchSpec::launch(true).setting_fingerprints() {
+        assert_ne!(
+            hello["settingFingerprints"][&setting], default,
+            "the daemon runs with the default `{setting}`: pass it in launch_daemon, and set it above"
+        );
+    }
+
+    let again = session.output(&["open", "about:blank"]).1;
+    assert_ne!(
+        again["error_detail"]["code"], "session_configuration_conflict",
+        "the same flags reach the same session: {again}"
+    );
+}
+
+#[tokio::test]
+async fn geo_alignment_switched_off_by_the_environment_starts_a_session() {
+    let session = without_chrome("geo-env")
+        .flags(&["--no-sandbox"])
+        .env(eoka_protocol::env::GEO_ALIGN, "false");
+    let started = session.output(&["open", "about:blank"]).1;
+    assert_eq!(
+        started["error_detail"]["code"], "launch_failed",
+        "{started}"
+    );
+    let defaults = LaunchSpec::launch(true).setting_fingerprints();
+    assert_eq!(
+        hello(&session).await["settingFingerprints"]["geo_align"],
+        defaults["geo_align"]
+    );
+}

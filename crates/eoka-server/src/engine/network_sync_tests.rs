@@ -1,0 +1,386 @@
+use super::*;
+use futures_util::{SinkExt, StreamExt};
+use std::io::{BufRead, Read, Write};
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
+
+const BODY_BYTES: usize = 100_000;
+
+#[derive(Clone, Copy)]
+enum Fault {
+    Reject,
+    Ignore,
+}
+
+struct FaultyCommand {
+    method: &'static str,
+    session: String,
+    fault: Fault,
+}
+
+#[derive(Clone, Default)]
+struct Relay {
+    sent: Arc<Mutex<Vec<String>>>,
+    fault: Arc<Mutex<Option<FaultyCommand>>>,
+}
+
+impl Relay {
+    async fn before(self, chrome: String) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut client = tokio_tungstenite::accept_async(socket).await.unwrap();
+            let (mut browser, _) = tokio_tungstenite::connect_async(chrome).await.unwrap();
+            loop {
+                tokio::select! {
+                    Some(Ok(message)) = client.next() => {
+                        match self.fault_for(&message) {
+                            None => browser.send(message).await.unwrap(),
+                            Some((_, Fault::Ignore)) => {}
+                            Some((id, Fault::Reject)) => {
+                                let reply = json!({"id":id,"error":{"code":-32000,"message":"refused"}});
+                                client.send(Message::Text(reply.to_string().into())).await.unwrap();
+                            }
+                        }
+                    }
+                    Some(Ok(message)) = browser.next() => {
+                        if client.send(message).await.is_err() { break; }
+                    }
+                    else => break,
+                }
+            }
+        });
+        url
+    }
+
+    fn fault_for(&self, message: &Message) -> Option<(Value, Fault)> {
+        let command: Value = serde_json::from_str(message.to_text().ok()?).ok()?;
+        let method = command["method"].as_str()?;
+        let session = command["sessionId"].as_str()?;
+        if command["params"]["maxPostDataSize"] != 0 {
+            crate::sync::lock(&self.sent).push(method.into());
+        }
+        let mut fault = crate::sync::lock(&self.fault);
+        fault
+            .take_if(|faulty| faulty.method == method && faulty.session == session)
+            .map(|faulty| (command["id"].clone(), faulty.fault))
+    }
+
+    fn take(&self, method: &str) -> usize {
+        let mut sent = crate::sync::lock(&self.sent);
+        let before = sent.len();
+        sent.retain(|sent| sent != method);
+        before - sent.len()
+    }
+
+    fn took(&self) -> (usize, usize) {
+        (self.take("Network.enable"), self.take("Fetch.enable"))
+    }
+}
+
+fn site() -> u16 {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in server.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = std::io::BufReader::new(&stream);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) < 3 {
+                        break;
+                    }
+                    let line = line.to_ascii_lowercase();
+                    if let Some(value) = line.strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let _ = reader.read_exact(&mut vec![0; length]);
+                let page = "<button onclick=\"this.textContent='clicked'\">Go</button>";
+                let _ = write!(
+                    &stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+                    page.len()
+                );
+            });
+        }
+    });
+    port
+}
+
+struct Fixture {
+    browser: eoka::Browser,
+    engine: Engine,
+    relay: Relay,
+    port: u16,
+    tabs: Vec<String>,
+    posts: usize,
+}
+
+impl Fixture {
+    async fn open(tabs: usize) -> Self {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let debugging = free.local_addr().unwrap().port();
+        drop(free);
+        let browser = eoka::Browser::launch_with(|config| {
+            config.launch.chrome_path = std::env::var_os("EOKA_TEST_CHROME_PATH").map(Into::into);
+            config.launch.sandbox = false;
+            config.launch.extra_args.extend([
+                format!("--remote-debugging-port={debugging}"),
+                "--no-proxy-server".into(),
+                "--site-per-process".into(),
+            ]);
+        })
+        .await
+        .unwrap();
+        let chrome = eoka::cdp::discover_browser_ws("127.0.0.1", debugging).unwrap();
+        let relay = Relay::default();
+        let ws_url = relay.clone().before(chrome).await;
+        let mut fixture = Self {
+            browser,
+            engine: Engine::new("tab-sync", LaunchSpec::Connect { ws_url }),
+            relay,
+            port: site(),
+            tabs: Vec::new(),
+            posts: 0,
+        };
+        for _ in 0..tabs {
+            fixture.new_tab().await;
+        }
+        fixture
+    }
+
+    async fn new_tab(&mut self) {
+        let url = self.url("127.0.0.1", "page");
+        let request = eoka_protocol::request_from_cmd("tab_new", json!({ "url": url })).unwrap();
+        self.engine.answer_as(None, request).await.unwrap();
+        self.remember_current_tab();
+    }
+
+    fn remember_current_tab(&mut self) {
+        let tab = self.engine.require_tab().unwrap();
+        self.tabs.push(tab.page.target_id().to_string());
+    }
+
+    fn page(&self, tab: usize) -> eoka::Page {
+        let state = self.engine.state.as_ref().unwrap();
+        state.tabs.page(&self.tabs[tab]).unwrap()
+    }
+
+    fn url(&self, host: &str, path: &str) -> String {
+        format!("http://{host}:{}/{path}", self.port)
+    }
+
+    async fn on(&mut self, tab: usize, cmd: &str, arguments: Value) -> Answer {
+        let request = eoka_protocol::request_from_cmd(cmd, arguments).unwrap();
+        self.engine.handle_on(&self.tabs[tab], request, None).await
+    }
+
+    async fn visit_every_tab(&mut self) {
+        for tab in (0..self.tabs.len()).chain(0..self.tabs.len()) {
+            let visited = self.on(tab, "info", json!({})).await;
+            assert!(visited.is_ok(), "tab {tab}: {visited:?}");
+        }
+    }
+
+    async fn post(&mut self, tab: usize) -> Value {
+        self.posts += 1;
+        let path = format!("post/{}", self.posts);
+        let code = format!(
+            "fetch('/{path}', {{method:'POST', body:'b'.repeat({BODY_BYTES})}}).then(r => r.text())"
+        );
+        self.on(tab, "exec", json!({ "code": code })).await.unwrap();
+        self.engine
+            .network
+            .as_ref()
+            .unwrap()
+            .wait(
+                Some(&format!("*/{path}")),
+                None,
+                Some(200),
+                None,
+                true,
+                5000,
+            )
+            .await
+            .map(|found| {
+                serde_json::to_value(found.entry).unwrap()["request_body"]["bytes"].clone()
+            })
+            .unwrap_or_default()
+    }
+
+    async fn assert_each_tab_is_covered(&mut self, after: &str) {
+        self.visit_every_tab().await;
+        let intercepted = self.engine.intercept.log().len();
+        for tab in 0..self.tabs.len() {
+            assert_eq!(self.post(tab).await, BODY_BYTES, "tab {tab} after {after}");
+        }
+        assert!(self.engine.settle_fetch_worker().await);
+        assert_eq!(
+            self.engine.intercept.log().len() - intercepted,
+            self.tabs.len(),
+            "every request is intercepted after {after}"
+        );
+    }
+
+    async fn close(mut self) {
+        self.engine.release().await;
+        self.browser.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn tabs_are_configured_once_until_their_settings_change() {
+    let mut fixture = Fixture::open(4).await;
+    fixture.relay.took();
+    let start = |bytes: usize| json!({ "max_body_bytes": bytes });
+    fixture
+        .on(0, "network_record_start", start(200_000))
+        .await
+        .unwrap();
+    let rule = json!({"url_pattern": "*/post/*"});
+    fixture.on(0, "intercept_add", rule).await.unwrap();
+    assert_eq!(fixture.relay.took(), (4, 4));
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (0, 0), "nothing changed");
+
+    fixture.new_tab().await;
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (1, 1), "only the new tab");
+
+    let rule = json!({"url_pattern": "*/other/*"});
+    fixture.on(1, "intercept_add", rule).await.unwrap();
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (0, 5), "a rule was added");
+
+    fixture
+        .on(2, "network_record_start", start(300_000))
+        .await
+        .unwrap();
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (5, 0), "another body limit");
+
+    fixture
+        .on(3, "network_record_stop", json!({}))
+        .await
+        .unwrap();
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (0, 0), "stopped");
+    fixture
+        .on(3, "network_record_start", start(300_000))
+        .await
+        .unwrap();
+    assert_eq!(fixture.relay.took(), (5, 0), "started again");
+
+    let removed = json!({"id": "all"});
+    fixture.on(0, "intercept_remove", removed).await.unwrap();
+    let rule = json!({"url_pattern": "*/post/*"});
+    fixture.on(0, "intercept_add", rule).await.unwrap();
+    assert_eq!(fixture.relay.took(), (0, 5), "rules removed and added");
+
+    let headers = json!({"headers_json": "{\"x-a\":\"1\"}"});
+    fixture.on(4, "headers", headers).await.unwrap();
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.relay.took(), (2, 0), "headers and the repair");
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn every_tab_keeps_recording_whole_bodies_and_intercepting() {
+    let mut fixture = Fixture::open(3).await;
+    fixture
+        .on(0, "network_record_start", json!({}))
+        .await
+        .unwrap();
+    let rule = json!({"url_pattern": "*/post/*"});
+    fixture.on(0, "intercept_add", rule).await.unwrap();
+    fixture.assert_each_tab_is_covered("the start").await;
+
+    let headers = json!({"headers_json": "{\"x-a\":\"1\"}"});
+    fixture.on(1, "headers", headers).await.unwrap();
+    fixture.assert_each_tab_is_covered("headers").await;
+
+    let url = fixture.url("127.0.0.1", "again");
+    let open = json!({"url": url, "headers": {"x-b": "2"}});
+    fixture.on(2, "open", open).await.unwrap();
+    fixture.remember_current_tab();
+    assert_eq!(fixture.tabs.len(), 4);
+    fixture
+        .assert_each_tab_is_covered("an open with headers")
+        .await;
+
+    let click = json!({
+        "target": "css:button",
+        "expect": {"kind": "text", "target": {"query": {"kind": "css", "selector": "button"}}, "value": "clicked"},
+    });
+    fixture.on(1, "click", click).await.unwrap();
+    fixture.assert_each_tab_is_covered("a click").await;
+
+    let url = fixture.url("localhost", "elsewhere");
+    fixture.page(0).goto(url).await.unwrap();
+    fixture.assert_each_tab_is_covered("another site").await;
+
+    let frame = fixture.url("127.0.0.1", "frame");
+    let code = format!(
+        "new Promise(done => {{ const f = document.createElement('iframe'); f.onload = done; f.src = '{frame}'; document.body.append(f) }})"
+    );
+    fixture
+        .on(0, "exec", json!({ "code": code }))
+        .await
+        .unwrap();
+    fixture
+        .assert_each_tab_is_covered("a cross-site frame")
+        .await;
+
+    let _ = fixture
+        .page(2)
+        .session()
+        .send::<_, Value>("Page.navigate", &json!({"url": "chrome://kill"}))
+        .await;
+    assert!(fixture.on(2, "info", json!({})).await.is_err());
+    fixture.on(0, "info", json!({})).await.unwrap();
+    let url = fixture.url("127.0.0.1", "recovered");
+    fixture.page(2).goto(url).await.unwrap();
+    fixture.assert_each_tab_is_covered("a crash").await;
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_setup_that_failed_or_was_cancelled_is_repeated() {
+    let mut fixture = Fixture::open(3).await;
+    fixture
+        .on(0, "network_record_start", json!({}))
+        .await
+        .unwrap();
+    let rule = json!({"url_pattern": "*/post/*"});
+    fixture.on(0, "intercept_add", rule).await.unwrap();
+    for method in ["Network.enable", "Fetch.enable"] {
+        for tab in [0, 2] {
+            for fault in [Fault::Reject, Fault::Ignore] {
+                let session = fixture.page(tab).session().session_id().to_string();
+                *crate::sync::lock(&fixture.relay.fault) = Some(FaultyCommand {
+                    method,
+                    session,
+                    fault,
+                });
+                let change = if method == "Network.enable" {
+                    fixture.on(0, "network_record_start", json!({}))
+                } else {
+                    fixture.on(0, "intercept_add", json!({"url_pattern": "*/other/*"}))
+                };
+                let _ = tokio::time::timeout(Duration::from_millis(500), change).await;
+                assert!(crate::sync::lock(&fixture.relay.fault).is_none());
+                fixture
+                    .assert_each_tab_is_covered(&format!("{method} went wrong on tab {tab}"))
+                    .await;
+            }
+        }
+    }
+    fixture.close().await;
+}

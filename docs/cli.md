@@ -78,10 +78,15 @@ waiting for a server that never answers, is reported within about half a second
 as `dialog_open` or `navigation_pending` with the command that clears it, instead
 of a 30-second protocol timeout per command. A navigation that gets no response
 before its deadline is stopped and reported as `navigation_timeout`, leaving the
-tab on its previous page. While one command runs, another waits at most 5 s and
-is then refused with `daemon_busy`, naming the running command. `eoka status`
-reports what a session is running and what blocks its tab. MCP tools and Tack
-receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
+tab on its previous page. Commands on one tab run in the order they arrive. A
+`GET` or `HEAD` fetch, wait or page read that is still running does not hold up
+commands on other tabs, and those fetches and simple reads (`text`, `info`,
+`exists` and the like) also overlap on the same tab. A fetch
+with any other method, such as `POST`, runs alone in the session. Several
+`tab new URL` commands started together load pages of different sites together. A command that
+has to wait waits at most 5 s and is then refused with `daemon_busy`, naming the
+running command. `eoka status` reports what a session is running and
+what blocks its tab. MCP tools and Tack receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
 
 ## Page evidence and download diagnostics
 
@@ -163,7 +168,8 @@ the session is on. A view is watch-only unless started with `--control`.
 
 `live handoff REASON` asks a person to take over: it starts the view if
 needed, shows REASON at the top, and gives viewers mouse and keyboard until
-they press **Hand back** (with an optional note). `live wait` blocks until then
+they press **Hand back** (with an optional note). Text they pasted just before
+is typed to the end first. `live wait` blocks until then
 (`--timeout-ms`, default 30000, at most 600000) and prints the view with
 `handoff.state`: `returned` (continue, and observe the page first: it may have
 changed), `with_human` (timed out, wait again) or `cancelled` (`live stop` ran

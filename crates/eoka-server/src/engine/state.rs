@@ -46,6 +46,19 @@ pub struct BrowserState {
     _cloned_profile: Option<ClonedProfile>,
 }
 
+pub(super) async fn open_page(
+    browser: &Browser,
+    context: Option<&eoka::BrowserContext>,
+    url: Option<&str>,
+) -> eoka::Result<Page> {
+    match (context, url) {
+        (Some(context), Some(url)) => context.new_page(url).await,
+        (Some(context), None) => context.new_blank_page().await,
+        (None, Some(url)) => browser.new_page(url).await,
+        (None, None) => browser.new_blank_page().await,
+    }
+}
+
 pub struct LaunchFlags {
     pub headless: bool,
     pub no_stealth: bool,
@@ -212,48 +225,64 @@ impl BrowserState {
         geo_align: bool,
         cdp_timeout: std::time::Duration,
     ) -> Result<Self> {
-        let stealth = flavor.stealth.then(|| {
-            let mut stealth = eoka::Stealth::default();
-            if geo_align && proxy.is_none() {
-                stealth.timezone = eoka::Timezone::GeoAligned;
-            }
-            stealth
-        });
-        let shared = super::shared_chrome::connect(flavor, stealth, cdp_timeout).await?;
-        let context = match proxy {
-            None => shared.browser.new_context().await?,
-            Some(proxy) => {
-                let located = shared
-                    .browser
-                    .new_context()
-                    .proxy(proxy.clone())
-                    .lookup_geo(geo_align)
-                    .await;
-                match located {
-                    Err(error) if error.code() == eoka::ErrorCode::ProxyUnavailable => {
-                        eprintln!(
-                            "[eoka] geo alignment failed, keeping the default timezone: {error}"
-                        );
-                        shared
-                            .browser
-                            .new_context()
-                            .proxy(proxy)
-                            .lookup_geo(false)
-                            .await?
+        use super::shared_chrome;
+
+        let looks_up_exit = geo_align
+            && flavor.stealth
+            && proxy.as_ref().is_none_or(|proxy| proxy.country.is_none());
+        let stealth = flavor.stealth.then(eoka::Stealth::default);
+        let shared_chrome::Connection {
+            browser,
+            endpoint,
+            lock,
+        } = shared_chrome::connect(flavor, stealth, cdp_timeout).await?;
+        let (browser, context) = if looks_up_exit {
+            let keeps_chrome_open = browser.new_context().await?;
+            drop(lock);
+            match proxy {
+                Some(proxy) => {
+                    let context = Self::context_at_proxy_exit(&browser, proxy).await?;
+                    (browser, context)
+                }
+                None => {
+                    match shared_chrome::aligned_to_host_exit(endpoint.trim(), cdp_timeout).await {
+                        Some(aligned) => {
+                            let context = aligned.new_context().await?;
+                            (aligned, context)
+                        }
+                        None => (browser, keeps_chrome_open),
                     }
-                    context => context?,
                 }
             }
+        } else {
+            let context = match proxy {
+                Some(proxy) => browser.new_context().proxy(proxy).lookup_geo(false).await?,
+                None => browser.new_context().await?,
+            };
+            drop(lock);
+            (browser, context)
         };
-        drop(shared.lock);
         eprintln!(
             "[eoka] session runs in shared Chrome context {}",
             context.id()
         );
         Ok(Self {
             context: Some(Arc::new(context)),
-            ..Self::new(Arc::new(shared.browser), Tabs::default())
+            ..Self::new(Arc::new(browser), Tabs::default())
         })
+    }
+
+    async fn context_at_proxy_exit(
+        browser: &Browser,
+        proxy: eoka::Proxy,
+    ) -> Result<eoka::BrowserContext> {
+        match browser.new_context().proxy(proxy.clone()).await {
+            Err(error) if error.code() == eoka::ErrorCode::ProxyUnavailable => {
+                eprintln!("[eoka] geo alignment failed, keeping the default timezone: {error}");
+                Ok(browser.new_context().proxy(proxy).lookup_geo(false).await?)
+            }
+            context => Ok(context?),
+        }
     }
 
     pub fn context(&self) -> Option<Arc<eoka::BrowserContext>> {
@@ -265,12 +294,7 @@ impl BrowserState {
     }
 
     async fn open_page(&self, url: Option<&str>) -> eoka::Result<Page> {
-        match (&self.context, url) {
-            (Some(context), Some(url)) => context.new_page(url).await,
-            (Some(context), None) => context.new_blank_page().await,
-            (None, Some(url)) => self.browser.new_page(url).await,
-            (None, None) => self.browser.new_blank_page().await,
-        }
+        open_page(&self.browser, self.context.as_deref(), url).await
     }
 
     pub async fn list_tabs(&self) -> eoka::Result<Vec<eoka::TabInfo>> {
@@ -381,6 +405,10 @@ impl BrowserState {
 
     pub async fn new_tab(&mut self, url: Option<&str>) -> Result<(String, Arc<Tab>)> {
         let page = self.open_page(url).await?;
+        self.show_new(page).await
+    }
+
+    pub async fn show_new(&mut self, page: Page) -> Result<(String, Arc<Tab>)> {
         let tab = self.track(page);
         let tab_id = tab.page.target_id().to_string();
         self.browser.activate_tab(tab.page.target_id()).await?;

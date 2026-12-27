@@ -17,6 +17,21 @@ fn usage() -> String {
     )
 }
 
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "signal and setpgid take no pointers, and SIG_IGN installs no handler"
+)]
+fn keep_running_while_the_client_is_suspended() {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        unsafe {
+            libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+            libc::setpgid(0, 0);
+        }
+    }
+}
+
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
     if let Some(directory) = eoka_server::engine::shared_chrome::host_directory_argument() {
@@ -27,7 +42,11 @@ pub async fn main() -> anyhow::Result<()> {
     }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
-        [] => crate::run_server().await,
+        [] => {
+            #[cfg(unix)]
+            keep_running_while_the_client_is_suspended();
+            crate::run_server().await
+        }
         [flag] if flag == "--version" => {
             println!("eoka-mcp {}", env!("CARGO_PKG_VERSION"));
             Ok(())
