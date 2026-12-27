@@ -200,15 +200,23 @@ without changing into a completed record. Unacknowledged cleanup is uncertain,
 not complete. Retained partials, including late-created staging paths, remain
 inspectable and are not automatically deleted.
 
-## Warm browsers
+## Warm browser
 
-Set `EOKA_WARM_BROWSERS=n` on an `eoka-server` sidecar to launch `n` browsers
-when it starts (eoka's `BrowserPool`). A `browser.launch` with default
-parameters (only `autoSolveCloudflare` may be set) then takes a ready browser
-at once, and a replacement launches in the background. Any other parameters
-launch as before. Each warm browser is a fresh profile and fingerprint, is
-handed to one session and is never reused; idle ones close when the sidecar
-exits. The default, `0`, launches nothing ahead of time.
+Set `EOKA_WARM_BROWSERS=1` on an `eoka-server` sidecar to launch a browser as
+soon as the sidecar starts. A `browser.launch` with default parameters (only
+`autoSolveCloudflare` may be set) then takes that browser, waiting only for
+what is left of its start. This is for a client that starts the sidecar ahead
+of time. It does not help the SDKs' `launch()`, which starts a sidecar and
+asks for its browser right away. Leave it off with the Node SDK, or with
+`EOKA_CHROME_PATH` set for any SDK: they name the Chrome to launch, so the warm
+browser cannot be used.
+
+A sidecar runs one browser and exits when that browser closes, so any number
+above 1 acts as 1 and nothing is launched to replace the warm browser. It has a
+fresh profile and fingerprint, like any other default launch. A launch with
+other parameters, or `browser.connect`, does not use it and closes it once
+connected; otherwise it closes when the sidecar exits. The default, `0`,
+launches nothing ahead of time.
 
 ## Release dependencies
 

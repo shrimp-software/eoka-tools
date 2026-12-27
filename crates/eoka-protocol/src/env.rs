@@ -44,7 +44,7 @@ variables! {
     PATCH_BINARY = "EOKA_PATCH_BINARY", ["eoka-server"], "Patch the Chrome binary when the launch does not decide (`1` or `true`; default off)";
     CHROME_PATH = "EOKA_CHROME_PATH", ["eoka-server"], "Chrome executable to launch instead of the discovered one";
     CHROME_ARGS = "EOKA_CHROME_ARGS", ["eoka-server"], "Extra Chrome command-line arguments, separated by `:`";
-    WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0)";
+    WARM_BROWSERS = "EOKA_WARM_BROWSERS", ["eoka-server"], "Set to 1 so an `eoka-server` sidecar launches its browser as soon as it starts, ready for a default `browser.launch` (default 0). A sidecar runs one browser, so higher numbers act as 1";
 }
 
 pub fn no_sandbox() -> bool {
