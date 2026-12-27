@@ -212,6 +212,11 @@ impl Site {
     pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
     }
+
+    pub fn on(&self, host: &str, path: &str) -> String {
+        self.url(path)
+            .replace("127.0.0.1", &format!("{host}.localhost"))
+    }
 }
 
 fn answer(mut stream: TcpStream, route: fn(&str) -> Option<Reply>, silent: &Mutex<Vec<TcpStream>>) {

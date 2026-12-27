@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
@@ -58,7 +59,7 @@ class Transport:
     _abandoned: set[int] = field(default_factory=set[int])
     _next_id: int = 0
     _closed: EokaError | None = None
-    _slots: asyncio.Condition = field(default_factory=asyncio.Condition)
+    _waiting: deque[asyncio.Future[None]] = field(default_factory=deque[asyncio.Future[None]])
     _write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _reader_task: asyncio.Task[None] | None = None
     _cancellations: set[asyncio.Task[None]] = field(default_factory=set[asyncio.Task[None]])
@@ -135,18 +136,34 @@ class Transport:
             raise EokaError(str(raw["code"]), str(raw["message"]), data=raw.get("data"), request_state=RequestState.ACKNOWLEDGED)
         return reply["result"]
 
+    def _has_room(self) -> bool:
+        return self._closed is not None or len(self._pending) + len(self._abandoned) < self.in_flight_limit
+
     async def _admit(self, loop: asyncio.AbstractEventLoop) -> tuple[int, _Pending]:
-        async with self._slots:
-            while len(self._pending) + len(self._abandoned) >= self.in_flight_limit and self._closed is None:
-                await self._slots.wait()
-            if self._closed is not None:
-                raise self._unsent(self._closed)
-            if self._next_id >= MAX_REQUEST_ID:
-                raise coded(Code.INTERNAL, "safe request IDs are exhausted; start a new Browser")
-            self._next_id += 1
-            pending = _Pending(loop.create_future())
-            self._pending[self._next_id] = pending
-            return self._next_id, pending
+        if self._has_room() and not self._waiting:
+            return self._register(loop)
+        turn: asyncio.Future[None] = loop.create_future()
+        self._waiting.append(turn)
+        try:
+            await turn
+            return self._register(loop)
+        finally:
+            self._waiting.remove(turn)
+            self._wake_next()
+
+    def _register(self, loop: asyncio.AbstractEventLoop) -> tuple[int, _Pending]:
+        if self._closed is not None:
+            raise self._unsent(self._closed)
+        if self._next_id >= MAX_REQUEST_ID:
+            raise coded(Code.INTERNAL, "safe request IDs are exhausted; start a new Browser")
+        self._next_id += 1
+        pending = _Pending(loop.create_future())
+        self._pending[self._next_id] = pending
+        return self._next_id, pending
+
+    def _wake_next(self) -> None:
+        if self._waiting and self._has_room() and not self._waiting[0].done():
+            self._waiting[0].set_result(None)
 
     def _cancel_on_server(self, request_id: int | None, method: str) -> None:
         if request_id is None or method in UNCANCELLABLE_METHODS or method.startswith(UNCANCELLABLE_PREFIXES):
@@ -171,18 +188,8 @@ class Transport:
         if pending.sent and self._closed is None:
             self._abandoned.add(request_id)
         else:
-            self._free_slot()
+            self._wake_next()
         pending.future.cancel()
-
-    def _free_slot(self) -> None:
-        async def notify() -> None:
-            async with self._slots:
-                self._slots.notify_all()
-
-        try:
-            asyncio.get_running_loop().create_task(notify())
-        except RuntimeError:
-            pass
 
     def _unsent(self, error: EokaError) -> EokaError:
         if error.request_state == RequestState.NOT_SENT:
@@ -205,7 +212,7 @@ class Transport:
             pending.future.exception()
         self._pending.clear()
         self._abandoned.clear()
-        self._free_slot()
+        self._wake_next()
         try:
             self.writer.close()
         except (OSError, RuntimeError):
@@ -256,12 +263,12 @@ class Transport:
                 return "eoka-server sent a malformed error"
         pending = self._pending.pop(request_id, None)
         if pending is not None and pending.sent:
-            self._free_slot()
+            self._wake_next()
             pending.future.set_result(envelope)
             return None
         if request_id in self._abandoned:
             self._abandoned.discard(request_id)
-            self._free_slot()
+            self._wake_next()
             return None
         if pending is not None:
             self._pending[request_id] = pending

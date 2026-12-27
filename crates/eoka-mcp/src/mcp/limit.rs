@@ -76,23 +76,27 @@ impl EokaServer {
         &self,
         tool: &str,
         arguments: &Value,
-        limit: &Limit,
+        limit: Option<&Limit>,
     ) -> Option<CallToolResult> {
+        let limit = limit?;
         let unread = self.unread().take()?;
         if unread.arguments != *arguments || unread.next != limit.window.offset {
             return None;
         }
         let whole = CallToolResult::success(vec![ContentBlock::text(unread.whole)]);
-        Some(self.limited(tool, arguments, limit, whole))
+        Some(self.limited(tool, arguments, Some(limit), whole))
     }
 
     pub(super) fn limited(
         &self,
         tool: &str,
         arguments: &Value,
-        limit: &Limit,
+        limit: Option<&Limit>,
         mut result: CallToolResult,
     ) -> CallToolResult {
+        let Some(limit) = limit else {
+            return result;
+        };
         if result.is_error == Some(true) {
             return result;
         }
@@ -154,13 +158,13 @@ mod tests {
 
     fn answered(server: &EokaServer, cmd: &str, mut given: Value, whole: &str) -> (String, Value) {
         let limit = Limit::take(cmd, &mut given).unwrap().unwrap();
-        seen(&server.limited(cmd, &given, &limit, reply(whole)))
+        seen(&server.limited(cmd, &given, Some(&limit), reply(whole)))
     }
 
     fn continued(server: &EokaServer, cmd: &str, mut given: Value) -> Option<String> {
         let limit = Limit::take(cmd, &mut given).unwrap().unwrap();
         server
-            .continued(cmd, &given, &limit)
+            .continued(cmd, &given, Some(&limit))
             .map(|result| seen(&result).0)
     }
 
@@ -262,8 +266,13 @@ mod tests {
         assert_eq!(arguments, json!({"text": "p"}));
         let failure = CallToolResult::error(vec![ContentBlock::text("not found")]);
         assert_eq!(
-            serde_json::to_value(server().limited("find", &arguments, &limit, failure.clone()))
-                .unwrap(),
+            serde_json::to_value(server().limited(
+                "find",
+                &arguments,
+                Some(&limit),
+                failure.clone()
+            ))
+            .unwrap(),
             serde_json::to_value(failure).unwrap()
         );
         for bad in [json!({"max_chars": 0}), json!({"offset": "far"})] {

@@ -35,10 +35,12 @@ pub fn json_str(s: &str) -> String {
 }
 
 pub async fn add_init_script(page: &Page, source: &str) -> eoka::Result<Value> {
-    page.session()
-        .send(
-            "Page.addScriptToEvaluateOnNewDocument",
-            &json!({ "source": source }),
-        )
-        .await
+    let request = json!({ "source": source });
+    let (added, noted) = tokio::join!(
+        page.session()
+            .send("Page.addScriptToEvaluateOnNewDocument", &request),
+        crate::settle::note_injected_script(page),
+    );
+    noted?;
+    added
 }

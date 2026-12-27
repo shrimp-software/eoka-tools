@@ -70,6 +70,7 @@ pub struct PageScope {
     pub(super) operations: crate::operations::OperationManager,
     session: String,
     spoken: Option<String>,
+    turn: crate::runtime::Turn,
 }
 
 pub struct OpenPlan {
@@ -110,6 +111,11 @@ pub enum Prepared {
 
 pub type Begun = std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>>;
 
+pub struct Apart {
+    pub page: eoka::Page,
+    pub work: Begun,
+}
+
 fn answered(answer: Answer) -> Begun {
     Box::pin(std::future::ready(answer))
 }
@@ -120,6 +126,21 @@ fn later(
     work: impl std::future::Future<Output = Answer> + Send + 'static,
 ) -> Begun {
     Box::pin(async move { guarded(&guard, &request, work).await })
+}
+
+fn allowed(command: &str, args: &Value) -> Result<(), ServerError> {
+    crate::url_policy::ensure_args_allowed(args)
+        .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
+        .and_then(|()| crate::file_policy::ensure_request_allowed(command, args))
+}
+
+async fn call_api(
+    mut client: super::api::ApiClient,
+    arguments: Value,
+    args: eoka_protocol::ApiCallArgs,
+) -> Answer {
+    allowed("api_call", &arguments)?;
+    client.answer(&super::api::ApiCall::new(&args)?).await
 }
 
 async fn guarded(
@@ -151,6 +172,7 @@ impl Engine {
             operations: self.operations.clone(),
             session: self.session_name.clone(),
             spoken: self.spoken.clone(),
+            turn: crate::runtime::Turn::default(),
         }
     }
 
@@ -172,6 +194,21 @@ impl Engine {
         Ok(self.open_script(&url))
     }
 
+    pub fn begin_apart(&mut self, request: &Request, spoken: Option<&str>) -> Option<Apart> {
+        if !self.state.as_ref()?.is_connected() {
+            return None;
+        }
+        let page = self.current_page()?;
+        self.spoken = spoken.map(str::to_owned);
+        let scope = self.scope();
+        self.spoken = None;
+        let request = request.clone();
+        Some(Apart {
+            page,
+            work: Box::pin(async move { scope.handle(request, Prepared::Nothing).await }),
+        })
+    }
+
     pub async fn begin_on(
         &mut self,
         tab_id: &str,
@@ -189,6 +226,7 @@ impl Engine {
                 | Request::DownloadCancel(_)
                 | Request::LoadState(_)
                 | Request::CaptchaDatadome(_)
+                | Request::ApiCall(_)
         ) && !request.is_convenience_action()
         {
             return answered(self.handle_on(tab_id, request, spoken).await);
@@ -198,8 +236,13 @@ impl Engine {
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
-            Request::NetworkWait(args) => {
+            Request::NetworkWait(mut args) => {
                 let recorder = self.network.clone();
+                if let (Some(recorder), None, false) =
+                    (&recorder, args.since, args.include_existing)
+                {
+                    args.since = Some(recorder.high_water_id().await);
+                }
                 let request = Request::NetworkWait(args.clone());
                 let args_json = request.args_json();
                 let waiter = self.guard();
@@ -239,6 +282,14 @@ impl Engine {
                 Err(error) => answered(Err(error)),
             },
             Request::CaptchaDatadome(args) => self.detach_datadome(args),
+            Request::ApiCall(args) => match self.api_client() {
+                Ok(client) => {
+                    let request = Request::ApiCall(args.clone());
+                    let work = call_api(client, request.args_json(), args);
+                    later(self.guard(), request, work)
+                }
+                Err(error) => answered(Err(error)),
+            },
             Request::Open(args) => {
                 let args = self.resolve_open_url(args).await;
                 let plan = OpenPlan::new(&args).map(|mut plan| {
@@ -306,7 +357,13 @@ impl PageScope {
             operations,
             session: session.to_owned(),
             spoken: spoken.map(str::to_owned),
+            turn: crate::runtime::Turn::default(),
         }
+    }
+
+    pub(crate) fn taking(mut self, turn: crate::runtime::Turn) -> Self {
+        self.turn = turn;
+        self
     }
 
     pub fn serves(request: &Request) -> bool {
@@ -317,6 +374,14 @@ impl PageScope {
         self.tab
             .as_ref()
             .is_some_and(|tab| tab.page.session().transport().is_closed())
+    }
+
+    fn owns_page(&self) -> bool {
+        self.context.is_some()
+            || self
+                .browser
+                .as_ref()
+                .is_some_and(|browser| browser.owns_process())
     }
 
     pub(super) fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
@@ -341,10 +406,7 @@ impl PageScope {
         if let Some(refusal) = guard.refuse(cmd, args, policy).await {
             return Err(refusal);
         }
-        let allowed = crate::url_policy::ensure_args_allowed(args)
-            .map_err(|error| ServerError::coded(eoka_protocol::DetailCode::FileUrlBlocked, error))
-            .and_then(|()| crate::file_policy::ensure_request_allowed(cmd, args));
-        let answer = match allowed {
+        let answer = match allowed(cmd, args) {
             Err(error) => Err(error),
             Ok(()) => match prepared {
                 Prepared::Action(script) => Box::pin(self.perform(cmd, args, script)).await,
@@ -368,7 +430,7 @@ impl PageScope {
                     Caller::Sidecar => eval::SIDECAR_EVALUATION_BYTES,
                     Caller::Session => eval::SESSION_EVALUATION_BYTES,
                 };
-                eval::evaluate(&self.require_tab()?.page, &args, limit).await
+                eval::evaluate(&self.require_tab()?.page, &args, limit, &self.turn).await
             }
             Request::Exec(args) => eval::execute(&self.require_tab()?.page, &args).await,
             Request::Fetch(args) => {
@@ -417,6 +479,9 @@ impl PageScope {
             Request::WasmRead(args) => self.cmd_wasm_read(&args).await,
             Request::WasmWrite(args) => self.cmd_wasm_write(&args).await,
             Request::WasmFind(args) => self.cmd_wasm_find(&args).await,
+            Request::Wait(args) => {
+                page_ops::wait(&self.require_tab()?.page, &args, &self.turn).await
+            }
             page_request => page_ops::execute(&self.require_tab()?.page, page_request).await,
         }
     }
@@ -543,19 +608,21 @@ impl PageScope {
         if let Some(enabled) = script_enabled {
             tab.page.set_javascript_enabled(enabled).await?;
         }
-        let record = self
-            .operations
-            .submit_with(
-                tab.page.clone(),
-                operation_id.clone(),
-                eoka::Action::navigate(url),
-                options,
-                crate::operations::Execution {
-                    origin: Some(crate::script::Origin::new("open")),
-                    ..Default::default()
-                },
-            )
-            .await?;
+        let submitted = self.operations.submit_with(
+            tab.page.clone(),
+            operation_id.clone(),
+            eoka::Action::navigate(url),
+            options,
+            crate::operations::Execution {
+                origin: Some(crate::script::Origin::new("open")),
+                ..Default::default()
+            },
+        );
+        let record = if self.owns_page() {
+            tokio::join!(tab.witness_documents(), submitted).1?
+        } else {
+            submitted.await?
+        };
         let nav_result = if matches!(record.state, eoka_protocol::OperationState::Running) {
             blockers::wait_unless_dialog(&self.operations, &tab.page, &operation_id, budget).await
         } else {

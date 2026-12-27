@@ -1,40 +1,74 @@
 use std::path::Path;
 
+use serde::{Serialize, Serializer};
 use serde_json::{json, Map, Number, Value};
 
 use super::model::{header_text, BodyCapture};
 use super::NetworkEntry;
 
-pub(super) fn build_har(entries: &[NetworkEntry]) -> Value {
-    let har_entries: Vec<Value> = entries
-        .iter()
-        .filter(|entry| entry.complete)
-        .map(har_entry)
-        .collect();
-    json!({
-        "log": {
-            "version": "1.2",
-            "creator": {
-                "name": "eoka",
-                "version": crate::engine::host_version(),
-            },
-            "entries": har_entries,
+#[derive(Serialize)]
+struct HarFile<'a> {
+    log: Document<'a, &'static str>,
+}
+
+#[derive(Serialize)]
+struct Document<'a, V> {
+    creator: Creator,
+    entries: Entries<'a>,
+    version: V,
+}
+
+#[derive(Serialize)]
+struct Creator {
+    name: &'static str,
+    version: &'static str,
+}
+
+impl Creator {
+    fn eoka() -> Self {
+        Self {
+            name: "eoka",
+            version: crate::engine::host_version(),
         }
-    })
+    }
 }
 
-pub(super) fn build_json_export(entries: &[NetworkEntry]) -> Value {
-    json!({
-        "version": 1,
-        "creator": {
-            "name": "eoka",
-            "version": crate::engine::host_version(),
+struct Entries<'a> {
+    recorded: &'a [NetworkEntry],
+    render: fn(&NetworkEntry) -> Option<Value>,
+}
+
+impl Serialize for Entries<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.recorded.iter().filter_map(self.render))
+    }
+}
+
+pub(super) fn har_export(recorded: &[NetworkEntry]) -> impl Serialize + '_ {
+    HarFile {
+        log: Document {
+            creator: Creator::eoka(),
+            entries: Entries {
+                recorded,
+                render: |entry| entry.complete.then(|| har_entry(entry)),
+            },
+            version: "1.2",
         },
-        "entries": entries.iter().map(NetworkEntry::full_detail).collect::<Vec<_>>(),
-    })
+    }
 }
 
-fn har_entry(entry: &NetworkEntry) -> Value {
+pub(super) fn json_export(recorded: &[NetworkEntry]) -> impl Serialize + '_ {
+    Document {
+        creator: Creator::eoka(),
+        entries: Entries {
+            recorded,
+            render: |entry| Some(json!(entry.full_detail())),
+        },
+        version: 1,
+    }
+}
+
+pub(super) fn har_entry(entry: &NetworkEntry) -> Value {
     json!({
         "startedDateTime": har_time(entry),
         "time": entry.duration_ms(),
@@ -215,15 +249,17 @@ fn har_time(entry: &NetworkEntry) -> String {
     format!("{date}.{ms:03}Z")
 }
 
-pub(super) fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
+pub(super) fn atomic_write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
-    crate::saved_state::write_private_atomic(path, &json).map_err(|e| e.to_string())
+    crate::saved_state::stream_private_atomic(path, |file| {
+        serde_json::to_writer_pretty(file, value).map_err(std::io::Error::from)
+    })
+    .map_err(|e| e.to_string())
 }
 
 pub(super) fn header_value<'a>(

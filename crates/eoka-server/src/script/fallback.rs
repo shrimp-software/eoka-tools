@@ -1,6 +1,10 @@
-use eoka::{LocatorQuery, LocatorSpec, Page};
+use eoka::{cdp::Session, BackendNodeId, FrameId, FrameSession, LocatorQuery, LocatorSpec, Page};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::page_context::WORLD;
+
+const SEARCH: &str = include_str!("../js/spare_locators.js");
 const MAX_FALLBACKS: usize = 3;
 const TEST_IDS: &[&str] = &["data-testid", "data-test", "data-qa", "data-cy"];
 const NAMED_TAGS: &[&str] = &["input", "select", "textarea", "button"];
@@ -91,63 +95,150 @@ pub fn candidates(
     found
 }
 
-fn backend(element: &LocatorSpec) -> Option<i64> {
-    match element.query {
-        LocatorQuery::BackendNode { id } => Some(id.into()),
-        _ => None,
+#[derive(Deserialize)]
+struct Described {
+    tag: String,
+    attributes: Vec<(String, String)>,
+    html: String,
+}
+
+impl Described {
+    fn attribute(&self, name: &str) -> Option<String> {
+        self.attributes
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
     }
 }
 
-async fn described(
-    page: &Page,
-    element: &LocatorSpec,
-) -> Option<(String, Vec<(String, String)>, String)> {
-    if let Some(id) = backend(element) {
-        let node: Value = page
-            .session()
-            .send("DOM.describeNode", &json!({ "backendNodeId": id }))
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Search {
+    Missed,
+    Rejected,
+    Confirmed,
+    Described { element: Described },
+}
+
+struct World<'a> {
+    session: &'a Session,
+    context: Value,
+}
+
+impl<'a> World<'a> {
+    async fn open(page: &'a Page, frame: Option<&FrameId>) -> Option<Self> {
+        let session = page.session();
+        let frame = frame.map_or(page.target_id().as_str(), FrameId::as_str);
+        let world: Value = session
+            .send(
+                "Page.createIsolatedWorld",
+                &json!({ "frameId": frame, "worldName": WORLD }),
+            )
             .await
             .ok()?;
-        let html: Value = page
-            .session()
-            .send("DOM.getOuterHTML", &json!({ "backendNodeId": id }))
+        Some(Self {
+            session,
+            context: world["executionContextId"].clone(),
+        })
+    }
+
+    async fn search(&self, queries: &[&LocatorQuery], html: Option<&str>) -> Option<Vec<Search>> {
+        let mut reply: Value = self
+            .session
+            .send(
+                "Runtime.callFunctionOn",
+                &json!({
+                    "functionDeclaration": SEARCH,
+                    "executionContextId": self.context,
+                    "arguments": [{ "value": queries }, { "value": html }],
+                    "returnByValue": true,
+                }),
+            )
             .await
             .ok()?;
-        let flat: Vec<String> = node["node"]["attributes"]
+        serde_json::from_value(reply["result"]["value"].take()).ok()
+    }
+}
+
+struct Node {
+    frame: Option<FrameSession>,
+    id: BackendNodeId,
+}
+
+impl Node {
+    async fn only_match(page: &Page, spec: &LocatorSpec) -> Option<Self> {
+        let matches = page.locator(spec.clone()).all().await.ok()?;
+        let [only] = matches.as_slice() else {
+            return None;
+        };
+        let pinned = only.locator("*").specification().within?;
+        let LocatorQuery::BackendNode { id } = pinned.query else {
+            return None;
+        };
+        let frame = match pinned.frame_id {
+            Some(wanted) => Some(
+                page.frames()
+                    .await
+                    .ok()?
+                    .into_iter()
+                    .find(|frame| frame.info.id == wanted)?,
+            ),
+            None => None,
+        };
+        Some(Self { frame, id })
+    }
+
+    async fn read(&self, page: &Page, method: &str) -> Option<Value> {
+        self.frame
+            .as_ref()
+            .map_or(page.session(), FrameSession::session)
+            .send(method, &json!({ "backendNodeId": self.id }))
+            .await
+            .ok()
+    }
+
+    async fn html(&self, page: &Page) -> Option<String> {
+        let reply = self.read(page, "DOM.getOuterHTML").await?;
+        reply["outerHTML"].as_str().map(str::to_owned)
+    }
+
+    async fn describe(&self, page: &Page) -> Option<Described> {
+        let (described, html) = tokio::join!(self.read(page, "DOM.describeNode"), self.html(page));
+        let node = &described?["node"];
+        let flat: Vec<String> = node["attributes"]
             .as_array()?
             .iter()
             .filter_map(|value| value.as_str().map(str::to_owned))
             .collect();
-        let attributes = flat
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|[name, value]| (name.clone(), value.clone()))
-            .collect();
-        return Some((
-            node["node"]["localName"].as_str()?.to_owned(),
-            attributes,
-            html["outerHTML"].as_str()?.to_owned(),
-        ));
+        Some(Described {
+            tag: node["localName"].as_str()?.to_owned(),
+            attributes: flat
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|[name, value]| (name.clone(), value.clone()))
+                .collect(),
+            html: html?,
+        })
     }
-    let elements = page.locator(element.clone()).all().await.ok()?;
-    let [element] = elements.as_slice() else {
-        return None;
-    };
-    let mut attributes = Vec::new();
-    for name in TEST_IDS
-        .iter()
-        .chain(&["id", "name", "href", "placeholder"])
-    {
-        if let Ok(Some(value)) = element.get_attribute(name).await {
-            attributes.push(((*name).to_owned(), value));
+}
+
+async fn described(page: &Page, world: &World<'_>, element: &LocatorSpec) -> Option<Described> {
+    if let LocatorQuery::BackendNode { id } = element.query {
+        return Node { frame: None, id }.describe(page).await;
+    }
+    let searchable = matches!(
+        element.query,
+        LocatorQuery::Css { .. } | LocatorQuery::Placeholder { .. }
+    );
+    if searchable && element.within.is_none() {
+        match world.search(&[&element.query], None).await?.pop()? {
+            Search::Described { element } => return Some(element),
+            Search::Missed => {}
+            Search::Rejected | Search::Confirmed => return None,
         }
     }
-    Some((
-        element.tag_name().await.ok()?,
-        attributes,
-        element.outer_html().await.ok()?,
-    ))
+    Node::only_match(page, element).await?.describe(page).await
 }
 
 pub async fn collect(
@@ -156,33 +247,48 @@ pub async fn collect(
     primary: &LocatorSpec,
     role: Option<(&str, &str)>,
 ) -> Vec<LocatorSpec> {
-    let Some((tag, attributes, html)) = described(page, element).await else {
-        return Vec::new();
-    };
-    let attribute = |name: &str| {
-        attributes
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    };
+    spares(page, element, primary, role)
+        .await
+        .unwrap_or_default()
+}
+
+async fn spares(
+    page: &Page,
+    element: &LocatorSpec,
+    primary: &LocatorSpec,
+    role: Option<(&str, &str)>,
+) -> Option<Vec<LocatorSpec>> {
+    let world = World::open(page, element.frame_id.as_ref()).await?;
+    let described = described(page, &world, element).await?;
+    let mut wanted: Vec<LocatorSpec> = Vec::new();
+    for query in candidates(&described.tag, |name| described.attribute(name), role) {
+        let mut spec = LocatorSpec::new(query);
+        spec.frame_id.clone_from(&element.frame_id);
+        if spec.query != primary.query && !wanted.contains(&spec) {
+            wanted.push(spec);
+        }
+    }
+    if wanted.is_empty() {
+        return None;
+    }
+    let queries: Vec<&LocatorQuery> = wanted.iter().map(|spec| &spec.query).collect();
+    let searches = world.search(&queries, Some(&described.html)).await?;
     let mut kept = Vec::new();
-    for query in candidates(&tag, attribute, role) {
+    for (spec, search) in wanted.into_iter().zip(searches) {
         if kept.len() == MAX_FALLBACKS {
             break;
         }
-        let mut spec = LocatorSpec::new(query);
-        spec.frame_id.clone_from(&element.frame_id);
-        if spec.query == primary.query || kept.contains(&spec) {
-            continue;
-        }
-        let Ok(matches) = page.locator(spec.clone()).all().await else {
-            continue;
+        let confirmed = match search {
+            Search::Confirmed => true,
+            Search::Rejected | Search::Described { .. } => false,
+            Search::Missed => match Node::only_match(page, &spec).await {
+                Some(node) => node.html(page).await.as_ref() == Some(&described.html),
+                None => false,
+            },
         };
-        if let [only] = matches.as_slice() {
-            if only.outer_html().await.ok().as_ref() == Some(&html) {
-                kept.push(spec);
-            }
+        if confirmed {
+            kept.push(spec);
         }
     }
-    kept
+    Some(kept)
 }
