@@ -1,0 +1,231 @@
+use crate::support::*;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+
+const PAGE: &str = "<!doctype html><title>fixture</title><h1>Overlap</h1>\
+    <button id=go onclick=\"document.getElementById('s').textContent='clicked'\">Go</button>\
+    <p id=s>idle</p>";
+const WITHIN: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Default)]
+struct Traffic {
+    active: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+}
+
+impl Traffic {
+    fn arrived(&self, count: usize) {
+        let deadline = Instant::now() + WITHIN;
+        while self.active.load(Ordering::SeqCst) < count {
+            assert!(
+                Instant::now() < deadline,
+                "{count} requests never overlapped"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn overlapping() -> (Blocked, Traffic, String) {
+    let traffic = Traffic::default();
+    let seen = traffic.clone();
+    let fixture = serve(move |path| {
+        let pause = match path.split('?').next().unwrap_or_default() {
+            "/slow" => 600,
+            "/hang" => 600_000,
+            _ => return ("text/html", PAGE.into()),
+        };
+        let active = seen.active.fetch_add(1, Ordering::SeqCst) + 1;
+        seen.peak.fetch_max(active, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(pause));
+        seen.active.fetch_sub(1, Ordering::SeqCst);
+        ("text/plain", path.to_owned())
+    });
+    let mut tabs = Blocked::serving(fixture);
+    let page = tabs.page();
+    tabs.ok("wait", json!({"pageId":page,"selector":"#s"}));
+    (tabs, traffic, page)
+}
+
+fn fetches(tabs: &mut Blocked, page: &str, path: &str, count: usize) -> Vec<u64> {
+    (0..count)
+        .map(|index| {
+            let url = format!("{}{path}?{index}", tabs.origin);
+            tabs.send("fetch", json!({"pageId":page,"url":url}))
+        })
+        .collect()
+}
+
+fn answer(tabs: &mut Blocked, id: u64) -> Value {
+    tabs.inbox
+        .take(&tabs.server, id, WITHIN)
+        .unwrap_or_else(|| panic!("request {id} did not answer"))
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn fetches_and_reads_of_one_page_overlap_and_keep_their_place_around_a_change() {
+    let (mut tabs, traffic, page) = overlapping();
+    let before = fetches(&mut tabs, &page, "/slow", 5);
+    let read = json!({"pageId":page,"selector":"#s"});
+    let early = tabs.send("get_text", read.clone());
+    let click = tabs.send(
+        "click",
+        json!({"pageId":page,"target":"css:#go","expect":shows("#s", "clicked")}),
+    );
+    let late = tabs.send("get_text", read);
+    let after = fetches(&mut tabs, &page, "/slow", 3);
+    traffic.arrived(5);
+    assert_eq!(answer(&mut tabs, early)["result"], "idle");
+    assert!(
+        before.iter().all(|id| !tabs.inbox.held.contains_key(id)),
+        "the read waited for the fetches"
+    );
+    for (index, id) in before.into_iter().enumerate() {
+        let reply = answer(&mut tabs, id);
+        assert_eq!(reply["result"]["body"], format!("/slow?{index}"), "{reply}");
+    }
+    let clicked = answer(&mut tabs, click);
+    assert_eq!(
+        clicked["result"]["outcome"], "verified_complete",
+        "{clicked}"
+    );
+    assert_eq!(answer(&mut tabs, late)["result"], "clicked");
+    for id in after {
+        assert_eq!(answer(&mut tabs, id)["result"]["status"], 200);
+    }
+    assert_eq!(traffic.peak.load(Ordering::SeqCst), 5);
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_dialog_ends_every_overlapping_call_and_clearing_it_frees_the_page() {
+    let (mut tabs, traffic, page) = overlapping();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{setTimeout(()=>alert('are you sure?'),1500)}"}),
+    );
+    let running = fetches(&mut tabs, &page, "/hang", 4);
+    let queued = tabs.send("emulate", json!({"pageId":page,"reset":true}));
+    traffic.arrived(4);
+    for id in running {
+        assert_dialog_open(&answer(&mut tabs, id), "fetch");
+    }
+    let (dismissed, elapsed) = tabs.call("dialog.dismiss", json!({"pageId":page}));
+    assert_eq!(dismissed["result"], "Dialog dismissed", "{dismissed}");
+    assert!(elapsed < QUICK, "{elapsed:?}");
+    assert!(answer(&mut tabs, queued).get("result").is_some());
+    tabs.title(&page, QUICK);
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn cancelling_overlapping_fetches_ends_only_those_and_lets_the_page_move_on() {
+    let (mut tabs, traffic, page) = overlapping();
+    let abandoned = fetches(&mut tabs, &page, "/hang", 2);
+    let kept = fetches(&mut tabs, &page, "/slow", 1)[0];
+    let click = tabs.send(
+        "click",
+        json!({"pageId":page,"target":"css:#go","expect":shows("#s", "clicked")}),
+    );
+    traffic.arrived(3);
+    for id in &abandoned {
+        tabs.ok("requests.cancel", json!({"requestId":id}));
+        assert_eq!(answer(&mut tabs, *id)["error"]["code"], "Cancelled");
+    }
+    assert_eq!(answer(&mut tabs, kept)["result"]["status"], 200);
+    assert_eq!(
+        answer(&mut tabs, click)["result"]["outcome"],
+        "verified_complete"
+    );
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_navigation_the_page_starts_ends_overlapping_fetches_and_the_page_answers_again() {
+    let (mut tabs, traffic, page) = overlapping();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{setTimeout(()=>{location.href='/next'},1500)}"}),
+    );
+    let running = fetches(&mut tabs, &page, "/hang", 4);
+    let queued = tabs.send("info", json!({"pageId":page}));
+    traffic.arrived(4);
+    for id in running {
+        let reply = answer(&mut tabs, id);
+        assert_eq!(
+            reply["error"]["data"]["detail"]["code"], "fetch_failed",
+            "{reply}"
+        );
+    }
+    assert_eq!(answer(&mut tabs, queued)["result"]["title"], "fixture");
+    let info = tabs.ok("info", json!({"pageId":page}));
+    assert!(info["url"].as_str().unwrap().ends_with("/next"), "{info}");
+    tabs.finish();
+}
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_full_pipeline_of_overlapping_calls_is_answered_and_shutdown_ends_what_is_left() {
+    let (mut tabs, traffic, page) = overlapping();
+    let running = fetches(&mut tabs, &page, "/hang", 3);
+    let reads: Vec<u64> = (running.len()..MAX_IN_FLIGHT)
+        .map(|_| tabs.send("info", json!({"pageId":page})))
+        .collect();
+    let mut answered = 0;
+    for id in reads {
+        let reply = answer(&mut tabs, id);
+        assert_eq!(reply["result"]["title"], "fixture", "{reply}");
+        answered += 1;
+    }
+    assert_eq!(answered, MAX_IN_FLIGHT - 3);
+    let click = tabs.send("click", json!({"pageId":page,"target":"css:#go"}));
+    let more = fetches(&mut tabs, &page, "/hang", MAX_IN_FLIGHT - 4);
+    let refused = tabs.send("info", json!({"pageId":page}));
+    assert_eq!(answer(&mut tabs, refused)["error"]["code"], "ServerBusy");
+    traffic.arrived(3);
+    let started = Instant::now();
+    let shutdown = tabs.send("server.shutdown", json!({}));
+    for id in running {
+        assert_eq!(answer(&mut tabs, id)["error"]["code"], "Cancelled");
+    }
+    for id in more.into_iter().chain([click]) {
+        assert_eq!(answer(&mut tabs, id)["error"]["code"], "ShuttingDown");
+    }
+    assert_eq!(answer(&mut tabs, shutdown)["result"], json!({}));
+    assert!(started.elapsed() < Duration::from_secs(10));
+    tabs.server.exit();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires Chrome"]
+fn losing_chrome_ends_every_overlapping_call_at_once() {
+    let (mut tabs, traffic, page) = overlapping();
+    let running = fetches(&mut tabs, &page, "/hang", 4);
+    let queued = [
+        tabs.send("emulate", json!({"pageId":page,"reset":true})),
+        tabs.send("info", json!({"pageId":page})),
+    ];
+    traffic.arrived(4);
+    let chrome = browser_pid(&tabs.root.path().join("profile")).unwrap();
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &chrome.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let started = Instant::now();
+    for id in running.into_iter().chain(queued) {
+        let reply = answer(&mut tabs, id);
+        assert_eq!(
+            reply["error"]["data"]["detail"]["code"], "browser_lost",
+            "{reply}"
+        );
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

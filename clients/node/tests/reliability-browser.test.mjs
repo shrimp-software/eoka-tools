@@ -95,3 +95,40 @@ test('real browser frees a page once a wait is aborted or an evaluation times ou
     await browser.close();
   }
 });
+
+async function overlapping(run) {
+  let active = 0;
+  const seen = { peak: 0 };
+  const server = createServer(async (request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    if (!request.url.startsWith('/slow')) return response.end('<title>Overlap</title><button id=go onclick="late.textContent=\'shown\'">Go</button><p id=late></p>');
+    seen.peak = Math.max(seen.peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    active--;
+    response.end(request.url);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const browser = await Browser.launch({ serverPath: process.env.EOKA_RELIABILITY_SERVER, executablePath: process.env.EOKA_RELIABILITY_CHROME, headless: true, timeoutMs: 30000 });
+  try {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const page = await browser.newPage(origin);
+    await page.waitFor('#late');
+    await run(page, origin, seen);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test('real browser runs fetches of one page together', {
+  skip: !process.env.EOKA_RELIABILITY_SERVER,
+  timeout: 60000,
+}, () => overlapping(async (page, origin, seen) => {
+  const calls = [0, 1, 2, 3, 4];
+  const [title, ...replies] = await Promise.all([page.title(), ...calls.map(index => page.fetch(`${origin}/slow?${index}`))]);
+  assert.equal(title, 'Overlap');
+  assert.deepEqual(replies.map(reply => reply.body), calls.map(index => `/slow?${index}`));
+  assert.equal(seen.peak, 5);
+}));

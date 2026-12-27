@@ -179,8 +179,9 @@ A CLI or MCP session takes commands in the order they arrive, and each one acts
 on the tab that is current at its turn. `GET` and `HEAD` fetches, waits and page
 reads (`text`, `read`, `extract`, `info`, `find`, `snapshot`) then run beside the
 commands that follow on other tabs, at most 32 at once. Commands on one tab never
-overtake each other; only `GET` and `HEAD` fetches overlap there, so wait for the
-answer of one whose cookies the next needs. Everything else, such as opening pages,
+overtake each other; only `GET` and `HEAD` fetches and simple reads (`text`,
+`info`, `exists` and the like) overlap there, so wait for the answer of a fetch
+whose cookies the next needs. Everything else, such as opening pages,
 actions, `view` and `eval`, runs one at a time, and commands that touch the whole
 session (`close`, batches, scripts, cookies, interception, network recording,
 fetches with any other method) wait until nothing else is running. A command waits up to 5 s

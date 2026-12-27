@@ -301,13 +301,15 @@ async fn a_call_that_waits_holds_only_its_own_tab() {
     let read = soon(&client, "page_text", json!({})).await;
     assert!(read.contains("/second"), "{read}");
     soon(&client, "switch_tab", json!({"tab_id": first})).await;
+    let read = soon(&client, "page_text", json!({})).await;
+    assert!(read.contains("/first"), "{read}");
     let behind = tokio::spawn({
         let client = client.clone();
-        async move { done(&client, "page_text", json!({})).await }
+        async move { done(&client, "eval", json!({"code": "() => location.pathname"})).await }
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!slow.is_finished());
-    assert!(!behind.is_finished(), "a read overtook a call on its tab");
+    assert!(!behind.is_finished(), "a script overtook a call on its tab");
     site.released.notify_waiters();
     assert!(slow.await.unwrap().contains("/held"));
     let read = behind.await.unwrap();

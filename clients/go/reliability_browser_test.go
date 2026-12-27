@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -185,5 +188,52 @@ func TestReliabilityCancelledWaitFreesThePage(t *testing.T) {
 		if took := time.Since(started); took > 3*time.Second {
 			t.Fatalf("%s: the page stayed busy %s after the call was cancelled", name, took)
 		}
+	}
+}
+
+func overlappingPage(t *testing.T) (context.Context, *Page, string, *atomic.Int32) {
+	t.Helper()
+	var active, peak atomic.Int32
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path != "/slow" {
+			_, _ = w.Write([]byte(`<title>Overlap</title><button id=go onclick="late.textContent='shown'">Go</button><p id=late></p>`))
+			return
+		}
+		now := active.Add(1)
+		for seen := peak.Load(); now > seen && !peak.CompareAndSwap(seen, now); seen = peak.Load() {
+		}
+		time.Sleep(500 * time.Millisecond)
+		active.Add(-1)
+		_, _ = w.Write([]byte("slow"))
+	}))
+	t.Cleanup(fixture.Close)
+	ctx, browser := reliabilityBrowser(t)
+	page, err := browser.NewPage(ctx, fixture.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := page.WaitFor(ctx, "#late"); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, page, fixture.URL, &peak
+}
+
+func TestReliabilityFetchesOfOnePageRunTogether(t *testing.T) {
+	ctx, page, origin, peak := overlappingPage(t)
+	var calls sync.WaitGroup
+	for index := range 5 {
+		calls.Add(1)
+		go func() {
+			defer calls.Done()
+			reply, err := page.Fetch(ctx, fmt.Sprintf("%s/slow?%d", origin, index), FetchOptions{})
+			if err != nil || reply.Body != "slow" {
+				t.Errorf("fetch: %+v %v", reply, err)
+			}
+		}()
+	}
+	calls.Wait()
+	if peak.Load() != 5 {
+		t.Fatalf("%d fetches ran together", peak.Load())
 	}
 }

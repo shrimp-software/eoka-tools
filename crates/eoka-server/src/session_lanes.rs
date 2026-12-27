@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use eoka_protocol::Request;
 use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 
-use crate::runtime::lanes::{Lane, Lanes};
+use crate::runtime::lanes::{only_reads, Lane, Lanes};
 use crate::sync::lock;
 
 const MAX_APART: usize = 32;
@@ -31,13 +31,17 @@ impl Admission {
     }
 
     pub fn of(request: &Request, tab: Option<&str>) -> Self {
-        let on = |lane: fn(String) -> Lane, tab: Option<&str>| {
-            tab.map_or(Lane::Independent, |tab| lane(tab.to_owned()))
+        let http_method = match request {
+            Request::Fetch(args) => args.method.as_deref(),
+            _ => None,
+        };
+        let on_tab = || {
+            tab.map_or(Lane::Independent, |tab| {
+                Lane::on_page(request.cmd(), http_method, tab.to_owned())
+            })
         };
         let (lane, apart) = match request {
-            Request::Fetch(args) if reads(args.method.as_deref()) => {
-                (on(Lane::SharedPage, tab), true)
-            }
+            Request::Fetch(_) if only_reads(http_method) => (on_tab(), true),
             Request::Wait(_)
             | Request::Text
             | Request::Read(_)
@@ -49,7 +53,7 @@ impl Admission {
             | Request::Exists(_)
             | Request::Frames
             | Request::Find(_)
-            | Request::Snapshot(_) => (on(Lane::Page, tab), true),
+            | Request::Snapshot(_) => (on_tab(), true),
             Request::ActionCommand(action) if action.command == "download_start" => {
                 (Lane::Barrier, false)
             }
@@ -73,8 +77,8 @@ impl Admission {
             | Request::ReleaseAllInputs
             | Request::Console(_)
             | Request::Errors(_)
-            | Request::Storage(_) => (on(Lane::Page, tab), false),
-            action if action.is_convenience_action() => (on(Lane::Page, tab), false),
+            | Request::Storage(_) => (on_tab(), false),
+            action if action.is_convenience_action() => (on_tab(), false),
             Request::TabClose(args) => (Lane::Page(args.tab_id.clone()), false),
             Request::TabList
             | Request::TabNew(_)
@@ -100,12 +104,6 @@ impl Admission {
     pub fn runs_apart(&self) -> bool {
         self.apart
     }
-}
-
-fn reads(method: Option<&str>) -> bool {
-    method.is_none_or(|method| {
-        method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD")
-    })
 }
 
 struct Waiting {

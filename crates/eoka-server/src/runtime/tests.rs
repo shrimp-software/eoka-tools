@@ -70,8 +70,8 @@ impl Backend for Fake {
     }
 }
 
-struct Harness {
-    fake: Fake,
+struct Harness<B = Fake> {
+    fake: B,
     jobs: mpsc::Sender<Job>,
     cancels: mpsc::UnboundedSender<Value>,
     responses: mpsc::Receiver<Outgoing>,
@@ -82,7 +82,12 @@ struct Harness {
 
 impl Harness {
     fn start() -> Self {
-        let fake = Fake::new();
+        Self::over(Fake::new())
+    }
+}
+
+impl<B: Backend> Harness<B> {
+    fn over(fake: B) -> Self {
         let (jobs, job_receiver) = mpsc::channel(MAX_IN_FLIGHT);
         let (cancels, cancel_receiver) = mpsc::unbounded_channel();
         let (output, responses) = mpsc::channel(MAX_IN_FLIGHT + 1);
@@ -150,7 +155,7 @@ impl Harness {
         );
     }
 
-    async fn finish(self) -> Fake {
+    async fn finish(self) -> B {
         self.stop.send_replace(true);
         tokio::time::timeout(PATIENCE, self.worker)
             .await
@@ -474,10 +479,40 @@ fn requests_are_routed_by_the_page_they_address() {
     for method in ["browser.launch", "browser.connect", "browser.close"] {
         assert_eq!(lane(&request(method, json!({}))), Lane::Barrier);
     }
+    for (method, params, shared) in [
+        (
+            "fetch",
+            json!({ "pageId": "tab" }),
+            Lane::PageFetch("tab".into()),
+        ),
+        (
+            "fetch",
+            json!({ "pageId": "tab", "method": "HEAD" }),
+            Lane::PageFetch("tab".into()),
+        ),
+        (
+            "fetch",
+            json!({ "pageId": "tab", "method": "POST" }),
+            Lane::Page("tab".into()),
+        ),
+        (
+            "info",
+            json!({ "pageId": "tab" }),
+            Lane::PageRead("tab".into()),
+        ),
+        (
+            "text",
+            json!({ "pageId": "tab" }),
+            Lane::PageRead("tab".into()),
+        ),
+    ] {
+        assert_eq!(lane(&request(method, params)), shared, "{method}");
+    }
     for method in [
-        "info",
         "eval",
-        "text",
+        "wait",
+        "cookies",
+        "page.capture_state",
         "browser.close_tab",
         "actions.perform",
         "agent.step",
@@ -498,4 +533,147 @@ fn requests_are_routed_by_the_page_they_address() {
     ] {
         assert_eq!(lane(&request(method, params)), Lane::Independent);
     }
+}
+
+#[derive(Clone, Default)]
+struct Site {
+    pages: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    active: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+}
+
+impl Site {
+    fn value(&self, page: &str) -> u64 {
+        let pages = self.pages.lock().unwrap();
+        pages.get(page).copied().unwrap_or_default()
+    }
+
+    fn change(&self, page: &str, step: u64) -> u64 {
+        let next = (self.value(page) * 31 + step) % 1_000_003;
+        self.pages.lock().unwrap().insert(page.to_owned(), next);
+        next
+    }
+}
+
+impl Backend for Site {
+    async fn dispatch(&self, _: &str, params: Value) -> Result<Value, ServerError> {
+        let page = params["pageId"].as_str().unwrap();
+        let before = self.value(page);
+        let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
+        self.peak.fetch_max(active, Ordering::AcqRel);
+        for _ in 0..params["yields"].as_u64().unwrap() {
+            tokio::task::yield_now().await;
+            assert_eq!(self.value(page), before, "{params} was overtaken");
+        }
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        Ok(json!(match params["step"].as_u64() {
+            Some(step) => self.change(page, step),
+            None => before,
+        }))
+    }
+
+    fn overtakes(&self, _: &Request) -> bool {
+        false
+    }
+
+    fn should_shutdown(&self) -> bool {
+        false
+    }
+
+    async fn shutdown(&self) -> Result<(), ServerError> {
+        Ok(())
+    }
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+#[tokio::test]
+async fn random_pipelines_give_every_page_its_serial_results() {
+    const CALLS: u64 = 100;
+    let mut peak = 0;
+    for seed in 1..=200 {
+        let mut random = Random(seed * 0x9E37_79B9);
+        let serial = Site::default();
+        let mut harness = Harness::over(Site::default());
+        let mut expected = Vec::new();
+        for id in 1..=CALLS {
+            let page = ["a", "b", "c"][random.below(3) as usize];
+            let mut params = json!({ "pageId": page, "yields": random.below(12) });
+            let changes = random.below(4) == 0;
+            let method = if changes {
+                params["step"] = json!(id);
+                params["method"] = json!("POST");
+                ["fetch", "click", "eval", "set_cookie"][random.below(4) as usize]
+            } else {
+                ["fetch", "info", "text", "exists", "wait"][random.below(5) as usize]
+            };
+            expected.push(if changes {
+                serial.change(page, id)
+            } else {
+                serial.value(page)
+            });
+            harness.send(id, method, params);
+            if !changes && random.below(10) == 0 {
+                harness.cancel(id);
+            }
+            if random.below(4) == 0 {
+                tokio::task::yield_now().await;
+            }
+        }
+        for reply in harness.replies(CALLS as usize).await {
+            let id = reply["id"].as_u64().unwrap();
+            if reply["error"]["code"] != "Cancelled" {
+                assert_eq!(
+                    reply["result"],
+                    expected[id as usize - 1],
+                    "seed {seed}, call {id}"
+                );
+            }
+        }
+        let site = harness.finish().await;
+        for page in ["a", "b", "c"] {
+            assert_eq!(site.value(page), serial.value(page), "seed {seed}");
+        }
+        peak = peak.max(site.peak.load(Ordering::Acquire));
+    }
+    assert!(peak > 3, "calls never overlapped: {peak}");
+}
+
+#[tokio::test]
+async fn overlapping_reads_of_one_page_are_cancelled_and_shut_down_one_by_one() {
+    let mut harness = Harness::start();
+    harness.send(1, "fetch", page("a", "first", "never"));
+    harness.send(2, "info", page("a", "second", "never"));
+    harness.send(3, "fetch", page("a", "third", "gate"));
+    harness.send(4, "click", page("a", "change", "answer"));
+    harness.send(5, "fetch", page("a", "after the change", "never"));
+    harness.quiet().await;
+    assert_eq!(harness.fake.started(), ["first", "second", "third"]);
+    harness.cancel(1);
+    assert_eq!(harness.reply().await["error"]["code"], "Cancelled");
+    harness.fake.gate.notify_one();
+    assert_eq!(harness.reply().await["result"]["label"], "third");
+    harness.quiet().await;
+    harness.cancel(2);
+    let replies = harness.replies(2).await;
+    assert_eq!(replies[0]["error"]["code"], "Cancelled");
+    assert_eq!(replies[1]["result"]["label"], "change");
+    harness.quiet().await;
+    harness.send(6, "text", page("a", "last", "never"));
+    harness.quiet().await;
+    harness.stop.send_replace(true);
+    for reply in harness.replies(2).await {
+        assert_eq!(reply["error"]["code"], "Cancelled", "{reply}");
+    }
+    let fake = harness.finish().await;
+    assert_eq!(fake.shutdowns.load(Ordering::Acquire), 1);
 }
