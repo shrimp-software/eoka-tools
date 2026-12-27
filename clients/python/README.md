@@ -153,6 +153,12 @@ An expired local deadline undoes nothing: the error's `request_state` is `MAY_HA
 
 Calls can run concurrently with `asyncio.gather`. The server accepts a limited number of requests at once (`browser.server_info.limits.max_in_flight`); calls beyond it wait inside the SDK and fail with `NOT_SENT` if their deadline passes first.
 
+Calls on different pages run at the same time. On one page, `GET` and `HEAD` calls of `page.fetch` run at the same time (up to 32) and so do the reads `title`, `url`, `text`, `content`, `get_text`, `get_attribute`, `exists` and `frames` (up to 8). Everything else on that page runs one call at a time in the order sent, except the calls below. Await a fetch whose cookies the next one needs.
+
+`evaluate` calls that pass arguments to the same function run together, so `asyncio.gather(*(page.evaluate(fetch_status, url) for url in urls))` takes as long as the slowest one. They start in the order sent, each once the one before it has returned or reached its first JavaScript `await`. Any other call sent after them, such as a read, a click or a different function, starts when all of them have finished. Await each call of a function whose steps after an `await` must not mix with those of the next.
+
+A wait (`wait_for`, `wait_for_visible`, `wait_for_text`, `wait_until`) starts in the order sent and lets calls that act on the page (clicks and other input, navigation, `execute`) run while it waits, so `asyncio.gather` can run it with the call that satisfies it. Everything else sent after it, such as a read, `evaluate` or `fetch`, still waits for it. Await a wait that must finish before a click.
+
 ## Agents
 
 `observe()` returns the page's interactive controls, each with a `target` that `step` accepts, and `step()` runs one action and returns its result with a fresh observation:

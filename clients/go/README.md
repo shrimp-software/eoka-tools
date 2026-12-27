@@ -237,6 +237,24 @@ when `ctx` does. `RunScript` takes `ScriptRunOptions.Timeout` (default 5m).
 `AgentObserve` waits up to 3s for the page to settle and `AgentStep` up to 10s,
 less when `ctx` ends sooner.
 
+A `Browser` and its pages are safe to use from several goroutines. Calls on
+different pages run at the same time. On one page, `GET` and `HEAD` calls of
+`Fetch` run at the same time (up to 32) and so do the reads `Title`, `URL`,
+`Text`, `Content`, `GetText`, `GetAttribute`, `Exists` and `Frames` (up to 8).
+Everything else on that page runs one call at a time in the order sent, except
+the calls below. Wait for a fetch whose cookies the next one needs.
+
+`Evaluate` calls that pass arguments to the same function run together. They
+start in the order sent, each once the one before it has returned or reached its
+first `await`. Any other call sent after them, such as a read, a click or a
+different function, starts when all of them have finished. Wait for each call of
+a function whose steps after an `await` must not mix with those of the next.
+
+A wait (`WaitFor`, `WaitForVisible`, `WaitForText`, `WaitUntil`) lets calls that
+act on the page (clicks and other input, navigation, `Execute`) run while it
+waits, so another goroutine can run the call that satisfies it. Everything else
+sent after it, such as a read, `Evaluate` or `Fetch`, still waits for it.
+
 ## Managed launch options
 
 `Launch` remains headless by default. `WithVisible()` or `WithHeadless(false)`

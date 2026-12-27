@@ -117,7 +117,7 @@ pub async fn abandoned() {
     }
 }
 
-pub(super) fn caller_left(command: &str) -> ServerError {
+pub fn caller_left(command: &str) -> ServerError {
     ServerError::from_detail(
         ErrorDetail::new(
             "caller_left",

@@ -25,7 +25,8 @@ full accessibility tree with the same references on its controls, and
 The first observation of a new document, including the one `open` prints, waits
 up to 1.5 s for the network to go quiet, so a page that renders after fetching
 its data is observed rendered; a step waits the same way before it reports what
-changed.
+changed. A loaded page with no scripts, frames or pending navigation cannot
+change, so its first observation and `wait --load networkidle` return at once.
 
 Observations include the selected tab, open tabs, bounded visible page context,
 and controls with accessible names, roles and disabled/checked/expanded/focused/editable/readonly/required/invalid state.
@@ -60,6 +61,13 @@ frame https://pay.example/card
 text: Checkout Email Gift wrap Shipping Place order
 ```
 
+A select with more than 20 options prints its value, its first 5 options and
+`and N more`; a line below the controls says that lists were cut. `select` takes
+any option's label, shown or not, and a view filtered by the control's name or
+role (`eoka view --name Country`) prints every option. A label that matches no
+option of such a list fails with the closest ones. The JSON form always has the
+whole list.
+
 A flag that is not printed is off. A step prints its outcome (`click: verified
 (52 ms)`, or the status, the effect it saw and the operation ID when it is not
 verified), then `changes`: what changed on the same document since the tab's
@@ -80,6 +88,15 @@ semantic step.
   are read in place. Navigation, headers, footers, sidebars and comment threads
   are left out unless `--full`; `--selector` reads one element. Long pages stop
   at `--max-chars` (40000) and name the `--offset` to continue from.
+- `snapshot` with `--agent` and the MCP tools `page_text`, `content`,
+  `snapshot` and `find_text` stop at the same 40000 characters and continue the
+  same way (`max_chars`, `offset`). In MCP the next piece comes from the text
+  already read, so a page that changes in between does not repeat or skip lines;
+  any other tool call in between makes it read the page again. A cut MCP reply
+  also carries `_meta["eoka/cut"]` (`offset`, `end`, `total`). MCP `screenshot`
+  cuts its control list there too; `agent_observe` pages through all of them.
+  `eval`, `get_text`, storage and network replies, JSON output and the SDKs
+  always carry the whole value.
 - `extract` returns tables, repeated lists and cards as `columns` plus `rows`
   (arrays, so keys are not repeated per row), labelled fields from definition
   lists and key/value tables, and the page's JSON-LD. It reads the data a page
@@ -175,9 +192,25 @@ that another action left waiting for more than 5 s when that action ends, so the
 tab stays usable; the record reports the outcome as unknown. A load the page
 started on its own is reported as `navigation_pending` and left to the caller.
 
-The CLI daemon runs one command at a time. A command waits up to 5 s
-(`EOKA_QUEUE_WAIT_MS`) for its turn and is then refused with `daemon_busy`,
-naming the running command and its age. `eoka status` answers at any time with
+A CLI or MCP session takes commands in the order they arrive, and each one acts
+on the tab that is current at its turn. `GET` and `HEAD` fetches, waits and page
+reads (`text`, `read`, `extract`, `info`, `find`, `snapshot`) then run beside the
+commands that follow on other tabs, at most 32 at once. Commands on one tab never
+overtake each other; only `GET` and `HEAD` fetches and simple reads (`text`,
+`info`, `exists` and the like) overlap there, so wait for the answer of a fetch
+whose cookies the next needs. `tab new URL` (`new_tab` in MCP) commands that
+arrive one after another load their pages together when the sites differ, two per
+processor and at most 8 at once. Tabs of one site (hosts with the same last two
+labels) load in order, so their cookies do too. The replies, the current tab and
+the saved script steps stay as if each had waited for the one before, so a tab
+that is ready early answers after the earlier ones. Any other command waits for
+all of them. Tabs load one at a time in a headed or connected browser and while a
+network recording or a JavaScript policy is active. Everything else, such as `open`,
+actions, `view` and `eval`, runs one at a time, and commands that touch the whole
+session (`close`, batches, scripts, cookies, interception, network recording,
+fetches with any other method) wait until nothing else is running. A command waits up to 5 s
+(`EOKA_QUEUE_WAIT_MS`; 60 s in MCP) for its turn and is then refused with
+`daemon_busy`, naming the command it waited for and its age. `eoka status` answers at any time with
 `busy`, `queued` and `blocker`. When a caller disconnects, the daemon stops
 waiting for its read, script or wait; an action already admitted keeps running
 under its operation ID. The CLI applies a reply deadline to every request and

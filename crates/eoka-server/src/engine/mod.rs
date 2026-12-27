@@ -14,6 +14,8 @@ mod intercept;
 mod intercept_files;
 mod network;
 mod network_ops;
+#[cfg(test)]
+mod network_sync_tests;
 mod operations;
 pub mod page_ops;
 mod persist;
@@ -25,14 +27,16 @@ mod script_policy;
 pub mod shared_chrome;
 pub(crate) mod state;
 mod storage;
+mod tab_load;
 mod tabs;
 mod target;
 mod wasm;
 
 use fetch_worker::*;
 use futures_util::future::BoxFuture;
-pub use scope::{Begun, PageScope, Prepared};
+pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
+pub use tab_load::{LoadedTab, TabLoad};
 
 use eoka_protocol::{
     ActionCommandArgs, CaptchaInjectArgs, ClearFlagArgs, CloneFromArgs, ConsoleArgs,
@@ -64,6 +68,7 @@ use persist::{
 };
 use script_policy::ScriptPolicyState;
 use state::BrowserState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use target::{add_init_script, click_once, json_str, title_nonblocking, wait_for_stable};
 
@@ -108,13 +113,15 @@ pub struct Engine {
     network: Option<NetworkRecorder>,
     fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    fetch_sessions: HashMap<String, CdpSession>,
+    fetch_sessions: HashMap<String, RoutedSession>,
     recordings: crate::recordings::RecordingManager,
     live: crate::live::Live,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
     browser_lost: bool,
-    api_tokens: HashMap<String, String>,
+    loaded_page: Option<Result<eoka::Page, ServerError>>,
+    api_tokens: api::ApiTokens,
+    opened_tab: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -155,7 +162,9 @@ impl Engine {
             patch_binary: None,
             runner: None,
             browser_lost: false,
-            api_tokens: HashMap::new(),
+            loaded_page: None,
+            api_tokens: Default::default(),
+            opened_tab: Default::default(),
         }
     }
 
@@ -205,9 +214,9 @@ impl Engine {
     }
 
     async fn select(&mut self, tab_id: &str) -> Result<(), ServerError> {
-        let mut switched = false;
+        let mut switched = self.opened_tab.swap(false, Ordering::SeqCst);
         if let Some(state) = self.state.as_mut() {
-            switched = state.current_tab_id.as_deref() != Some(tab_id);
+            switched |= state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
         if switched {

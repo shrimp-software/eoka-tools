@@ -78,6 +78,15 @@ impl AgentStepArgs {
     }
 }
 
+impl AgentObserveArgs {
+    pub fn filtered(&self) -> bool {
+        [&self.name, &self.role]
+            .into_iter()
+            .flatten()
+            .any(|filter| !filter.is_empty())
+    }
+}
+
 impl Default for AgentObserveArgs {
     fn default() -> Self {
         Self {
