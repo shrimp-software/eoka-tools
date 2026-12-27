@@ -18,7 +18,7 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
     params.validate()?;
     let auto_solve = params.auto_solve_cloudflare.take();
     let may_rest = crate::rest::suits(params.headless, &params.extra_args);
-    let browser = match crate::warm::acquire_for(&params).await {
+    let browser = match crate::warm::take_for(&params).await {
         Some(browser) => browser,
         None => Browser::launch().config(stealth_config(params)?).await?,
     };
@@ -120,6 +120,7 @@ async fn initialize_browser(
     .await;
     match initialization {
         Ok(result) => {
+            tokio::spawn(crate::warm::discard());
             if let Some(options) = auto_solve {
                 state.start_cloudflare_watcher(
                     std::time::Duration::from_millis(options.interval_ms),

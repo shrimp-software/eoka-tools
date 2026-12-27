@@ -431,5 +431,5 @@ in their READMEs. A flag given on the command line overrides its variable.
 | `EOKA_PATCH_BINARY` | eoka-server | Patch the Chrome binary when the launch does not decide (`1` or `true`; default off) |
 | `EOKA_CHROME_PATH` | eoka-server | Chrome executable to launch instead of the discovered one |
 | `EOKA_CHROME_ARGS` | eoka-server | Extra Chrome command-line arguments, separated by `:` |
-| `EOKA_WARM_BROWSERS` | eoka-server | Browsers an `eoka-server` sidecar launches ahead of time for default `browser.launch` calls (default 0) |
+| `EOKA_WARM_BROWSERS` | eoka-server | Set to 1 so an `eoka-server` sidecar launches its browser as soon as it starts, ready for a default `browser.launch` (default 0). A sidecar runs one browser, so higher numbers act as 1 |
 <!-- /generated:env -->

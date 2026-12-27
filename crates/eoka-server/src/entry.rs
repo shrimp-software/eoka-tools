@@ -11,10 +11,10 @@ pub fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let result = runtime.block_on(async {
-        tokio::spawn(warm::start());
+        warm::start().await;
         let served =
             runtime::serve(BufReader::new(io::stdin()), io::stdout(), AppState::new()).await;
-        warm::shutdown().await;
+        warm::discard().await;
         served
     });
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));

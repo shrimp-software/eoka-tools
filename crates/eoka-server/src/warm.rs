@@ -1,16 +1,20 @@
-use eoka::{Browser, BrowserPool};
+use std::future::IntoFuture as _;
+
+use eoka::Browser;
 use eoka_protocol::sidecar::LaunchParams;
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, task::JoinHandle};
 
 pub const WARM_BROWSERS_ENV: &str = eoka_protocol::env::WARM_BROWSERS;
 
-static POOL: Mutex<Option<BrowserPool>> = Mutex::const_new(None);
+type Launching = JoinHandle<eoka::Result<Browser>>;
 
-pub fn configured_size() -> usize {
+static WARM: Mutex<Option<Launching>> = Mutex::const_new(None);
+
+fn enabled() -> bool {
     std::env::var(WARM_BROWSERS_ENV)
         .ok()
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(0)
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .is_some_and(|browsers| browsers > 0)
 }
 
 #[expect(clippy::expect_used, reason = "empty launch params always deserialize")]
@@ -25,43 +29,49 @@ pub fn uses_default_launch(params: &LaunchParams) -> bool {
 }
 
 pub async fn start() {
-    let size = configured_size();
-    if size == 0 {
+    if !enabled() {
         return;
     }
-    let config = match crate::methods::browser::stealth_config(default_params()) {
-        Ok(config) => config,
-        Err(error) => {
-            tracing::warn!("{WARM_BROWSERS_ENV} ignored: {}", error.message);
-            return;
+    match crate::methods::browser::stealth_config(default_params()) {
+        Ok(config) => {
+            let launch = Browser::launch().config(config);
+            *WARM.lock().await = Some(tokio::spawn(launch.into_future()));
         }
-    };
-    let mut slot = POOL.lock().await;
-    match BrowserPool::new(config, size).await {
-        Ok(pool) => *slot = Some(pool),
-        Err(error) => tracing::warn!("{WARM_BROWSERS_ENV}={size} could not start: {error}"),
+        Err(error) => tracing::warn!("{WARM_BROWSERS_ENV} ignored: {}", error.message),
     }
 }
 
-pub async fn acquire_for(params: &LaunchParams) -> Option<Browser> {
-    if !uses_default_launch(params) {
-        return None;
-    }
-    let guard = POOL.lock().await;
-    let pool = guard.as_ref()?;
-    match pool.acquire().await {
-        Ok(browser) => Some(browser),
+async fn ready(launch: Launching) -> Option<Browser> {
+    match launch.await {
+        Ok(Ok(browser)) => Some(browser),
+        Ok(Err(error)) => {
+            tracing::warn!("warm browser unavailable: {error}");
+            None
+        }
         Err(error) => {
-            tracing::warn!("warm browser unavailable, launching directly: {error}");
+            tracing::warn!("warm browser unavailable: {error}");
             None
         }
     }
 }
 
-pub async fn shutdown() {
-    if let Some(pool) = POOL.lock().await.take() {
-        if let Err(error) = pool.close().await {
-            tracing::warn!("closing warm browsers failed: {error}");
+pub async fn take_for(params: &LaunchParams) -> Option<Browser> {
+    if !uses_default_launch(params) {
+        return None;
+    }
+    let launch = WARM.lock().await.take()?;
+    let browser = ready(launch).await?;
+    browser.version().await.is_ok().then_some(browser)
+}
+
+pub async fn discard() {
+    let mut warm = WARM.lock().await;
+    let Some(launch) = warm.take() else {
+        return;
+    };
+    if let Some(browser) = ready(launch).await {
+        if let Err(error) = browser.close().await {
+            tracing::warn!("closing the warm browser failed: {error}");
         }
     }
 }
