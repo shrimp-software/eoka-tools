@@ -1,0 +1,38 @@
+name: Ask again for a runner
+
+# GitHub cancels a job that gets no runner within 15 minutes, which macOS jobs
+# often don't. When that is all that stopped a run, start the jobs that never
+# ran once more. A job that failed, or had a runner, is left alone.
+on:
+  workflow_run:
+    workflows: [Release, Qualify Node release, CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run jobs that got no runner
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh api "$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
+          # CI OK only reports on the others. A superseded or stopped run also
+          # cancels jobs that had no runner yet, but long before 15 minutes.
+          jq '[.jobs[] | select(.name != "CI OK")
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | {name, unstarted: (.conclusion == "cancelled" and (.runner_name // "") == ""
+                and ((.completed_at | fromdate) - (.created_at | fromdate)) >= 890)}]' jobs.json | tee stopped.json
+          if jq -e 'length > 0 and all(.unstarted)' stopped.json > /dev/null; then
+            gh api -X POST "$RUN/rerun-failed-jobs"
+          else
+            echo "Something else stopped this run; leaving it."
+          fi
