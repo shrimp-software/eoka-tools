@@ -525,7 +525,8 @@ with these differences:
 - **Admission.** Commands on one tab run one at a time in arrival order, except
   that the same fetches and reads overlap as in `eoka-server`; fetches, waits
   and page reads leave other tabs free, and what acts on the page runs beside a
-  wait, also as there. A queued command is refused with
+  wait and calls of one function overlap, also as there. While such calls run,
+  every other tab waits for them too. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

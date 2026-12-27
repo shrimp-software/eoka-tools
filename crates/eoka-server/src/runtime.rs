@@ -205,18 +205,19 @@ fn lane(request: &Request) -> Lane {
             if WAITS.contains(&request.method.as_str()) {
                 return Lane::PageWait(page.to_owned());
             }
-            if let Some(function) = called_function(request) {
-                return Lane::PageScript(page.to_owned(), function);
+            if request.method == "eval" {
+                if let Some(function) = called_function(&request.params) {
+                    return Lane::PageScript(page.to_owned(), function);
+                }
             }
             let http_method = request.params.get("method").and_then(Value::as_str);
             Lane::on_page(&request.method, http_method, page.to_owned())
         })
 }
 
-fn called_function(request: &Request) -> Option<u64> {
-    let params = request.params.as_object()?;
-    let called = request.method == "eval"
-        && params.get("function") == Some(&Value::Bool(true))
+pub(crate) fn called_function(params: &Value) -> Option<u64> {
+    let params = params.as_object()?;
+    let called = params.get("function") == Some(&Value::Bool(true))
         && params
             .get("arguments")
             .and_then(Value::as_array)

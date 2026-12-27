@@ -14,7 +14,7 @@ fn page(tab: &str) -> Admission {
     Admission {
         lane: Lane::Page(tab.to_owned()),
         apart: true,
-        beside_waits: false,
+        overtakes: Overtakes::Nothing,
     }
 }
 
@@ -149,7 +149,8 @@ fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
         ),
         ("agent_step", json!({"action": {"kind": "back"}})),
     ] {
-        assert!(admission(cmd, args.clone()).beside_waits, "{cmd} {args}");
+        let overtakes = admission(cmd, args.clone()).overtakes;
+        assert_eq!(overtakes, Overtakes::Waits, "{cmd} {args}");
     }
     for (cmd, args) in [
         ("eval", json!({"code": "1"})),
@@ -162,7 +163,8 @@ fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
         ("close", json!({})),
         ("action_command", command("download_start")),
     ] {
-        assert!(!admission(cmd, args.clone()).beside_waits, "{cmd} {args}");
+        let overtakes = admission(cmd, args.clone()).overtakes;
+        assert_eq!(overtakes, Overtakes::Nothing, "{cmd} {args}");
     }
 }
 
@@ -194,6 +196,72 @@ async fn a_wait_starts_in_order_and_then_lets_the_page_move_on() {
     assert!(waits(lanes.enter(Admission::whole_session(), "close")).await);
     drop(wait);
     starts(reading).await;
+}
+
+fn script(tab: &str, argument: u64) -> Admission {
+    let call = json!({"function": true, "code": "n => n", "arguments": [argument]});
+    Admission::of(&request("eval", call), Some(tab))
+}
+
+#[test]
+fn only_calls_of_one_function_with_arguments_leave_the_turn() {
+    assert_eq!(script("a", 1), script("a", 2));
+    assert!(matches!(script("a", 1).lane, Lane::PageScript(..)));
+    for call in [
+        json!({"function": true, "code": "n => n"}),
+        json!({"code": "n => n", "arguments": [1]}),
+        json!({"code": "1"}),
+    ] {
+        let admission = admission("eval", call.clone());
+        assert_eq!(admission.lane, Lane::Page("tab".into()), "{call}");
+        assert!(!admission.runs_apart(), "{call}");
+    }
+}
+
+#[tokio::test]
+async fn scripts_of_one_function_overlap_once_begun_and_every_tab_waits_for_them() {
+    let lanes = SessionLanes::default();
+    let first = starts(lanes.enter(script("a", 1), "eval")).await;
+    let mut second = lanes.enter(script("a", 2), "eval");
+    assert!(
+        second.started.try_recv().is_err(),
+        "a script began too soon"
+    );
+    let turn = first.turn();
+    let begun = turn.leave_once_wanted(std::future::pending::<()>(), async { true });
+    let second = tokio::select! {
+        () = begun => unreachable!(),
+        second = starts(second) => second,
+    };
+    let of = |cmd: &str, args: Value, tab: &str| Admission::of(&request(cmd, args), Some(tab));
+    let mut held = Vec::new();
+    for admission in [
+        read("a"),
+        read("b"),
+        click("b"),
+        waiting("b"),
+        fetch("b"),
+        script("b", 1),
+        of("tab_switch", json!({"tab_id": "b"}), "a"),
+        of("tab_new", json!({"url": "https://b.test/"}), "a"),
+        of("tab_list", json!({}), "a"),
+    ] {
+        let occupant = lanes.occupant(Some(&admission)).map(|(name, _)| name);
+        assert_eq!(occupant.as_deref(), Some("eval"), "{admission:?}");
+        held.push(lanes.enter(admission, "held"));
+    }
+    drop(first);
+    for place in &mut held {
+        assert!(
+            place.started.try_recv().is_err(),
+            "a call overtook a script"
+        );
+    }
+    starts(lanes.enter(of("dialog_accept", json!({}), "a"), "accept")).await;
+    drop(second);
+    for place in held.into_iter().take(5) {
+        starts(place).await;
+    }
 }
 
 #[tokio::test]

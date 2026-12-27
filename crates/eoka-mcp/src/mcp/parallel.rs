@@ -490,6 +490,64 @@ async fn a_wait_stays_on_its_tab_and_ends_with_a_dialog_or_a_lost_browser() {
     done(&client, "close", json!({})).await;
 }
 
+fn called(function: &str, argument: &Value) -> (&'static str, Value) {
+    (
+        "eval",
+        json!({"function": true, "code": function, "arguments": [argument]}),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; calls of one function run together and in order with the rest"]
+async fn scripts_of_one_function_overlap_and_the_next_call_waits_for_all_of_them() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let first = current_tab(&client).await;
+    done(&client, "new_tab", json!({"url": site.url("/second")})).await;
+    let second = current_tab(&client).await;
+    let on = |tab: &str| ("switch_tab", json!({"tab_id": tab}));
+
+    let gate = "async url => (await fetch(url)).status";
+    let calls: Vec<_> = (0..TOGETHER)
+        .map(|k| called(gate, &json!(site.url(&format!("/gate?{k}")))))
+        .collect();
+    for (ok, reply) in together(&client, &calls).await {
+        assert!(ok && reply.contains("200"), "{reply}");
+    }
+    assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a script ran alone");
+
+    let note = "async n => {
+        const noted = name => localStorage.setItem(name, (localStorage.getItem(name) ?? '') + n);
+        noted('begun');
+        await new Promise(done => setTimeout(done, 40 * (4 - n)));
+        noted('ended');
+        return n;
+    }";
+    let look = "() => localStorage.getItem('begun') + ' ' + localStorage.getItem('ended').length";
+    for _ in 0..5 {
+        done(
+            &client,
+            "eval",
+            json!({"code": "() => localStorage.clear()"}),
+        )
+        .await;
+        let mut calls = vec![on(&first)];
+        calls.extend((0..4).map(|n| called(note, &json!(n))));
+        calls.push(on(&second));
+        calls.push(("eval", json!({"code": look})));
+        let replies = together(&client, &calls).await;
+        for (n, (ok, reply)) in replies[1..5].iter().enumerate() {
+            assert!(
+                *ok && reply.contains(&format!("\"data\":{n}}}")),
+                "{n}: {reply}"
+            );
+        }
+        assert!(replies[6].1.contains("0123 4"), "{}", replies[6].1);
+    }
+    done(&client, "close", json!({})).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires Chrome; close waits for the calls sent before it"]
 async fn close_sent_behind_running_calls_waits_for_them() {

@@ -204,7 +204,10 @@ lets the commands that act on its tab run beside it: actions, `step`, `open`,
 together, the wait first. A wait looks at the page, and `network wait` notes the
 last recorded request, before anything runs beside it. Reads, `view`, `eval`,
 `fetch` and closing the tab still run after the wait, and a wait for a fixed time
-or for network idle lets nothing past. Send an action that must follow the wait
+or for network idle lets nothing past. `eval` calls from a program or an MCP client
+that pass `arguments` to the same `function` overlap on one tab, each starting once
+the one before has returned or reached its first `await`; every other call, on any
+tab, waits until all of them have finished. Send an action that must follow the wait
 only after its reply. `tab new URL` (`new_tab` in MCP) commands that
 arrive one after another load their pages together when the sites differ, two per
 processor and at most 8 at once. Tabs of one site (hosts with the same last two
