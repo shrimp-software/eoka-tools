@@ -113,7 +113,50 @@ pub type Begun = std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Se
 
 pub struct Apart {
     pub page: eoka::Page,
-    pub work: Begun,
+    scope: PageScope,
+    recorder: Option<NetworkRecorder>,
+    request: Request,
+}
+
+impl Apart {
+    pub async fn answer(self, pass: &crate::session_lanes::Pass) -> Answer {
+        let Request::NetworkWait(args) = self.request else {
+            let scope = self.scope.taking(pass.turn());
+            return scope.handle(self.request, Prepared::Nothing).await;
+        };
+        let args = from_now_on(self.recorder.as_ref(), args).await;
+        pass.turn().leave();
+        let answer = network_wait(self.scope.guard(), self.recorder, args).await;
+        if self.scope.browser_lost() {
+            return super::lost_mid_answer(answer);
+        }
+        answer
+    }
+}
+
+async fn from_now_on(
+    recorder: Option<&NetworkRecorder>,
+    mut args: NetworkWaitArgs,
+) -> NetworkWaitArgs {
+    if let (Some(recorder), None, false) = (recorder, args.since, args.include_existing) {
+        args.since = Some(recorder.high_water_id().await);
+    }
+    args
+}
+
+fn network_wait(guard: Guard, recorder: Option<NetworkRecorder>, args: NetworkWaitArgs) -> Begun {
+    let request = Request::NetworkWait(args.clone());
+    let arguments = request.args_json();
+    let waiter = guard.clone();
+    later(guard, request, async move {
+        waiter
+            .run(
+                "network_wait",
+                &arguments,
+                network_ops::wait(recorder.as_ref(), &args),
+            )
+            .await
+    })
 }
 
 fn answered(answer: Answer) -> Begun {
@@ -202,10 +245,11 @@ impl Engine {
         self.spoken = spoken.map(str::to_owned);
         let scope = self.scope();
         self.spoken = None;
-        let request = request.clone();
         Some(Apart {
             page,
-            work: Box::pin(async move { scope.handle(request, Prepared::Nothing).await }),
+            scope,
+            recorder: self.network.clone(),
+            request: request.clone(),
         })
     }
 
@@ -236,25 +280,10 @@ impl Engine {
         }
         self.spoken = spoken.map(str::to_owned);
         let begun = match request {
-            Request::NetworkWait(mut args) => {
+            Request::NetworkWait(args) => {
                 let recorder = self.network.clone();
-                if let (Some(recorder), None, false) =
-                    (&recorder, args.since, args.include_existing)
-                {
-                    args.since = Some(recorder.high_water_id().await);
-                }
-                let request = Request::NetworkWait(args.clone());
-                let args_json = request.args_json();
-                let waiter = self.guard();
-                later(self.guard(), request, async move {
-                    waiter
-                        .run(
-                            "network_wait",
-                            &args_json,
-                            network_ops::wait(recorder.as_ref(), &args),
-                        )
-                        .await
-                })
+                let args = from_now_on(recorder.as_ref(), args).await;
+                network_wait(self.guard(), recorder, args)
             }
             Request::HandoffWait(args) => {
                 let live = self.live.clone();

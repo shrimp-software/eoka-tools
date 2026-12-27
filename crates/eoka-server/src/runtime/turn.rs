@@ -1,33 +1,27 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::Notify;
 
 #[derive(Clone, Default)]
 pub struct Turn(Option<Arc<Seat>>);
 
 struct Seat {
-    ticket: u64,
     wanted: Arc<Notify>,
-    leaving: mpsc::UnboundedSender<u64>,
+    leave: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Turn {
-    pub(super) fn new(
-        ticket: u64,
-        wanted: Arc<Notify>,
-        leaving: mpsc::UnboundedSender<u64>,
-    ) -> Self {
+    pub(crate) fn new(wanted: Arc<Notify>, leave: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Some(Arc::new(Seat {
-            ticket,
             wanted,
-            leaving,
+            leave: Box::new(leave),
         })))
     }
 
     pub(crate) fn leave(&self) {
         if let Some(seat) = &self.0 {
-            let _ = seat.leaving.send(seat.ticket);
+            (seat.leave)();
         }
     }
 

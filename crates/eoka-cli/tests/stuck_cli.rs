@@ -363,6 +363,64 @@ fn a_wait_holds_only_its_own_tab_and_names_itself_there() {
     sleeper.wait().unwrap();
 }
 
+const ORDER: &str = "<title>order</title><button id=\"go\" onclick=\"fetch('/api').then(()=>setTimeout(()=>{document.body.append(Object.assign(document.createElement('p'),{id:'done',textContent:'All done'}))},200))\">Go</button>";
+
+const SHOWN: &str = r#"{"kind":"visible","target":"css:#done"}"#;
+
+#[test]
+#[ignore = "requires Chrome; a click from another command ends a wait on the same tab"]
+fn a_wait_ends_with_the_click_another_command_makes() {
+    let site = Site::start(|_| Reply::html(ORDER));
+    let session = session("stuck-satisfied");
+    session.run(&["open", &site.url("/")]);
+    session.run(&["network", "record", "start"]);
+    for wait in [
+        &["wait", "--text", "All done", "--timeout", "30000"][..],
+        &[
+            "network",
+            "wait",
+            "--pattern",
+            "*/api",
+            "--timeout",
+            "30000",
+        ],
+    ] {
+        session.run(&["reload"]);
+        let waiting = session
+            .command(wait)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        until("the wait to run", || {
+            session.run(&["status"])["busy"]["cmd"]
+                .as_str()
+                .is_some_and(|busy| busy.contains("wait"))
+        });
+        let refused = session.refused(&["info"], "daemon_busy", Duration::from_secs(20));
+        assert!(
+            refused["error"].as_str().unwrap().contains("wait"),
+            "{refused}"
+        );
+        session.run(&["click", "css:#go", "--expect", SHOWN]);
+        let answer = support::parse(wait, &waiting.wait_with_output().unwrap());
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert!(session.run(&["status"])["busy"].is_null());
+    }
+    let script = session.run(&["script", "show"]);
+    let recorded: Vec<&str> = script["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["command"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        recorded,
+        ["open", "reload", "click", "reload", "click"],
+        "{script}"
+    );
+}
+
 #[test]
 #[ignore = "requires Chrome; fetches overlap and none is refused"]
 fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {

@@ -258,7 +258,7 @@ fn protected(request: &Request) -> bool {
     ) || request.params.get("operation_id").is_some()
 }
 
-fn runs_beside_waits(method: &str) -> bool {
+pub(crate) fn runs_beside_waits(method: &str) -> bool {
     WAITS.contains(&method) || ACTIONS.contains(&method)
 }
 
@@ -407,10 +407,13 @@ async fn worker<B: Backend>(
             });
             let wanted = Arc::new(Notify::new());
             holders.insert(ticket, wanted.clone());
+            let leaving = leaving.clone();
             running.spawn(execute(
                 backend.clone(),
                 ticket,
-                Turn::new(ticket, wanted, leaving.clone()),
+                Turn::new(wanted, move || {
+                    let _ = leaving.send(ticket);
+                }),
                 job,
                 shutdown.clone(),
                 cancel,

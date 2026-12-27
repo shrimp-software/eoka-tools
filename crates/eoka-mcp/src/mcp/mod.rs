@@ -293,12 +293,13 @@ impl EokaServer {
         route: routes::Route,
         asked: Parsed,
         apart: Apart,
-        _pass: Pass,
+        pass: Pass,
     ) -> Result<CallToolResponse, ErrorData> {
         let Parsed {
             arguments, limit, ..
         } = asked;
-        let Apart { page, work } = apart;
+        let page = apart.page.clone();
+        let work = apart.answer(&pass);
         let policy = blockers::policy(route.operation.cmd, &arguments);
         let answered = async {
             if let Some(refusal) = self.refuse_blocked(tool, policy, &page).await {

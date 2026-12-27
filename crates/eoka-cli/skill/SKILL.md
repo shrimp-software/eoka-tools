@@ -208,7 +208,9 @@ page. `dialog` works even while another command is running.
 
 Deadlines: page reads and `view` 15 s (`view --timeout-ms`), `open` and actions 30 s
 (`--action-timeout-ms`), `wait` its `--timeout`. A command waits at most 5 s for
-a busy session. Give your shell at least the command's own deadline; if the
+a busy session. While `wait` or `network wait` waits, actions, `step`, `open` and
+`exec` on its tab still run, so a second command can cause what the first waits
+for; `view`, reads and `eval` run after the wait. Give your shell at least the command's own deadline; if the
 shell kills the command first, the session stops waiting for reads, scripts and
 waits, while an action already sent keeps running under its operation ID.
 
