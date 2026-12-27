@@ -13,6 +13,7 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::controls::{self, Control, Controls};
 use crate::engine::blockers::{self, Blocker, Remedies};
+use crate::settle;
 use crate::target::LivePattern;
 use crate::{
     operations::{Execution, OperationManager},
@@ -108,7 +109,7 @@ fn is_icon_glyph(c: char) -> bool {
     matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
 }
 
-async fn document_identity(page: &Page) -> Result<String> {
+pub(crate) async fn document_identity(page: &Page) -> Result<String> {
     let tree: serde_json::Value = page
         .session()
         .send("Page.getFrameTree", &serde_json::json!({}))
@@ -341,10 +342,7 @@ impl AgentSession {
         let mut document = document_identity(page).await?;
         if !self.seen(page, &document) {
             let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
-            let _ = page
-                .wait_until(eoka::Expectation::network_idle(FIRST_LOOK_QUIET))
-                .timeout(budget)
-                .await;
+            let _ = settle::quiet_or_settled(page, FIRST_LOOK_QUIET, budget).await;
             document = document_identity(page).await?;
         }
         let listed = Instant::now();
