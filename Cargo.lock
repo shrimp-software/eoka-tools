@@ -705,6 +705,7 @@ dependencies = [
  "eoka-runner",
  "eoka-server",
  "eoka-solvers",
+ "libc",
  "rmcp",
  "schemars",
  "serde",

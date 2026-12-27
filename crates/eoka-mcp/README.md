@@ -15,6 +15,10 @@ claude mcp add eoka -- eoka-mcp
 
 From source (Rust 1.94 or newer): `cargo install --locked eoka-mcp`. `eoka update` keeps it current with the CLI. Rust programs can call `eoka_mcp::run_server()` to serve it themselves.
 
+The server keeps running when its client is suspended with Ctrl-Z, because a
+suspended server would keep every other session of the [shared Chrome](https://github.com/shrimp-software/eoka-tools/blob/main/docs/cli.md#sessions-share-one-chrome)
+from opening a page. It exits when the client closes its stdin.
+
 Includes CAPTCHA tools. For AWS WAF, provide `website_key`, `iv`, and `context` from `window.gokuProps`; use the returned `token` as the `aws-waf-token` cookie and retain the returned `user_agent`.
 
 ## Choosing Chrome
