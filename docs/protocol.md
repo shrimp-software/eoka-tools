@@ -28,6 +28,9 @@ consume those contracts.
   response is written, so a client that keeps at most `maxInFlight` unanswered
   requests is never refused with `ServerBusy`. Respect advertised limits and
   stdout backpressure; an unread pipe is not permission to buffer indefinitely.
+- Replies wait for as long as a live client leaves stdout unread; the browser
+  stays open. The server shuts down when the client closes its pipes or exits,
+  and on shutdown it waits at most 2 seconds for unread replies.
 - Request IDs are positive integers through 9,007,199,254,740,991, unique among
   in-flight requests. Responses echo the ID. A malformed message without a
   recoverable valid ID may receive an error with `id: null`.

@@ -112,7 +112,7 @@ func newTransport(w io.WriteCloser, r io.Reader) *transport {
 		abandoned:      make(map[int64]struct{}),
 		messageLimit:   maxMessageBytes,
 		inFlightLimit:  maxInFlight,
-		slotFreed:      make(chan struct{}),
+		slotFreed:      make(chan struct{}, 1),
 		defaultTimeout: defaultCallTimeout,
 		writes:         make(chan queuedRequest, maxInFlight+1),
 		done:           make(chan struct{}),
@@ -197,14 +197,14 @@ func (t *transport) handleLine(line []byte) bool {
 	call, ok := t.pending[resp.ID]
 	if ok && call.sent {
 		delete(t.pending, resp.ID)
-		t.freeSlotLocked()
+		t.wakeNextLocked()
 		call.response <- &resp
 		t.mu.Unlock()
 		return true
 	}
 	if _, cancelled := t.abandoned[resp.ID]; cancelled {
 		delete(t.abandoned, resp.ID)
-		t.freeSlotLocked()
+		t.wakeNextLocked()
 		t.mu.Unlock()
 		return true
 	}
@@ -305,10 +305,9 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		return &notSent{codedError(CodeUnknownMethod, "server does not advertise "+method)}
 	}
 	for len(t.pending)+len(t.abandoned) >= t.inFlightLimit && method != "server.shutdown" {
-		freed := t.slotFreed
 		t.mu.Unlock()
 		select {
-		case <-freed:
+		case <-t.slotFreed:
 		case <-t.done:
 			return &notSent{t.closed()}
 		case <-ctx.Done():
@@ -324,6 +323,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	id := t.nextID.Add(1)
 	call := &pendingCall{response: make(chan *rpcResponse, 1)}
 	t.pending[id] = call
+	t.wakeNextLocked()
 	limit := t.messageLimit
 	t.mu.Unlock()
 
@@ -334,7 +334,7 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	if err != nil {
 		t.mu.Lock()
 		delete(t.pending, id)
-		t.freeSlotLocked()
+		t.wakeNextLocked()
 		t.mu.Unlock()
 		var coded *Error
 		if errors.As(err, &coded) {
@@ -388,7 +388,7 @@ func (t *transport) abandon(id int64, call *pendingCall) (sent bool) {
 	if call.sent {
 		t.abandoned[id] = struct{}{}
 	} else {
-		t.freeSlotLocked()
+		t.wakeNextLocked()
 	}
 	return call.sent
 }
@@ -414,9 +414,14 @@ func (t *transport) cancelOnServer(id int64, method string) {
 	}()
 }
 
-func (t *transport) freeSlotLocked() {
-	close(t.slotFreed)
-	t.slotFreed = make(chan struct{})
+func (t *transport) wakeNextLocked() {
+	if len(t.pending)+len(t.abandoned) >= t.inFlightLimit {
+		return
+	}
+	select {
+	case t.slotFreed <- struct{}{}:
+	default:
+	}
 }
 
 func requestedServerWait(method string, params any) time.Duration {
