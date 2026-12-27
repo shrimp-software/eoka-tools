@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use eoka_protocol::{
     ApiBody, ApiEndpoint, ApiLocation, ApiPageKind, ApiPagination, ApiParam, ApiSpec, ApiToken,
@@ -520,7 +520,9 @@ fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndp
     let responses: Vec<Option<&Value>> =
         group.samples.iter().map(|s| s.response.as_ref()).collect();
     let mut cursor: Option<(String, String)> = None;
-    for (name, field) in fields(group) {
+    let fields = fields(group);
+    let first_seen = first_appearances(cursor_candidates(&fields), &responses);
+    for (name, field) in fields {
         let present: Vec<Value> = field.values.iter().flatten().cloned().collect();
         let constant = present.windows(2).all(|pair| pair[0] == pair[1]);
         let first = present.first().cloned();
@@ -538,7 +540,7 @@ fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndp
             }
         }
         if cursor.is_none() && field.location != ApiLocation::Path {
-            if let Some(pointer) = cursor_pointer(&field.values, &responses) {
+            if let Some(pointer) = cursor_pointer(&field.values, &first_seen) {
                 cursor = Some((name.clone(), pointer));
             }
         }
@@ -629,18 +631,59 @@ fn headers(
     constant
 }
 
-fn cursor_pointer(values: &[Option<Value>], responses: &[Option<&Value>]) -> Option<String> {
-    for (index, value) in values.iter().enumerate() {
-        let Some(Value::String(wanted)) = value.as_ref().map(stringly) else {
-            continue;
-        };
-        for response in responses.iter().take(index).flatten() {
-            if let Some(pointer) = find_pointer(response, &wanted, String::new()) {
-                return Some(pointer);
-            }
+struct Appearance {
+    response: usize,
+    pointer: String,
+}
+
+fn cursor_candidates(fields: &BTreeMap<String, Field>) -> HashSet<String> {
+    fields
+        .values()
+        .filter(|field| field.location != ApiLocation::Path)
+        .flat_map(|field| field.values.iter().flatten())
+        .filter_map(cursor_text)
+        .collect()
+}
+
+fn cursor_text(value: &Value) -> Option<String> {
+    match stringly(value) {
+        Value::String(text) => Some(text),
+        _ => None,
+    }
+}
+
+fn cursor_pointer(
+    values: &[Option<Value>],
+    first_seen: &HashMap<String, Appearance>,
+) -> Option<String> {
+    values.iter().enumerate().find_map(|(index, value)| {
+        let wanted = value.as_ref().and_then(cursor_text)?;
+        first_seen
+            .get(&wanted)
+            .filter(|seen| seen.response < index)
+            .map(|seen| seen.pointer.clone())
+    })
+}
+
+fn first_appearances(
+    mut unseen: HashSet<String>,
+    responses: &[Option<&Value>],
+) -> HashMap<String, Appearance> {
+    let mut first_seen = HashMap::new();
+    for (response, body) in responses.iter().enumerate() {
+        if unseen.is_empty() {
+            break;
+        }
+        if let Some(body) = body {
+            each_leaf(body, &mut Vec::new(), &mut |text, keys| {
+                if let Some(text) = unseen.take(text) {
+                    let pointer = keys.iter().map(|key| format!("/{}", escape(key))).collect();
+                    first_seen.insert(text, Appearance { response, pointer });
+                }
+            });
         }
     }
-    None
+    first_seen
 }
 
 fn stringly(value: &Value) -> Value {
@@ -650,14 +693,18 @@ fn stringly(value: &Value) -> Value {
     }
 }
 
-fn find_pointer(value: &Value, wanted: &str, at: String) -> Option<String> {
+fn each_leaf<'a>(value: &'a Value, keys: &mut Vec<&'a str>, visit: &mut impl FnMut(&str, &[&str])) {
     match value {
-        Value::String(text) if text == wanted => Some(at),
-        Value::Number(number) if number.to_string() == wanted => Some(at),
-        Value::Object(map) => map
-            .iter()
-            .find_map(|(key, child)| find_pointer(child, wanted, format!("{at}/{}", escape(key)))),
-        _ => None,
+        Value::String(text) => visit(text, keys),
+        Value::Number(number) => visit(&number.to_string(), keys),
+        Value::Object(map) => {
+            for (key, child) in map {
+                keys.push(key);
+                each_leaf(child, keys, visit);
+                keys.pop();
+            }
+        }
+        _ => {}
     }
 }
 
@@ -688,4 +735,145 @@ fn numbered(
             .flatten()
             .find_map(|r| schema::longest_list(r)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn searched_pointer(values: &[Option<Value>], responses: &[Option<&Value>]) -> Option<String> {
+        for (index, value) in values.iter().enumerate() {
+            let Some(Value::String(wanted)) = value.as_ref().map(stringly) else {
+                continue;
+            };
+            for response in responses.iter().take(index).flatten() {
+                if let Some(pointer) = find_pointer(response, &wanted, String::new()) {
+                    return Some(pointer);
+                }
+            }
+        }
+        None
+    }
+
+    fn find_pointer(value: &Value, wanted: &str, at: String) -> Option<String> {
+        match value {
+            Value::String(text) if text == wanted => Some(at),
+            Value::Number(number) if number.to_string() == wanted => Some(at),
+            Value::Object(map) => map.iter().find_map(|(key, child)| {
+                find_pointer(child, wanted, format!("{at}/{}", escape(key)))
+            }),
+            _ => None,
+        }
+    }
+
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % sides
+        }
+
+        fn leaf(&mut self) -> Value {
+            let n = self.roll(12);
+            match self.roll(9) {
+                0 => json!(n),
+                1 => json!(n.to_string()),
+                2 => json!(-1.5),
+                3 => json!("-1.5"),
+                4 => json!(n == 0),
+                5 => Value::Null,
+                6 => json!(""),
+                7 => json!(format!("{}{n}", "long".repeat(50_000))),
+                _ => json!(format!("cursor{n}")),
+            }
+        }
+
+        fn tree(&mut self, depth: u64) -> Value {
+            match self.roll(6) {
+                0 if depth < 4 => json!([self.tree(depth + 1), self.leaf()]),
+                1 | 2 => self.leaf(),
+                _ if depth == 4 => self.leaf(),
+                _ => {
+                    let keys = ["next", "a/b", "a~b", "", "z"];
+                    (0..self.roll(5))
+                        .map(|_| {
+                            let key = keys[self.roll(5) as usize].to_owned();
+                            (key, self.tree(depth + 1))
+                        })
+                        .collect::<Map<_, _>>()
+                        .into()
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_cursors_match_a_search_of_every_earlier_response() {
+        let (mut found, mut missed) = (0, 0);
+        for seed in 1..=600 {
+            let mut dice = Dice(seed);
+            let calls = 1 + dice.roll(8) as usize;
+            let bodies: Vec<Option<Value>> = (0..calls)
+                .map(|_| (dice.roll(5) > 0).then(|| dice.tree(0)))
+                .collect();
+            let responses: Vec<Option<&Value>> = bodies.iter().map(Option::as_ref).collect();
+            let fields: BTreeMap<String, Field> = ["after", "limit", "token"]
+                .into_iter()
+                .map(|name| {
+                    let values = (0..calls)
+                        .map(|_| match dice.roll(6) {
+                            0 => None,
+                            1 => Some(dice.tree(3)),
+                            _ => Some(dice.leaf()),
+                        })
+                        .collect();
+                    let location = ApiLocation::Query;
+                    (name.to_owned(), Field { location, values })
+                })
+                .collect();
+            let first_seen = first_appearances(cursor_candidates(&fields), &responses);
+            for field in fields.values() {
+                let expected = searched_pointer(&field.values, &responses);
+                assert_eq!(
+                    cursor_pointer(&field.values, &first_seen),
+                    expected,
+                    "seed {seed}"
+                );
+                match expected {
+                    Some(_) => found += 1,
+                    None => missed += 1,
+                }
+            }
+        }
+        assert!(
+            found > 200 && missed > 200,
+            "{found} found, {missed} missed"
+        );
+    }
+
+    #[test]
+    fn a_cursor_must_appear_before_the_call_that_sends_it() {
+        let (first, second) = (json!({"now": "b"}), json!({"next": {"id": 7}}));
+        let responses = [Some(&first), Some(&second), None];
+        let pointer = |sent: [Value; 3]| {
+            let values = sent.map(Some);
+            let unseen = values.iter().flatten().filter_map(cursor_text).collect();
+            cursor_pointer(&values, &first_appearances(unseen, &responses))
+        };
+
+        assert_eq!(pointer([json!("b"), json!(7), json!(true)]), None);
+        assert_eq!(
+            pointer([json!("b"), json!(7), json!("7")]).as_deref(),
+            Some("/next/id")
+        );
+        assert_eq!(
+            pointer([json!("b"), json!("b"), json!("7")]).as_deref(),
+            Some("/now")
+        );
+    }
 }

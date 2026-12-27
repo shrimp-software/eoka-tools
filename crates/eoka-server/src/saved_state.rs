@@ -1,10 +1,19 @@
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, IntoInnerError, Write};
 use std::path::Path;
 
 use eoka::Page;
 
+const WRITE_BUFFER: usize = 256 * 1024;
+
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    stream_private_atomic(path, |file| file.write_all(bytes))
+}
+
+pub fn stream_private_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<std::fs::File>) -> io::Result<()>,
+) -> io::Result<()> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -23,14 +32,11 @@ pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&temp)?;
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| {
-            drop(file);
-            std::fs::rename(&temp, path)
-        });
+    let mut file = BufWriter::with_capacity(WRITE_BUFFER, options.open(&temp)?);
+    let written = write(&mut file)
+        .and_then(|()| file.into_inner().map_err(IntoInnerError::into_error))
+        .and_then(|file| file.sync_all())
+        .and_then(|()| std::fs::rename(&temp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -141,18 +147,69 @@ struct JarCookies {
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct JarCookie {
     name: String,
+    value: String,
     domain: String,
     path: String,
-    #[serde(default, rename = "partitionKey")]
+    #[serde(default)]
+    secure: bool,
+    #[serde(default)]
+    http_only: bool,
+    #[serde(default)]
     partition_key: Option<serde_json::Value>,
 }
 
-pub async fn clear_covered_cookies<'a>(
-    page: &eoka::Page,
+impl JarCookie {
+    fn partition(&self) -> Option<eoka::CookiePartitionKey> {
+        let key = self.partition_key.as_ref()?;
+        let mut partition = eoka::CookiePartitionKey::new(key["topLevelSite"].as_str()?);
+        partition.has_cross_site_ancestor = key["hasCrossSiteAncestor"].as_bool()?;
+        Some(partition)
+    }
+
+    fn expired(&self) -> eoka::SessionCookie {
+        let mut cookie = eoka::SessionCookie::new(&self.name, "expired", &self.domain);
+        cookie.path = self.path.clone();
+        cookie.secure = self.secure;
+        cookie.http_only = self.http_only;
+        cookie.partition_key = self.partition();
+        cookie.expires = Some(1.0);
+        cookie
+    }
+
+    fn is_saved(&self, saved: &HashMap<&str, Vec<&eoka::SessionCookie>>) -> bool {
+        saved.get(self.name.as_str()).is_some_and(|cookies| {
+            cookies.iter().any(|cookie| {
+                cookie.value == self.value
+                    && cookie.domain.eq_ignore_ascii_case(&self.domain)
+                    && (cookie.path == self.path || cookie.path.is_empty() && self.path == "/")
+                    && cookie.partition_key == self.partition()
+            })
+        })
+    }
+
+    async fn delete(&self, page: &Page) -> eoka::Result<()> {
+        let mut params = serde_json::json!({
+            "name": self.name,
+            "domain": self.domain,
+            "path": self.path,
+        });
+        if let Some(partition_key) = &self.partition_key {
+            params["partitionKey"] = partition_key.clone();
+        }
+        page.session()
+            .send::<_, serde_json::Value>("Network.deleteCookies", &params)
+            .await?;
+        Ok(())
+    }
+}
+
+pub async fn replace_covered_cookies(
+    page: &Page,
     url: &str,
-    saved_domains: impl IntoIterator<Item = &'a str>,
+    saved: Vec<eoka::SessionCookie>,
 ) -> eoka::Result<()> {
     let session = page.session();
     let transport = session.transport();
@@ -162,31 +219,50 @@ pub async fn clear_covered_cookies<'a>(
             &serde_json::json!({"targetId": page.target_id()}),
         )
         .await?;
-    let jar: JarCookies = transport
-        .send(
-            "Storage.getCookies",
-            &serde_json::json!({"browserContextId": info["targetInfo"]["browserContextId"]}),
-        )
-        .await?;
+    let context = serde_json::json!({"browserContextId": info["targetInfo"]["browserContextId"]});
+    let read_jar = || transport.send::<_, JarCookies>("Storage.getCookies", &context);
     let host = url::Url::parse(url)
         .ok()
         .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))
         .and_then(|parsed| parsed.host_str().map(str::to_owned));
-    let covered = saved_domains.into_iter().map(str::to_owned).chain(host);
-    for cookie in cookies_to_clear(jar.cookies, covered) {
-        let mut params = serde_json::json!({
-            "name": cookie.name,
-            "domain": cookie.domain,
-            "path": cookie.path,
-        });
-        if let Some(partition_key) = cookie.partition_key {
-            params["partitionKey"] = partition_key;
-        }
-        session
-            .send::<_, serde_json::Value>("Network.deleteCookies", &params)
-            .await?;
+    let covered: Vec<String> = saved
+        .iter()
+        .map(|cookie| cookie.domain.clone())
+        .chain(host)
+        .collect();
+
+    let stale = cookies_to_clear(read_jar().await?.cookies, &covered);
+    if stale.is_empty() {
+        return set_cookies(page, saved).await;
     }
-    Ok(())
+    let expired = stale.iter().map(JarCookie::expired);
+    let replaced = page
+        .set_cookies(expired.chain(saved.iter().cloned()))
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "cookies were not replaced together"))
+        .is_ok();
+    let mut leftover = cookies_to_clear(read_jar().await?.cookies, &covered);
+    if replaced {
+        let mut by_name: HashMap<&str, Vec<&eoka::SessionCookie>> = HashMap::new();
+        for cookie in &saved {
+            by_name.entry(&cookie.name).or_default().push(cookie);
+        }
+        leftover.retain(|cookie| !cookie.is_saved(&by_name));
+        if leftover.is_empty() {
+            return Ok(());
+        }
+    }
+    for cookie in leftover {
+        cookie.delete(page).await?;
+    }
+    set_cookies(page, saved).await
+}
+
+async fn set_cookies(page: &Page, cookies: Vec<eoka::SessionCookie>) -> eoka::Result<()> {
+    if cookies.is_empty() {
+        return Ok(());
+    }
+    page.set_cookies(cookies).await
 }
 
 fn cookies_to_clear(
@@ -196,14 +272,19 @@ fn cookies_to_clear(
     fn site(domain: &str) -> String {
         domain.trim_start_matches('.').to_ascii_lowercase()
     }
-    fn related(a: &str, b: &str) -> bool {
-        a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
+    fn within(domain: &str, parent: &str) -> bool {
+        domain
+            .strip_suffix(parent)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     }
-    let covered: Vec<String> = covered.into_iter().map(|d| site(d.as_ref())).collect();
+    let covered: std::collections::HashSet<String> =
+        covered.into_iter().map(|d| site(d.as_ref())).collect();
     jar.into_iter()
         .filter(|c| {
             let domain = site(&c.domain);
-            covered.iter().any(|site| related(&domain, site))
+            covered
+                .iter()
+                .any(|site| within(&domain, site) || within(site, &domain))
         })
         .collect()
 }
@@ -240,8 +321,11 @@ mod tests {
     fn jar(name: &str, domain: &str) -> JarCookie {
         JarCookie {
             name: name.into(),
+            value: String::new(),
             domain: domain.into(),
             path: "/".into(),
+            secure: false,
+            http_only: false,
             partition_key: None,
         }
     }
@@ -287,9 +371,9 @@ mod tests {
     #[test]
     fn covered_partitioned_cookies_keep_their_partition_for_deletion() {
         let jar: JarCookies = serde_json::from_value(serde_json::json!({"cookies": [
-            {"name": "chips", "domain": "app.test", "path": "/",
+            {"name": "chips", "value": "", "domain": "app.test", "path": "/",
              "partitionKey": {"topLevelSite": "https://top.test", "hasCrossSiteAncestor": false}},
-            {"name": "plain", "domain": "app.test", "path": "/"}
+            {"name": "plain", "value": "", "domain": "app.test", "path": "/"}
         ]}))
         .unwrap();
         let mut cleared = cookies_to_clear(jar.cookies, ["app.test"]);
@@ -326,6 +410,21 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
         }
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_streamed_write_keeps_the_old_file_and_leaves_nothing_behind() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("state.json");
+        std::fs::write(&path, b"old").unwrap();
+        let error = stream_private_atomic(&path, |file| {
+            file.write_all(&[b'x'; 100_000])?;
+            Err(io::Error::other("stopped"))
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), "stopped");
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 

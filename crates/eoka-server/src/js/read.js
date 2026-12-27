@@ -1,7 +1,7 @@
 function (options, ...nodes) {
     const frameOwners = new Map();
     for (let i = 0; i < options.frames.length; i++) frameOwners.set(nodes[i], options.frames[i]);
-    for (let i = options.frames.length; i + 1 < nodes.length; i += 2) closedRoots.set(nodes[i], nodes[i + 1]);
+    for (const root of nodes.slice(options.frames.length)) closedRoots.set(root.host, root);
     const deadline = performance.now() + options.budget_ms;
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'SVG', 'CANVAS', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION', 'DATALIST', 'OBJECT', 'EMBED', 'AUDIO', 'VIDEO', 'MAP', 'DIALOG']);
     const blocks = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'CENTER', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HGROUP', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD', 'TFOOT', 'TH', 'THEAD', 'TR', 'UL', 'CAPTION', 'LEGEND', 'MENU', 'IFRAME', 'FRAME', 'FRAMESET', 'BR']);

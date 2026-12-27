@@ -1,10 +1,10 @@
-use eoka::{FrameSession, Page};
+use eoka::{cdp::Session, FrameSession, Page};
 use eoka_protocol::{FrameContext, PageContext};
 use serde_json::json;
 use std::{fmt::Write, time::Duration};
 
 const SCRIPT: &str = include_str!("js/page_context.js");
-const WORLD: &str = "eoka-context";
+pub(crate) const WORLD: &str = "eoka-context";
 const MAX_FRAMES: usize = 8;
 const FRAME_TEXT: usize = 1000;
 
@@ -53,11 +53,8 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
 }
 
 async fn top_context(page: &Page) -> Option<PageContext> {
-    let sessions = page.frames().await.ok()?;
-    let top = sessions
-        .iter()
-        .find(|frame| frame.info.parent_id.is_none())?;
-    serde_json::from_value(isolated_eval(top, WORLD, SCRIPT).await.ok()?).ok()
+    let context = evaluate_in_world(page.session(), page.target_id().as_str(), WORLD, SCRIPT);
+    serde_json::from_value(context.await.ok()?).ok()
 }
 
 pub(crate) async fn isolated_eval(
@@ -65,11 +62,25 @@ pub(crate) async fn isolated_eval(
     world_name: &str,
     expression: &str,
 ) -> eoka::Result<serde_json::Value> {
-    let session = frame.session();
+    evaluate_in_world(
+        frame.session(),
+        frame.info.id.as_str(),
+        world_name,
+        expression,
+    )
+    .await
+}
+
+pub(crate) async fn evaluate_in_world(
+    session: &Session,
+    frame_id: &str,
+    world_name: &str,
+    expression: &str,
+) -> eoka::Result<serde_json::Value> {
     let world: serde_json::Value = session
         .send(
             "Page.createIsolatedWorld",
-            &json!({"frameId": frame.info.id, "worldName": world_name}),
+            &json!({"frameId": frame_id, "worldName": world_name}),
         )
         .await?;
     let reply: serde_json::Value = session

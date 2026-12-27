@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InstallationError } from './install-errors.js';
 
@@ -80,3 +81,49 @@ export const processTree = {
     }
   },
 };
+
+type GroupMember = 'running' | 'zombie' | undefined;
+
+function groupMember(pid: string, group: number): GroupMember {
+  let stat: string;
+  try {
+    stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  } catch {
+    return undefined;
+  }
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  if (Number(fields[2]) !== group) return undefined;
+  const threads = Number(fields[17]);
+  return (fields[0] === 'Z' || fields[0] === 'X') && threads <= 1 ? 'zombie' : 'running';
+}
+
+export class ProcessGroup {
+  private lastRunning: string | undefined;
+
+  constructor(private readonly id: number) {}
+
+  isRunning(): boolean {
+    if (!processTree.exists(-this.id)) return false;
+    return process.platform !== 'linux' || !this.onlyZombiesRemain();
+  }
+
+  private onlyZombiesRemain(): boolean {
+    if (this.lastRunning !== undefined && groupMember(this.lastRunning, this.id) === 'running') return false;
+    let pids: string[];
+    try {
+      pids = readdirSync('/proc').filter(name => /^\d+$/.test(name));
+    } catch {
+      return false;
+    }
+    let zombies = 0;
+    for (const pid of pids) {
+      const member = groupMember(pid, this.id);
+      if (member === 'running') {
+        this.lastRunning = pid;
+        return false;
+      }
+      if (member === 'zombie') zombies++;
+    }
+    return zombies > 0;
+  }
+}

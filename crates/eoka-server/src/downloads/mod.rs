@@ -11,7 +11,8 @@ use eoka_protocol::{
     ErrorDetail, Reply,
 };
 use files::{Destination, Publication};
-use std::collections::VecDeque;
+use futures_util::future::BoxFuture;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
@@ -190,13 +191,18 @@ impl DownloadManager {
         }
     }
 
-    pub async fn query(&self, request: &eoka_protocol::Request) -> Option<Answer> {
-        if !Self::is_query(request) {
-            return None;
-        }
-        Some(match self.restore().await {
-            Ok(()) => self.answer(request).await,
-            Err(error) => Err(error.into()),
+    pub fn query<'a>(
+        &'a self,
+        request: &'a eoka_protocol::Request,
+    ) -> BoxFuture<'a, Option<Answer>> {
+        Box::pin(async move {
+            if !Self::is_query(request) {
+                return None;
+            }
+            Some(match self.restore().await {
+                Ok(()) => self.answer(request).await,
+                Err(error) => Err(error.into()),
+            })
         })
     }
 
@@ -235,8 +241,16 @@ impl DownloadManager {
                 )
             })?;
         let mut jobs = crate::sync::lock(&self.inner.jobs);
+        let positions: HashMap<String, usize> = jobs
+            .iter()
+            .enumerate()
+            .map(|(position, job)| (job.record.borrow().id.clone(), position))
+            .collect();
         for record in records {
-            if let Some(job) = jobs.iter().find(|j| j.snapshot().id == record.id) {
+            let known = positions
+                .get(&record.id)
+                .and_then(|position| jobs.get(*position));
+            if let Some(job) = known {
                 if !job.owned {
                     job.record.send_replace(record);
                 }
@@ -302,36 +316,38 @@ impl DownloadManager {
             })
     }
 
-    pub async fn wait(&self, id: &str, timeout_ms: u64) -> Answer {
-        let Ok(_permit) = self.inner.waiters.try_acquire() else {
-            return Err(
-                failure("download_wait_busy", "Too many concurrent download waiters").into(),
-            );
-        };
-        if timeout_ms == 0 || timeout_ms > 86_400_000 {
-            return Err(
-                failure("invalid_input", "timeout_ms must be between 1 and 86400000").into(),
-            );
-        }
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
-        loop {
-            self.restore().await?;
-            let job = self.get(id)?;
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            let response = job
-                .wait(if job.owned {
-                    remaining
-                } else {
-                    remaining.min(Duration::from_millis(100))
-                })
-                .await;
-            if job.owned
-                || job.snapshot().state.is_terminal()
-                || tokio::time::Instant::now() >= deadline
-            {
-                return response;
+    pub fn wait<'a>(&'a self, id: &'a str, timeout_ms: u64) -> BoxFuture<'a, Answer> {
+        Box::pin(async move {
+            let Ok(_permit) = self.inner.waiters.try_acquire() else {
+                return Err(
+                    failure("download_wait_busy", "Too many concurrent download waiters").into(),
+                );
+            };
+            if timeout_ms == 0 || timeout_ms > 86_400_000 {
+                return Err(
+                    failure("invalid_input", "timeout_ms must be between 1 and 86400000").into(),
+                );
             }
-        }
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+            loop {
+                self.restore().await?;
+                let job = self.get(id)?;
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                let response = job
+                    .wait(if job.owned {
+                        remaining
+                    } else {
+                        remaining.min(Duration::from_millis(100))
+                    })
+                    .await;
+                if job.owned
+                    || job.snapshot().state.is_terminal()
+                    || tokio::time::Instant::now() >= deadline
+                {
+                    return response;
+                }
+            }
+        })
     }
 
     pub fn cancel(&self, id: &str) -> Result<DownloadRecord, ErrorDetail> {
