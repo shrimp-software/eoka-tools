@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use eoka_server::engine::blockers::{self, Policy, Remedies, Stage, Surface};
 use eoka_server::eoka::Page;
+use eoka_server::session_lanes::{Admission, Pass, Place};
 use rmcp::model::{CallToolResponse, CallToolResult, ErrorData};
 use serde_json::Value;
 
@@ -38,6 +39,13 @@ pub(super) fn refusal(detail: eoka_protocol::ErrorDetail) -> CallToolResult {
     reply::tool_error(text)
 }
 
+pub(super) fn shutting_down(tool: &str) -> CallToolResult {
+    refusal(eoka_protocol::ErrorDetail::coded(
+        eoka_protocol::DetailCode::ShuttingDown,
+        format!("The server was asked to stop before `{tool}` finished"),
+    ))
+}
+
 fn failure_text(result: &Result<CallToolResponse, ErrorData>) -> Option<String> {
     match result {
         Err(error) => Some(error.message.to_string()),
@@ -70,37 +78,42 @@ impl EokaServer {
         *self.running() = None;
     }
 
-    pub(super) async fn take_turn(
+    pub(super) async fn started_in_time(
         &self,
         tool: &str,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>, CallToolResult> {
-        if let Ok(turn) =
-            tokio::time::timeout(self.busy_limit, self.turn.clone().lock_owned()).await
-        {
-            Ok(turn)
-        } else {
-            let occupant = self.running().as_ref().map_or_else(
+        place: Place,
+        occupying: Option<&Admission>,
+        deadline: tokio::time::Instant,
+    ) -> Result<Pass, CallToolResult> {
+        if let Ok(pass) = tokio::time::timeout_at(deadline, place.ready()).await {
+            return Ok(pass);
+        }
+        let occupant = occupying
+            .and_then(|admission| self.lanes.occupant(Some(admission)))
+            .or_else(|| {
+                self.running()
+                    .as_ref()
+                    .map(|(running, since)| (running.clone(), since.elapsed()))
+            })
+            .or_else(|| self.lanes.occupant(None))
+            .map_or_else(
                 || "another tool call holds the browser".to_owned(),
-                |(running, since)| {
-                    format!(
-                        "`{running}` has been running for {} s",
-                        since.elapsed().as_secs()
-                    )
+                |(running, elapsed)| {
+                    format!("`{running}` has been running for {} s", elapsed.as_secs())
                 },
             );
-            Err(refusal(
-                eoka_protocol::ErrorDetail::new(
-                    "daemon_busy",
-                    format!("The browser session is busy: {occupant}. `{tool}` was not started."),
-                )
-                .retryable(true)
-                .hint("Call it again once the running tool call returns.")
-                .context(eoka_protocol::ErrorContext {
-                    action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
-                    ..Default::default()
-                }),
-            ))
-        }
+        Err(refusal(
+            eoka_protocol::ErrorDetail::new(
+                "daemon_busy",
+                format!("The browser session is busy: {occupant}. `{tool}` was not started."),
+            )
+            .retryable(true)
+            .hint("Call it again once the running tool call returns.")
+            .context(eoka_protocol::ErrorContext {
+                action_status: Some(eoka_protocol::ActionStatus::NotAttempted),
+                ..Default::default()
+            }),
+        ))
     }
 
     pub(super) async fn refuse_blocked(
@@ -121,6 +134,7 @@ impl EokaServer {
         &self,
         tool: &str,
         policy: Policy,
+        page: Option<Page>,
         result: Result<CallToolResponse, ErrorData>,
     ) -> Result<CallToolResponse, ErrorData> {
         if policy == Policy::Free {
@@ -129,7 +143,7 @@ impl EokaServer {
         let Some(text) = failure_text(&result) else {
             return result;
         };
-        let Some(page) = self.engine.lock().await.current_page() else {
+        let Some(page) = page else {
             return result;
         };
         let navigation_action = policy == Policy::Navigate;

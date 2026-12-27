@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import eoka
-from eoka import Code, ErrorClass, InputMode, OperationError, css, expect_text, expect_url_contains, expect_value, label, role, sync
+from eoka import Code, ErrorClass, InputMode, OperationError, css, expect_text, expect_text_contains, expect_url_contains, expect_value, label, role, sync
 
 SERVER = os.environ.get("EOKA_RELIABILITY_SERVER")
 CHROME = os.environ.get("EOKA_RELIABILITY_CHROME") or None
@@ -142,6 +142,64 @@ async def test_a_cancelled_or_timed_out_wait_frees_the_page(site: str) -> None:
         started = time.monotonic()
         assert await page.title() == "Fixture"
         assert time.monotonic() - started < 3
+
+
+class SlowHandler(Handler):
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def do_GET(self) -> None:
+        if self.path.startswith("/slow"):
+            with self.lock:
+                SlowHandler.active += 1
+                SlowHandler.peak = max(self.peak, self.active)
+            time.sleep(0.5)
+            with self.lock:
+                SlowHandler.active -= 1
+        super().do_GET()
+
+
+@pytest.fixture
+def slow_site() -> Iterator[str]:
+    SlowHandler.active = SlowHandler.peak = 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SlowHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+async def test_fetches_of_one_page_run_together(slow_site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(slow_site + "/")
+        await page.wait_for("#status")
+        fetches = asyncio.gather(*(page.fetch(f"{slow_site}/slow?{index}") for index in range(5)))
+        title, replies = await asyncio.gather(page.title(), fetches)
+        assert title == "Fixture"
+        assert [reply.status for reply in replies] == [200] * 5
+        assert SlowHandler.peak == 5
+
+
+async def test_a_wait_runs_beside_the_click_that_satisfies_it(slow_site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(slow_site + "/")
+        await page.wait_for("#status")
+        _, receipt = await asyncio.gather(
+            page.wait_for_text("Saved", timeout=20),
+            page.click(role("button", name="Save"), expect=expect_text_contains(css("#status"), "Saved")),
+        )
+        assert receipt.outcome == eoka.Outcome.VERIFIED_COMPLETE
+
+
+async def test_evaluations_that_wait_run_together_and_start_in_order(slow_site: str) -> None:
+    async with eoka.launch(server_path=SERVER, executable_path=CHROME, sandbox=SANDBOX) as browser:
+        page = await browser.new_page(slow_site + "/")
+        await page.wait_for("#status")
+        slow = "async index => { (window.order ??= []).push(index); return (await fetch(`/slow?${index}`)).status; }"
+        assert await asyncio.gather(*(page.evaluate(slow, index) for index in range(5))) == [200] * 5
+        assert await page.evaluate("() => window.order") == [0, 1, 2, 3, 4]
+        assert SlowHandler.peak == 5
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses pkill")

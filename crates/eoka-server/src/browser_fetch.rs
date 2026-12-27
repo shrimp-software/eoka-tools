@@ -2,7 +2,7 @@ use eoka::{Browser, BrowserContext, FetchRequest, FetchResponse, Page};
 use eoka_protocol::sidecar::ServerError;
 use eoka_protocol::{Answer, ChallengeVendor, ErrorDetail, FetchArgs, FetchedResponse, Reply};
 
-use crate::clearance::{self, Refresh};
+use crate::clearance::{self, Turn};
 
 #[derive(Clone, Copy)]
 pub struct Network<'a> {
@@ -99,14 +99,14 @@ pub async fn fetch(network: Network<'_>, args: FetchArgs) -> Answer {
             ),
         ));
     }
-    let generation = Refresh::generation();
+    let sent = clearance::finished();
     let mut result = send(sender, &request).await?;
     if let (Some(vendor), Some(browser)) = (clearance::challenge(&result), network.browser) {
         let tabs = Tabs {
             browser,
             context: network.context,
         };
-        result = cleared(sender, tabs, &request, vendor, &result, generation).await?;
+        result = cleared(sender, tabs, &request, vendor, &result, sent).await?;
     }
     if !args.body_only {
         return Reply::json(result);
@@ -148,27 +148,36 @@ pub struct Tabs<'a> {
     pub context: Option<&'a BrowserContext>,
 }
 
+impl Tabs<'_> {
+    pub fn have_their_own_windows(self) -> bool {
+        match self.context {
+            Some(context) => context.timezone().is_some(),
+            None => self.browser.owns_process(),
+        }
+    }
+}
+
 async fn cleared(
     sender: Sender<'_>,
     tabs: Tabs<'_>,
     request: &FetchRequest,
     vendor: ChallengeVendor,
     challenged: &FetchedResponse,
-    generation: Option<u64>,
+    sent: u64,
 ) -> Result<FetchedResponse, ServerError> {
     let url = &challenged.url;
-    let mut refresh = Refresh::begin(generation).await;
-    if refresh.raced() {
+    let mut turn = Turn::take(tabs, url, sent).await;
+    if turn.raced() {
         let waited = send(sender, request).await?;
         if clearance::challenge(&waited).is_none() {
             return Ok(waited);
         }
     }
-    let clearance = refresh
+    let clearance = turn
         .clear(tabs, url, &request.method, vendor)
         .await
         .map_err(|error| unresolved(vendor, &error, challenged))?;
-    drop(refresh);
+    drop(turn);
     let mut response = send(sender, request).await?;
     if clearance::challenge(&response).is_some() {
         return Err(unresolved(

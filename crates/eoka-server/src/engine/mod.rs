@@ -14,6 +14,8 @@ mod intercept;
 mod intercept_files;
 mod network;
 mod network_ops;
+#[cfg(test)]
+mod network_sync_tests;
 mod operations;
 pub mod page_ops;
 mod persist;
@@ -30,7 +32,8 @@ mod target;
 mod wasm;
 
 use fetch_worker::*;
-pub use scope::{Begun, PageScope, Prepared};
+use futures_util::future::BoxFuture;
+pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
 
 use eoka_protocol::{
@@ -107,7 +110,7 @@ pub struct Engine {
     network: Option<NetworkRecorder>,
     fetch_worker: Option<FetchWorker>,
     fetch_dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    fetch_sessions: HashMap<String, CdpSession>,
+    fetch_sessions: HashMap<String, RoutedSession>,
     recordings: crate::recordings::RecordingManager,
     live: crate::live::Live,
     patch_binary: Option<bool>,
@@ -170,9 +173,11 @@ impl Engine {
         self.patch_binary = Some(patch);
     }
 
-    pub async fn launch_with(&mut self, spec: LaunchSpec) -> Result<(), ServerError> {
-        self.spec = spec;
-        self.ensure_browser().await
+    pub fn launch_with(&mut self, spec: LaunchSpec) -> BoxFuture<'_, Result<(), ServerError>> {
+        Box::pin(async move {
+            self.spec = spec;
+            self.ensure_browser().await
+        })
     }
 
     pub fn adopt(
@@ -213,15 +218,25 @@ impl Engine {
         Ok(())
     }
 
-    pub async fn handle_as(&mut self, spoken: Option<&str>, request: Request) -> Response {
-        Response::answered(self.answer_as(spoken, request).await)
+    pub fn handle_as<'a>(
+        &'a mut self,
+        spoken: Option<&'a str>,
+        request: Request,
+    ) -> BoxFuture<'a, Response> {
+        Box::pin(async move { Response::answered(self.answer_as(spoken, request).await) })
     }
 
-    pub async fn answer_as(&mut self, spoken: Option<&str>, request: Request) -> Answer {
-        self.spoken = spoken.map(str::to_owned);
-        let response = self.handle(request).await;
-        self.spoken = None;
-        response
+    pub fn answer_as<'a>(
+        &'a mut self,
+        spoken: Option<&'a str>,
+        request: Request,
+    ) -> BoxFuture<'a, Answer> {
+        Box::pin(async move {
+            self.spoken = spoken.map(str::to_owned);
+            let response = self.handle(request).await;
+            self.spoken = None;
+            response
+        })
     }
 
     pub async fn release(&mut self) {
@@ -386,26 +401,28 @@ impl Engine {
         Response::answered(self.handle(request).await)
     }
 
-    pub async fn handle(&mut self, request: Request) -> Answer {
-        let cmd = request.cmd();
-        let args = &request.args_json();
-        let policy = blockers::policy(cmd, args);
-        self.forget_lost_browser().await;
-        let guard = self.guard();
-        let answer = if let Some(refusal) = guard.refuse(cmd, args, policy).await {
-            Err(refusal)
-        } else {
-            let answer = Box::pin(self.handle_command(request, args)).await;
-            if self.forget_lost_browser().await {
-                return lost_mid_answer(answer);
+    pub fn handle(&mut self, request: Request) -> BoxFuture<'_, Answer> {
+        Box::pin(async move {
+            let cmd = request.cmd();
+            let args = &request.args_json();
+            let policy = blockers::policy(cmd, args);
+            self.forget_lost_browser().await;
+            let guard = self.guard();
+            let answer = if let Some(refusal) = guard.refuse(cmd, args, policy).await {
+                Err(refusal)
+            } else {
+                let answer = Box::pin(self.handle_command(request, args)).await;
+                if self.forget_lost_browser().await {
+                    return lost_mid_answer(answer);
+                }
+                self.guard().diagnose(cmd, args, policy, answer).await
+            };
+            self.live.follow(self.current_page().as_ref());
+            if self.browser_lost && self.state.is_none() {
+                return answer.map_err(explain_lost_browser);
             }
-            self.guard().diagnose(cmd, args, policy, answer).await
-        };
-        self.live.follow(self.current_page().as_ref());
-        if self.browser_lost && self.state.is_none() {
-            return answer.map_err(explain_lost_browser);
-        }
-        answer
+            answer
+        })
     }
 
     async fn handle_command(&mut self, request: Request, args: &Value) -> Answer {

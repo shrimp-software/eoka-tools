@@ -1,6 +1,13 @@
-mod lanes;
+pub(crate) mod lanes;
+mod turn;
 
-use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    future::Future,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    sync::Arc,
+    time::Duration,
+};
 
 use eoka_protocol::sidecar::{
     validate_params, validate_safe_numbers, ErrorCode, ErrorData, Method, RecordingStartParams,
@@ -10,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufRead, AsyncWrite, AsyncWriteExt},
-    sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore},
+    sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
 };
 
@@ -22,14 +29,41 @@ use crate::{
     transport::{self, Frame, FrameReader},
 };
 use lanes::{Lane, Lanes};
+pub use turn::Turn;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
+
+const WAITS: &[&str] = &["wait", "network.wait", "download.wait"];
+const ACTIONS: &[&str] = &[
+    "actions.perform",
+    "agent.step",
+    "exec",
+    "open",
+    "back",
+    "forward",
+    "reload",
+    "click",
+    "click_shadow",
+    "double_click",
+    "hover",
+    "fill",
+    "select",
+    "key",
+    "scroll",
+    "mouse.down",
+    "mouse.move",
+    "mouse.up",
+    "key.down",
+    "key.up",
+    "release_all_inputs",
+];
 
 trait Backend: Clone + Send + Sync + 'static {
     fn dispatch(
         &self,
         method: &str,
         params: Value,
+        turn: Turn,
     ) -> impl Future<Output = Result<Value, ServerError>> + Send;
     fn overtakes(&self, request: &Request) -> bool;
     fn should_shutdown(&self) -> bool;
@@ -41,8 +75,9 @@ impl Backend for AppState {
         &self,
         method: &str,
         params: Value,
+        turn: Turn,
     ) -> impl Future<Output = Result<Value, ServerError>> + Send {
-        dispatch::dispatch_shared(self, method, params)
+        dispatch::dispatch_shared(self, method, params, turn)
     }
 
     fn overtakes(&self, request: &Request) -> bool {
@@ -165,7 +200,33 @@ fn lane(request: &Request) -> Lane {
         .params
         .get("pageId")
         .and_then(Value::as_str)
-        .map_or(Lane::Independent, |page| Lane::Page(page.to_owned()))
+        .map_or(Lane::Independent, |page| {
+            if WAITS.contains(&request.method.as_str()) {
+                return Lane::PageWait(page.to_owned());
+            }
+            if let Some(function) = called_function(request) {
+                return Lane::PageScript(page.to_owned(), function);
+            }
+            let http_method = request.params.get("method").and_then(Value::as_str);
+            Lane::on_page(&request.method, http_method, page.to_owned())
+        })
+}
+
+fn called_function(request: &Request) -> Option<u64> {
+    let params = request.params.as_object()?;
+    let called = request.method == "eval"
+        && params.get("function") == Some(&Value::Bool(true))
+        && params
+            .get("arguments")
+            .and_then(Value::as_array)
+            .is_some_and(|arguments| !arguments.is_empty());
+    called.then(|| {
+        let mut function = DefaultHasher::new();
+        for (name, value) in params.iter().filter(|(name, _)| *name != "arguments") {
+            (name, value).hash(&mut function);
+        }
+        function.finish()
+    })
 }
 
 fn admit<B: Backend>(backend: &B, lanes: &mut Lanes<Job>, job: Job) {
@@ -177,6 +238,8 @@ fn admit<B: Backend>(backend: &B, lanes: &mut Lanes<Job>, job: Job) {
         lanes.admit_after_operation(operation, job);
     } else if backend.overtakes(&job.request) {
         lanes.admit_overtaking(lane(&job.request), operation, job);
+    } else if runs_beside_waits(&job.request.method) {
+        lanes.admit_beside_waits(lane(&job.request), operation, job);
     } else {
         lanes.admit(lane(&job.request), operation, job);
     }
@@ -192,6 +255,10 @@ fn protected(request: &Request) -> bool {
                 | Method::AgentStep
         )
     ) || request.params.get("operation_id").is_some()
+}
+
+fn runs_beside_waits(method: &str) -> bool {
+    WAITS.contains(&method) || ACTIONS.contains(&method)
 }
 
 fn cancellable(request: &Request) -> bool {
@@ -247,6 +314,7 @@ fn undispatched(job: Job) -> Outgoing {
 async fn execute<B: Backend>(
     backend: B,
     ticket: u64,
+    turn: Turn,
     mut job: Job,
     mut shutdown: watch::Receiver<bool>,
     cancel: Option<oneshot::Receiver<()>>,
@@ -254,7 +322,7 @@ async fn execute<B: Backend>(
     let protected = protected(&job.request);
     let result = {
         let params = std::mem::take(&mut job.request.params);
-        let dispatch = backend.dispatch(&job.request.method, params);
+        let dispatch = backend.dispatch(&job.request.method, params, turn);
         tokio::pin!(dispatch);
         tokio::select! {
             biased;
@@ -296,6 +364,8 @@ async fn worker<B: Backend>(
 ) -> Result<(), ServerError> {
     let mut lanes = Lanes::default();
     let mut running = JoinSet::new();
+    let (leaving, mut left) = mpsc::unbounded_channel();
+    let mut holders: HashMap<u64, Arc<Notify>> = HashMap::new();
     let mut cancellers: HashMap<u64, (String, oneshot::Sender<()>)> = HashMap::new();
     loop {
         tokio::select! {
@@ -304,11 +374,13 @@ async fn worker<B: Backend>(
             Some(finished) = running.join_next(), if !running.is_empty() => {
                 let (ticket, response) = settled(finished);
                 lanes.finish(ticket);
+                holders.remove(&ticket);
                 cancellers.remove(&ticket);
                 if emit(&output, response).is_err() || backend.should_shutdown() {
                     break;
                 }
             },
+            Some(ticket) = left.recv() => lanes.leave(ticket),
             job = jobs.recv() => match job {
                 Some(job) => admit(&backend, &mut lanes, job),
                 None => break,
@@ -332,13 +404,21 @@ async fn worker<B: Backend>(
                 cancellers.insert(ticket, (request_key(&job.request.id), cancel));
                 requested
             });
+            let wanted = Arc::new(Notify::new());
+            holders.insert(ticket, wanted.clone());
             running.spawn(execute(
                 backend.clone(),
                 ticket,
+                Turn::new(ticket, wanted, leaving.clone()),
                 job,
                 shutdown.clone(),
                 cancel,
             ));
+        }
+        for ticket in lanes.wanted() {
+            if let Some(wanted) = holders.get(&ticket) {
+                wanted.notify_one();
+            }
         }
     }
     stop.send_replace(true);

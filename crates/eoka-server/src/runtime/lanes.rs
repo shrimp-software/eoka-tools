@@ -1,10 +1,101 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
+
+const FETCHES_AT_ONCE: usize = 32;
+const READS_AT_ONCE: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Lane {
+pub(crate) enum Lane {
     Barrier,
     Page(String),
+    PageFetch(String),
+    PageRead(String),
+    PageWait(String),
+    PageScript(String, u64),
     Independent,
+}
+
+impl Lane {
+    pub(crate) fn on_page(command: &str, http_method: Option<&str>, page: String) -> Self {
+        match command {
+            "fetch" if only_reads(http_method) => Lane::PageFetch(page),
+            "info" | "text" | "content" | "get_text" | "get_attribute" | "exists" | "frames" => {
+                Lane::PageRead(page)
+            }
+            _ => Lane::Page(page),
+        }
+    }
+
+    fn page(&self) -> Option<&str> {
+        match self {
+            Lane::Page(page)
+            | Lane::PageFetch(page)
+            | Lane::PageRead(page)
+            | Lane::PageWait(page)
+            | Lane::PageScript(page, _) => Some(page),
+            Lane::Barrier | Lane::Independent => None,
+        }
+    }
+
+    fn free_of(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        let Some(page) = self.page() else {
+            return true;
+        };
+        let holders = |lane: fn(String) -> Lane| {
+            occupied
+                .get(&lane(page.to_owned()))
+                .copied()
+                .unwrap_or_default()
+        };
+        let (fetches, reads) = match self {
+            Lane::PageFetch(_) => (FETCHES_AT_ONCE, usize::MAX),
+            Lane::PageRead(_) => (usize::MAX, READS_AT_ONCE),
+            _ => (1, 1),
+        };
+        self.joins_scripts(occupied)
+            && holders(Lane::Page) == 0
+            && holders(Lane::PageFetch) < fetches
+            && holders(Lane::PageRead) < reads
+    }
+
+    fn joins_scripts(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        occupied.keys().all(|held| {
+            !matches!(held, Lane::PageScript(..)) || held == self || held.page() != self.page()
+        })
+    }
+
+    fn until_left(&self) -> Self {
+        match self {
+            Lane::PageWait(page) | Lane::PageScript(page, _) => Lane::Page(page.clone()),
+            lane => lane.clone(),
+        }
+    }
+
+    fn waited_on(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        self.page()
+            .is_some_and(|page| occupied.contains_key(&Lane::PageWait(page.to_owned())))
+    }
+
+    pub(crate) fn delays(&self, other: &Lane) -> bool {
+        if *self == Lane::Barrier || *other == Lane::Barrier {
+            return true;
+        }
+        self.page().is_some()
+            && self.page() == other.page()
+            && (self == other || matches!((self, other), (Lane::Page(_), _) | (_, Lane::Page(_))))
+    }
+}
+
+pub(crate) fn only_reads(http_method: Option<&str>) -> bool {
+    http_method.is_none_or(|method| {
+        method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD")
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Overtakes {
+    Nothing,
+    Waits,
+    ItsPage,
 }
 
 struct Waiting<T> {
@@ -12,17 +103,18 @@ struct Waiting<T> {
     lane: Lane,
     operation: Option<String>,
     after: Option<u64>,
-    overtakes: bool,
+    overtakes: Overtakes,
     item: T,
 }
 
 struct Running {
     ticket: u64,
     lane: Lane,
+    once_left: Lane,
     operation: Option<String>,
 }
 
-pub(super) struct Lanes<T> {
+pub(crate) struct Lanes<T> {
     waiting: VecDeque<Waiting<T>>,
     running: Vec<Running>,
     next_ticket: u64,
@@ -39,19 +131,29 @@ impl<T> Default for Lanes<T> {
 }
 
 impl<T> Lanes<T> {
-    pub(super) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, false, item);
+    pub(crate) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
+        self.enqueue(lane, operation, None, Overtakes::Nothing, item);
     }
 
-    pub(super) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, true, item);
+    pub(crate) fn admit_beside_waits(&mut self, lane: Lane, operation: Option<String>, item: T) {
+        self.enqueue(lane, operation, None, Overtakes::Waits, item);
     }
 
-    pub(super) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
+    pub(crate) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
+        self.enqueue(lane, operation, None, Overtakes::ItsPage, item);
+    }
+
+    pub(crate) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
         let after = operation
             .as_deref()
             .and_then(|operation| self.latest_for_operation(operation));
-        self.enqueue(Lane::Independent, operation, after, false, item);
+        self.enqueue(
+            Lane::Independent,
+            operation,
+            after,
+            Overtakes::Nothing,
+            item,
+        );
     }
 
     fn enqueue(
@@ -59,7 +161,7 @@ impl<T> Lanes<T> {
         lane: Lane,
         operation: Option<String>,
         after: Option<u64>,
-        overtakes: bool,
+        overtakes: Overtakes,
         item: T,
     ) {
         let ticket = self.next_ticket;
@@ -93,17 +195,15 @@ impl<T> Lanes<T> {
             || self.waiting.iter().any(|entry| entry.ticket == ticket)
     }
 
-    pub(super) fn ready(&mut self) -> Vec<(u64, T)> {
+    pub(crate) fn ready(&mut self) -> Vec<(u64, T)> {
         let mut started = Vec::new();
         if self.running.iter().any(|entry| entry.lane == Lane::Barrier) {
             return started;
         }
-        let mut occupied: HashSet<Lane> = self
-            .running
-            .iter()
-            .filter(|entry| matches!(entry.lane, Lane::Page(_)))
-            .map(|entry| entry.lane.clone())
-            .collect();
+        let mut occupied: HashMap<Lane, usize> = HashMap::new();
+        for entry in &self.running {
+            *occupied.entry(entry.lane.clone()).or_default() += 1;
+        }
         let mut index = 0;
         while index < self.waiting.len() {
             let entry = &self.waiting[index];
@@ -111,28 +211,32 @@ impl<T> Lanes<T> {
             let startable = if barrier {
                 index == 0 && self.running.is_empty()
             } else {
-                (entry.overtakes || !occupied.contains(&entry.lane))
-                    && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
+                let unhindered = match entry.overtakes {
+                    Overtakes::ItsPage => true,
+                    Overtakes::Waits => entry.lane.free_of(&occupied),
+                    Overtakes::Nothing => {
+                        entry.lane.free_of(&occupied) && !entry.lane.waited_on(&occupied)
+                    }
+                };
+                unhindered && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
             };
             if !startable {
                 if barrier {
                     break;
                 }
-                if matches!(entry.lane, Lane::Page(_)) {
-                    occupied.insert(entry.lane.clone());
-                }
+                *occupied.entry(entry.lane.until_left()).or_default() += 1;
                 index += 1;
                 continue;
             }
             let Some(entry) = self.waiting.remove(index) else {
                 break;
             };
-            if matches!(entry.lane, Lane::Page(_)) {
-                occupied.insert(entry.lane.clone());
-            }
+            let lane = entry.lane.until_left();
+            *occupied.entry(lane.clone()).or_default() += 1;
             self.running.push(Running {
                 ticket: entry.ticket,
-                lane: entry.lane,
+                lane,
+                once_left: entry.lane,
                 operation: entry.operation,
             });
             started.push((entry.ticket, entry.item));
@@ -143,16 +247,39 @@ impl<T> Lanes<T> {
         started
     }
 
-    pub(super) fn finish(&mut self, ticket: u64) {
+    pub(crate) fn leave(&mut self, ticket: u64) {
+        if let Some(entry) = self.running.iter_mut().find(|entry| entry.ticket == ticket) {
+            entry.lane = entry.once_left.clone();
+        }
+    }
+
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = u64> + '_ {
+        self.running
+            .iter()
+            .filter(|running| {
+                running.lane != running.once_left
+                    && self
+                        .waiting
+                        .iter()
+                        .find(|waiting| waiting.lane.page() == running.lane.page())
+                        .is_some_and(|next| match running.once_left {
+                            Lane::PageScript(..) => next.lane == running.once_left,
+                            _ => next.overtakes == Overtakes::Waits,
+                        })
+            })
+            .map(|running| running.ticket)
+    }
+
+    pub(crate) fn finish(&mut self, ticket: u64) {
         self.running.retain(|entry| entry.ticket != ticket);
     }
 
-    pub(super) fn withdraw(&mut self, matches: impl Fn(&T) -> bool) -> Option<T> {
+    pub(crate) fn withdraw(&mut self, matches: impl Fn(&T) -> bool) -> Option<T> {
         let index = self.waiting.iter().position(|entry| matches(&entry.item))?;
         self.waiting.remove(index).map(|entry| entry.item)
     }
 
-    pub(super) fn drain(&mut self) -> Vec<T> {
+    pub(crate) fn drain(&mut self) -> Vec<T> {
         self.waiting.drain(..).map(|entry| entry.item).collect()
     }
 }
@@ -198,6 +325,166 @@ mod tests {
         assert_eq!(names(third.clone()), ["a2"]);
         lanes.finish(ticket(&third, "a2"));
         assert_eq!(names(lanes.ready()), ["a3"]);
+    }
+
+    fn fetch(id: &str) -> Lane {
+        Lane::PageFetch(id.to_owned())
+    }
+
+    fn read(id: &str) -> Lane {
+        Lane::PageRead(id.to_owned())
+    }
+
+    fn wait(id: &str) -> Lane {
+        Lane::PageWait(id.to_owned())
+    }
+
+    #[test]
+    fn only_get_and_head_fetches_and_plain_reads_share_their_page() {
+        let lane = |command, method| Lane::on_page(command, method, "a".to_owned());
+        for method in [None, Some("GET"), Some("head")] {
+            assert_eq!(lane("fetch", method), fetch("a"), "{method:?}");
+        }
+        for method in ["POST", "put", "PATCH", "DELETE", "OPTIONS", "QUERY"] {
+            assert_eq!(lane("fetch", Some(method)), page("a"), "{method}");
+        }
+        let sharing: Vec<&str> = eoka_protocol::all_operations()
+            .iter()
+            .map(|operation| operation.cmd)
+            .filter(|command| lane(command, None) != page("a"))
+            .collect();
+        for command in &sharing {
+            let operation = eoka_protocol::all_operations()
+                .iter()
+                .find(|operation| operation.cmd == *command);
+            assert!(
+                *command == "fetch" || operation.is_some_and(|operation| operation.read_only),
+                "{command}"
+            );
+        }
+        assert_eq!(sharing.len(), 8, "{sharing:?}");
+    }
+
+    #[test]
+    fn shared_work_overlaps_only_itself_and_keeps_its_place_in_line() {
+        let mut lanes = Lanes::default();
+        lanes.admit(fetch("a"), None, "fetch 1");
+        lanes.admit(read("a"), None, "read 1");
+        lanes.admit(page("a"), None, "click");
+        lanes.admit(fetch("a"), None, "fetch 2");
+        lanes.admit(read("a"), None, "read 2");
+        lanes.admit(fetch("b"), None, "other page");
+        let first = lanes.ready();
+        assert_eq!(names(first.clone()), ["fetch 1", "read 1", "other page"]);
+        lanes.finish(ticket(&first, "read 1"));
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&first, "fetch 1"));
+        let click = lanes.ready();
+        assert_eq!(names(click.clone()), ["click"]);
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&click, "click"));
+        assert_eq!(names(lanes.ready()), ["fetch 2", "read 2"]);
+    }
+
+    #[test]
+    fn a_page_runs_a_bounded_number_of_fetches_and_reads_at_once() {
+        for (lane, limit) in [(fetch("a"), FETCHES_AT_ONCE), (read("a"), READS_AT_ONCE)] {
+            let mut lanes = Lanes::default();
+            for _ in 0..limit * 2 {
+                lanes.admit(lane.clone(), None, "shared");
+            }
+            lanes.admit(page("a"), None, "click");
+            lanes.admit(lane.clone(), None, "after the click");
+            let first = lanes.ready();
+            assert_eq!(first.len(), limit);
+            lanes.finish(first[0].0);
+            lanes.finish(first[1].0);
+            assert_eq!(names(lanes.ready()), ["shared", "shared"]);
+        }
+        let mut lanes = Lanes::default();
+        for _ in 0..=READS_AT_ONCE {
+            lanes.admit(read("a"), None, "read");
+        }
+        lanes.admit(fetch("a"), None, "fetch");
+        let started = names(lanes.ready());
+        assert_eq!(started.len(), READS_AT_ONCE + 1);
+        assert_eq!(started.last(), Some(&"fetch"));
+    }
+
+    #[test]
+    fn work_that_left_its_page_lets_the_page_move_on_but_not_a_barrier() {
+        let mut lanes = Lanes::default();
+        lanes.admit_beside_waits(wait("a"), None, "wait");
+        let wait = lanes.ready();
+        assert_eq!(names(wait.clone()), ["wait"]);
+        assert_eq!(lanes.wanted().count(), 0);
+        lanes.admit_beside_waits(page("a"), None, "click");
+        lanes.admit(Lane::Barrier, None, "close the browser");
+        assert!(lanes.ready().is_empty());
+        assert!(lanes.wanted().eq([ticket(&wait, "wait")]));
+        lanes.leave(ticket(&wait, "wait"));
+        let click = lanes.ready();
+        assert_eq!(names(click.clone()), ["click"]);
+        assert_eq!(lanes.wanted().count(), 0);
+        lanes.finish(ticket(&click, "click"));
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&wait, "wait"));
+        assert_eq!(names(lanes.ready()), ["close the browser"]);
+    }
+
+    #[test]
+    fn calls_of_one_function_overlap_once_started_and_hold_back_everything_else() {
+        let same = || Lane::PageScript("a".to_owned(), 1);
+        for other in [
+            page("a"),
+            read("a"),
+            fetch("a"),
+            wait("a"),
+            Lane::PageScript("a".to_owned(), 2),
+        ] {
+            let mut lanes = Lanes::default();
+            lanes.admit(same(), None, "1");
+            lanes.admit(same(), None, "2");
+            lanes.admit_beside_waits(other, None, "other");
+            lanes.admit(same(), None, "3");
+            let first = lanes.ready();
+            assert_eq!(names(first.clone()), ["1"]);
+            assert!(lanes.ready().is_empty());
+            assert!(lanes.wanted().eq([first[0].0]));
+            lanes.leave(first[0].0);
+            let second = lanes.ready();
+            assert_eq!(names(second.clone()), ["2"]);
+            assert_eq!(lanes.wanted().count(), 0);
+            lanes.leave(second[0].0);
+            lanes.finish(first[0].0);
+            assert!(lanes.ready().is_empty());
+            lanes.finish(second[0].0);
+            let other = lanes.ready();
+            assert_eq!(names(other.clone()), ["other"]);
+            lanes.finish(other[0].0);
+            assert_eq!(names(lanes.ready()), ["3"]);
+        }
+    }
+
+    #[test]
+    fn what_a_page_says_after_a_wait_still_waits_for_it() {
+        for lane in [page("a"), read("a"), fetch("a")] {
+            let mut lanes = Lanes::default();
+            lanes.admit_beside_waits(wait("a"), None, "wait");
+            let wait = lanes.ready();
+            lanes.admit(lane, None, "ask");
+            lanes.admit_beside_waits(page("a"), None, "click");
+            lanes.admit(read("b"), None, "other page");
+            assert_eq!(names(lanes.ready()), ["other page"]);
+            assert_eq!(lanes.wanted().count(), 0);
+            lanes.leave(ticket(&wait, "wait"));
+            assert!(lanes.ready().is_empty());
+            lanes.finish(ticket(&wait, "wait"));
+            let ask = lanes.ready();
+            assert_eq!(names(ask.clone()), ["ask"]);
+            lanes.finish(ticket(&ask, "ask"));
+            assert_eq!(names(lanes.ready()), ["click"]);
+        }
     }
 
     #[test]
