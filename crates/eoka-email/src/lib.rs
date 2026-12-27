@@ -1,6 +1,7 @@
 use imap::extensions::idle::SetReadTimeout;
 use mailparse::MailHeaderMap;
 use regex::Regex;
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, LazyLock};
@@ -146,6 +147,12 @@ const IMPLICIT_TLS_PORT: u16 = 993;
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_PRE_TLS_LINE: usize = 8192;
 const STARTTLS_TAG: &str = "a0";
+const FIRST_DATE_BLOCK: usize = 200;
+const MAX_DATE_BLOCK: usize = 10_000;
+const DATE_BLOCK_GROWTH: usize = 4;
+const MAX_UID_SET_BYTES: usize = 7_900;
+
+type ReceivedDates = HashMap<u32, i64>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MailboxMark {
@@ -244,7 +251,8 @@ impl ImapClient {
     }
 
     pub fn fetch_latest(&mut self, criteria: &SearchCriteria) -> Result<Option<EmailMessage>> {
-        self.poll_until(criteria, None, Instant::now() + self.io_timeout)
+        let deadline = Instant::now() + self.io_timeout;
+        self.poll_until(criteria, None, deadline, &mut ReceivedDates::new())
     }
 
     fn wait(
@@ -254,8 +262,9 @@ impl ImapClient {
         mark: Option<MailboxMark>,
     ) -> Result<EmailMessage> {
         let deadline = Instant::now() + options.timeout;
+        let mut dates = ReceivedDates::new();
         loop {
-            if let Some(msg) = self.poll_until(criteria, mark, deadline)? {
+            if let Some(msg) = self.poll_until(criteria, mark, deadline, &mut dates)? {
                 return Ok(msg);
             }
             let pause = next_pause(deadline, options.poll_interval).ok_or(Error::Timeout)?;
@@ -268,9 +277,12 @@ impl ImapClient {
         criteria: &SearchCriteria,
         mark: Option<MailboxMark>,
         deadline: Instant,
+        dates: &mut ReceivedDates,
     ) -> Result<Option<EmailMessage>> {
         let deadline = deadline.min(Instant::now() + self.io_timeout);
-        self.guarded(deadline, |client| client.fetch_newest(criteria, mark))
+        self.guarded(deadline, |client| {
+            client.fetch_newest(criteria, mark, deadline, dates)
+        })
     }
 
     fn guarded<T>(
@@ -293,6 +305,8 @@ impl ImapClient {
         &mut self,
         criteria: &SearchCriteria,
         mark: Option<MailboxMark>,
+        deadline: Instant,
+        dates: &mut ReceivedDates,
     ) -> Result<Option<EmailMessage>> {
         let window = criteria
             .since_minutes
@@ -306,11 +320,9 @@ impl ImapClient {
             .collect();
         let newest = match window {
             None => candidates.into_iter().max(),
-            Some(start) if !candidates.is_empty() => {
-                let dated = self.internal_dates(&candidates)?;
-                newest_within(dated, start.unix_timestamp())
+            Some(start) => {
+                self.newest_received_since(candidates, start.unix_timestamp(), deadline, dates)?
             }
-            Some(_) => None,
         };
         let Some(uid) = newest else {
             return Ok(None);
@@ -328,15 +340,42 @@ impl ImapClient {
         Ok(Some(parse_message(uid, raw)?))
     }
 
-    fn internal_dates(&mut self, uids: &[u32]) -> Result<Vec<(u32, Option<i64>)>> {
+    fn newest_received_since(
+        &mut self,
+        mut uids: Vec<u32>,
+        start: i64,
+        deadline: Instant,
+        dates: &mut ReceivedDates,
+    ) -> Result<Option<u32>> {
+        uids.retain(|uid| dates.get(uid).is_none_or(|at| *at >= start));
+        uids.sort_unstable();
+        let mut unread = uids.as_slice();
+        let mut block_size = FIRST_DATE_BLOCK;
+        while !unread.is_empty() {
+            let (older, block) = split_newest_block(unread, block_size);
+            arm_socket(&self.socket, deadline)?;
+            let dated = self.internal_dates(block)?;
+            if let Some(uid) = newest_within(dated.iter().copied(), start) {
+                return Ok(Some(uid));
+            }
+            dates.extend(dated.iter().filter_map(|(uid, at)| Some((*uid, (*at)?))));
+            unread = older;
+            block_size = (block_size * DATE_BLOCK_GROWTH).min(MAX_DATE_BLOCK);
+        }
+        Ok(None)
+    }
+
+    fn internal_dates(&mut self, sorted_uids: &[u32]) -> Result<Vec<(u32, Option<i64>)>> {
         let fetches = self
             .session
-            .uid_fetch(uid_set(uids), "(UID INTERNALDATE)")?;
+            .uid_fetch(uid_set(sorted_uids), "(UID INTERNALDATE)")?;
         Ok(fetches
             .iter()
             .filter_map(|fetch| {
                 let uid = fetch.uid?;
-                uids.contains(&uid)
+                sorted_uids
+                    .binary_search(&uid)
+                    .is_ok()
                     .then(|| (uid, fetch.internal_date().map(|at| at.timestamp())))
             })
             .collect())
@@ -519,11 +558,36 @@ fn newest_within(dated: impl IntoIterator<Item = (u32, Option<i64>)>, start: i64
         .max()
 }
 
-fn uid_set(uids: &[u32]) -> String {
-    uids.iter()
-        .map(u32::to_string)
+fn consecutive_runs(sorted_uids: &[u32]) -> impl DoubleEndedIterator<Item = &[u32]> {
+    sorted_uids.chunk_by(|a, b| b - a == 1)
+}
+
+fn uid_range(run: &[u32]) -> String {
+    match run {
+        [first, .., last] => format!("{first}:{last}"),
+        _ => run.iter().map(u32::to_string).collect(),
+    }
+}
+
+fn uid_set(sorted_uids: &[u32]) -> String {
+    consecutive_runs(sorted_uids)
+        .map(uid_range)
         .collect::<Vec<_>>()
         .join(",")
+}
+
+fn split_newest_block(sorted_uids: &[u32], max_len: usize) -> (&[u32], &[u32]) {
+    let newest = &sorted_uids[sorted_uids.len().saturating_sub(max_len)..];
+    let mut set_bytes = 0;
+    let block_len: usize = consecutive_runs(newest)
+        .rev()
+        .take_while(|run| {
+            set_bytes += uid_range(run).len() + 1;
+            set_bytes <= MAX_UID_SET_BYTES
+        })
+        .map(<[u32]>::len)
+        .sum();
+    sorted_uids.split_at(sorted_uids.len() - block_len)
 }
 
 fn build_query(
@@ -737,10 +801,16 @@ pub mod async_client {
         ) -> Result<EmailMessage> {
             let deadline = Instant::now() + options.timeout;
             let interval = options.poll_interval.max(MIN_POLL_INTERVAL);
+            let mut dates = ReceivedDates::new();
             loop {
                 let criteria = criteria.clone();
-                let polled = self
-                    .run(move |client| client.poll_until(&criteria, mark, deadline))
+                let mut known = std::mem::take(&mut dates);
+                let polled;
+                (polled, dates) = self
+                    .run(move |client| {
+                        let polled = client.poll_until(&criteria, mark, deadline, &mut known)?;
+                        Ok((polled, known))
+                    })
                     .await?;
                 if let Some(msg) = polled {
                     return Ok(msg);
@@ -777,6 +847,9 @@ pub use async_client::AsyncImapClient;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    const SERVER_LINE_LIMIT: usize = 8_000;
 
     #[test]
     fn debug_output_never_shows_the_password() {
@@ -971,8 +1044,29 @@ mod tests {
     }
 
     #[test]
-    fn uid_set_joins_with_commas() {
+    fn uid_set_joins_runs_with_commas() {
         assert_eq!(uid_set(&[3, 9, 12]), "3,9,12");
+        assert_eq!(uid_set(&[3, 4, 9, 11, 12, 13]), "3:4,9,11:13");
+        assert_eq!(uid_set(&[u32::MAX - 1, u32::MAX]), "4294967294:4294967295");
+    }
+
+    #[test]
+    fn date_blocks_cover_every_uid_once_within_the_command_limit() {
+        let gapped: Vec<u32> = (0..20_000).map(|i| u32::MAX - 60_000 + i * 3).collect();
+        let consecutive: Vec<u32> = (1..=20_000).collect();
+        for uids in [gapped, consecutive] {
+            let mut unread = uids.as_slice();
+            let mut covered: Vec<u32> = Vec::new();
+            while !unread.is_empty() {
+                let (older, block) = split_newest_block(unread, MAX_DATE_BLOCK);
+                assert!(!block.is_empty() && block.len() <= MAX_DATE_BLOCK);
+                assert!(uid_set(block).len() <= MAX_UID_SET_BYTES);
+                covered.extend(block.iter().rev());
+                unread = older;
+            }
+            covered.reverse();
+            assert_eq!(covered, uids);
+        }
     }
 
     #[test]
@@ -990,7 +1084,7 @@ mod tests {
         arrives_on_poll: usize,
     }
 
-    fn serve_fake_imap(uid_next: u32, messages: Vec<FakeMessage>) -> u16 {
+    fn serve_imap(mut reply_to: impl FnMut(&str) -> String + Send + 'static) -> u16 {
         use std::io::BufRead;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -998,56 +1092,287 @@ mod tests {
             let (stream, _) = listener.accept()?;
             let mut writer = stream.try_clone()?;
             let mut reader = io::BufReader::new(stream);
-            let now = OffsetDateTime::now_utc();
-            let format = time::macros::format_description!(
-                "[day]-[month repr:short]-[year] [hour]:[minute]:[second] +0000"
-            );
-            let mut searches = 0;
             writer.write_all(b"* OK ready\r\n")?;
             let mut line = String::new();
             while reader.read_line(&mut line)? > 0 {
                 let (tag, command) = line.trim_end().split_once(' ').unwrap();
                 let (tag, command) = (tag.to_string(), command.to_ascii_uppercase());
+                let too_long = line.len() > SERVER_LINE_LIMIT;
                 line.clear();
-                let mut reply = String::new();
-                if command.starts_with("SELECT") {
-                    reply.push_str(&format!("* OK [UIDNEXT {uid_next}] next\r\n"));
-                } else if command.starts_with("UID SEARCH") {
-                    searches += 1;
-                    let uids: Vec<String> = messages
-                        .iter()
-                        .filter(|m| m.arrives_on_poll <= searches)
-                        .map(|m| m.uid.to_string())
-                        .collect();
-                    reply.push_str(&format!("* SEARCH {}\r\n", uids.join(" ")));
-                } else if command.contains("INTERNALDATE") {
-                    for (seq, m) in messages.iter().enumerate() {
-                        let at = (now - time::Duration::minutes(m.minutes_old))
-                            .format(format)
-                            .unwrap();
-                        reply.push_str(&format!(
-                            "* {} FETCH (UID {} INTERNALDATE \"{at}\")\r\n",
-                            seq + 1,
-                            m.uid
-                        ));
-                    }
-                } else if command.contains("RFC822") {
-                    let uid: u32 = command.split(' ').nth(2).unwrap().parse().unwrap();
-                    let body = format!("Subject: code\r\n\r\nYour code is {uid}00000\r\n");
-                    reply.push_str(&format!(
-                        "* 1 FETCH (UID {uid} RFC822 {{{}}}\r\n{body})\r\n",
-                        body.len()
-                    ));
-                } else if command.starts_with("LOGOUT") {
+                if too_long {
+                    writer.write_all(format!("{tag} BAD Too long argument\r\n").as_bytes())?;
+                    continue;
+                }
+                if command.starts_with("LOGOUT") {
                     writer.write_all(format!("* BYE\r\n{tag} OK done\r\n").as_bytes())?;
                     break;
                 }
-                reply.push_str(&format!("{tag} OK done\r\n"));
-                writer.write_all(reply.as_bytes())?;
+                let reply = reply_to(&command);
+                writer.write_all(format!("{reply}{tag} OK done\r\n").as_bytes())?;
             }
             Ok::<_, io::Error>(())
         });
         port
+    }
+
+    fn requested_uids(command: &str) -> Vec<u32> {
+        let set = command.split(' ').nth(2).unwrap();
+        set.split(',')
+            .flat_map(|range| {
+                let (first, last) = range.split_once(':').unwrap_or((range, range));
+                first.parse().unwrap()..=last.parse().unwrap()
+            })
+            .collect()
+    }
+
+    fn search_reply(uids: impl IntoIterator<Item = u32>) -> String {
+        let uids: Vec<String> = uids.into_iter().map(|uid| uid.to_string()).collect();
+        format!("* SEARCH {}\r\n", uids.join(" "))
+    }
+
+    fn date_reply(uid: u32, minutes_old: i64) -> String {
+        let at = (OffsetDateTime::now_utc() - time::Duration::minutes(minutes_old))
+            .format(time::macros::format_description!(
+                "[day]-[month repr:short]-[year] [hour]:[minute]:[second] +0000"
+            ))
+            .unwrap();
+        format!("* {uid} FETCH (UID {uid} INTERNALDATE \"{at}\")\r\n")
+    }
+
+    fn body_reply(command: &str) -> String {
+        let uid = requested_uids(command)[0];
+        let body = format!("Subject: code\r\n\r\nYour code is {uid}00000\r\n");
+        format!(
+            "* 1 FETCH (UID {uid} RFC822 {{{}}}\r\n{body})\r\n",
+            body.len()
+        )
+    }
+
+    fn serve_fake_imap(uid_next: u32, messages: Vec<FakeMessage>) -> u16 {
+        let mut searches = 0;
+        serve_imap(move |command| {
+            if command.starts_with("SELECT") {
+                format!("* OK [UIDNEXT {uid_next}] next\r\n")
+            } else if command.starts_with("UID SEARCH") {
+                searches += 1;
+                let arrived = messages.iter().filter(|m| m.arrives_on_poll <= searches);
+                search_reply(arrived.map(|m| m.uid))
+            } else if command.contains("INTERNALDATE") {
+                let requested = requested_uids(command);
+                messages
+                    .iter()
+                    .filter(|m| requested.contains(&m.uid))
+                    .map(|m| date_reply(m.uid, m.minutes_old))
+                    .collect()
+            } else if command.contains("RFC822") {
+                body_reply(command)
+            } else {
+                String::new()
+            }
+        })
+    }
+
+    #[derive(Default)]
+    struct SharedMailbox {
+        searchable: Vec<u32>,
+        minutes_old: HashMap<u32, i64>,
+        arrivals: HashMap<usize, (u32, i64)>,
+        searches: usize,
+        date_requests: Vec<Vec<u32>>,
+    }
+
+    impl SharedMailbox {
+        fn holding(messages: impl IntoIterator<Item = (u32, i64)>) -> Arc<Mutex<Self>> {
+            let minutes_old: HashMap<u32, i64> = messages.into_iter().collect();
+            Arc::new(Mutex::new(Self {
+                searchable: minutes_old.keys().copied().collect(),
+                minutes_old,
+                ..Self::default()
+            }))
+        }
+
+        fn reply_to(&mut self, command: &str) -> String {
+            if command.starts_with("UID SEARCH") {
+                self.searches += 1;
+                if let Some((uid, minutes_old)) = self.arrivals.remove(&self.searches) {
+                    self.searchable.push(uid);
+                    self.minutes_old.insert(uid, minutes_old);
+                }
+                search_reply(self.searchable.iter().copied())
+            } else if command.contains("INTERNALDATE") {
+                let requested = requested_uids(command);
+                let reply = requested
+                    .iter()
+                    .filter_map(|uid| Some(date_reply(*uid, *self.minutes_old.get(uid)?)))
+                    .collect();
+                self.date_requests.push(requested);
+                reply
+            } else if command.contains("RFC822") {
+                body_reply(command)
+            } else {
+                String::new()
+            }
+        }
+    }
+
+    fn client_of(mailbox: &Arc<Mutex<SharedMailbox>>) -> ImapClient {
+        let mailbox = Arc::clone(mailbox);
+        fake_client(serve_imap(move |command| {
+            mailbox.lock().unwrap().reply_to(command)
+        }))
+    }
+
+    fn patient_wait() -> WaitOptions {
+        WaitOptions::new(Duration::from_secs(60), Duration::from_millis(1))
+    }
+
+    #[test]
+    fn stale_mail_has_its_date_read_once_per_wait() {
+        let mailbox = SharedMailbox::holding((1..=5_000).map(|i| (i * 2, 60)));
+        mailbox.lock().unwrap().arrivals.insert(6, (10_001, 0));
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let msg = client_of(&mailbox)
+            .wait_for_message(&criteria, &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 10_001);
+        let mailbox = mailbox.lock().unwrap();
+        assert_eq!(mailbox.searches, 6);
+        let requested: usize = mailbox.date_requests.iter().map(Vec::len).sum();
+        assert_eq!(requested, 5_001);
+    }
+
+    #[test]
+    fn fresh_newest_mail_is_found_without_reading_older_dates() {
+        let mailbox = SharedMailbox::holding((1..=5_000).map(|uid| (uid, 0)));
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let msg = client_of(&mailbox).fetch_latest(&criteria).unwrap();
+        assert_eq!(msg.unwrap().uid, 5_000);
+        let mailbox = mailbox.lock().unwrap();
+        assert_eq!(mailbox.date_requests.len(), 1);
+        assert_eq!(mailbox.date_requests[0].len(), FIRST_DATE_BLOCK);
+    }
+
+    #[test]
+    fn many_matches_fit_the_server_command_limit() {
+        let stale = (2..=20_000).map(|i| (i * 7, 60));
+        let mailbox = SharedMailbox::holding(stale.chain([(7, 0)]));
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let msg = client_of(&mailbox)
+            .wait_for_message(&criteria, &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 7);
+    }
+
+    #[test]
+    fn newest_uid_in_the_window_wins_whatever_the_date_order() {
+        let mut state = 7_u32;
+        let mut random = move |below: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) % below
+        };
+        for round in 0..40 {
+            let size = 1 + random(3_000);
+            let fresh_one_in = 1 + random(2 * size);
+            let mut uid = 0;
+            let messages: Vec<(u32, i64)> = (0..size)
+                .map(|_| {
+                    uid += 1 + random(3);
+                    let fresh = random(fresh_one_in) == 0;
+                    let minutes_old = if fresh { random(9) } else { 11 + random(2_000) };
+                    (uid, i64::from(minutes_old))
+                })
+                .collect();
+            let expected = messages
+                .iter()
+                .filter(|(_, minutes_old)| *minutes_old < 10)
+                .map(|(uid, _)| *uid)
+                .max();
+            let mailbox = SharedMailbox::holding(messages);
+            let criteria = SearchCriteria::new().since_minutes(10);
+            let found = client_of(&mailbox).fetch_latest(&criteria).unwrap();
+            assert_eq!(found.map(|msg| msg.uid), expected, "round {round}");
+        }
+    }
+
+    #[test]
+    fn reading_many_date_blocks_stops_at_the_deadline() {
+        let messages: HashMap<u32, i64> = (1..=20_000).map(|i| (i * 7, 60)).collect();
+        let mailbox = SharedMailbox::holding(messages.clone());
+        let served = Arc::clone(&mailbox);
+        let mut client = fake_client(serve_imap(move |command| {
+            std::thread::sleep(Duration::from_millis(20));
+            served.lock().unwrap().reply_to(command)
+        }));
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let options = WaitOptions::new(Duration::from_millis(100), Duration::from_millis(1));
+        let result = client.wait_for_message(&criteria, &options);
+        assert!(matches!(result, Err(Error::Timeout)));
+        let requested: usize = mailbox
+            .lock()
+            .unwrap()
+            .date_requests
+            .iter()
+            .map(Vec::len)
+            .sum();
+        assert!(requested < messages.len(), "{requested}");
+    }
+
+    #[test]
+    fn mail_arriving_below_known_stale_uids_is_found() {
+        let mailbox = SharedMailbox::holding((100..=900).map(|uid| (uid, 60)));
+        mailbox.lock().unwrap().arrivals.insert(3, (50, 0));
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let msg = client_of(&mailbox)
+            .wait_for_message(&criteria, &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 50);
+    }
+
+    #[test]
+    fn mail_expunged_before_its_date_is_read_is_skipped() {
+        let mailbox = SharedMailbox::holding([(1, 60), (2, 0)]);
+        mailbox.lock().unwrap().searchable.push(3);
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let msg = client_of(&mailbox).fetch_latest(&criteria).unwrap();
+        assert_eq!(msg.unwrap().uid, 2);
+    }
+
+    #[test]
+    fn known_dates_do_not_outlive_the_wait() {
+        let mailbox = SharedMailbox::holding([(1, 60)]);
+        let mut client = client_of(&mailbox);
+        let criteria = SearchCriteria::new().since_minutes(10);
+        let first = client.wait_for_message(&criteria, &quick_wait());
+        assert!(matches!(first, Err(Error::Timeout)));
+        mailbox.lock().unwrap().minutes_old.insert(1, 0);
+        client.mark().unwrap();
+        let second = client.wait_for_message(&criteria, &patient_wait()).unwrap();
+        assert_eq!(second.uid, 1);
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn async_wait_reads_stale_dates_once() {
+        let mailbox = SharedMailbox::holding((1..=1_000).map(|uid| (uid, 60)));
+        mailbox.lock().unwrap().arrivals.insert(3, (1_001, 0));
+        let served = Arc::clone(&mailbox);
+        let port = serve_imap(move |command| served.lock().unwrap().reply_to(command));
+        let config = ImapConfig::new("127.0.0.1", port, "user", "pass").tls(false);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let msg = runtime
+            .block_on(async {
+                let mut client = AsyncImapClient::connect(&config).await?;
+                let criteria = SearchCriteria::new().since_minutes(10);
+                client.wait_for_message(&criteria, &patient_wait()).await
+            })
+            .unwrap();
+        assert_eq!(msg.uid, 1_001);
+        let mailbox = mailbox.lock().unwrap();
+        let requested: usize = mailbox.date_requests.iter().map(Vec::len).sum();
+        assert_eq!(requested, 1_001);
     }
 
     fn fake_client(port: u16) -> ImapClient {
