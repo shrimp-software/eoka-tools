@@ -28,7 +28,7 @@ use tokio::sync::Mutex;
 
 use eoka_protocol::{DetailCode, OperationNeeds, OperationReply, Request as Operation};
 
-use eoka_server::engine::Apart;
+use eoka_server::engine::{Apart, LoadedTab};
 use eoka_server::session_lanes::{Admission, Pass, Place, SessionLanes};
 use error::{internal, invalid};
 
@@ -37,7 +37,7 @@ pub struct EokaServer {
     engine: Arc<Mutex<eoka_server::engine::Engine>>,
     running: Arc<std::sync::Mutex<Option<(String, std::time::Instant)>>>,
     busy_limit: std::time::Duration,
-    turns: SessionLanes,
+    arrivals: arrival::Arrivals,
     lanes: SessionLanes,
     headless: bool,
     tool_router: ToolRouter<EokaServer>,
@@ -81,7 +81,7 @@ impl EokaServer {
             engine: Arc::new(Mutex::new(engine)),
             running: Default::default(),
             busy_limit: blocked::BUSY_LIMIT,
-            turns: Default::default(),
+            arrivals: Default::default(),
             lanes: Default::default(),
             headless,
             tool_router: routes::router(listing.opt_in),
@@ -308,6 +308,73 @@ impl EokaServer {
         self.explain_blocked(tool, policy, Some(page), result).await
     }
 
+    async fn load_tab(
+        &self,
+        tool: &str,
+        route: routes::Route,
+        arguments: &Value,
+        args: eoka_protocol::TabNewArgs,
+        landing: Place,
+        deadline: tokio::time::Instant,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(error) = self.ensure_browser().await? {
+            return reply::envelope(Err(error));
+        }
+        let load = self.engine.lock().await.begin_tab(&args).await;
+        let loaded = async {
+            match load {
+                Some(load) => {
+                    let loaded = load.await;
+                    Ok((Some(loaded), landing.ready().await))
+                }
+                None => self
+                    .started_in_time(tool, landing, None, deadline)
+                    .await
+                    .map(|landing| (None, landing)),
+            }
+        };
+        let turn = tokio::select! {
+            biased;
+            () = self.lanes.stopping() => return Ok(blocked::shutting_down(tool)),
+            turn = loaded => turn,
+        };
+        let (loaded, _landing) = match turn {
+            Ok(turn) => turn,
+            Err(busy) => return Ok(busy),
+        };
+        self.started(tool);
+        let answered = match loaded {
+            Some(loaded) => self.land_tab(tool, args, loaded).await,
+            None => {
+                self.respond(tool, Operation::TabNew(args), route.operation.needs)
+                    .await
+            }
+        };
+        self.finished();
+        let (answer, page) = answered?;
+        presented(route.operation, arguments, answer, page.as_ref())
+    }
+
+    async fn land_tab(
+        &self,
+        tool: &str,
+        args: eoka_protocol::TabNewArgs,
+        loaded: LoadedTab,
+    ) -> Result<(eoka_protocol::Answer, Option<eoka_server::eoka::Page>), ErrorData> {
+        let engine = self.engine.clone();
+        let spoken = tool.to_owned();
+        let (answer, page) = tokio::spawn(async move {
+            let mut engine = engine.lock_owned().await;
+            let answer = Box::pin(engine.land_tab(Some(&spoken), args, loaded)).await;
+            (answer, engine.current_page())
+        })
+        .await
+        .map_err(internal)?;
+        #[cfg(test)]
+        decoded::record("tab_new", &answer);
+        Ok((answer, page))
+    }
+
     async fn listen<T, E, A>(
         self,
         transport: T,
@@ -319,7 +386,7 @@ impl EokaServer {
         use rmcp::ServiceExt;
         let transport = arrival::InOrder {
             transport: transport.into_transport(),
-            turns: self.turns.clone(),
+            arrivals: self.arrivals.clone(),
         };
         Ok(self.serve(transport).await?)
     }
@@ -398,7 +465,10 @@ impl ServerHandler for EokaServer {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool = request.name.to_string();
-        let place = arrival::place(&self.turns, &tool, &context.extensions);
+        let arrival::Arrived {
+            turn: place,
+            landing,
+        } = self.arrivals.of(&request, &context.extensions);
         let route = routes::route(&tool);
         if route.is_none() {
             if let Some(api) = api_tools::find(&tool, |name| self.tool_router.has_route(name)) {
@@ -428,7 +498,7 @@ impl ServerHandler for EokaServer {
             Err(busy) => return Ok(busy.into()),
         };
         let asked = route.map(|route| (route, parsed(route, request.arguments.clone())));
-        let (page, admission, apart) = {
+        let (page, admission, apart, loads) = {
             let mut engine = self.engine.lock().await;
             let page = engine.current_page();
             let admission = match &asked {
@@ -439,13 +509,16 @@ impl ServerHandler for EokaServer {
                 Some((_, Err(_))) => Admission::touching_nothing(),
                 None => Admission::whole_session(),
             };
-            let apart = match asked {
-                Some((route, Ok((arguments, operation)))) if admission.runs_apart() => engine
-                    .begin_apart(&operation, Some(&tool))
-                    .map(|apart| (route, arguments, apart)),
-                _ => None,
+            let (apart, loads) = match asked {
+                Some((route, Ok((arguments, operation)))) if admission.runs_apart() => (
+                    engine
+                        .begin_apart(&operation, Some(&tool))
+                        .map(|apart| (route, arguments, apart)),
+                    None,
+                ),
+                asked => (None, asked),
             };
-            (page, admission, apart)
+            (page, admission, apart, loads)
         };
         let place = self.lanes.enter(admission.clone(), &tool);
         let started = self.started_in_time(&tool, place, Some(&admission), deadline);
@@ -460,6 +533,14 @@ impl ServerHandler for EokaServer {
             Ok(pass) => pass,
             Err(busy) => return Ok(busy.into()),
         };
+        if let (Some(landing), Some((route, Ok((arguments, Operation::TabNew(args)))))) =
+            (landing, loads)
+        {
+            return self
+                .load_tab(&tool, route, &arguments, args, landing, deadline)
+                .await
+                .map(Into::into);
+        }
         if let Some(page) = &page {
             if let Some(refusal) = self.refuse_blocked(&tool, policy, page).await {
                 return Ok(refusal.into());

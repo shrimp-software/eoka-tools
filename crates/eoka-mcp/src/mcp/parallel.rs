@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexS
 use tokio::sync::oneshot;
 
 const TOGETHER: usize = 5;
+const TABS_TOGETHER: usize = 2;
 
 struct Site {
     origin: String,
@@ -19,9 +20,13 @@ struct Site {
 
 impl Site {
     async fn start() -> Self {
+        Self::meeting(TOGETHER).await
+    }
+
+    async fn meeting(together: usize) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
-        let gate = Arc::new(tokio::sync::Barrier::new(TOGETHER));
+        let gate = Arc::new(tokio::sync::Barrier::new(together));
         let released = Arc::new(tokio::sync::Notify::new());
         let held = Arc::new(AtomicUsize::new(0));
         let alone = Arc::new(AtomicUsize::new(0));
@@ -79,6 +84,11 @@ impl Site {
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
+    }
+
+    fn on(&self, host: &str, path: &str) -> String {
+        self.url(path)
+            .replace("127.0.0.1", &format!("{host}.localhost"))
     }
 
     async fn holds_a_request(&self) {
@@ -416,4 +426,196 @@ async fn random_parallel_calls_answer_like_serial_calls() {
         }
     }
     done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; pages opened together load together"]
+async fn new_tabs_sent_together_load_at_the_same_time() {
+    let site = Site::meeting(TABS_TOGETHER).await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    let calls: Vec<_> = (0..TABS_TOGETHER)
+        .map(|k| {
+            let url = site.on(&format!("s{k}"), &format!("/gate?k={k}"));
+            ("new_tab", json!({"url": url}))
+        })
+        .collect();
+    let replies = together(&client, &calls).await;
+    assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a page loaded alone");
+    for (k, (ok, reply)) in replies.iter().enumerate() {
+        assert!(*ok && reply.contains(&format!("k={k}\n")), "{k}: {reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; tabs of one site see each other's cookies as if opened one by one"]
+async fn new_tabs_of_one_site_keep_their_cookies_in_order() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    let open = |host: &str, path: &str| ("new_tab", json!({"url": site.on(host, path)}));
+    for round in 0..3 {
+        let calls = [
+            open("shop", &format!("/session/visitor{round}")),
+            open("other", "/slow"),
+            open("shop", &format!("/session/member{round}")),
+            open("shop", "/account"),
+            ("page_text", json!({})),
+        ];
+        let replies = together(&client, &calls).await;
+        let (ok, account) = &replies[4];
+        assert!(
+            *ok && account.contains(&format!("session=member{round}")),
+            "round {round}: {account}"
+        );
+    }
+    done(&client, "close", json!({})).await;
+}
+
+fn without_tab_ids(reply: &str) -> String {
+    reply
+        .split('[')
+        .map(|part| part.split_once(']').map_or(part, |(_, rest)| rest))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; tabs opened together leave the session as if opened one by one"]
+async fn new_tabs_sent_together_answer_and_record_like_serial_ones() {
+    let site = Site::start().await;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let nowhere = format!("http://{closed}/");
+    let open = |host: &str, path: &str| ("new_tab", json!({"url": site.on(host, path)}));
+    let calls = [
+        open("a", "/slow?first"),
+        open("b", "/second"),
+        ("new_tab", json!({"url": nowhere})),
+        ("new_tab", json!({"url": "example.test"})),
+        ("new_tab", json!({"url": "file:///etc/hostname"})),
+        ("new_tab", json!({"url": "example.test", "bogus": 1})),
+        ("page_info", json!({})),
+        open("c", "/slow?third"),
+        ("new_tab", json!({"url": nowhere})),
+        ("page_text", json!({})),
+        ("new_tab", json!({})),
+        open("d", "/fourth"),
+        ("page_info", json!({})),
+        ("list_tabs", json!({})),
+        ("script_show", json!({})),
+    ];
+    let mut runs = Vec::new();
+    for parallel in [false, true] {
+        let client = Client::connect(EokaServer::listing(false)).await;
+        done(&client, "navigate", json!({"url": site.url("/start")})).await;
+        let replies = if parallel {
+            together(&client, &calls).await
+        } else {
+            let mut replies = Vec::new();
+            for (tool, arguments) in &calls {
+                replies.push(answer(&client, tool, arguments.clone()).await);
+            }
+            replies
+        };
+        done(&client, "close", json!({})).await;
+        runs.push(replies);
+    }
+    for (step, (serial, parallel)) in runs[0].iter().zip(&runs[1]).enumerate() {
+        assert_eq!(serial.0, parallel.0, "{step}: {} {}", serial.1, parallel.1);
+        if calls[step].0 == "list_tabs" {
+            let sorted = |reply: &str| {
+                let reply = without_tab_ids(reply);
+                let mut lines: Vec<String> = reply.lines().map(str::to_owned).collect();
+                lines.sort();
+                lines
+            };
+            assert_eq!(sorted(&serial.1), sorted(&parallel.1));
+        } else {
+            assert_eq!(
+                without_tab_ids(&serial.1),
+                without_tab_ids(&parallel.1),
+                "{step}: {:?}",
+                calls[step]
+            );
+        }
+    }
+    assert!(runs[1][6].1.contains("/second"), "{}", runs[1][6].1);
+    assert!(runs[1][9].1.contains("/slow?third"), "{}", runs[1][9].1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a network recording still sees every first load"]
+async fn new_tabs_sent_together_are_all_recorded() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(true)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let open = |k: usize| ("new_tab", json!({"url": site.url(&format!("/slow?{k}"))}));
+    let calls = [
+        ("network_record_start", json!({})),
+        open(0),
+        open(1),
+        open(2),
+        ("network_log", json!({"compact": true})),
+    ];
+    let replies = together(&client, &calls).await;
+    for k in 0..3 {
+        let log = &replies[4].1;
+        assert!(log.contains(&format!("/slow?{k}")), "{k} is missing: {log}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+async fn held_loads(site: &Site, client: &Client) -> Vec<oneshot::Receiver<Value>> {
+    let mut loads = Vec::new();
+    for k in 0..TABS_TOGETHER {
+        let url = site.on(&format!("s{k}"), "/held");
+        loads.push(client.ask("new_tab", &json!({"url": url})).await);
+    }
+    while site.held.load(Ordering::SeqCst) < TABS_TOGETHER {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    loads
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; losing Chrome ends every load and the next one relaunches"]
+async fn losing_chrome_ends_every_tab_load() {
+    let site = Site::start().await;
+    let server = EokaServer::listing(false);
+    let client = Client::connect(server.clone()).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let page = server.engine.lock().await.current_page().unwrap();
+    let loads = held_loads(&site, &client).await;
+    page.session().transport().close().await.unwrap();
+    for load in loads {
+        let (ok, reply) = outcome(&load.await.unwrap());
+        assert!(!ok, "{reply}");
+        assert_eq!(reply.matches("Chrome exited").count(), 1, "{reply}");
+    }
+    done(&client, "new_tab", json!({"url": site.url("/again")})).await;
+    let read = done(&client, "page_text", json!({})).await;
+    assert!(read.contains("/again"), "{read}");
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; stopping the server ends the loads and closes the browser"]
+async fn stopping_the_server_ends_every_tab_load() {
+    let site = Site::start().await;
+    let server = EokaServer::listing(false);
+    let client = Client::connect(server.clone()).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let page = server.engine.lock().await.current_page().unwrap();
+    let loads = held_loads(&site, &client).await;
+    let stopped = super::cleanup_browser(&server.engine, &server.lanes);
+    let _closed = tokio::time::timeout(Duration::from_secs(20), stopped)
+        .await
+        .expect("the server stops without waiting for the loads");
+    for load in loads {
+        let (ok, reply) = outcome(&load.await.unwrap());
+        assert!(!ok && reply.contains("shutting_down"), "{reply}");
+    }
+    assert!(page.session().transport().is_closed());
+    assert!(!server.engine.lock().await.is_open());
 }

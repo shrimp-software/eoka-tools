@@ -1,5 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
+use crate::session_lanes::tab_loads_at_once;
+
 const FETCHES_AT_ONCE: usize = 32;
 const READS_AT_ONCE: usize = 8;
 
@@ -11,6 +13,7 @@ pub(crate) enum Lane {
     PageRead(String),
     PageWait(String),
     PageScript(String, u64),
+    TabLoad(String),
     Independent,
 }
 
@@ -32,11 +35,19 @@ impl Lane {
             | Lane::PageRead(page)
             | Lane::PageWait(page)
             | Lane::PageScript(page, _) => Some(page),
-            Lane::Barrier | Lane::Independent => None,
+            Lane::Barrier | Lane::TabLoad(_) | Lane::Independent => None,
         }
     }
 
     fn free_of(&self, occupied: &HashMap<Lane, usize>) -> bool {
+        if matches!(self, Lane::TabLoad(_)) {
+            let loading: usize = occupied
+                .iter()
+                .filter(|(lane, _)| matches!(lane, Lane::TabLoad(_)))
+                .map(|(_, loads)| loads)
+                .sum();
+            return !occupied.contains_key(self) && loading < tab_loads_at_once();
+        }
         let Some(page) = self.page() else {
             return true;
         };
@@ -78,6 +89,9 @@ impl Lane {
     pub(crate) fn delays(&self, other: &Lane) -> bool {
         if *self == Lane::Barrier || *other == Lane::Barrier {
             return true;
+        }
+        if matches!(self, Lane::TabLoad(_)) {
+            return self == other;
         }
         self.page().is_some()
             && self.page() == other.page()
@@ -409,6 +423,54 @@ mod tests {
         let started = names(lanes.ready());
         assert_eq!(started.len(), READS_AT_ONCE + 1);
         assert_eq!(started.last(), Some(&"fetch"));
+    }
+
+    fn load(site: &str) -> Lane {
+        Lane::TabLoad(site.to_owned())
+    }
+
+    #[test]
+    fn tab_loads_of_one_site_keep_their_order_and_leave_other_sites_free() {
+        let mut lanes = Lanes::default();
+        lanes.admit(load("a.test"), None, "a1");
+        lanes.admit(load("a.test"), None, "a2");
+        lanes.admit(load("a.test"), None, "a3");
+        let first = lanes.ready();
+        assert_eq!(names(first.clone()), ["a1"]);
+        lanes.finish(first[0].0);
+        let second = lanes.ready();
+        assert_eq!(names(second.clone()), ["a2"]);
+        lanes.withdraw(|item| *item == "a3");
+        lanes.admit(load("b.test"), None, "b1");
+        assert_eq!(names(lanes.ready()), ["b1"]);
+        assert!(load("a.test").delays(&load("a.test")));
+        assert!(!load("a.test").delays(&load("b.test")));
+    }
+
+    #[test]
+    fn tab_loads_overlap_up_to_a_limit_and_other_work_keeps_its_place_between_them() {
+        let mut lanes = Lanes::default();
+        let limit = tab_loads_at_once();
+        for site in 0..=limit {
+            lanes.admit(load(&format!("{site}.test")), None, "load");
+        }
+        lanes.admit(Lane::Barrier, None, "read the current tab");
+        lanes.admit(load("later.test"), None, "later load");
+        let first = lanes.ready();
+        assert_eq!(first.len(), limit);
+        lanes.finish(first[0].0);
+        let last = lanes.ready();
+        assert_eq!(names(last.clone()), ["load"]);
+        for (ticket, _) in &first {
+            lanes.finish(*ticket);
+        }
+        assert!(lanes.ready().is_empty());
+        lanes.finish(last[0].0);
+        let read = lanes.ready();
+        assert_eq!(names(read.clone()), ["read the current tab"]);
+        assert!(lanes.ready().is_empty());
+        lanes.finish(read[0].0);
+        assert_eq!(names(lanes.ready()), ["later load"]);
     }
 
     #[test]
