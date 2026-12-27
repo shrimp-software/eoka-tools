@@ -227,10 +227,12 @@ stop, and timers, workers, requests and WebSockets go on at full speed. A page
 that must keep animating while nobody looks needs a command at least every 10
 minutes, or a video recording.
 
-Only headless browsers that eoka launched rest, and only tabs that use at least
-1% of a processor. A session stays awake while a command, wait, operation or
-eoka download runs, and with a video or network recording, an intercept rule, a
-live view, a fake camera or automatic Cloudflare solving.
+Only headless browsers that eoka launched rest, and only tabs that show a CSS
+animation in view or whose main thread uses at least 1% of a processor. A page
+that moves only through a video, a GIF, a worker or a frame is left as it is. A
+session stays awake while a command, wait, operation or eoka download runs, and
+with a video or network recording, an intercept rule, a live view, a fake camera
+or automatic Cloudflare solving.
 
 ## Recovery identity
 

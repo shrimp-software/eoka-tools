@@ -11,12 +11,15 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, sleep_until, timeout, Instant};
 
+use crate::page_context::evaluate_in_world;
 use crate::sync::lock;
 
 const REST_AFTER: Duration = Duration::from_mins(10);
 const SAMPLED_FOR: Duration = Duration::from_secs(5);
 const BUSY_SHARE_OF_A_CORE: f64 = 0.01;
 const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+const WORLD: &str = "eoka-rest";
+const ANIMATES_IN_VIEW: &str = include_str!("js/animates_in_view.js");
 
 pub fn suits(headless: bool, chrome_args: &[String]) -> bool {
     headless
@@ -143,7 +146,10 @@ impl Rest {
         if still_parking || lock(&self.shared.clock).running > 0 {
             return;
         }
-        parked.parking = Some(tokio::spawn(minimize_busy(pages, parked.windows.clone())));
+        parked.parking = Some(tokio::spawn(minimize_drawing(
+            pages,
+            parked.windows.clone(),
+        )));
     }
 
     pub async fn park_when_due<F>(self, pages: impl Fn() -> Option<F>)
@@ -198,7 +204,7 @@ async fn answered<T: serde::de::DeserializeOwned>(page: &Page, method: &str) -> 
         .ok()
 }
 
-async fn cpu_seconds(page: &Page) -> Option<f64> {
+async fn main_thread_seconds(page: &Page) -> Option<f64> {
     #[derive(Deserialize)]
     struct Metrics {
         metrics: Vec<Metric>,
@@ -208,26 +214,43 @@ async fn cpu_seconds(page: &Page) -> Option<f64> {
         name: String,
         value: f64,
     }
-    answered::<Value>(page, "Performance.enable").await?;
-    let read = answered::<Metrics>(page, "Performance.getMetrics").await;
-    answered::<Value>(page, "Performance.disable").await?;
-    read?
+    answered::<Metrics>(page, "Performance.getMetrics")
+        .await?
         .metrics
         .into_iter()
-        .find(|metric| metric.name == "ProcessTime")
+        .find(|metric| metric.name == "ThreadTime")
         .map(|metric| metric.value)
 }
 
-async fn keeps_busy(page: &Page) -> bool {
-    let Some(before) = cpu_seconds(page).await else {
-        return false;
-    };
+async fn animates_in_view(page: &Page) -> bool {
+    let frame = page.target_id().as_str();
+    let asked = evaluate_in_world(page.session(), frame, WORLD, ANIMATES_IN_VIEW);
+    matches!(
+        timeout(ANSWER_LIMIT, asked).await,
+        Ok(Ok(Value::Bool(true)))
+    )
+}
+
+async fn draws_on(page: &Page) -> Option<bool> {
+    let animated = animates_in_view(page).await;
+    let before = main_thread_seconds(page).await?;
     let started = Instant::now();
     sleep(SAMPLED_FOR).await;
-    let Some(after) = cpu_seconds(page).await else {
+    let worked = main_thread_seconds(page).await? - before;
+    let busy = worked >= BUSY_SHARE_OF_A_CORE * started.elapsed().as_secs_f64();
+    Some(busy || (animated && animates_in_view(page).await))
+}
+
+async fn keeps_drawing(page: &Page) -> bool {
+    if answered::<Value>(page, "Performance.enable")
+        .await
+        .is_none()
+    {
         return false;
-    };
-    after - before >= BUSY_SHARE_OF_A_CORE * started.elapsed().as_secs_f64()
+    }
+    let draws = draws_on(page).await;
+    answered::<Value>(page, "Performance.disable").await;
+    draws.unwrap_or(false)
 }
 
 async fn minimize(page: &Page, windows: &Windows) {
@@ -237,11 +260,11 @@ async fn minimize(page: &Page, windows: &Windows) {
     }
 }
 
-async fn minimize_busy(pages: Vec<Page>, windows: Windows) {
+async fn minimize_drawing(pages: Vec<Page>, windows: Windows) {
     let settle = |page: Page| {
         let windows = windows.clone();
         async move {
-            if keeps_busy(&page).await {
+            if keeps_drawing(&page).await {
                 minimize(&page, &windows).await;
             }
         }

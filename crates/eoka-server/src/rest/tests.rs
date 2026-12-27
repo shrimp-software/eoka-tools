@@ -18,7 +18,21 @@ const BUSY: &str = "<title>busy</title><button id=b>Go</button><script>
         requestAnimationFrame(draw);
     })();
 </script>";
-const STILL: &str = "<title>still</title><p>Quiet</p><script>
+const SPINNER: &str = "<title>spinner</title><style>
+    @keyframes turn { to { transform: rotate(360deg) } }
+    p::before { content: ''; display: block; width: 40px; height: 40px; background: red;
+        animation: turn 1s linear infinite }
+</style><p></p><script>
+    document.addEventListener('visibilitychange', () => fetch('/spinner-' + document.visibilityState));
+</script>";
+const STILL: &str = "<title>still</title><style>
+    @keyframes turn { to { transform: rotate(360deg) } }
+    div { width: 40px; height: 40px; background: red; animation: turn 1s linear infinite }
+    p { animation: turn linear; animation-timeline: scroll() }
+</style><p>Quiet</p><time id=clock></time>
+<div style='visibility: hidden'></div><div style='opacity: 0'></div>
+<div style='margin-top: 9000px'></div><script>
+    setInterval(() => clock.textContent = Date(), 1000);
     document.addEventListener('visibilitychange', () => fetch('/still-' + document.visibilityState));
 </script>";
 
@@ -48,6 +62,7 @@ impl Site {
                 let path = request.split_whitespace().nth(1).unwrap_or_default();
                 let page = match path {
                     "/busy" => BUSY,
+                    "/spinner" => SPINNER,
                     "/still" => STILL,
                     _ => "",
                 };
@@ -195,16 +210,20 @@ fn only_headless_browsers_nobody_else_can_join_may_rest() {
 
 #[tokio::test]
 #[ignore = "requires Chrome"]
-async fn only_a_page_that_keeps_drawing_is_put_to_rest() {
-    let mut session = Session::open(&["still", "busy"]).await;
+async fn only_pages_that_keep_drawing_are_put_to_rest() {
+    let mut session = Session::open(&["still", "busy", "spinner"]).await;
     let rest = Rest::after(MINUTE);
     rest.park(session.pages().await).await;
-    assert_eq!(session.site.next().await, "busy-hidden");
+    let mut resting = [session.site.next().await, session.site.next().await];
+    resting.sort();
+    assert_eq!(resting, ["busy-hidden", "spinner-hidden"]);
     parked(&rest).await;
+    assert_eq!(visibility(&session.page("still").await).await, "visible");
 
     let _awake = rest.wake().await;
-    assert_eq!(visibility(&session.page("busy").await).await, "visible");
-    assert_eq!(session.site.next().await, "busy-visible");
+    let mut awake = [session.site.next().await, session.site.next().await];
+    awake.sort();
+    assert_eq!(awake, ["busy-visible", "spinner-visible"]);
     session.close().await;
 }
 
