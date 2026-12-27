@@ -272,6 +272,21 @@ fn a_page_whose_main_thread_is_busy_is_reported_as_unresponsive() {
 }
 
 #[test]
+#[ignore = "requires Chrome"]
+fn a_view_waits_for_a_page_that_is_busy_for_a_few_seconds() {
+    let mut blocked = Blocked::current();
+    let page = blocked.page();
+    blocked.ok(
+        "exec",
+        json!({"pageId":page,"function":true,"code":"()=>{setTimeout(()=>{const end=performance.now()+5000;while(performance.now()<end);},0)}"}),
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    let view = blocked.ok("agent.observe", json!({"pageId":page}));
+    assert!(view["observation_id"].is_string(), "{view}");
+    blocked.finish();
+}
+
+#[test]
 #[ignore = "requires Chrome; staying on a page frees the tab for the next click"]
 fn dismissing_a_leave_page_dialog_frees_the_tab_for_the_next_click() {
     let mut blocked = Blocked::serving(leave_fixture());

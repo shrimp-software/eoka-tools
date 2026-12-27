@@ -6,7 +6,7 @@ export const serverWaits: { readonly [M in MethodName]?: Readonly<Record<string,
     "options.timeout_ms": 30000
   },
   "agent.observe": {
-    "timeout_ms": 3000
+    "timeout_ms": 15000
   },
   "agent.step": {
     "action_timeout_ms": 0,
