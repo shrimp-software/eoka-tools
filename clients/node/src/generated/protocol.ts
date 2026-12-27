@@ -448,7 +448,7 @@ export type MethodBrowserTabsParams = Record<string, never>;
 
 /** The protocol type MethodBrowserTabsResult, generated from the eoka-protocol schema. */
 export type MethodBrowserTabsResult = { "tabs": Array<MethodBrowserTabsResult__Tab>; };
-export type MethodBrowserTabsResult__Tab = { "id": string; "title": string; "url": string; };
+export type MethodBrowserTabsResult__Tab = { "id": string; "title": string; "unresponsive"?: boolean; "url": string; };
 
 /** The protocol type MethodCaptchaDatadomeParams, generated from the eoka-protocol schema. */
 export type MethodCaptchaDatadomeParams = { "max_attempts"?: number; "pageId": string; "timeout_ms"?: number; };

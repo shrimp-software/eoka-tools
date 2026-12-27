@@ -669,6 +669,7 @@ eoka.class TabInfo()
   id: str
   title: str
   url: str
+  unresponsive: bool
 eoka.class TransportLimits()
   max_message_bytes: int
   max_in_flight: int

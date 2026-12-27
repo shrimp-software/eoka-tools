@@ -329,6 +329,8 @@ export interface TabInfo {
   readonly title: string;
   /** Its URL. */
   readonly url: string;
+  /** Whether the tab has not answered since this connection found it (a busy script, an open dialog, a crash). Using it waits for it, then fails with `PageUnresponsive`. A tab that freezes later is not marked. */
+  readonly unresponsive: boolean;
 }
 
 type WireFrame = { url: string; title: string; headings: string[]; messages: string[]; text_excerpt: string; truncated: boolean };

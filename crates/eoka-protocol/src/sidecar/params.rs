@@ -267,7 +267,9 @@ dto!(NewPageResult { page_id: String });
 dto!(Tab {
     id: String,
     title: String,
-    url: String
+    url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unresponsive: bool
 });
 dto!(TabsResult { tabs: Vec<Tab> });
 dto!(CloseTabResult { #[serde(skip_serializing_if = "Option::is_none")] cleanup_error: Option<String> });

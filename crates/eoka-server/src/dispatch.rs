@@ -24,6 +24,16 @@ pub async fn dispatch_shared(
         ));
     }
     let parsed = Method::parse(method);
+    if let Some(unattached) = params
+        .get("pageId")
+        .and_then(Value::as_str)
+        .filter(|id| state.is_unattached(id) && parsed != Some(Method::BrowserCloseTab))
+    {
+        state
+            .attach_page(unattached)
+            .await
+            .map_err(|error| state.explain_lost_browser(error))?;
+    }
     let addressed = match parsed {
         Some(Method::ServerHello | Method::ServerShutdown | Method::RequestsCancel) => None,
         None if catalog_operation(method).is_some() => None,
@@ -45,11 +55,17 @@ pub async fn dispatch_shared(
 
 pub fn clears_a_blocked_page(state: &AppState, method: &str, params: &Value) -> bool {
     match Method::parse(method) {
-        Some(Method::BrowserCloseTab) => params
-            .get("pageId")
-            .and_then(Value::as_str)
-            .and_then(|id| state.page(id).ok())
-            .is_some_and(|page| crate::engine::blockers::current(&page).is_some()),
+        Some(Method::BrowserCloseTab) => {
+            params
+                .get("pageId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| {
+                    state.is_unattached(id)
+                        || state
+                            .page(id)
+                            .is_ok_and(|page| crate::engine::blockers::current(&page).is_some())
+                })
+        }
         Some(_) => false,
         None => matches!(method, "dialog.accept" | "dialog.dismiss"),
     }

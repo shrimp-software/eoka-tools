@@ -26,7 +26,7 @@ impl Engine {
         if let Some(url) = args.url.as_deref() {
             super::storage::checked_navigation_url(url)?;
         }
-        self.ensure_browser().await?;
+        self.ensure_browser_with(FirstTab::Replaced).await?;
         let url = args.url.as_deref();
         let active_recorder = self.network.clone();
         let script_enabled = url.and_then(|url| self.script_enabled_for(url));
@@ -98,7 +98,7 @@ impl Engine {
 
     pub(super) async fn cmd_tab_attach(&mut self, args: &TabIdArgs) -> Answer {
         let tab_id = args.tab_id.clone();
-        self.ensure_browser().await?;
+        self.ensure_browser_with(FirstTab::Replaced).await?;
         let state = self.require_state_mut()?;
         state.attach_existing_tab(&tab_id).await?;
         let (url, title) = {
