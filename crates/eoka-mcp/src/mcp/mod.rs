@@ -5,6 +5,7 @@ mod blocked;
 mod decoded;
 mod error;
 mod lean;
+mod limit;
 #[cfg(test)]
 mod parallel;
 mod reply;
@@ -39,6 +40,7 @@ pub struct EokaServer {
     busy_limit: std::time::Duration,
     arrivals: arrival::Arrivals,
     lanes: SessionLanes,
+    unread: Arc<std::sync::Mutex<Option<limit::Unread>>>,
     headless: bool,
     tool_router: ToolRouter<EokaServer>,
     listing: Arc<routes::Listing>,
@@ -83,6 +85,7 @@ impl EokaServer {
             busy_limit: blocked::BUSY_LIMIT,
             arrivals: Default::default(),
             lanes: Default::default(),
+            unread: Default::default(),
             headless,
             tool_router: routes::router(listing.opt_in),
             listing: Arc::new(listing),
@@ -96,10 +99,17 @@ impl EokaServer {
         arguments: Option<JsonObject>,
     ) -> Result<CallToolResult, ErrorData> {
         let operation = route.operation;
-        let (arguments, request) = match parsed(route, arguments) {
+        let Parsed {
+            arguments,
+            operation: request,
+            limit,
+        } = match parsed(route, arguments) {
             Ok(parsed) => parsed,
             Err(refusal) => return Ok(refusal),
         };
+        if let Some(rest) = self.continued(tool, &arguments, limit.as_ref()) {
+            return Ok(rest);
+        }
         if operation.lock_free {
             return reply::envelope(self.query(operation.cmd, &arguments, &request).await);
         }
@@ -125,6 +135,7 @@ impl EokaServer {
             }
         }
         presented(operation, &arguments, response, page.as_ref())
+            .map(|result| self.limited(tool, &arguments, limit.as_ref(), result))
     }
 
     async fn api_tool(
@@ -278,15 +289,21 @@ impl EokaServer {
         &self,
         tool: &str,
         route: routes::Route,
-        arguments: &Value,
+        asked: Parsed,
         apart: Apart,
         _pass: Pass,
     ) -> Result<CallToolResponse, ErrorData> {
+        let Parsed {
+            arguments, limit, ..
+        } = asked;
         let Apart { page, work } = apart;
-        let policy = blockers::policy(route.operation.cmd, arguments);
+        let policy = blockers::policy(route.operation.cmd, &arguments);
         let answered = async {
             if let Some(refusal) = self.refuse_blocked(tool, policy, &page).await {
                 return Ok(refusal.into());
+            }
+            if let Some(rest) = self.continued(tool, &arguments, limit.as_ref()) {
+                return Ok(rest.into());
             }
             let answer = if stops_when_blocked(policy) {
                 match blockers::race(&page, policy, None, true, work).await {
@@ -298,7 +315,10 @@ impl EokaServer {
             };
             #[cfg(test)]
             decoded::record(route.operation.cmd, &answer);
-            presented(route.operation, arguments, answer, Some(&page)).map(Into::into)
+            presented(route.operation, &arguments, answer, Some(&page)).map(|result| {
+                self.limited(tool, &arguments, limit.as_ref(), result)
+                    .into()
+            })
         };
         let result = tokio::select! {
             biased;
@@ -403,26 +423,34 @@ impl EokaServer {
     }
 }
 
-fn parsed(
-    route: routes::Route,
-    arguments: Option<JsonObject>,
-) -> Result<(Value, Operation), CallToolResult> {
+struct Parsed {
+    arguments: Value,
+    operation: Operation,
+    limit: Option<limit::Limit>,
+}
+
+fn parsed(route: routes::Route, arguments: Option<JsonObject>) -> Result<Parsed, CallToolResult> {
     let given = Value::Object(arguments.unwrap_or_default());
     if let Some(error) = route.unknown_argument(&given) {
         return Err(reply::tool_error(error));
     }
-    let arguments = route.arguments(&given);
-    let request = eoka_protocol::request_from_cmd(route.operation.cmd, arguments.clone()).map_err(
-        |error| {
+    let mut arguments = route.arguments(&given);
+    let limit =
+        limit::Limit::take(route.operation.cmd, &mut arguments).map_err(reply::tool_error)?;
+    let operation = eoka_protocol::request_from_cmd(route.operation.cmd, arguments.clone())
+        .map_err(|error| {
             route
                 .missing_argument(&arguments)
                 .map_or_else(|| reply::unparsed(error), reply::tool_error)
-        },
-    )?;
+        })?;
     eoka_server::url_policy::ensure_args_allowed(&arguments).map_err(reply::tool_error)?;
     eoka_server::file_policy::ensure_request_allowed(route.operation.cmd, &arguments)
         .map_err(|error| blocked::refusal(error.detail()))?;
-    Ok((arguments, request))
+    Ok(Parsed {
+        arguments,
+        operation,
+        limit,
+    })
 }
 
 fn presented(
@@ -510,18 +538,18 @@ impl ServerHandler for EokaServer {
             let mut engine = self.engine.lock().await;
             let page = engine.current_page();
             let admission = match &asked {
-                Some((_, Ok((_, operation)))) => Admission::of(
-                    operation,
+                Some((_, Ok(asked))) => Admission::of(
+                    &asked.operation,
                     page.as_ref().map(|page| page.target_id().as_str()),
                 ),
                 Some((_, Err(_))) => Admission::touching_nothing(),
                 None => Admission::whole_session(),
             };
             let (apart, loads) = match asked {
-                Some((route, Ok((arguments, operation)))) if admission.runs_apart() => (
+                Some((route, Ok(asked))) if admission.runs_apart() => (
                     engine
-                        .begin_apart(&operation, Some(&tool))
-                        .map(|apart| (route, arguments, apart)),
+                        .begin_apart(&asked.operation, Some(&tool))
+                        .map(|apart| (route, asked, apart)),
                     None,
                 ),
                 asked => (None, asked),
@@ -530,10 +558,13 @@ impl ServerHandler for EokaServer {
         };
         let place = self.lanes.enter(admission.clone(), &tool);
         let started = self.started_in_time(&tool, place, Some(&admission), deadline);
-        if let Some((route, arguments, apart)) = apart {
+        if let Some((route, asked, apart)) = apart {
             drop(turn);
             return match started.await {
-                Ok(pass) => self.run_apart(&tool, route, &arguments, apart, pass).await,
+                Ok(pass) => {
+                    self.forget_other_readings(&tool);
+                    self.run_apart(&tool, route, asked, apart, pass).await
+                }
                 Err(busy) => Ok(busy.into()),
             };
         }
@@ -541,8 +572,18 @@ impl ServerHandler for EokaServer {
             Ok(pass) => pass,
             Err(busy) => return Ok(busy.into()),
         };
-        if let (Some(landing), Some((route, Ok((arguments, Operation::TabNew(args)))))) =
-            (landing, loads)
+        self.forget_other_readings(&tool);
+        if let (
+            Some(landing),
+            Some((
+                route,
+                Ok(Parsed {
+                    arguments,
+                    operation: Operation::TabNew(args),
+                    ..
+                }),
+            )),
+        ) = (landing, loads)
         {
             return self
                 .load_tab(&tool, route, &arguments, args, landing, deadline)

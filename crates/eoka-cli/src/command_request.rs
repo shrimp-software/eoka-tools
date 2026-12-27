@@ -127,7 +127,7 @@ pub(crate) fn command_to_request(cmd: &Command) -> Request {
         Command::Back => Request::Back(Default::default()),
         Command::Forward => Request::Forward(Default::default()),
         Command::Reload => Request::Reload,
-        Command::Snapshot(args) => Request::Snapshot(args),
+        Command::Snapshot(snapshot) => Request::Snapshot(snapshot.tree),
         Command::Screenshot(mut args) => {
             args.output = args.output.map(absolute_path);
             Request::Screenshot(args)

@@ -188,7 +188,7 @@ mod actions;
 mod command;
 
 pub use actions::*;
-pub use command::Command;
+pub use command::{Command, SnapshotCli};
 
 #[cfg(test)]
 pub(crate) mod test_support {
