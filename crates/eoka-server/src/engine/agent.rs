@@ -16,7 +16,7 @@ impl Engine {
         let mut result = match call {
             AgentCall::Observe(args) => {
                 let observed = self.agent.observe(state, &page, args).await;
-                return Reply::json(observed.map_err(|error| agent_error(&format!("{error:#}")))?);
+                return Reply::json(observed.map_err(observe_error)?);
             }
             AgentCall::Step(args) => self
                 .agent
@@ -50,6 +50,14 @@ impl Engine {
             eprintln!("[eoka] could not carry interception to the new tab: {error}");
         }
         Ok(())
+    }
+}
+
+fn observe_error(error: anyhow::Error) -> ServerError {
+    let message = format!("{error:#}");
+    match error.downcast::<eoka::Error>() {
+        Ok(error) if error.code() == eoka::ErrorCode::Unresponsive => error.into(),
+        _ => agent_error(&message),
     }
 }
 

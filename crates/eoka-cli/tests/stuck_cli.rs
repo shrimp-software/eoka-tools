@@ -149,6 +149,17 @@ fn an_open_dialog_is_reported_with_the_command_that_clears_it() {
 }
 
 #[test]
+#[ignore = "requires Chrome; waits for eoka to give up on the page"]
+fn a_view_of_a_frozen_page_says_so_and_names_the_way_out() {
+    let site = Site::start(route);
+    let session = session("stuck-frozen");
+    session.run(&["open", &site.url("/")]);
+    session.run(&["eval", "void setTimeout(()=>{while(true){}},0)"]);
+    let response = session.refused(&["view"], "page_unresponsive", Duration::from_secs(40));
+    assert!(hint(&response).contains("tab new"), "{response}");
+}
+
+#[test]
 #[ignore = "requires Chrome; staying on a page stops the click that tried to leave it"]
 fn dismissing_a_leave_page_dialog_frees_the_tab_for_the_next_click() {
     let site = Site::start(route);

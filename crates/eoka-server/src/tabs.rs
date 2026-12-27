@@ -181,6 +181,10 @@ impl Tabs {
         registry.publish();
     }
 
+    pub fn watches_cloudflare(&self) -> bool {
+        lock(&self.registry).cloudflare.is_some()
+    }
+
     pub fn take_cloudflare(&self) -> Option<CloudflareWatcher> {
         lock(&self.registry).cloudflare.take()
     }

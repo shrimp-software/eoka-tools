@@ -415,7 +415,7 @@ func TestDefaultDeadlineCoversRequestedServerWaits(t *testing.T) {
 		{"browser.launch", map[string]any{"autoSolveCloudflare": map[string]any{"timeoutMs": int64(5000)}}, 5 * time.Second},
 		{"operations.wait", map[string]any{"timeout_ms": uint64(1 << 62)}, maxOperationWait},
 		{"script.run", map[string]any{"yaml": "x"}, 300 * time.Second},
-		{"agent.observe", map[string]any{}, 3 * time.Second},
+		{"agent.observe", map[string]any{}, 15 * time.Second},
 	}
 	for _, c := range cases {
 		if got := requestedServerWait(c.method, c.params); got != c.want {

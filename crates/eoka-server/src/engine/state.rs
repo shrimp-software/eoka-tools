@@ -42,6 +42,7 @@ pub struct BrowserState {
     pub current_tab_id: Option<String>,
     pub is_live: bool,
     adopted: bool,
+    may_rest: bool,
     _proxy_forwarder: Option<ProxyForwarder>,
     _cloned_profile: Option<ClonedProfile>,
 }
@@ -139,6 +140,7 @@ impl BrowserState {
             .filter(|s| !s.is_empty())
             .map(std::string::ToString::to_string)
             .collect();
+        let may_rest = crate::rest::suits(headless, &extra_args);
 
         let mut user_data_dir = persist_profile_dir.map(|dir| dir.to_string_lossy().to_string());
         let mut cloned_profile = None;
@@ -185,6 +187,7 @@ impl BrowserState {
             };
             let state = Self::shared(&flavor, proxy, geo_align, cdp_timeout).await?;
             return Ok(Self {
+                may_rest,
                 _proxy_forwarder: proxy_forwarder,
                 ..state
             });
@@ -217,6 +220,7 @@ impl BrowserState {
         }
         let browser = launched?;
         Ok(Self {
+            may_rest,
             _proxy_forwarder: proxy_forwarder,
             _cloned_profile: cloned_profile,
             ..Self::new(Arc::new(browser), Tabs::default())
@@ -308,6 +312,10 @@ impl BrowserState {
         }
     }
 
+    pub fn may_rest(&self) -> bool {
+        self.may_rest && self.is_connected() && !self.tabs.watches_cloudflare()
+    }
+
     pub fn can_download(&self) -> bool {
         self.context.is_some() || self.browser.owns_process()
     }
@@ -346,6 +354,7 @@ impl BrowserState {
             current_tab_id: None,
             is_live: false,
             adopted: false,
+            may_rest: false,
             _proxy_forwarder: None,
             _cloned_profile: None,
         }

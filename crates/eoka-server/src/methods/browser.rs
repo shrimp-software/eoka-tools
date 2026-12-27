@@ -17,10 +17,12 @@ pub async fn launch(state: &AppState, params: Value) -> Result<Value, ServerErro
     let mut params: LaunchParams = parse_params(params)?;
     params.validate()?;
     let auto_solve = params.auto_solve_cloudflare.take();
+    let may_rest = crate::rest::suits(params.headless, &params.extra_args);
     let browser = match crate::warm::take_for(&params).await {
         Some(browser) => browser,
         None => Browser::launch().config(stealth_config(params)?).await?,
     };
+    state.let_rest(may_rest);
     initialize_browser(state, browser, auto_solve).await
 }
 
@@ -92,6 +94,7 @@ pub async fn connect(state: &AppState, params: Value) -> Result<Value, ServerErr
     params.validate()?;
     validate_endpoint(&params.ws_endpoint)?;
     let browser = Browser::connect(&params.ws_endpoint).await?;
+    state.let_rest(false);
     initialize_browser(state, browser, params.auto_solve_cloudflare).await
 }
 

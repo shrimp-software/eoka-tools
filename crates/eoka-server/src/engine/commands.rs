@@ -167,6 +167,7 @@ impl Engine {
         self.ensure_browser().await?;
         let tab = self.require_tab()?;
 
+        self.feeds_camera = true;
         add_init_script(&tab.page, &js).await?;
         let _: String = tab.page.eval(&js).no_await().await.unwrap_or_default();
 
