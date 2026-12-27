@@ -177,6 +177,31 @@ impl FakeChrome {
             .count()
     }
 
+    fn started(&self) -> usize {
+        let script = self.script();
+        let named = script.seen.iter().map(|(_, tab)| tab.as_str());
+        named
+            .filter(|tab| !tab.is_empty())
+            .collect::<HashSet<_>>()
+            .len()
+    }
+
+    fn stalled(&self) -> usize {
+        let script = self.script();
+        let sessions = script
+            .parked
+            .iter()
+            .map(|reply| &reply["result"]["sessionId"]);
+        sessions
+            .map(|session| &script.sessions[session.as_str().unwrap()])
+            .collect::<HashSet<_>>()
+            .len()
+    }
+
+    async fn answer_everything_sent(&self) {
+        soon(self.state.browser().unwrap().tabs()).await.unwrap();
+    }
+
     async fn until(&self, what: &str, reached: impl Fn(&Self) -> bool) {
         let waited = tokio::time::timeout(SOON, async {
             while !reached(self) {
@@ -221,10 +246,11 @@ async fn many_tabs_attach_together_within_the_limit_and_keep_their_order() {
     let listing = chrome.listing();
     chrome
         .until("a full batch of attachments", |chrome| {
-            chrome.count("Target.attachToTarget") == ATTACHES_AT_ONCE
+            chrome.stalled() >= ATTACHES_AT_ONCE
         })
         .await;
-    assert_eq!(chrome.count(LOOKUP), ATTACHES_AT_ONCE);
+    chrome.answer_everything_sent().await;
+    assert_eq!(chrome.started(), ATTACHES_AT_ONCE);
     chrome.release();
     let listed = soon(listing).await.unwrap().unwrap();
     let expected: Vec<String> = (0..tabs).map(tab_id).collect();
@@ -283,9 +309,7 @@ async fn a_popup_opened_during_the_listing_joins_the_next_one() {
     chrome.stall_all();
     let listing = chrome.listing();
     chrome
-        .until("the attachments", |chrome| {
-            chrome.count("Target.attachToTarget") == 3
-        })
+        .until("the attachments", |chrome| chrome.stalled() == 3)
         .await;
     chrome.script().tabs.push(tab_id(3));
     chrome.release();
@@ -302,9 +326,7 @@ async fn a_lost_connection_fails_the_listing_at_once() {
     chrome.stall_all();
     let listing = chrome.listing();
     chrome
-        .until("the first attachments", |chrome| {
-            chrome.count("Target.attachToTarget") > 1
-        })
+        .until("the first attachments", |chrome| chrome.stalled() > 1)
         .await;
     chrome.peer.abort();
     assert!(soon(listing).await.unwrap().is_err());
