@@ -38,7 +38,7 @@ pub struct AgentObserveArgs {
         feature = "clap",
         arg(
             long,
-            default_value_t = 3000,
+            default_value_t = 15000,
             help = "Observation deadline, 50 through 60000 ms"
         )
     )]
@@ -51,7 +51,7 @@ fn control_limit() -> usize {
     40
 }
 fn observe_timeout() -> u64 {
-    3000
+    15000
 }
 fn step_timeout() -> u64 {
     10000

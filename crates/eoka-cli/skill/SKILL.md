@@ -206,7 +206,7 @@ interrupts with `dialog_open` after input was sent (`step`, `eval`, `open`) may
 already have had its effect: handle the dialog, then inspect the operation or the
 page. `dialog` works even while another command is running.
 
-Deadlines: page reads 15 s, `view` 3 s (`--timeout-ms`), `open` and actions 30 s
+Deadlines: page reads and `view` 15 s (`view --timeout-ms`), `open` and actions 30 s
 (`--action-timeout-ms`), `wait` its `--timeout`. A command waits at most 5 s for
 a busy session. Give your shell at least the command's own deadline; if the
 shell kills the command first, the session stops waiting for reads, scripts and
