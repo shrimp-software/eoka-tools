@@ -29,6 +29,7 @@ impl Engine {
     pub async fn loads_tabs_together(&self) -> bool {
         matches!(self.spec, LaunchSpec::Launch { headless: true, .. })
             && !self.script_policy.is_active()
+            && self.intercept.is_empty()
             && !self.is_network_recording().await
     }
 
@@ -93,5 +94,14 @@ mod tests {
             let engine = Engine::new("tab-loads", spec);
             assert_eq!(engine.loads_tabs_together().await, together);
         }
+    }
+
+    #[tokio::test]
+    async fn an_intercept_rule_keeps_tab_loads_apart_so_it_sees_their_first_request() {
+        let mut engine = Engine::new("tab-loads", LaunchSpec::launch(true));
+        let rule = engine.intercept.add_rule("*/api/*".into(), None, None, 200);
+        assert!(!engine.loads_tabs_together().await);
+        assert!(engine.intercept.remove_rule(rule));
+        assert!(engine.loads_tabs_together().await);
     }
 }
