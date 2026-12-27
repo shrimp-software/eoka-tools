@@ -297,7 +297,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Real-Chrome tests from the shared build: the Rust suite in two shards,
+  # Real-Chrome tests from the shared build: the Rust suite in four shards,
   # and the Node and Go test suites against the staged native client.
   browser:
     name: Browser (${{ matrix.suite }})
@@ -307,7 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [rust 1/2, rust 2/2, clients]
+        suite: [rust 1/4, rust 2/4, rust 3/4, rust 4/4, clients]
     env:
       EOKA_RELIABILITY_SERVER: ${{ github.workspace }}/target/debug/eoka-server
     steps:
