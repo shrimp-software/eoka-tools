@@ -31,7 +31,7 @@ mod wasm;
 
 use fetch_worker::*;
 use futures_util::future::BoxFuture;
-pub use scope::{Begun, PageScope, Prepared};
+pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
 
 use eoka_protocol::{

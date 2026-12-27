@@ -78,10 +78,13 @@ waiting for a server that never answers, is reported within about half a second
 as `dialog_open` or `navigation_pending` with the command that clears it, instead
 of a 30-second protocol timeout per command. A navigation that gets no response
 before its deadline is stopped and reported as `navigation_timeout`, leaving the
-tab on its previous page. While one command runs, another waits at most 5 s and
-is then refused with `daemon_busy`, naming the running command. `eoka status`
-reports what a session is running and what blocks its tab. MCP tools and Tack
-receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
+tab on its previous page. Commands on one tab run in the order they arrive. A
+`GET` or `HEAD` fetch, wait or page read that is still running does not hold up
+commands on other tabs, and those fetches also overlap on the same tab. A fetch
+with any other method, such as `POST`, runs alone in the session. A command that
+has to wait waits at most 5 s and is then refused with `daemon_busy`, naming the
+running command. `eoka status` reports what a session is running and
+what blocks its tab. MCP tools and Tack receive the same codes. See [agent browsing](agent-browsing.md#blocked-and-busy-sessions).
 
 ## Page evidence and download diagnostics
 

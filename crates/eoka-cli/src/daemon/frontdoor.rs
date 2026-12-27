@@ -6,11 +6,13 @@ use eoka_protocol::wire;
 use eoka_sdk::ipc::{Listener, ServerStream};
 use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
+use eoka_server::engine::Begun;
 use eoka_server::operations::OperationManager;
+use eoka_server::session_lanes::{Admission, Pass, Place, SessionLanes};
 use serde_json::Value;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader, ReadHalf, WriteHalf},
-    sync::{mpsc, OwnedMutexGuard},
+    sync::{mpsc, watch, OwnedMutexGuard},
     task::JoinSet,
 };
 
@@ -24,6 +26,55 @@ pub(super) struct Admitted {
     pub request: Request,
     pub arguments: Value,
     pub turn: OwnedMutexGuard<()>,
+    pub start: Start,
+}
+
+pub(super) enum Start {
+    Now(Pass),
+    Apart(Queued),
+}
+
+pub(super) struct Queued {
+    place: Place,
+    admission: Admission,
+    name: String,
+    deadline: tokio::time::Instant,
+}
+
+impl Queued {
+    pub async fn ready(self) -> Pass {
+        self.place.ready().await
+    }
+
+    async fn started(self, board: &Board, reader: &mut Reader) -> Result<Pass, NotStarted> {
+        tokio::select! {
+            biased;
+            () = board.lanes.stopping() => Err(NotStarted::Stopping),
+            pass = self.place.ready() => Ok(pass),
+            () = tokio::time::sleep_until(self.deadline) => {
+                Err(NotStarted::Busy(self.name, self.admission))
+            }
+            () = hung_up(reader) => Err(NotStarted::CallerLeft),
+        }
+    }
+}
+
+enum NotStarted {
+    Stopping,
+    Busy(String, Admission),
+    CallerLeft,
+}
+
+impl NotStarted {
+    async fn explain(self, board: &Board, writer: &mut Replier) {
+        let _queued = Counted::new(&board.queued);
+        let response = match self {
+            Self::Stopping => Response::answered(Err(stopped())),
+            Self::Busy(name, admission) => board.busy_response(&name, Some(&admission)).await,
+            Self::CallerLeft => return,
+        };
+        reply(writer, response).await;
+    }
 }
 
 pub(super) struct Replier {
@@ -47,6 +98,7 @@ pub(super) struct Board {
     hello: eoka_protocol::SessionHello,
     queue_wait: Duration,
     turn: Arc<tokio::sync::Mutex<()>>,
+    pub lanes: SessionLanes,
     running: Mutex<Option<Running>>,
     page: Mutex<Option<eoka::Page>>,
     last_request: Mutex<Instant>,
@@ -91,6 +143,7 @@ impl Board {
             hello,
             queue_wait: queue_wait(),
             turn: Default::default(),
+            lanes: Default::default(),
             running: Mutex::new(None),
             page: Mutex::new(None),
             last_request: Mutex::new(Instant::now()),
@@ -132,17 +185,22 @@ impl Board {
         blockers::confirmed(&page, Duration::ZERO).await
     }
 
-    fn busy(&self) -> Option<(String, Duration)> {
-        locked(&self.running)
-            .as_ref()
-            .map(|running| (running.command.clone(), running.since.elapsed()))
+    fn busy(&self, delayed: Option<&Admission>) -> Option<(String, Duration)> {
+        delayed
+            .and_then(|admission| self.lanes.occupant(Some(admission)))
+            .or_else(|| {
+                locked(&self.running)
+                    .as_ref()
+                    .map(|running| (running.command.clone(), running.since.elapsed()))
+            })
+            .or_else(|| self.lanes.occupant(None))
     }
 
     async fn activity(&self) -> eoka_protocol::SessionActivity {
         let blocker = self.blocker().await;
         eoka_protocol::SessionActivity {
             busy: self
-                .busy()
+                .busy(None)
                 .map(|(cmd, elapsed)| eoka_protocol::BusyCommand {
                     cmd,
                     for_ms: elapsed.as_millis() as u64,
@@ -162,7 +220,7 @@ impl Board {
         serde_json::to_value(hello).unwrap_or_default()
     }
 
-    async fn busy_response(&self, command: &str) -> Response {
+    async fn busy_response(&self, command: &str, delayed: Option<&Admission>) -> Response {
         let remedies = self.remedies();
         let waiting = self.queued.load(Ordering::SeqCst).saturating_sub(1);
         let others = match waiting {
@@ -170,7 +228,7 @@ impl Board {
             1 => "; 1 more command is queued".into(),
             many => format!("; {many} more commands are queued"),
         };
-        let occupant = match self.busy() {
+        let occupant = match self.busy(delayed) {
             Some((running, elapsed)) => format!(
                 "`{running}` has been running for {:.1} s{others}",
                 elapsed.as_secs_f64()
@@ -345,6 +403,14 @@ async fn connection_task(
         }
         return;
     }
+    let name = board.remedies().name(request.cmd(), &arguments);
+    let mut budget = board.queue_wait;
+    if matches!(request, Request::AgentObserve(_) | Request::AgentStep(_)) {
+        if let Some(own) = arguments["timeout_ms"].as_u64() {
+            budget = budget.min(Duration::from_millis(own));
+        }
+    }
+    let deadline = tokio::time::Instant::now() + budget;
     let turn = if let Ok(turn) = board.turn.clone().try_lock_owned() {
         turn
     } else {
@@ -352,21 +418,37 @@ async fn connection_task(
             reply(&mut writer, response).await;
             return;
         }
-        let name = board.remedies().name(request.cmd(), &arguments);
-        let mut budget = board.queue_wait;
-        if matches!(request, Request::AgentObserve(_) | Request::AgentStep(_)) {
-            if let Some(own) = arguments["timeout_ms"].as_u64() {
-                budget = budget.min(Duration::from_millis(own));
-            }
-        }
         let _queued = Counted::new(&board.queued);
         tokio::select! {
             turn = board.turn.clone().lock_owned() => turn,
-            () = tokio::time::sleep(budget) => {
-                reply(&mut writer, board.busy_response(&name).await).await;
+            () = tokio::time::sleep_until(deadline) => {
+                reply(&mut writer, board.busy_response(&name, None).await).await;
                 return;
             }
             () = hung_up(&mut reader) => return,
+        }
+    };
+    let page = board.page();
+    let admission = Admission::of(
+        &request,
+        page.as_ref().map(|page| page.target_id().as_str()),
+    );
+    let queued = Queued {
+        place: board.lanes.enter(admission.clone(), &name),
+        admission,
+        name,
+        deadline,
+    };
+    let start = if queued.admission.runs_apart() {
+        Start::Apart(queued)
+    } else {
+        let started = {
+            let _queued = Counted::new(&board.queued);
+            queued.started(&board, &mut reader).await
+        };
+        match started {
+            Ok(pass) => Start::Now(pass),
+            Err(refusal) => return refusal.explain(&board, &mut writer).await,
         }
     };
     let _ = accepted
@@ -376,8 +458,26 @@ async fn connection_task(
             request,
             arguments,
             turn,
+            start,
         })
         .await;
+}
+
+pub(super) fn watch_caller(mut reader: Reader) -> (AbortOnDrop, watch::Receiver<bool>) {
+    let (caller_left, left) = watch::channel(false);
+    let watchdog = tokio::spawn(async move {
+        hung_up(&mut reader).await;
+        let _ = caller_left.send(true);
+    });
+    (AbortOnDrop(watchdog), left)
+}
+
+pub(super) struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 async fn handle_dialog(
@@ -414,6 +514,53 @@ async fn handle_dialog(
             "Timeout: the browser did not acknowledge the dialog command",
         ),
     })
+}
+
+pub(super) async fn answer_apart(
+    board: Arc<Board>,
+    mut reader: Reader,
+    mut writer: Replier,
+    queued: Queued,
+    work: Begun,
+) {
+    let name = queued.name.clone();
+    let started = {
+        let _queued = Counted::new(&board.queued);
+        queued.started(&board, &mut reader).await
+    };
+    let _pass = match started {
+        Ok(pass) => pass,
+        Err(refusal) => {
+            drop(work);
+            return refusal.explain(&board, &mut writer).await;
+        }
+    };
+    let (_watchdog, left) = watch_caller(reader);
+    let answer = tokio::select! {
+        biased;
+        () = board.lanes.stopping() => Err(stopped()),
+        answer = blockers::abandonable(left, work) => answer,
+    };
+    if let Err(error) = writer.send(&Response::answered(answer)).await {
+        eprintln!("[eoka] caller left before `{name}` answered: {error}");
+    }
+}
+
+const STOP_LIMIT: Duration = Duration::from_secs(6);
+
+pub(super) async fn stop_apart(board: &Board, calls: &mut JoinSet<()>) {
+    board.lanes.stop();
+    let _ = tokio::time::timeout(STOP_LIMIT, async {
+        while calls.join_next().await.is_some() {}
+    })
+    .await;
+}
+
+pub(super) fn stopped() -> eoka_protocol::sidecar::ServerError {
+    eoka_protocol::sidecar::ServerError::coded(
+        eoka_protocol::DetailCode::ShuttingDown,
+        "The daemon was asked to stop before this command finished; its effect is unknown",
+    )
 }
 
 pub(super) async fn hung_up(reader: &mut Reader) {
@@ -462,7 +609,7 @@ mod tests {
         board.started("agent_observe", &Value::Null);
         let _first = Counted::new(&board.queued);
         let _second = Counted::new(&board.queued);
-        let response = board.busy_response("info").await;
+        let response = board.busy_response("info", None).await;
         let detail = response.error_detail.unwrap();
         assert_eq!(detail.code, "daemon_busy");
         assert!(detail.message.contains("Session `work` is busy"));

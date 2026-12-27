@@ -1,4 +1,4 @@
-mod lanes;
+pub(crate) mod lanes;
 
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 

@@ -492,7 +492,8 @@ with these differences:
 - **Errors** keep the CLI's full detail: `error.data.detail` is the
   `ErrorDetail` (code, message, hint, retryable, context), and
   `error.data.result` carries any partial result, such as an operation record.
-- **Admission.** One command runs at a time; a queued one is refused with
+- **Admission.** Commands on one tab run one at a time in arrival order; fetches,
+  waits and page reads leave other tabs free. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

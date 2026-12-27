@@ -110,6 +110,11 @@ pub enum Prepared {
 
 pub type Begun = std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>>;
 
+pub struct Apart {
+    pub page: eoka::Page,
+    pub work: Begun,
+}
+
 fn answered(answer: Answer) -> Begun {
     Box::pin(std::future::ready(answer))
 }
@@ -170,6 +175,21 @@ impl Engine {
         let page = self.require_tab()?.page.clone();
         let url = page.url().await?;
         Ok(self.open_script(&url))
+    }
+
+    pub fn begin_apart(&mut self, request: &Request, spoken: Option<&str>) -> Option<Apart> {
+        if !self.state.as_ref()?.is_connected() {
+            return None;
+        }
+        let page = self.current_page()?;
+        self.spoken = spoken.map(str::to_owned);
+        let scope = self.scope();
+        self.spoken = None;
+        let request = request.clone();
+        Some(Apart {
+            page,
+            work: Box::pin(async move { scope.handle(request, Prepared::Nothing).await }),
+        })
     }
 
     pub async fn begin_on(

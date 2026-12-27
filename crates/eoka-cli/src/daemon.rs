@@ -51,6 +51,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     handler.run_configs_with(eoka_runner::in_session());
     let mut last_activity = Instant::now();
     let mut waiters = tokio::task::JoinSet::new();
+    let mut apart_calls = tokio::task::JoinSet::new();
 
     let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
     let shutdown = eoka_server::shutdown::signal()?;
@@ -77,7 +78,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     loop {
         tokio::select! {
             request = incoming.recv() => {
-                let Some(frontdoor::Admitted { mut reader, mut writer, request: req, arguments: args, turn }) = request else { break };
+                let Some(frontdoor::Admitted { mut reader, mut writer, request: req, arguments: args, turn, start }) = request else { break };
                 last_activity = Instant::now();
                 if matches!(req, Request::Shutdown) {
                     let _ = handler.handle(Request::Close).await;
@@ -111,11 +112,18 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                     });
                     continue;
                 }
-                let (caller_left, left) = tokio::sync::watch::channel(false);
-                let watchdog = tokio::spawn(async move {
-                    frontdoor::hung_up(&mut reader).await;
-                    let _ = caller_left.send(true);
-                });
+                let pass = match start {
+                    frontdoor::Start::Now(pass) => pass,
+                    frontdoor::Start::Apart(queued) => {
+                        if let Some(apart) = handler.begin_apart(&req, None) {
+                            drop(turn);
+                            apart_calls.spawn(frontdoor::answer_apart(board.clone(), reader, writer, queued, apart.work));
+                            continue;
+                        }
+                        queued.ready().await
+                    }
+                };
+                let (watchdog, left) = frontdoor::watch_caller(reader);
                 board.started(req.cmd(), &args);
                 let resp = tokio::select! {
                     resp = eoka_server::engine::blockers::abandonable(
@@ -123,28 +131,26 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                         handler.handle(req.clone()),
                     ) => resp,
                     _ = shutdown_rx.recv() => {
-                        watchdog.abort();
                         eprintln!("[eoka] shutting down during `{}`", req.cmd());
-                        let stopped = eoka_protocol::sidecar::ServerError::coded(
-                            eoka_protocol::DetailCode::ShuttingDown,
-                            "The daemon was asked to stop before this command finished; its effect is unknown",
-                        );
-                        let _ = writer.send(&Response::answered(Err(stopped))).await;
+                        let _ = writer.send(&Response::answered(Err(frontdoor::stopped()))).await;
+                        drop(pass);
+                        frontdoor::stop_apart(&board, &mut apart_calls).await;
                         let _ = handler.handle(Request::Close).await;
                         break;
                     }
                 };
-                watchdog.abort();
+                drop(watchdog);
                 board.finished(handler.current_page());
                 last_activity = Instant::now();
                 if let Err(e) = writer.send(&Response::answered(resp)).await {
                     eprintln!("[eoka] caller left before `{}` answered: {}", req.cmd(), e);
                 }
+                drop(pass);
                 drop(turn);
             }
             _ = maintenance.tick() => {
                 last_activity = last_activity.max(board.last_request());
-                if board.has_waiters() || !waiters.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
+                if board.has_waiters() || !waiters.is_empty() || !apart_calls.is_empty() || handler.download_manager().is_active() || handler.operation_manager().is_active() || handler.is_recording() || handler.live().is_busy() { last_activity = Instant::now(); }
                 if last_activity.elapsed() > timeout && !handler.is_network_recording().await {
                     eprintln!("[eoka] idle timeout ({}s), shutting down", timeout.as_secs());
                     let _ = handler.handle(Request::Close).await;
@@ -152,7 +158,9 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
                 }
             }
             _ = waiters.join_next(), if !waiters.is_empty() => { last_activity=Instant::now(); },
+            _ = apart_calls.join_next(), if !apart_calls.is_empty() => { last_activity=Instant::now(); },
             _ = shutdown_rx.recv() => {
+                frontdoor::stop_apart(&board, &mut apart_calls).await;
                 let _ = handler.handle(Request::Close).await;
                 break;
             }
@@ -163,6 +171,7 @@ pub async fn run(session_name: &str, spec: LaunchSpec, timeout: Duration) -> any
     frontdoor.abort();
     let _ = frontdoor.await;
     waiters.shutdown().await;
+    apart_calls.shutdown().await;
     drop(board);
     drop(handler);
     #[cfg(unix)]
