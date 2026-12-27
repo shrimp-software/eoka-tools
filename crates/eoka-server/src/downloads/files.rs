@@ -249,14 +249,7 @@ fn verify_file(
 ) -> Result<(u64, u64), ErrorDetail> {
     use sha2::Digest;
     use std::io::Read;
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let mut file = options.open(path).map_err(io_failure)?;
+    let mut file = open_without_following(path).map_err(io_failure)?;
     let metadata = file.metadata().map_err(io_failure)?;
     if !metadata.is_file()
         || metadata.len() != received
@@ -287,17 +280,35 @@ fn verify_file(
         ));
     }
     sync_read_only(&file).map_err(io_failure)?;
+    file_identity(&file).map_err(io_failure)
+}
+
+fn open_without_following(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
     #[cfg(unix)]
-    let identity = {
-        use std::os::unix::fs::MetadataExt;
-        (metadata.dev(), metadata.ino())
-    };
-    #[cfg(not(unix))]
-    let identity = {
-        let (volume, id) = crate::file_publication::identity(&file).map_err(io_failure)?;
-        (volume, (id as u64) ^ ((id >> 64) as u64))
-    };
-    Ok(identity)
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    options.open(path)
+}
+
+pub(super) fn identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    file_identity(&open_without_following(path)?)
+}
+
+#[cfg(unix)]
+fn file_identity(file: &std::fs::File) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_identity(file: &std::fs::File) -> std::io::Result<(u64, u64)> {
+    let (volume, id) = crate::file_publication::identity(file)?;
+    Ok((volume, (id as u64) ^ ((id >> 64) as u64)))
 }
 
 #[cfg(unix)]
