@@ -255,7 +255,7 @@ impl Engine {
         self.live.stop().await;
         self.downloads.stop().await;
         if let Some(recorder) = self.network.take() {
-            recorder.stop().await;
+            recorder.stop(&[]).await;
         }
         self.disable_all_fetch_sessions().await;
     }

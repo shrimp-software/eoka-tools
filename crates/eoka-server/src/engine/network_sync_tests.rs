@@ -23,6 +23,7 @@ struct FaultyCommand {
 struct Relay {
     sent: Arc<Mutex<Vec<String>>>,
     fault: Arc<Mutex<Option<FaultyCommand>>>,
+    upload_events: Arc<Mutex<Vec<(String, usize)>>>,
 }
 
 impl Relay {
@@ -46,6 +47,7 @@ impl Relay {
                         }
                     }
                     Some(Ok(message)) = browser.next() => {
+                        self.note_upload(&message);
                         if client.send(message).await.is_err() { break; }
                     }
                     else => break,
@@ -55,11 +57,34 @@ impl Relay {
         url
     }
 
+    fn note_upload(&self, message: &Message) {
+        let Ok(text) = message.to_text() else { return };
+        let Ok(event) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        if event["method"] == "Network.requestWillBeSent"
+            && event["params"]["request"]["method"] == "POST"
+        {
+            let session = event["sessionId"].as_str().unwrap().to_owned();
+            crate::sync::lock(&self.upload_events).push((session, text.len()));
+        }
+    }
+
+    fn upload_event_bytes(&self, page: &eoka::Page) -> usize {
+        let session = page.session().session_id().to_string();
+        std::mem::take(&mut *crate::sync::lock(&self.upload_events))
+            .into_iter()
+            .filter(|(recipient, _)| *recipient == session)
+            .map(|(_, bytes)| bytes)
+            .sum()
+    }
+
     fn fault_for(&self, message: &Message) -> Option<(Value, Fault)> {
         let command: Value = serde_json::from_str(message.to_text().ok()?).ok()?;
         let method = command["method"].as_str()?;
         let session = command["sessionId"].as_str()?;
-        if command["params"]["maxPostDataSize"] != 0 {
+        if command["params"]["maxPostDataSize"] != 0 && command["params"]["maxTotalBufferSize"] != 0
+        {
             crate::sync::lock(&self.sent).push(method.into());
         }
         let mut fault = crate::sync::lock(&self.fault);
@@ -206,9 +231,7 @@ impl Fixture {
                 5000,
             )
             .await
-            .map(|found| {
-                serde_json::to_value(found.entry).unwrap()["request_body"]["bytes"].clone()
-            })
+            .map(|found| serde_json::to_value(found.entry).unwrap()["request_body"].clone())
             .unwrap_or_default()
     }
 
@@ -216,7 +239,11 @@ impl Fixture {
         self.visit_every_tab().await;
         let intercepted = self.engine.intercept.log().len();
         for tab in 0..self.tabs.len() {
-            assert_eq!(self.post(tab).await, BODY_BYTES, "tab {tab} after {after}");
+            assert_eq!(
+                self.post(tab).await["bytes"],
+                BODY_BYTES,
+                "tab {tab} after {after}"
+            );
         }
         assert!(self.engine.settle_fetch_worker().await);
         assert_eq!(
@@ -268,8 +295,9 @@ async fn tabs_are_configured_once_until_their_settings_change() {
         .on(3, "network_record_stop", json!({}))
         .await
         .unwrap();
+    assert_eq!(fixture.relay.took(), (5, 0), "stopped");
     fixture.visit_every_tab().await;
-    assert_eq!(fixture.relay.took(), (0, 0), "stopped");
+    assert_eq!(fixture.relay.took(), (0, 0), "still stopped");
     fixture
         .on(3, "network_record_start", start(300_000))
         .await
@@ -382,5 +410,100 @@ async fn a_setup_that_failed_or_was_cancelled_is_repeated() {
             }
         }
     }
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn chrome_sends_back_only_the_uploads_that_recording_keeps() {
+    const EVENT_WITHOUT_BODY: usize = 10_000;
+    let mut fixture = Fixture::open(2).await;
+    for (settings, kept) in [
+        (json!({"no_bodies": true}), Err("disabled")),
+        (
+            json!({"max_body_bytes": 0}),
+            Err("too large, or sent from a Blob or file"),
+        ),
+        (
+            json!({"max_body_bytes": BODY_BYTES - 1}),
+            Err("too large, or sent from a Blob or file"),
+        ),
+        (json!({"max_body_bytes": BODY_BYTES}), Ok(BODY_BYTES)),
+    ] {
+        fixture
+            .on(0, "network_record_start", settings.clone())
+            .await
+            .unwrap();
+        for tab in [0, 1] {
+            let body = fixture.post(tab).await;
+            let sent = fixture.relay.upload_event_bytes(&fixture.page(tab));
+            match kept {
+                Ok(bytes) => {
+                    assert_eq!(body["bytes"], bytes, "{settings}");
+                    assert!(sent > bytes, "{settings}: {sent}");
+                }
+                Err(reason) => {
+                    assert_eq!(body["omitted"], reason, "{settings}");
+                    assert!(
+                        (1..EVENT_WITHOUT_BODY).contains(&sent),
+                        "{settings}: {sent}"
+                    );
+                }
+            }
+        }
+    }
+
+    fixture
+        .on(0, "network_record_stop", json!({}))
+        .await
+        .unwrap();
+    for tab in [0, 1] {
+        fixture
+            .on(tab, "exec", json!({"code": format!("fetch('/post/after', {{method:'POST', body:'b'.repeat({BODY_BYTES})}}).then(r => r.text())")}))
+            .await
+            .unwrap();
+        let sent = fixture.relay.upload_event_bytes(&fixture.page(tab));
+        assert!(
+            (1..EVENT_WITHOUT_BODY).contains(&sent),
+            "after the recording: {sent}"
+        );
+    }
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn stopping_keeps_response_bodies_and_long_scripts_are_not_fetched() {
+    let mut fixture = Fixture::open(1).await;
+    let script = |path: &str| json!({"code": format!("new Promise(done => {{ const s = document.createElement('script'); s.onload = done; s.src = '/{path}'; document.head.append(s) }})")});
+    let start = json!({"max_body_bytes": 10, "patterns": ["*/long"]});
+    fixture.on(0, "network_record_start", start).await.unwrap();
+    fixture.on(0, "exec", script("long")).await.unwrap();
+    let recorder = fixture.engine.network.clone().unwrap();
+    recorder.settle(5000).await;
+    assert_eq!(fixture.relay.take("Network.getResponseBody"), 0);
+    let shown = serde_json::to_value(recorder.show(1, true, None).await).unwrap();
+    assert_eq!(shown["entry"]["response"]["body"]["omitted"], "too large");
+
+    let start = json!({"clear": true, "patterns": ["*/kept"]});
+    fixture.on(0, "network_record_start", start).await.unwrap();
+    fixture
+        .on(
+            0,
+            "exec",
+            json!({"code": "fetch('/kept').then(r => r.text())"}),
+        )
+        .await
+        .unwrap();
+    fixture
+        .on(0, "network_record_stop", json!({}))
+        .await
+        .unwrap();
+    recorder.settle(5000).await;
+    let shown = serde_json::to_value(recorder.show(1, true, None).await).unwrap();
+    assert!(shown["entry"]["response"]["body"]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("<button"));
     fixture.close().await;
 }
