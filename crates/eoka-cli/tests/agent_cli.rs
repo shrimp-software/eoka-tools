@@ -301,3 +301,28 @@ fn reusing_an_operation_id_with_other_arguments_is_a_conflict() {
     assert_eq!(response["data"]["status"], "not_dispatched", "{response}");
     assert_eq!(session.run(&["eval", "()=>document.title"]), "a");
 }
+
+#[test]
+#[ignore = "requires Chrome; long drop-downs in the text view"]
+fn a_long_drop_down_prints_whole_only_in_a_filtered_view_or_json() {
+    let session = Session::new("long-list-cli");
+    session.run_text(&["--headless", "open", "about:blank"]);
+    session.run_text(&[
+        "exec",
+        "()=>{document.body.innerHTML='<select aria-label=Year>'+Array.from({length:120},(_,n)=>`<option>${1907+n}</option>`).join('')+'</select>'}",
+    ]);
+    let cut = session.run_text(&["--agent", "view"]);
+    assert!(
+        cut.contains(
+            "options \"1907\" \"1908\" \"1909\" \"1910\" \"1911\" and 115 more\nlong lists are cut"
+        ),
+        "{cut}"
+    );
+    let whole = session.run_text(&["--agent", "view", "--name", "year"]);
+    assert!(whole.contains("\"2025\" \"2026\"\n"), "{whole}");
+    let json = session.run(&["--json", "view"]);
+    assert_eq!(
+        json["controls"][0]["options"].as_array().unwrap().len(),
+        120
+    );
+}

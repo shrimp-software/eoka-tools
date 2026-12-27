@@ -274,6 +274,8 @@ async fn main() {
         },
     );
     let request_cmd = request.cmd();
+    let filtered =
+        matches!(&request, eoka_protocol::Request::AgentObserve(args) if args.filtered());
 
     let observe_after = agent_mode && !cli.json && request_cmd == "open";
     let response = eoka_sdk::send_command(session, request, spec.clone())
@@ -288,7 +290,7 @@ async fn main() {
         }
     }
 
-    match agent_text(request_cmd, &response).filter(|_| !cli.json) {
+    match agent_text(request_cmd, &response, filtered).filter(|_| !cli.json) {
         Some(text) => print!("{text}"),
         None => output::print_response(&response, json_mode),
     }
@@ -323,10 +325,10 @@ async fn opened_text(session: &str, spec: LaunchSpec, response: &Response) -> Op
     Some(eoka_server::opened_text(record, observed, &run, &call))
 }
 
-fn agent_text(cmd: &str, response: &Response) -> Option<String> {
+fn agent_text(cmd: &str, response: &Response, filtered: bool) -> Option<String> {
     match (cmd, &response.data) {
         ("snapshot", Some(Value::String(tree))) if response.ok => Some(format!("{tree}\n")),
-        _ => eoka_protocol::agent_text(cmd, response),
+        _ => eoka_protocol::agent_text(cmd, response, filtered),
     }
 }
 

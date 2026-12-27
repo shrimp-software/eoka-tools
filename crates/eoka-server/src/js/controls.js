@@ -189,7 +189,7 @@
                     | (expanded === true ? 256 : expanded === false ? 512 : 0);
                 const inSelect = tag === 'option' && !!el.closest('select');
                 const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0), null,
-                    VALUED.has(role) ? valueOf(el) || null : null,
+                    VALUED.has(role) || (tag === 'select' && role === 'listbox') ? valueOf(el) || null : null,
                     tag === 'select' ? Array.from(el.options, option => squash(option.label || option.text)) : null];
                 if (invalid) {
                     control[3] = el.validationMessage || referenced(el, 'aria-errormessage') || referenced(el, 'aria-describedby') || null;

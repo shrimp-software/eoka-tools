@@ -433,7 +433,15 @@ fn presented(
 ) -> Result<CallToolResult, ErrorData> {
     match operation.reply {
         OperationReply::Envelope if matches!(operation.cmd, "agent_observe" | "agent_step") => {
-            reply::agent(operation.cmd, response, arguments["mode"] == "explore")
+            let filtered = operation.cmd == "agent_observe"
+                && serde_json::from_value::<eoka_protocol::AgentObserveArgs>(arguments.clone())
+                    .is_ok_and(|args| args.filtered());
+            reply::agent(
+                operation.cmd,
+                response,
+                arguments["mode"] == "explore",
+                filtered,
+            )
         }
         OperationReply::Envelope if matches!(operation.cmd, "api_compile" | "api_list") => {
             reply::apis(response)
