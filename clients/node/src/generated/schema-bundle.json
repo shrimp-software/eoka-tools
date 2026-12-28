@@ -4827,6 +4827,13 @@
             "options": {
               "default": null
             },
+            "row": {
+              "description": "Text of the row the target sits in; replay acts only in the row that holds every entry.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "step": {
               "const": "perform",
               "type": "string"
@@ -12562,7 +12569,7 @@
             "type": "string"
           },
           "warnings": {
-            "description": "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, and actions left out because they were sent but did not verify.",
+            "description": "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, steps that pick their target by position, and actions left out because they were sent but did not verify.",
             "items": {
               "type": "string"
             },

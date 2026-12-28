@@ -98,10 +98,14 @@ pub async fn execute_with_context(
         | Action::ScrollTo(_) => {
             let (request, optional) = super::operations::prepare(action)?;
             match action {
-                Action::Perform(PerformAction {
-                    frame, fallback, ..
-                }) => {
-                    super::operations::perform(page, ctx, request, frame.as_ref(), fallback)
+                Action::Perform(perform) => {
+                    let PerformAction {
+                        frame,
+                        fallback,
+                        row,
+                        ..
+                    } = perform.as_ref();
+                    super::operations::perform(page, ctx, request, frame.as_ref(), fallback, row)
                         .await?;
                 }
                 _ => super::operations::run(page, ctx, request, optional).await?,

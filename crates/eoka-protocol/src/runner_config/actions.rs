@@ -69,7 +69,7 @@ macro_rules! actions {
 }
 
 actions! {
-    Perform(PerformAction) => "perform",
+    Perform(Box<PerformAction>) => "perform",
     Goto(GotoAction) => "goto",
     Back => "back",
     Forward => "forward",
@@ -201,6 +201,11 @@ pub struct PerformAction {
         description = "Other targets for the same element, tried in order when the action's target matches nothing. script save records them from the element's test id, id, name, placeholder, label and text."
     )]
     pub fallback: Vec<crate::LocatorSpec>,
+    #[serde(default)]
+    #[schemars(
+        description = "Text of the row, list item or card the target sits in, one entry per line or cell. The step acts only on the target whose row holds every entry exactly, and refuses before acting when no row or several rows do. target must be a role: locator; its index then counts inside the row. script save records it for controls that repeat in a list; remove entries that change, such as a time."
+    )]
+    pub row: Vec<String>,
     #[serde(default)]
     #[schemars(
         description = "Answer for the JavaScript dialog the action opens, as script save recorded it when the dialog was answered. Only `eoka script run` answers it; eoka-runner refuses such a step."

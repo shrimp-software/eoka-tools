@@ -362,5 +362,91 @@
         walk(document.body || document.documentElement, base + 1, true);
         return lines.join('\n');
     };
-    return Object.assign(Object.create({ elements, controls, scan, snapshot }), report);
+    const ROW_ROLES = new Set(['row', 'listitem', 'article']);
+    const MAX_ROW_LINES = 40;
+    const MAX_ROW_TEXT = 1000;
+    const UNREAD = new Set(['script', 'style', 'template', 'noscript', 'select', 'textarea']);
+    const linesOf = root => {
+        const lines = [];
+        let pending = '';
+        const flush = () => {
+            const line = squash(pending);
+            if (/[\p{L}\p{N}]/u.test(line)) lines.push(line);
+            pending = '';
+        };
+        const read = el => {
+            for (const child of childrenOf(el)) {
+                if (lines.length > MAX_ROW_LINES) return;
+                if (child.nodeType === Node.TEXT_NODE) pending += child.data;
+                if (child.nodeType !== Node.ELEMENT_NODE) continue;
+                flush();
+                if (UNREAD.has(child.localName) || !(shown(child) || contents(child))) continue;
+                read(child);
+                flush();
+            }
+        };
+        read(root);
+        flush();
+        return lines;
+    };
+    const composedParent = el => el.parentElement || el.getRootNode().host || null;
+    const looksLikeSiblings = el => {
+        const kindOf = node => node.classList[0] || (node.localName.includes('-') ? node.localName : '');
+        const kind = kindOf(el);
+        return !!kind && !!el.parentElement && Array.prototype.some.call(el.parentElement.children,
+            peer => peer !== el && peer.localName === el.localName && kindOf(peer) === kind);
+    };
+    const peerKey = index => JSON.stringify(controls[index].slice(0, 2));
+    let peersHeld = null;
+    const heldBy = (index, el) => {
+        if (!peersHeld) {
+            peersHeld = new Map();
+            controls.forEach((_, at) => {
+                const key = peerKey(at);
+                if (!peersHeld.has(key)) peersHeld.set(key, []);
+                peersHeld.get(key).push(at);
+            });
+        }
+        const key = peerKey(index);
+        if (Array.isArray(peersHeld.get(key))) {
+            const counts = new Map();
+            for (const at of peersHeld.get(key)) {
+                for (let up = elements[at]; up; up = composedParent(up)) counts.set(up, (counts.get(up) || 0) + 1);
+            }
+            peersHeld.set(key, counts);
+        }
+        return peersHeld.get(key).get(el) || 0;
+    };
+    const rowLines = index => {
+        const control = elements[index];
+        const own = new Set([...linesOf(control), controls[index][1]]);
+        let bare = null;
+        let nearest = null;
+        for (let el = composedParent(control); el && el !== document.body; el = composedParent(el)) {
+            const row = ROW_ROLES.has(structureOf(el));
+            if (!row && !looksLikeSiblings(el)) continue;
+            const lines = linesOf(el);
+            if (lines.length > MAX_ROW_LINES || lines.reduce((sum, line) => sum + line.length, 0) > MAX_ROW_TEXT) break;
+            const others = lines.filter(line => !own.has(line));
+            if (!others.length) {
+                if (row && lines.length) bare ||= { el, lines, others };
+                continue;
+            }
+            const held = heldBy(index, el);
+            if (nearest && held !== nearest.held) break;
+            nearest = { el, lines, others, held };
+            if (row) break;
+        }
+        return nearest || bare;
+    };
+    const rowTexts = indexes => {
+        const seen = new Map();
+        return indexes.map((index, at) => {
+            const found = rowLines(index);
+            if (!found) return { row: indexes.length + at, lines: [], has_more: false };
+            if (!seen.has(found.el)) seen.set(found.el, seen.size);
+            return { row: seen.get(found.el), lines: found.lines, has_more: found.others.length > 0 };
+        });
+    };
+    return Object.assign(Object.create({ elements, controls, scan, snapshot, rowTexts }), report);
 })()

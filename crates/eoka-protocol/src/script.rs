@@ -129,6 +129,11 @@ pub enum ScriptStepKind {
         frame: Option<ScriptFrame>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fallback: Vec<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(
+            description = "Text of the row the target sits in; replay acts only in the row that holds every entry."
+        )]
+        row: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dialog: Option<ScriptDialog>,
     },
@@ -409,7 +414,7 @@ pub struct ScriptSaveResult {
     #[schemars(description = "Required params script_run needs values for.")]
     pub params: Vec<String>,
     #[schemars(
-        description = "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, and actions left out because they were sent but did not verify."
+        description = "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, steps that pick their target by position, and actions left out because they were sent but did not verify."
     )]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

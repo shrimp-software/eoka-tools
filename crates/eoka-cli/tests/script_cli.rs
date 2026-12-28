@@ -425,3 +425,119 @@ fn a_saved_flow_names_the_fill_that_never_verified() {
         "{warning}"
     );
 }
+
+const STOCK: &str = r#"<title>Stock</title><button>Help</button><div id=list></div><p id=done></p><button>Help</button><script>
+const [row, cell] = location.pathname === "/table" ? ["tr", "td"] : ["div", "span"];
+const rows = JSON.parse(localStorage.names || "[]").map(name => `<${row} class=item><${cell}><input type=checkbox></${cell}><${cell}>${name}</${cell}><${cell}>$40</${cell}><${cell}><button onclick="done.textContent='Deleted ${name}'">Delete</button></${cell}></${row}>`).join("");
+list.innerHTML = row === "tr" ? `<table>${rows}</table>` : rows;
+</script>"#;
+
+fn set_stock(session: &Session, names: &[&str]) {
+    session.run(&[
+        "eval",
+        &format!("localStorage.names = {}", json!(json!(names).to_string())),
+    ]);
+}
+
+fn nth_target(view: &Value, role: &str, nth: usize) -> String {
+    view["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|control| control["role"] == role)
+        .nth(nth)
+        .unwrap()["target"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn deleted(session: &Session) -> Value {
+    session.run(&["eval", "document.querySelector('#done').textContent"])
+}
+
+#[test]
+#[ignore = "requires Chrome; a saved step in a list acts on its own row or on none"]
+fn a_step_in_a_list_replays_on_the_same_row_or_not_at_all() {
+    let session = Session::agent("script-rows");
+    let site = Site::start(|_| Reply::html(STOCK));
+    for path in ["/table", "/cards"] {
+        session.run(&["open", &site.url(path)]);
+        set_stock(&session, &["Desk 1", "Chair 2", "Lamp 3"]);
+        session.run(&["script", "clear"]);
+        session.run(&["open", &site.url(path)]);
+        let view = session.run(&["view"]);
+        let tick = json!({"action": {"kind": "click", "target": nth_target(&view, "checkbox", 2)}});
+        session.run(&["step", &tick.to_string()]);
+        let expect = json!({"kind": "text", "target": "css:#done", "value": "Deleted Lamp 3"});
+        session.run(&[
+            "--expect",
+            &expect.to_string(),
+            "click",
+            &nth_target(&view, "button", 3),
+        ]);
+        let script = session.directory.path().join("delete.yaml");
+        let script = script.to_string_lossy().into_owned();
+        let saved = session.run(&["script", "save", &script, "--name", "Delete"]);
+        assert_eq!(saved["warnings"], json!([]), "{path}: {saved}");
+
+        set_stock(&session, &["Newest 0", "Desk 1", "Chair 2", "Lamp 3"]);
+        let replayed = session.run(&["script", "run", &script]);
+        assert_eq!(replayed["completed"], 3, "{path}: {replayed}");
+        assert_eq!(deleted(&session), "Deleted Lamp 3", "{path}");
+        let shown = session.run(&["script", "show"]);
+        assert_eq!(shown["steps"][2]["row"], json!(["Lamp 3", "$40"]));
+        assert_eq!(shown["steps"][2]["unstable"], Value::Null, "{shown}");
+
+        for (names, said) in [
+            (&["Desk 1", "Chair 2", "Lamp 30"][..], "\"Lamp 30\""),
+            (&["Lamp 3", "Chair 2", "Lamp 3"][..], "2 rows"),
+        ] {
+            set_stock(&session, names);
+            let mut quick: serde_yaml::Value =
+                serde_yaml::from_str(&std::fs::read_to_string(&script).unwrap()).unwrap();
+            let steps = quick["actions"].as_sequence_mut().unwrap();
+            steps.remove(0);
+            steps[0]["perform"]["options"]["missing_target_ms"] = 300.into();
+            let changed = session.directory.path().join("changed.yaml");
+            std::fs::write(&changed, serde_yaml::to_string(&quick).unwrap()).unwrap();
+            let changed = changed.to_string_lossy().into_owned();
+            let (output, report, _) = session.output(&["script", "run", &changed]);
+            assert!(!output.status.success(), "{path}: {report}");
+            let failed = &report["data"]["failed_step"];
+            assert_eq!(failed["status"], "not_dispatched", "{path}: {report}");
+            assert_eq!(failed["error"]["code"], "target_unavailable");
+            let message = failed["error"]["message"].as_str().unwrap();
+            assert!(message.contains(said), "{path}: {message}");
+            assert_eq!(deleted(&session), "", "{path}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires Chrome; a step picked by position says so, and older scripts still run"]
+fn a_step_saved_by_position_says_so_and_still_runs() {
+    let session = Session::agent("script-position");
+    let site = Site::start(|_| {
+        Reply::html("<title>Help</title><header><button onclick=\"done.textContent='top'\">Help</button></header><p id=done></p><footer><button onclick=\"done.textContent='bottom'\">Help</button></footer>")
+    });
+    session.run(&["open", &site.url("/")]);
+    let view = session.run(&["view"]);
+    session.run(&[
+        "--expect",
+        &json!({"kind": "text", "target": "css:#done", "value": "bottom"}).to_string(),
+        "click",
+        &nth_target(&view, "button", 1),
+    ]);
+    let script = session.directory.path().join("help.yaml");
+    let script = script.to_string_lossy().into_owned();
+    let saved = session.run(&["script", "save", &script]);
+    let warning = saved["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.contains("role:button:Help [match 2] by its position"),
+        "{warning}"
+    );
+    let replayed = session.run(&["script", "run", &script]);
+    assert_eq!(replayed["completed"], 2, "{replayed}");
+    assert_eq!(deleted(&session), "bottom");
+}

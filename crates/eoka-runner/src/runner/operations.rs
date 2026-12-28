@@ -215,6 +215,7 @@ pub(super) async fn perform(
     request: ActionPerformArgs,
     frame: Option<&ScriptFrame>,
     fallback: &[LocatorSpec],
+    row: &[String],
 ) -> Result<()> {
     let frame_id = match frame {
         Some(frame) => Some(framed(page, frame, request.options.timeout_ms).await?),
@@ -224,6 +225,21 @@ pub(super) async fn perform(
         Some(frame_id) => eoka_protocol::bind_script_frame(request, frame_id).map_err(config_error),
         None => Ok(request),
     };
+    if !row.is_empty() {
+        let request = bind(request)?;
+        let target = request
+            .action
+            .target()
+            .cloned()
+            .ok_or_else(|| config_error("row needs a step with a target"))?;
+        let wait = Duration::from_millis(request.options.missing_target_ms);
+        let found = eoka_server::row::find(page, &target, row, wait)
+            .await
+            .map_err(Error::ActionFailed)?;
+        let pinned = eoka_server::script::pin_script_step(&request, &target, &found)
+            .map_err(config_error)?;
+        return run(page, ctx, pinned, false).await;
+    }
     if fallback.is_empty() {
         return run(page, ctx, bind(request)?, false).await;
     }

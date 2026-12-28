@@ -34,6 +34,7 @@ pub enum Planned {
         ActionPerformArgs,
         Option<ScriptFrame>,
         Vec<LocatorSpec>,
+        Vec<String>,
         Option<ScriptDialog>,
     ),
 }
@@ -71,9 +72,17 @@ pub struct Plan {
 }
 
 pub type Sent<'a> = Pin<Box<dyn Future<Output = Response> + Send + 'a>>;
+pub type Found<'a> = Pin<Box<dyn Future<Output = Result<LocatorSpec, String>> + Send + 'a>>;
 
 pub trait Driver: Send {
     fn send(&mut self, request: Request) -> Sent<'_>;
+    fn find_in_row<'a>(
+        &'a mut self,
+        operation_id: &'a str,
+        target: LocatorSpec,
+        row: &'a [String],
+        wait: Duration,
+    ) -> Found<'a>;
 }
 
 impl Planned {
@@ -97,7 +106,7 @@ impl Planned {
                 summary.action = kind;
                 summary.frame = frame.as_ref().map(ScriptFrame::describe);
                 if action.get("target").is_some() {
-                    summary.locator = detail;
+                    summary.locator = detail.map(|detail| locator::in_row(detail, self.row()));
                 } else {
                     summary.detail = detail;
                 }
@@ -141,7 +150,14 @@ impl Planned {
 
     fn fallback(&self) -> &[LocatorSpec] {
         match self {
-            Planned::Perform(_, _, fallback, _) => fallback,
+            Planned::Perform(_, _, fallback, ..) => fallback,
+            Planned::Goto(_) => &[],
+        }
+    }
+
+    fn row(&self) -> &[String] {
+        match self {
+            Planned::Perform(_, _, _, row, _) => row,
             Planned::Goto(_) => &[],
         }
     }
@@ -336,12 +352,16 @@ pub fn plan(
     for (index, action) in config.actions.into_iter().enumerate() {
         steps.push(match action {
             ScriptAction::Goto(action) => goto(action.url, action.operation),
-            ScriptAction::Perform(perform) => Planned::Perform(
-                perform.request,
-                perform.frame,
-                perform.fallback,
-                perform.dialog,
-            ),
+            ScriptAction::Perform(perform) => {
+                let perform = *perform;
+                Planned::Perform(
+                    perform.request,
+                    perform.frame,
+                    perform.fallback,
+                    perform.row,
+                    perform.dialog,
+                )
+            }
             other => return Err(unsupported(index, other.name())),
         });
     }
@@ -447,6 +467,63 @@ async fn attempt<D: Driver>(
     }
 }
 
+async fn attempt_in_row<D: Driver>(
+    driver: &mut D,
+    planned: &Planned,
+    frame_id: Option<&str>,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> (Response, Option<String>) {
+    let refused = |code: &str, message: String| {
+        let mut response = Response::err_detail(ErrorDetail::new(code, message).retryable(false));
+        response.data = Some(json!({"status": OperationStatus::NotDispatched}));
+        (response, None)
+    };
+    let (Ok((Request::ActionPerform(request), operation_id)), Some(target)) =
+        (planned.request(frame_id, Candidate::Only), planned.target())
+    else {
+        return refused("script_invalid", "row needs a step with a target".into());
+    };
+    let target = framed_target(target, frame_id);
+    let wait = Duration::from_millis(planned.missing_target_ms())
+        .min(deadline.saturating_duration_since(Instant::now()));
+    let found = driver
+        .find_in_row(&operation_id, target.clone(), planned.row(), wait)
+        .await
+        .and_then(|found| pin_script_step(&request, &target, &found));
+    match found {
+        Ok(request) => (
+            tokio::time::timeout_at(deadline, driver.send(Request::ActionPerform(request)))
+                .await
+                .unwrap_or_else(|_| timed_out(timeout_ms)),
+            Some(operation_id),
+        ),
+        Err(message) => refused("target_unavailable", message),
+    }
+}
+
+fn framed_target(mut target: LocatorSpec, frame_id: Option<&str>) -> LocatorSpec {
+    if let Some(frame_id) = frame_id.filter(|_| target.frame_id.is_some()) {
+        target.frame_id = Some(frame_id.into());
+    }
+    target
+}
+
+pub fn pin_script_step(
+    request: &ActionPerformArgs,
+    target: &LocatorSpec,
+    found: &LocatorSpec,
+) -> Result<ActionPerformArgs, String> {
+    let value = |value: serde_json::Result<serde_json::Value>| value.map_err(|e| e.to_string());
+    let mut pinned = value(serde_json::to_value(request))?;
+    super::trace::retarget(
+        &mut pinned,
+        &value(serde_json::to_value(target))?,
+        &value(serde_json::to_value(found))?,
+    );
+    serde_json::from_value(pinned).map_err(|error| error.to_string())
+}
+
 fn drift(planned: &Planned, observation: Option<&AgentObservation>) -> Option<String> {
     let target = planned.target()?;
     let tried: Vec<String> = std::iter::once(&target)
@@ -548,7 +625,9 @@ pub async fn replay<D: Driver>(
             located => {
                 let frame_id = located.and_then(Result::ok);
                 let frame_id = frame_id.as_deref();
-                if planned.fallback().is_empty() {
+                if !planned.row().is_empty() {
+                    attempt_in_row(driver, planned, frame_id, deadline, timeout_ms).await
+                } else if planned.fallback().is_empty() {
                     let sent = attempt(
                         driver,
                         planned,

@@ -47,6 +47,13 @@ pub struct Control {
     index: usize,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct RowText {
+    pub row: usize,
+    pub lines: Vec<String>,
+    pub has_more: bool,
+}
+
 #[derive(Deserialize)]
 struct Raw(
     String,
@@ -617,8 +624,15 @@ impl Controls {
         found
     }
 
-    pub async fn backend_ids(&self, positions: &[usize]) -> Result<Vec<i64>> {
-        let mut ids = vec![0; positions.len()];
+    pub async fn row_texts(&self, positions: &[usize]) -> Result<Vec<RowText>> {
+        self.per_control(
+            positions,
+            "function (indexes) { return this.rowTexts(indexes); }",
+        )
+        .await
+    }
+
+    fn by_source(&self, positions: &[usize]) -> Result<Vec<Vec<(usize, usize)>>> {
         let mut by_source: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.sources.len()];
         for (slot, &position) in positions.iter().enumerate() {
             let node = self
@@ -627,6 +641,40 @@ impl Controls {
                 .ok_or_else(|| anyhow!("Control {position} is not in this capture"))?;
             by_source[node.source].push((slot, node.index));
         }
+        Ok(by_source)
+    }
+
+    async fn per_control<T: serde::de::DeserializeOwned>(
+        &self,
+        positions: &[usize],
+        function: &str,
+    ) -> Result<Vec<T>> {
+        let by_source = self.by_source(positions)?;
+        let reads = by_source
+            .iter()
+            .enumerate()
+            .filter(|(_, wanted)| !wanted.is_empty())
+            .map(|(source, wanted)| async move {
+                let indexes: Vec<usize> = wanted.iter().map(|(_, index)| *index).collect();
+                let mut read = self.sources[source]
+                    .call(function, &[json!(indexes)], true)
+                    .await?;
+                let values: Vec<T> = serde_json::from_value(read["value"].take())?;
+                Ok::<_, anyhow::Error>((wanted, values))
+            });
+        let mut found: Vec<(usize, T)> = Vec::with_capacity(positions.len());
+        for read in futures_util::future::join_all(reads).await {
+            let (wanted, values) = read?;
+            found.extend(wanted.iter().map(|(slot, _)| *slot).zip(values));
+        }
+        anyhow::ensure!(found.len() == positions.len(), "Rows returned no report");
+        found.sort_unstable_by_key(|(slot, _)| *slot);
+        Ok(found.into_iter().map(|(_, value)| value).collect())
+    }
+
+    pub async fn backend_ids(&self, positions: &[usize]) -> Result<Vec<i64>> {
+        let mut ids = vec![0; positions.len()];
+        let by_source = self.by_source(positions)?;
         let reads = by_source
             .iter()
             .enumerate()

@@ -1465,6 +1465,7 @@ eoka.ops.class ScriptTraceStepVariant2
   fallback: list[Any]
   frame: ScriptFrame | None
   options: Any
+  row: list[str]
   step: Literal['perform']
 eoka.ops.class ShadowClick
   frame_id: str

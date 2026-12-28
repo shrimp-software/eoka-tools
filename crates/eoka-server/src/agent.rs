@@ -13,6 +13,7 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::controls::{self, Control, Controls};
 use crate::engine::blockers::{self, Blocker, Remedies};
+use crate::row::{self, Place};
 use crate::settle;
 use crate::target::LivePattern;
 use crate::{
@@ -199,6 +200,53 @@ fn toggled(role: &str, checked: bool, target: LocatorSpec) -> Option<eoka::Expec
     })
 }
 
+struct Referenced {
+    pinned: Pinned,
+    capture: std::sync::Arc<Controls>,
+    backends: Vec<Option<i64>>,
+}
+
+impl Referenced {
+    fn replayable(&self, target: &str) -> script::Replayable {
+        let controls = script_controls(&self.capture.nodes, &self.backends);
+        replayable(&controls, &self.pinned, target)
+    }
+
+    async fn recorded(&self, target: &str, typed: &[String]) -> script::Replayable {
+        let mut replayable = self.replayable(target);
+        let position = self
+            .backends
+            .iter()
+            .zip(&self.capture.nodes)
+            .position(|(backend, node)| {
+                backend.is_some_and(|backend| Pinned::new(node, backend) == self.pinned)
+            });
+        let Some(position) = position else {
+            return replayable;
+        };
+        match row::place(&self.capture, position, typed).await {
+            Place::In { row, index } => {
+                replayable.row = row;
+                replayable.locator.index = index;
+                replayable.unstable = None;
+            }
+            Place::Alike(count) if replayable.unstable.is_none() => {
+                replayable.unstable = Some(format!(
+                    "{target} is one of {count} controls like {} in rows that read the same, so replay could not tell which row was meant",
+                    script::describe(&replayable.locator)
+                ));
+            }
+            Place::Alike(_) | Place::Nowhere => {}
+        }
+        replayable
+    }
+}
+
+fn names_one_thing(spec: &LocatorSpec) -> bool {
+    matches!(&spec.query, LocatorQuery::Css { selector }
+        if selector.starts_with("a[href=") || !selector.contains(|c: char| c.is_ascii_digit()))
+}
+
 fn replayable(controls: &[script::Control], pinned: &Pinned, target: &str) -> script::Replayable {
     let same_frame: Vec<script::Control> = controls
         .iter()
@@ -219,7 +267,8 @@ async fn with_fallbacks(
     let element = serde_json::to_value(action).ok().and_then(|action| {
         serde_json::from_value::<LocatorSpec>(action.get("target")?.clone()).ok()
     });
-    let Some(element) = element.filter(|_| replayable.unstable.is_none()) else {
+    let settled = replayable.unstable.is_some() || !replayable.row.is_empty();
+    let Some(element) = element.filter(|_| !settled) else {
         return Some(replayable);
     };
     let role = match &replayable.locator.query {
@@ -231,7 +280,16 @@ async fn with_fallbacks(
         _ => None,
     };
     replayable.fallback = script::fallbacks(page, &element, &replayable.locator, role).await;
+    if replayable.locator.index.is_some() {
+        if let Some(better) = replayable.fallback.iter().position(names_one_thing) {
+            replayable.locator = replayable.fallback.remove(better);
+        }
+    }
     Some(replayable)
+}
+
+fn typed_so_far(operations: &OperationManager) -> Vec<String> {
+    crate::api::typed_values(&operations.script().steps())
 }
 
 fn named_field(nodes: &[Control], command: &str, text: &str) -> Result<Option<usize>> {
@@ -435,7 +493,7 @@ impl AgentSession {
         } = self.settled_look(browser, page, args).await?;
         let shown = shown(&capture.nodes, args);
         let first = &shown[..shown.len().min(args.max_controls)];
-        let (current, found) = tokio::join!(document_identity(page), capture.backend_ids(first));
+        let (current, found) = tokio::join!(document_identity(page), capture.backend_ids(first),);
         anyhow::ensure!(document == current?, NewDocument);
         let mut backends = vec![None; capture.nodes.len()];
         for (&position, backend) in first.iter().zip(found?) {
@@ -640,7 +698,9 @@ impl AgentSession {
         for control in &after.controls {
             match earlier.get(control.target.as_str()) {
                 None => changes.added.push(control.clone()),
-                Some(previous) if *previous != control => changes.changed.push(control.clone()),
+                Some(previous) if *previous != control => {
+                    changes.changed.push(control.clone());
+                }
                 Some(_) => {}
             }
         }
@@ -825,10 +885,12 @@ impl AgentSession {
         {
             return Ok(record);
         }
+        let typed = &typed_so_far(operations);
         let (target, replayable) = match arguments["target"].as_str() {
             Some(target) => {
-                let (locator, replayable) =
-                    self.resolve_command_target(page, command, target).await?;
+                let (locator, replayable) = self
+                    .resolve_command_target(page, command, target, typed)
+                    .await?;
                 (Some(locator), Some(replayable))
             }
             None => (None, None),
@@ -859,12 +921,12 @@ impl AgentSession {
         while let Some(value) = pending.pop() {
             if value["kind"] == "hidden" {
                 if let Some(reference) = css_reference(&value["target"]) {
-                    let (pinned, controls) = self.reference(page, &reference).await?;
-                    let live = replayable(&controls, &pinned, &reference);
+                    let referenced = self.reference(page, &reference).await?;
+                    let live = referenced.replayable(&reference);
                     let locator = if live.unstable.is_none() {
                         live.locator
                     } else {
-                        pinned.locator()
+                        referenced.pinned.locator()
                     };
                     value["target"] = serde_json::to_value(locator)?;
                     continue;
@@ -889,6 +951,7 @@ impl AgentSession {
         page: &Page,
         command: &str,
         target: &str,
+        typed: &[String],
     ) -> Result<(LocatorSpec, script::Replayable)> {
         if matches!(crate::Target::parse(target), crate::Target::Live(pattern) if pattern.is_blank())
         {
@@ -902,17 +965,21 @@ impl AgentSession {
                         let field = Pinned::new(&capture.nodes[position], backend);
                         let mut backends = vec![None; capture.nodes.len()];
                         backends[position] = Some(backend);
-                        let replayable =
-                            replayable(&script_controls(&capture.nodes, &backends), &field, target);
+                        let referenced = Referenced {
+                            pinned: field.clone(),
+                            capture: std::sync::Arc::new(capture),
+                            backends,
+                        };
+                        let replayable = referenced.recorded(target, typed).await;
                         return Ok((field.locator(), replayable));
                     }
                 }
             }
         }
         if let crate::Target::Ref(label) = crate::Target::parse(target) {
-            let (pinned, controls) = self.reference(page, &label).await?;
-            let replayable = replayable(&controls, &pinned, &label);
-            Ok((pinned.locator(), replayable))
+            let referenced = self.reference(page, &label).await?;
+            let replayable = referenced.recorded(&label, typed).await;
+            Ok((referenced.pinned.locator(), replayable))
         } else {
             let locator = self.resolve_target(page, target).await?;
             Ok((locator.clone(), script::Replayable::live(locator)))
@@ -930,11 +997,10 @@ impl AgentSession {
     }
 
     pub async fn resolve_reference(&self, page: &Page, target: &str) -> Result<LocatorSpec> {
-        let (pinned, _) = self.reference(page, target).await?;
-        Ok(pinned.locator())
+        Ok(self.reference(page, target).await?.pinned.locator())
     }
 
-    async fn reference(&self, page: &Page, target: &str) -> Result<(Pinned, Vec<script::Control>)> {
+    async fn reference(&self, page: &Page, target: &str) -> Result<Referenced> {
         let missing = || {
             anyhow!("stale_reference: target not present in this document; observe again and copy a current target, or use a live locator such as text:Submit or css:#id")
         };
@@ -972,12 +1038,13 @@ impl AgentSession {
             }
             (None, None) => return Err(missing()),
         };
-        let controls = {
-            let views = self.views();
-            let view = views.get(page.target_id().as_str()).ok_or_else(missing)?;
-            script_controls(&view.capture.nodes, &view.backends)
-        };
-        Ok((pinned, controls))
+        let views = self.views();
+        let view = views.get(page.target_id().as_str()).ok_or_else(missing)?;
+        Ok(Referenced {
+            pinned,
+            capture: view.capture.clone(),
+            backends: view.backends.clone(),
+        })
     }
 
     fn viewed_toggle(&self, page: &Page, label: &str) -> Option<eoka::Expectation> {
@@ -1032,6 +1099,7 @@ impl AgentSession {
         &self,
         page: &Page,
         action: &AgentAction,
+        typed: &[String],
     ) -> Result<(Action, Option<script::Replayable>)> {
         let target = match action {
             AgentAction::Click { target, .. }
@@ -1050,8 +1118,9 @@ impl AgentSession {
         };
         let (locator, replayable) = match target {
             Some(target) => {
-                let (locator, replayable) =
-                    self.resolve_command_target(page, command, target).await?;
+                let (locator, replayable) = self
+                    .resolve_command_target(page, command, target, typed)
+                    .await?;
                 (Some(locator), Some(replayable))
             }
             None => (None, None),
@@ -1173,7 +1242,7 @@ impl AgentSession {
                     record
                 } else {
                     let (action, replayable) = self
-                        .action(page, &args.action)
+                        .action(page, &args.action, &typed_so_far(operations))
                         .await
                         .map_err(|error| RejectedAction(error.to_string()))?;
                     let replayable = with_fallbacks(page, &action, replayable).await;

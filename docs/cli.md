@@ -236,8 +236,18 @@ them.
 first URL, and every later step is a `goto` or a `perform` without an
 `operation_id`, so each run uses fresh IDs. Targets are made replayable:
 
-- A reference from `view` becomes `role:<role>:<name>` from that view, with a
-  match index when the name is shared.
+- A reference from `view` becomes `role:<role>:<name>` from that view.
+- When other controls share the name, or the name begins or ends in a number, the step also gets the text
+  of the `row` the control sits in (table row, list item or card), one entry per
+  piece of text. Replay acts only in the row that holds every entry exactly. If
+  no row does, or several do, the step fails with `target_unavailable` before
+  anything is clicked, and lists the rows on the page now. The row keeps only the
+  entries that repeat the control's name or a value the script typed, when those
+  are enough; otherwise it keeps all of them, so delete an entry that changes
+  between runs, such as a time. Steps with a `row` have no `fallback`.
+- A shared name outside any row is saved with an ID or link address that only
+  it has, or else with a match index and a warning that replay picks it by
+  position.
 - `fill`/`select` text targets that the daemon resolved by field name become the
   matching field's role and name, or `label:<text>`.
 - Live targets (`label:`, `role:`, `placeholder:`, `css:`, `text:`) are kept.
@@ -279,8 +289,19 @@ element and nothing else.
     - text:Sign in
 ```
 
+```yaml
+- perform:
+    action:
+      kind: click
+      target:
+        query: { kind: role, role: button, name: Actions }
+    row:
+    - Lamp 3
+    - 2 left
+```
+
 A step whose target cannot be replayed (an unknown reference, an unnamed control
-among several, an iframe with neither a stable URL nor a name, a step acting in
+among several that no row tells apart, a control in one of several rows that read the same, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
 (`${email}`), also where an expectation repeats it. A password in a URL
 (`${url_password}`) and token-like query or fragment values such as
