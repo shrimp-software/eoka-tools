@@ -711,3 +711,42 @@ async fn an_api_call_finds_its_tab_beside_tabs_showing_an_alert() {
     assert_eq!(found, (Some(fixture.tabs[3].clone()), None, None));
     fixture.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn removing_every_rule_asks_all_tabs_at_once_and_survives_being_cancelled() {
+    let mut fixture = Fixture::open(3).await;
+    fixture
+        .on(0, "network_record_start", json!({}))
+        .await
+        .unwrap();
+    let rule = || json!({"url_pattern": "*/post/*"});
+    fixture.on(0, "intercept_add", rule()).await.unwrap();
+    let session = fixture.page(1).session().session_id().to_string();
+    *crate::sync::lock(&fixture.relay.fault) = Some(FaultyCommand {
+        method: "Fetch.disable",
+        session,
+        fault: Fault::Ignore,
+    });
+    let removal = fixture.on(0, "intercept_remove", json!({"id": "all"}));
+    assert!(tokio::time::timeout(Duration::from_secs(5), removal)
+        .await
+        .is_err());
+    let disabled = crate::sync::lock(&fixture.relay.sent)
+        .iter()
+        .filter(|(_, method)| method == "Fetch.disable")
+        .count();
+    assert_eq!(disabled, 3, "one unanswered tab does not hold the others");
+
+    fixture.on(0, "intercept_add", rule()).await.unwrap();
+    fixture
+        .assert_each_tab_is_covered("a cancelled removal")
+        .await;
+    let removed = json!({"id": "all"});
+    fixture.on(0, "intercept_remove", removed).await.unwrap();
+    assert!(fixture.engine.fetch_sessions.is_empty());
+    let intercepted = fixture.engine.intercept.log().len();
+    fixture.post(1).await;
+    assert_eq!(fixture.engine.intercept.log().len(), intercepted);
+    fixture.close().await;
+}
