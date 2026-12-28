@@ -188,9 +188,19 @@ impl LaunchSpec {
     }
 }
 
+pub const AUTO_CONNECT_PORTS: std::ops::RangeInclusive<u16> = 9222..=9229;
+
+fn is_auto(spec: &str) -> bool {
+    spec.trim().eq_ignore_ascii_case("auto")
+}
+
+pub fn finds_chrome_itself(cdp: Option<&str>, auto_connect: bool) -> bool {
+    cdp.map_or(auto_connect, is_auto)
+}
+
 pub fn resolve_cdp_spec(spec: &str) -> Result<String, String> {
     let trimmed = spec.trim();
-    if trimmed.eq_ignore_ascii_case("auto") {
+    if is_auto(trimmed) {
         return auto_connect().map(|(_, url)| url);
     }
     if trimmed.starts_with("ws://") || trimmed.starts_with("wss://") {
@@ -204,7 +214,7 @@ pub fn resolve_cdp_spec(spec: &str) -> Result<String, String> {
 }
 
 pub fn auto_connect() -> Result<(u16, String), String> {
-    eoka::cdp::auto_connect(9222, 9229)
+    eoka::cdp::auto_connect(*AUTO_CONNECT_PORTS.start(), *AUTO_CONNECT_PORTS.end())
         .ok_or_else(|| "No running Chrome found on ports 9222-9229".to_string())
 }
 
