@@ -667,3 +667,47 @@ async fn closing_a_tab_before_it_answers_leaves_the_others_recorded() {
     assert_eq!(fixture.took(), (0, 0));
     fixture.close().await;
 }
+
+impl Fixture {
+    async fn api_page(&self, page: &str) -> Option<String> {
+        let spec = serde_json::from_value(json!({
+            "name": "shop", "site": page, "page": page, "endpoints": {},
+        }))
+        .unwrap();
+        let client = self.engine.api_client().unwrap();
+        client
+            .open_page(&spec)
+            .await
+            .map(|page| page.target_id().to_string())
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn an_api_call_finds_its_tab_beside_tabs_showing_an_alert() {
+    let mut fixture = Fixture::open(4).await;
+    let shop = fixture.url("localhost", "shop");
+    fixture.page(3).goto(&shop).await.unwrap();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let unreachable = format!("http://{}/shop", closed.local_addr().unwrap());
+    drop(closed);
+    let _ = fixture.page(2).goto(&unreachable).await;
+    let listed = fixture.engine.state.as_ref().unwrap().list_tabs().await;
+    assert!(listed.unwrap().iter().any(|tab| tab.url == unreachable));
+    for tab in [0, 1] {
+        fixture.show_alert(tab).await;
+    }
+
+    let before_a_stuck_tab_is_given_up = Duration::from_secs(9);
+    let found = tokio::time::timeout(before_a_stuck_tab_is_given_up, async {
+        (
+            fixture.api_page(&shop).await,
+            fixture.api_page(&unreachable).await,
+            fixture.api_page("http://nowhere.invalid/shop").await,
+        )
+    })
+    .await
+    .expect("tabs showing an alert were waited for");
+    assert_eq!(found, (Some(fixture.tabs[3].clone()), None, None));
+    fixture.close().await;
+}

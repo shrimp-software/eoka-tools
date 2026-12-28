@@ -3,7 +3,10 @@ use eoka_protocol::{
     ApiCallArgs, ApiCallResult, ApiCompileArgs, ApiCompileResult, ApiEndpoint, ApiSpec, ApiToken,
     ApiTokenSource, FetchArgs, FetchedResponse,
 };
+use futures_util::future::FutureExt;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::Map;
+use std::collections::HashSet;
 use std::sync::Mutex;
 use tokio::sync::RwLock;
 
@@ -359,11 +362,39 @@ impl ApiClient {
         serde_json::from_value(data).map_err(|_| failed())
     }
 
-    async fn open_page(&self, spec: &ApiSpec) -> Option<eoka::Page> {
+    pub(super) async fn open_page(&self, spec: &ApiSpec) -> Option<eoka::Page> {
         let wanted = origin(&spec.page);
-        for page in self.tabs.pages() {
-            if origin(&page.url().await.unwrap_or_default()) == wanted {
-                return Some(page);
+        let listed = async {
+            let tabs = self.browser.tabs().await.unwrap_or_default();
+            tabs.into_iter()
+                .filter(|tab| origin(&tab.url) == wanted)
+                .map(|tab| tab.id.to_string())
+                .collect::<HashSet<_>>()
+        }
+        .shared();
+        let mut answers: FuturesUnordered<_> = self
+            .tabs
+            .entries()
+            .into_iter()
+            .map(|(id, page)| {
+                let (listed, wanted) = (listed.clone(), &wanted);
+                async move {
+                    let listed_elsewhere = async {
+                        if listed.await.contains(&id) {
+                            std::future::pending::<()>().await;
+                        }
+                    };
+                    tokio::select! {
+                        biased;
+                        shown = page.url() => (origin(&shown.ok()?) == *wanted).then_some(page),
+                        () = listed_elsewhere => None,
+                    }
+                }
+            })
+            .collect();
+        while let Some(page) = answers.next().await {
+            if page.is_some() {
+                return page;
             }
         }
         None
