@@ -57,7 +57,11 @@ impl NetworkRecorder {
                     self.store.lock().await.lagged_events += skipped;
                     continue;
                 }
-                Err(broadcast::error::RecvError::Closed) => return,
+                Err(broadcast::error::RecvError::Closed) => {
+                    self.store.lock().await.disconnected = true;
+                    self.notify.notify_waiters();
+                    return;
+                }
             };
             let CdpEvent {
                 method,
@@ -369,6 +373,7 @@ impl NetworkRecorder {
         };
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         loop {
+            let changed = self.notify.notified();
             {
                 let store = self.store.lock().await;
                 if let Some(entry) = store
@@ -383,11 +388,18 @@ impl NetworkRecorder {
                         matched: true,
                     });
                 }
+                if store.disconnected {
+                    return None;
+                }
             }
-            if !self.notified_before(deadline).await {
-                return None;
-            }
+            tokio::time::timeout_at(deadline.into(), changed)
+                .await
+                .ok()?;
         }
+    }
+
+    pub async fn disconnected(&self) -> bool {
+        self.store.lock().await.disconnected
     }
 
     pub async fn settle(&self, timeout_ms: u64) {

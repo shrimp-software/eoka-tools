@@ -556,6 +556,156 @@ async fn background_wait_cancel_and_destination_race() {
     );
 }
 
+const ATTACHMENT: &str = "Content-Disposition: attachment; filename=late.bin\r\n";
+const OPEN_FILE_LATER: &str = "<script>setTimeout(()=>{location='/late.bin'},2000)</script>";
+
+fn answer(path: &str) -> Option<(u16, &'static str, &'static str)> {
+    Some(match path {
+        "/no-reply" => return None,
+        "/loop" => (302, "Location: /loop\r\n", ""),
+        "/late.bin" => (200, ATTACHMENT, "late"),
+        "/missing" => (404, "", "<h1>Not here</h1><script>window.x=1</script>"),
+        "/blank" => (404, "", ""),
+        "/missing-attachment" => (404, ATTACHMENT, "gone"),
+        "/forbidden" => (403, "", "<h1>Forbidden</h1>"),
+        "/expired" => (403, "Content-Type: application/xml\r\n", "<Error/>"),
+        "/bot-check" => (403, "", OPEN_FILE_LATER),
+        "/busy" => (503, "Refresh: 2;url=/late.bin\r\n", "<h1>Wait</h1>"),
+        "/app" => (
+            404,
+            "",
+            "<script>fetch('/slow').then(()=>{location='/late.bin'})</script>",
+        ),
+        "/thanks" => (200, "", OPEN_FILE_LATER),
+        _ => (200, "", "ok"),
+    })
+}
+
+async fn failing_site() -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = [0u8; 8192];
+                let read = stream.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                if path == "/slow" {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                if let Some((status, headers, body)) = answer(path) {
+                    let kind = if headers.contains("Content-Type") {
+                        ""
+                    } else {
+                        "Content-Type: text/html\r\n"
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status} Fixture\r\n{kind}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                }
+            });
+        }
+    });
+    (url, task)
+}
+
+impl Session {
+    async fn download_url(&self, url: &str, file: &str) -> Value {
+        self.call(&[
+            "download",
+            "--url",
+            url,
+            "--out",
+            file,
+            "--start-timeout-ms",
+            "60000",
+            "--timeout-ms",
+            "45000",
+            "--wait",
+        ])
+        .await
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; failed and refused navigations"]
+async fn a_download_that_cannot_start_names_the_cause_and_frees_the_session() {
+    let (site, server) = failing_site().await;
+    let unused = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let refused = format!("http://{}/", unused.local_addr().unwrap());
+    drop(unused);
+    let cli = session();
+    cli.ok(&["open", &site]).await;
+    let status = |code: u16| format!("HTTP status {code}");
+    for (url, code, cause) in [
+        (
+            refused,
+            "download_trigger_failed",
+            "net::ERR_CONNECTION_REFUSED".to_owned(),
+        ),
+        (
+            format!("{site}/no-reply"),
+            "download_trigger_failed",
+            "net::ERR_EMPTY_RESPONSE".to_owned(),
+        ),
+        (
+            format!("{site}/loop"),
+            "download_trigger_failed",
+            "net::ERR_TOO_MANY_REDIRECTS".to_owned(),
+        ),
+        (
+            format!("{site}/missing"),
+            "download_not_started",
+            status(404),
+        ),
+        (format!("{site}/blank"), "download_not_started", status(404)),
+        (
+            format!("{site}/missing-attachment"),
+            "download_not_started",
+            status(404),
+        ),
+        (
+            format!("{site}/forbidden"),
+            "download_not_started",
+            status(403),
+        ),
+        (
+            format!("{site}/expired"),
+            "download_not_started",
+            status(403),
+        ),
+    ] {
+        let result = cli.download_url(&url, "absent.bin").await;
+        assert_eq!(result["error_detail"]["code"], code, "{url}: {result}");
+        let message = result["error_detail"]["message"].as_str().unwrap();
+        assert!(message.contains(&cause), "{url}: {message}");
+        assert_eq!(result["data"]["state"], "failed", "{result}");
+        assert!(!cli.directory.path().join("absent.bin").exists());
+    }
+    server.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; pages that start their file later"]
+async fn a_page_that_starts_its_file_later_still_downloads_it() {
+    let (site, server) = failing_site().await;
+    let cli = session();
+    cli.ok(&["open", &site]).await;
+    for page in ["bot-check", "busy", "app", "thanks"] {
+        let file = format!("{page}.bin");
+        let result = cli.download_url(&format!("{site}/{page}"), &file).await;
+        assert_eq!(result["data"]["state"], "completed", "{page}: {result}");
+        assert_eq!(
+            std::fs::read(cli.directory.path().join(file)).unwrap(),
+            b"late"
+        );
+    }
+    server.abort();
+}
+
 #[tokio::test]
 #[ignore = "requires Chrome; verifies pending trigger timeout and cancellation"]
 async fn pending_click_is_not_replayed_and_releases_download_ownership() {

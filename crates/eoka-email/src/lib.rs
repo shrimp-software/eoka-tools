@@ -1,5 +1,5 @@
 use imap::extensions::idle::SetReadTimeout;
-use mailparse::MailHeaderMap;
+use mailparse::{DispositionType, MailHeaderMap, ParsedMail};
 use regex::Regex;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -643,6 +643,14 @@ fn escape_imap(s: &str) -> String {
     escaped
 }
 
+fn shown_parts<'a>(mail: &'a ParsedMail<'a>) -> Vec<&'a ParsedMail<'a>> {
+    mail.subparts
+        .iter()
+        .filter(|part| part.get_content_disposition().disposition != DispositionType::Attachment)
+        .flat_map(|part| std::iter::once(part).chain(shown_parts(part)))
+        .collect()
+}
+
 fn parse_message(uid: u32, raw: Vec<u8>) -> Result<EmailMessage> {
     let parsed = mailparse::parse_mail(&raw)?;
 
@@ -663,7 +671,7 @@ fn parse_message(uid: u32, raw: Vec<u8>) -> Result<EmailMessage> {
             body_text = Some(body);
         }
     } else {
-        for part in &parsed.subparts {
+        for part in shown_parts(&parsed) {
             let ct = part.ctype.mimetype.to_lowercase();
             if ct == "text/plain" && body_text.is_none() {
                 body_text = Some(part.get_body()?);
@@ -1514,6 +1522,73 @@ mod tests {
         let msg = parse_message(1, raw.to_vec()).unwrap();
         assert!(msg.body_html.as_ref().unwrap().contains("<b>bold</b>"));
         assert!(msg.body_text.is_none());
+    }
+
+    fn multipart(kind: &str, parts: &[String]) -> String {
+        let boundary = format!("{kind}-{}", parts.concat().len());
+        let parts: String = parts
+            .iter()
+            .map(|part| format!("--{boundary}\r\n{part}\r\n"))
+            .collect();
+        format!("Content-Type: multipart/{kind}; boundary=\"{boundary}\"\r\n\r\n{parts}--{boundary}--\r\n")
+    }
+
+    fn part(headers: &str, body: &str) -> String {
+        format!("Content-Type: {headers}\r\n\r\n{body}")
+    }
+
+    fn parse(message: &str) -> EmailMessage {
+        parse_message(1, format!("Subject: Your code\r\n{message}").into_bytes()).unwrap()
+    }
+
+    fn six_digits(message: &EmailMessage) -> Option<String> {
+        extract_code(message, &Regex::new(r"\d{6}").unwrap())
+    }
+
+    #[test]
+    fn the_text_beside_an_attachment_is_read_at_any_depth() {
+        let text = part("text/plain", "Your code is 482913");
+        let html = part(
+            "text/html",
+            "<p>482913</p><a href='https://example.com/verify'>Verify</a>",
+        );
+        let pdf = part(
+            "application/pdf\r\nContent-Disposition: attachment",
+            "JVBERi0=",
+        );
+        let related = multipart("related", &[html.clone(), part("image/png", "iVBOR")]);
+        for body in [
+            multipart("alternative", &[text.clone(), html]),
+            multipart("alternative", &[text.clone(), related]),
+        ] {
+            let message = parse(&multipart("mixed", &[body, pdf.clone()]));
+            assert_eq!(
+                message.body_text.as_deref().unwrap().trim(),
+                "Your code is 482913"
+            );
+            assert_eq!(six_digits(&message).as_deref(), Some("482913"));
+            assert_eq!(
+                extract_first_link(&message, &LinkFilter::default()).as_deref(),
+                Some("https://example.com/verify")
+            );
+        }
+        let deep = (0..20).fold(text, |inner, _| multipart("mixed", &[inner]));
+        assert_eq!(six_digits(&parse(&deep)).as_deref(), Some("482913"));
+    }
+
+    #[test]
+    fn an_attachment_is_never_the_message_text() {
+        let attached = "text/plain\r\nContent-Disposition: attachment; filename=log.txt";
+        let log = part(attached, "ticket 111111");
+        let text = part("text/plain", "Your code is 482913");
+        let forwarded = multipart("mixed", &[part("text/plain", "old code 222222")]).replacen(
+            "\r\n\r\n",
+            "\r\nContent-Disposition: attachment\r\n\r\n",
+            1,
+        );
+        let message = parse(&multipart("mixed", &[log.clone(), forwarded, text]));
+        assert_eq!(six_digits(&message).as_deref(), Some("482913"));
+        assert!(parse(&multipart("mixed", &[log])).body_text.is_none());
     }
 
     #[test]
