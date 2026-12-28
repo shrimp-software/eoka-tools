@@ -9,6 +9,7 @@ mod api;
 mod blocked;
 mod catalog;
 mod clearance;
+mod downloads;
 mod framing;
 mod lifecycle;
 mod overlap;

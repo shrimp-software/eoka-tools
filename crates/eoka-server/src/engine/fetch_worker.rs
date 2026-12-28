@@ -6,15 +6,28 @@ const CONCURRENT_BODY_BYTES: u32 = 512 * 1024;
 const WORKER_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Engine {
-    pub(super) async fn disable_fetch_session(&mut self, session: &CdpSession) {
-        let session_id = session.session_id();
-        session.transport().remove_request_route(session_id);
+    pub(super) async fn disable_fetch_sessions(&mut self, sessions: &[CdpSession]) {
+        if sessions.is_empty() {
+            return;
+        }
+        for session in sessions {
+            let session_id = session.session_id();
+            if let Some(routed) = self.fetch_sessions.get_mut(session_id.as_str()) {
+                routed.patterns = None;
+                routed.has_route = false;
+            }
+            session.transport().remove_request_route(session_id);
+        }
         self.settle_fetch_worker().await;
-        let _ = session
-            .transport()
-            .set_request_interception(session_id, None)
-            .await;
-        self.fetch_sessions.remove(session_id.as_str());
+        futures_util::future::join_all(sessions.iter().map(|session| {
+            session
+                .transport()
+                .set_request_interception(session.session_id(), None)
+        }))
+        .await;
+        for session in sessions {
+            self.fetch_sessions.remove(session.session_id().as_str());
+        }
         if self.fetch_sessions.is_empty() {
             self.stop_fetch_worker().await;
         }
@@ -26,9 +39,7 @@ impl Engine {
             .values()
             .map(|routed| routed.session.clone())
             .collect();
-        for session in sessions {
-            self.disable_fetch_session(&session).await;
-        }
+        self.disable_fetch_sessions(&sessions).await;
         self.stop_fetch_worker().await;
     }
 
@@ -75,9 +86,7 @@ impl Engine {
             })
             .map(|(_, routed)| routed.session.clone())
             .collect();
-        for session in stale {
-            self.disable_fetch_session(&session).await;
-        }
+        self.disable_fetch_sessions(&stale).await;
         if self.fetch_worker.is_none() {
             for routed in self.fetch_sessions.values() {
                 routed
@@ -100,9 +109,9 @@ impl Engine {
             self.intercept.enabled = false;
             return Err(error);
         }
-        for (session, _) in self.route_fetch(others, &patterns, &sender).await {
-            self.disable_fetch_session(&session).await;
-        }
+        let failed = self.route_fetch(others, &patterns, &sender).await;
+        let failed: Vec<CdpSession> = failed.into_iter().map(|(session, _)| session).collect();
+        self.disable_fetch_sessions(&failed).await;
         self.intercept.enabled = true;
         Ok(())
     }
@@ -117,7 +126,8 @@ impl Engine {
         let mut outdated = Vec::new();
         for session in sessions {
             let session_id = session.session_id();
-            if let Some(routed) = self.fetch_sessions.get_mut(session_id.as_str()) {
+            let known = self.fetch_sessions.get_mut(session_id.as_str());
+            if let Some(routed) = known.filter(|routed| routed.has_route) {
                 if routed.patterns.as_deref() == Some(patterns) {
                     continue;
                 }
@@ -136,6 +146,7 @@ impl Engine {
                     RoutedSession {
                         session: session.clone(),
                         patterns: None,
+                        has_route: true,
                     },
                 );
             }
@@ -172,6 +183,7 @@ impl Engine {
 pub(super) struct RoutedSession {
     session: CdpSession,
     patterns: Option<Vec<Value>>,
+    has_route: bool,
 }
 
 #[derive(Clone)]

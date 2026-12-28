@@ -1,6 +1,8 @@
 pub(crate) mod durable;
 mod files;
+mod listener;
 mod loads;
+mod seats;
 mod worker;
 
 use crate::engine::state::BrowserState;
@@ -11,8 +13,10 @@ use eoka_protocol::{
     ActionStatus, Answer, DownloadRecord, DownloadStartArgs, DownloadState, ErrorContext,
     ErrorDetail, Reply,
 };
-use files::{Destination, Publication};
+use files::{Destination, Place, Publication};
 use futures_util::future::BoxFuture;
+use listener::SharedListener;
+use seats::{Seat, Seats};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -144,7 +148,8 @@ async fn fail_setup(journal: &durable::Journal, mut record: DownloadRecord, erro
 struct Inner {
     operations: crate::operations::OperationManager,
     jobs: Mutex<VecDeque<DownloadJob>>,
-    slot: Arc<Semaphore>,
+    seats: Seats,
+    listener: SharedListener,
     waiters: Semaphore,
 }
 
@@ -159,7 +164,8 @@ impl Default for DownloadManager {
             inner: Arc::new(Inner {
                 operations: Default::default(),
                 jobs: Mutex::new(VecDeque::new()),
-                slot: Arc::new(Semaphore::new(1)),
+                seats: Seats::default(),
+                listener: SharedListener::default(),
                 waiters: Semaphore::new(32),
             }),
         }
@@ -293,7 +299,23 @@ impl DownloadManager {
     }
 
     pub fn is_active(&self) -> bool {
-        self.inner.slot.available_permits() == 0
+        self.inner.seats.any_taken()
+    }
+
+    pub(crate) async fn admit(&self, args: &DownloadStartArgs) -> Result<Seat, ErrorDetail> {
+        let seats = self.inner.seats.clone();
+        let output = args.output.clone();
+        let alone = args.click.is_some();
+        tokio::task::spawn_blocking(move || seats.take(&output, alone))
+            .await
+            .map_err(|_| failure("download_io_error", "Destination preparation failed"))?
+    }
+
+    fn adopt(&self, job: DownloadJob) {
+        let mut jobs = crate::sync::lock(&self.inner.jobs);
+        let id = job.snapshot().id;
+        jobs.retain(|known| known.record.borrow().id != id);
+        jobs.push_back(job);
     }
 
     pub fn list(&self) -> Vec<DownloadRecord> {
@@ -378,12 +400,13 @@ impl DownloadManager {
         }
     }
 
-    pub async fn start(
+    pub(crate) async fn start(
         &self,
         browser: &BrowserState,
         source: &Page,
         args: DownloadStartArgs,
         selector: Option<eoka::LocatorSpec>,
+        seat: Seat,
     ) -> Result<DownloadRecord, ErrorDetail> {
         let trigger = if let Some(url) = &args.url {
             let parsed = url::Url::parse(url)
@@ -404,12 +427,6 @@ impl DownloadManager {
                     .ok_or_else(|| failure("invalid_input", "Click target was not resolved"))?,
             }
         };
-        let permit = self.inner.slot.clone().try_acquire_owned().map_err(|_| {
-            failure(
-                "download_busy",
-                "One download is already active in this session",
-            )
-        })?;
         let id = args
             .operation_id
             .clone()
@@ -485,15 +502,10 @@ impl DownloadManager {
             .map_err(|e| failure("download_store_failed", e.to_string()))?;
         let result: Result<DownloadRecord, ErrorDetail> = async {
             let output = args.output.clone();
-            let prepare_id = id.clone();
             let expected = args.expect_bytes;
-            let destination = Arc::new(
-                tokio::task::spawn_blocking(move || {
-                    Destination::prepare(&output, &prepare_id, expected)
-                })
+            let place = tokio::task::spawn_blocking(move || Place::check(&output, expected))
                 .await
-                .map_err(|_| failure("download_io_error", "Destination preparation failed"))??,
-            );
+                .map_err(|_| failure("download_io_error", "Destination preparation failed"))??;
             let auxiliary = args.url.is_some();
             let page = if auxiliary {
                 match browser.new_blank_page().await {
@@ -506,15 +518,21 @@ impl DownloadManager {
                 source.clone()
             };
             let mut auxiliary = auxiliary.then(|| worker::AuxiliaryPage::new(page.clone()));
-            let native = match browser.watch_downloads(&destination.staging).await {
-                Ok(native) => native,
+            let joined = self
+                .inner
+                .listener
+                .join(browser, &page, place.directory.clone(), &id, seat)
+                .await;
+            let feed = match joined {
+                Ok(feed) => feed,
                 Err(error) => {
                     if let Some(auxiliary) = auxiliary.as_mut() {
                         let _ = auxiliary.close().await;
                     }
-                    return Err(failure("download_setup_failed", error.to_string()));
+                    return Err(error);
                 }
             };
+            let destination = Arc::new(Destination::at(place, feed.staging.clone()));
             let record = DownloadRecord {
                 output: destination.output.to_string_lossy().into_owned(),
                 staging_path: Some(destination.staging.to_string_lossy().into_owned()),
@@ -533,20 +551,16 @@ impl DownloadManager {
                 cancel: watch::channel(false).0,
                 publication: Arc::new(Mutex::new(Publication::Open)),
             };
-            {
-                let mut jobs = crate::sync::lock(&self.inner.jobs);
-                jobs.push_back(job.clone());
-            }
+            self.adopt(job.clone());
             let context = worker::Transfer {
                 job: job.clone(),
-                native,
+                feed,
                 destination,
                 page,
                 auxiliary,
                 trigger,
                 expected_bytes: args.expect_bytes,
                 start_timeout: Duration::from_millis(args.start_timeout_ms),
-                permit,
                 action_status: ActionStatus::NotAttempted,
             };
             tokio::spawn(context.run());
@@ -722,4 +736,48 @@ fn canonical_request(args: &DownloadStartArgs) -> Result<Vec<u8>, ErrorDetail> {
     args.operation_id = None;
     serde_json::to_vec(&args)
         .map_err(|_| failure("invalid_input", "Could not encode download request"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(owned: bool, state: DownloadState) -> DownloadJob {
+        let record = DownloadRecord {
+            native_guid: None,
+            native_complete: false,
+            sha256: None,
+            id: "job".into(),
+            tab_id: "page".into(),
+            state,
+            output: "/tmp/file".into(),
+            published_path: None,
+            staging_path: None,
+            received_bytes: 0,
+            total_bytes: None,
+            suggested_filename: None,
+            source_url: None,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: None,
+        };
+        DownloadJob {
+            journal: None,
+            owned,
+            record: watch::channel(record).0,
+            cancel: watch::channel(false).0,
+            publication: Arc::new(Mutex::new(Publication::Open)),
+        }
+    }
+
+    #[test]
+    fn a_started_job_replaces_the_copy_another_client_read_from_history() {
+        let manager = DownloadManager::default();
+        crate::sync::lock(&manager.inner.jobs).push_back(job(false, DownloadState::Pending));
+        manager.adopt(job(true, DownloadState::Completed));
+        assert_eq!(manager.list().len(), 1);
+        let known = manager.get("job").unwrap();
+        assert!(known.owned);
+        assert_eq!(known.snapshot().state, DownloadState::Completed);
+    }
 }

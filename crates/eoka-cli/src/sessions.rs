@@ -15,11 +15,19 @@ pub(crate) async fn hello(session_name: &str) -> Option<Value> {
     .and_then(|response| response.data)
 }
 
+async fn session_row(name: String) -> Value {
+    let details = hello(&name).await.unwrap_or_default();
+    json!({"session":name,"running":eoka_sdk::is_daemon_running(&name),"socket":session::socket_path(&name).to_string_lossy(),"mode":details["mode"],"daemon_version":details["serverVersion"],"protocol_major":details["protocol"]["major"]})
+}
+
 pub(crate) async fn print_sessions(json_mode: bool) {
+    let asked: Vec<_> = session::list_sessions()
+        .into_iter()
+        .map(|name| tokio::spawn(session_row(name)))
+        .collect();
     let mut rows = Vec::new();
-    for name in session::list_sessions() {
-        let details = hello(&name).await.unwrap_or_default();
-        rows.push(json!({"session":name,"running":eoka_sdk::is_daemon_running(&name),"socket":session::socket_path(&name).to_string_lossy(),"mode":details["mode"],"daemon_version":details["serverVersion"],"protocol_major":details["protocol"]["major"]}));
+    for row in asked {
+        rows.extend(row.await.ok());
     }
     if json_mode {
         output::print_response(&eoka_protocol::Response::ok(json!({"sessions":rows})), true);

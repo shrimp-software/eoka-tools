@@ -49,13 +49,17 @@ pub async fn solve_turnstile(
         match click_checkbox(page, deadline).await? {
             Some(Ok(())) => clicks += 1,
             Some(Err(error)) => last_error = Some(error),
-            None if !is_challenge_title(&page.title().await?) => {
-                return Ok(TurnstileReceipt {
-                    clicks,
-                    elapsed: started.elapsed(),
-                });
-            }
-            None => {}
+            None => match page.title().await {
+                Ok(title) if !is_challenge_title(&title) => {
+                    return Ok(TurnstileReceipt {
+                        clicks,
+                        elapsed: started.elapsed(),
+                    });
+                }
+                Ok(_) => {}
+                Err(error) if error.is_retryable() => {}
+                Err(error) => return Err(error.into()),
+            },
         }
         if Instant::now() + RETRY_INTERVAL >= deadline {
             let cause = last_error.map_or_else(Default::default, |error| {

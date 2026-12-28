@@ -253,9 +253,12 @@ pub fn answer<'a>(
             .collect();
         let (reply, recorded) = match answer {
             DialogAnswer::Accept { prompt_text } => (
-                page.handle_dialog(prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
-                    eoka::DialogResponse::Prompt(text.to_owned())
-                }))
+                super::handle_dialog(
+                    page,
+                    prompt_text.map_or(eoka::DialogResponse::Accept, |text| {
+                        eoka::DialogResponse::Prompt(text.to_owned())
+                    }),
+                )
                 .await
                 .map(|()| "Dialog accepted".into()),
                 prompt_text.map_or(eoka_protocol::ScriptDialog::Accept, |text| {
@@ -298,7 +301,7 @@ pub async fn dismiss(
 ) -> eoka::Result<String> {
     let leaving =
         matches!(current(page), Some(Blocker::Dialog(dialog)) if dialog.kind == "beforeunload");
-    page.handle_dialog(eoka::DialogResponse::Dismiss).await?;
+    super::handle_dialog(page, eoka::DialogResponse::Dismiss).await?;
     if !leaving {
         return Ok("Dialog dismissed".into());
     }
