@@ -175,10 +175,13 @@
             && !Array.prototype.some.call(el.childNodes, child => child.nodeType === Node.ELEMENT_NODE
                 || (child.nodeType === Node.TEXT_NODE && child.data.trim()))
             && (el.offsetWidth > 0 || el.offsetHeight > 0);
-    const visit = (root, hiddenAbove, inertAbove) => {
+    const MAX_LAYERS = 4095;
+    let layers = 0;
+    const visit = (root, hiddenAbove, inertAbove, layerAbove) => {
         for (let el = root.firstElementChild; el; el = el.nextElementSibling) {
             const hidden = hiddenAbove || el.getAttribute('aria-hidden') === 'true';
             const inert = inertAbove || el.inert;
+            const layer = !hidden && !inert && isOpenLayer(el) ? Math.min(++layers, MAX_LAYERS) : layerAbove;
             const role = hidden || inert ? null : roleOf(el);
             if (role && CONTROL.has(role) && (el.localName === 'option' ? !el.closest('datalist') && shown(el.closest('select') || el) : shown(el))) {
                 const tag = el.localName;
@@ -197,7 +200,7 @@
                     | (checked === true ? 64 : checked === false ? 128 : 0)
                     | (expanded === true ? 256 : expanded === false ? 512 : 0);
                 const inSelect = tag === 'option' && !!el.closest('select');
-                const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0), null,
+                const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0) | (layer << 16), null,
                     VALUED.has(role) || (tag === 'select' && role === 'listbox') ? valueOf(el) || null : null,
                     tag === 'select' ? Array.from(el.options, option => squash(option.label || option.text)) : null];
                 if (invalid) {
@@ -208,11 +211,11 @@
             }
             if (el.shadowRoot) {
                 collectLabels(el.shadowRoot);
-                visit(el.shadowRoot, hidden, inert);
+                visit(el.shadowRoot, hidden, inert, layer);
             } else if (!hidden && !inert && mayHostClosedRoot(el)) {
                 hosts.push(el);
             }
-            if (el.firstElementChild) visit(el, hidden, inert);
+            if (el.firstElementChild) visit(el, hidden, inert, layer);
         }
     };
     const closedRoots = new Map();
@@ -221,7 +224,7 @@
         for (const root of roots) {
             if (root !== document && root.host) closedRoots.set(root.host, root);
             collectLabels(root);
-            visit(root, false, false);
+            visit(root, false, false, 0);
         }
         const report = { listed: JSON.stringify(controls), hosts: hosts.slice(0, MAX_REPORTED_HOSTS) };
         hosts = [];

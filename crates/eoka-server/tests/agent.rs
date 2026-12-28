@@ -1413,3 +1413,87 @@ async fn slotted_text_names_a_control_and_a_tree_item_leaves_out_its_children() 
     let names: Vec<&str> = view.controls.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["Create order", "Fallback", "Europe", "France"]);
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn an_open_dialog_comes_first_only_when_the_page_does_not_fit() {
+    let browser = browser().await;
+    let page = |buttons: usize, layer: &str| {
+        let words = "word ".repeat(600);
+        let buttons: String = (0..buttons)
+            .map(|n| format!("<button>B{n}</button>"))
+            .collect();
+        format!("<main>{buttons}<p>{words}</p></main>{layer}")
+    };
+    let dialog = "<div role=dialog style='position:fixed;top:0;left:0'><h2>New order</h2><button>Save</button></div>";
+    let menu = "<div style='position:absolute;top:0'><ul role=menu><li role=menuitem>Archive</li></ul></div>";
+    let popup = "<x-dialog><p>Slotted</p><button>Save</button></x-dialog><script>customElements.define('x-dialog',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<div role=dialog><slot></slot></div>'}})</script>";
+    for (layer, first, said) in [
+        (dialog, "Save", "New order"),
+        (menu, "Archive", "Archive"),
+        (popup, "Save", "Slotted"),
+    ] {
+        let view = view_of(&browser, &page(50, layer), serde_json::json!({})).await;
+        assert_eq!(view.controls[0].name, first);
+        assert_eq!(view.controls[1].name, "B0");
+        assert!(view.truncated);
+        let text = &view.page.as_ref().unwrap().text_excerpt;
+        assert!(text.starts_with(said), "{text}");
+        let small = view_of(&browser, &page(3, layer), serde_json::json!({})).await;
+        assert_eq!(small.controls[0].name, "B0");
+        assert_eq!(small.controls[3].name, first);
+    }
+    for closed in [
+        "<div role=dialog style='position:fixed;left:-900px;width:300px;height:50px'><button>Drawer</button></div>",
+        "<nav style='position:fixed;top:0'><ul role=menu><li role=menuitem>Home</li></ul></nav>",
+        "<ul role=listbox><li role=option>Inline</li></ul>",
+        "<div role=dialog hidden><button>Hidden</button></div>",
+    ] {
+        let view = view_of(&browser, &page(50, closed), serde_json::json!({})).await;
+        assert_eq!(view.controls[0].name, "B0", "{closed}");
+        let text = &view.page.as_ref().unwrap().text_excerpt;
+        assert!(text.starts_with("B0"), "{closed}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_dialog_on_a_crowded_page_is_reported_when_it_opens_and_when_it_closes() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    let buttons: String = (0..50).map(|n| format!("<button>B{n}</button>")).collect();
+    write_page(&page, &format!("<button onclick='box.hidden=false'>Open</button>{buttons}<div id=box hidden role=dialog style='position:fixed;top:0;left:0'><button onclick='box.hidden=true'>Close</button><input aria-label=Name></div>")).await;
+    let (_directory, operations, agent) = session();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let click = |target: String| {
+        explore(AgentAction::Click {
+            target,
+            human: false,
+        })
+    };
+    let opened = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            click(target_of(&view, "Open")),
+        )
+        .await
+        .unwrap();
+    let changes = opened.changes.unwrap();
+    let added: Vec<&str> = changes.added.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(added, ["Close", "Name"]);
+    assert!(changes.removed.is_empty());
+    let close = changes.added[0].target.clone();
+    let closed = agent
+        .step(&browser, &browser, &page, &operations, click(close))
+        .await
+        .unwrap();
+    let changes = closed.changes.unwrap();
+    assert!(changes.added.is_empty(), "{:?}", changes.added);
+    assert_eq!(changes.removed.len(), 2);
+}

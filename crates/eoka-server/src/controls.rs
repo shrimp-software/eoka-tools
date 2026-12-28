@@ -7,7 +7,13 @@ use serde_json::{json, Value};
 
 use crate::snapshot::{FrameRef, MAX_FRAMES};
 
-const SCRIPT: &str = include_str!("js/controls.js");
+const SCRIPT: &str = concat!(
+    "(() => { const isOpenLayer = ",
+    include_str!("js/open_layer.js"),
+    "; return ",
+    include_str!("js/controls.js"),
+    "})()"
+);
 const DRAW_LABELS: &str = include_str!("js/annotate.js");
 const PICK: &str = "function (indexes) { return indexes.map((index) => this.elements[index]); }";
 const WORLD: &str = "eoka-view";
@@ -25,6 +31,7 @@ const UNCHECKED: u32 = 128;
 const EXPANDED: u32 = 256;
 const COLLAPSED: u32 = 512;
 const IN_SELECT: u32 = 1024;
+const LAYER_SHIFT: u32 = 16;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Control {
@@ -43,6 +50,7 @@ pub struct Control {
     pub value: Option<String>,
     pub options: Vec<String>,
     pub in_select: bool,
+    pub layer: u32,
     source: usize,
     index: usize,
 }
@@ -99,6 +107,7 @@ impl Control {
                 .map(|option| option.chars().take(80).collect())
                 .collect(),
             in_select: has(IN_SELECT),
+            layer: flags >> LAYER_SHIFT,
             source,
             index,
         }

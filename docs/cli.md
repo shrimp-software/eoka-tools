@@ -95,7 +95,9 @@ what blocks its tab. MCP tools and Tack receive the same codes. See [agent brows
 
 `view` is the one page read: the selected page URL/title, document readiness
 (when not complete), visible headings and status/alert messages, every control
-with its `@eN` reference, and up to 2,000 characters of visible text.
+with its `@eN` reference, and up to 2,000 characters of visible text. When the
+page does not fit, the controls and text of an open dialog, menu or list box
+come first.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow

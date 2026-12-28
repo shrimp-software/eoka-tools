@@ -377,6 +377,13 @@ fn shown(nodes: &[Control], args: &AgentObserveArgs) -> Vec<usize> {
         .collect()
 }
 
+fn open_layers_first(mut shown: Vec<usize>, nodes: &[Control], limit: usize) -> Vec<usize> {
+    if shown.len() > limit {
+        shown.sort_by_key(|&position| std::cmp::Reverse(nodes[position].layer));
+    }
+    shown
+}
+
 fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
     if !(1..=200).contains(&max_controls) {
         bail!("max_controls must be between 1 and 200");
@@ -491,7 +498,11 @@ impl AgentSession {
             context,
             tabs,
         } = self.settled_look(browser, page, args).await?;
-        let shown = shown(&capture.nodes, args);
+        let shown = open_layers_first(
+            shown(&capture.nodes, args),
+            &capture.nodes,
+            args.max_controls,
+        );
         let first = &shown[..shown.len().min(args.max_controls)];
         let (current, found) = tokio::join!(document_identity(page), capture.backend_ids(first),);
         anyhow::ensure!(document == current?, NewDocument);
@@ -695,8 +706,19 @@ impl AgentSession {
             .map(|control| control.target.as_str())
             .collect();
         let mut changes = AgentChanges::default();
+        let mut unlisted: HashMap<(&str, &str), usize> = HashMap::new();
+        for control in before.controls.iter().filter(|c| c.target.is_empty()) {
+            *unlisted.entry((&control.role, &control.name)).or_default() += 1;
+        }
+        let known: std::collections::HashSet<String> = {
+            let views = self.views();
+            let view = views.get(tab)?;
+            view.earlier.keys().cloned().collect()
+        };
         for control in &after.controls {
             match earlier.get(control.target.as_str()) {
+                None if known.contains(&control.target)
+                    && take_one(&mut unlisted, (&control.role, &control.name)) => {}
                 None => changes.added.push(control.clone()),
                 Some(previous) if *previous != control => {
                     changes.changed.push(control.clone());
@@ -1439,6 +1461,16 @@ fn changed_text(before: &str, after: &str) -> Option<String> {
     } else {
         text
     })
+}
+
+fn take_one<'a>(
+    unlisted: &mut HashMap<(&'a str, &'a str), usize>,
+    control: (&'a str, &'a str),
+) -> bool {
+    unlisted
+        .get_mut(&control)
+        .and_then(|left| left.checked_sub(1).map(|fewer| *left = fewer))
+        .is_some()
 }
 
 const CHANGED_TEXT: usize = 400;
