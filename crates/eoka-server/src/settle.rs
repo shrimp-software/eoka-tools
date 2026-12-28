@@ -48,7 +48,7 @@ async fn settled(page: &Page) {
     }
 }
 
-async fn proven_settled(page: &Page) -> anyhow::Result<bool> {
+pub(crate) async fn proven_settled(page: &Page) -> anyhow::Result<bool> {
     page.wait_until(Expectation::network_idle(Duration::ZERO))
         .await?;
     let document = document_identity(page).await?;

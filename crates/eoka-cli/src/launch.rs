@@ -29,7 +29,7 @@ pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
         && cli.js_block.is_empty()
         && !cli.persist
         && !cli.geo_align
-        && !cli.no_sandbox
+        && (!cli.no_sandbox || eoka_protocol::env::no_sandbox())
         && !cli.auto_solve_cloudflare
     {
         return Ok(LaunchSpec::Reuse);

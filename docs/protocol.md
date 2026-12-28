@@ -524,7 +524,11 @@ with these differences:
   `error.data.result` carries any partial result, such as an operation record.
 - **Admission.** Commands on one tab run one at a time in arrival order, except
   that the same fetches and reads overlap as in `eoka-server`; fetches, waits
-  and page reads leave other tabs free, and a wait holds its own tab. A queued command is refused with
+  and page reads leave other tabs free, and what acts on the page runs beside a
+  wait, also as there. `eval` calls of one function overlap only when the function
+  can do nothing but fetch and compute (see [agent
+  browsing](agent-browsing.md#blocked-and-busy-sessions)); while they run,
+  every other tab waits for them too. A queued command is refused with
   `daemon_busy` after a bounded wait (see
   [the CLI guide](cli.md#blocked-and-busy-sessions)). `dialog.accept` and
   `dialog.dismiss` skip the queue while a dialog blocks the tab.

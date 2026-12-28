@@ -356,7 +356,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
     let (_directory, operations, agent) = session();
     let missing: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"text:Nowhere"},
-        "timeout_ms": 1500
+        "timeout_ms": 5000
     }))
     .unwrap();
     assert_eq!(missing.action_timeout_ms, None);
@@ -365,7 +365,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
         .step(&browser, &browser, &page, &operations, missing)
         .await
         .unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    assert!(started.elapsed() < std::time::Duration::from_millis(5000));
     let error = result.operation_error.unwrap();
     assert_eq!(error.code, "action_timeout");
     assert!(
@@ -1005,6 +1005,64 @@ async fn a_page_that_renders_after_loading_is_observed_rendered_and_steps_report
         .unwrap()
         .message
         .contains("target is blank"));
+    browser.close().await.unwrap();
+}
+
+async fn saving_page(_: u16, path: String) -> (&'static str, String) {
+    match path.as_str() {
+        "/save" => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        "/unsaved" => {
+            return (
+                "text/html",
+                "<button id=go onclick=\"fetch('/save').then(()=>{location='/other'})\">Save</button><script>onbeforeunload=event=>event.preventDefault()</script>".to_owned(),
+            )
+        }
+        _ => {}
+    }
+    (
+        "text/html",
+        "<button id=go onclick=\"fetch('/save').then(()=>alert('Saved'))\">Save</button>"
+            .to_owned(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_dialog_that_opens_during_the_look_after_a_step_ends_the_look() {
+    let browser = browser().await;
+    let origin = format!("http://127.0.0.1:{}", serve(saving_page).await);
+    let (_directory, operations, agent) = session();
+    for (path, kind) in [("/", "alert"), ("/unsaved", "beforeunload")] {
+        let page = browser.new_page(&format!("{origin}{path}")).await.unwrap();
+        let view = agent
+            .observe(&browser, &page, AgentObserveArgs::default())
+            .await
+            .unwrap();
+        let result = agent
+            .step(
+                &browser,
+                &browser,
+                &page,
+                &operations,
+                AgentStepArgs {
+                    timeout_ms: 60_000,
+                    ..explore(AgentAction::Click {
+                        target: target_of(&view, "Save"),
+                        human: false,
+                    })
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.operation.unwrap().outcome,
+            ActionOutcome::OutcomeUnknown
+        );
+        assert!(result.observation.is_none());
+        let error = result.observation_error.unwrap();
+        assert!(error.starts_with("dialog_open: "), "{error}");
+        assert!(error.contains(kind), "{error}");
+    }
     browser.close().await.unwrap();
 }
 

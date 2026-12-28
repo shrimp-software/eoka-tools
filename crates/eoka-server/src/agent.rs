@@ -1281,16 +1281,12 @@ impl AgentSession {
             max_controls: args.max_controls,
             ..Default::default()
         };
-        let (observation, changes, observation_error) = match timeout_at(deadline, async {
+        let look = timeout_at(deadline, async {
             let page = observation_page.as_ref().ok_or_else(|| {
                 anyhow!("Verified destination could not be attached; select its tab explicitly")
             })?;
             if let Some(blocker) = blockers::dialog(page).await.map(Blocker::Dialog) {
-                bail!(
-                    "{}: {}; handle the dialog, then observe again",
-                    blocker.code(),
-                    blocker.describe()
-                );
+                return Err(unseen_behind(&blocker));
             }
             if status != OperationStatus::NotDispatched
                 && self.seen(page, &document_identity(page).await?)
@@ -1310,16 +1306,23 @@ impl AgentSession {
                 None => None,
             };
             anyhow::Ok((view, changes))
-        })
-        .await
-        {
-            Ok(Ok((view, changes))) => (Some(view), changes, None),
-            Ok(Err(error)) => (None, None, Some(format!("{error:#}"))),
-            Err(_) => (
-                None,
-                None,
-                Some("observation_timeout: call agent.observe for fresh page state".into()),
-            ),
+        });
+        let dialog = async {
+            match observation_page.as_ref() {
+                Some(page) => blockers::interrupted(page, false).await,
+                None => std::future::pending().await,
+            }
+        };
+        let looked = tokio::select! {
+            biased;
+            looked = look => looked.unwrap_or_else(|_| {
+                Err(anyhow!("observation_timeout: call agent.observe for fresh page state"))
+            }),
+            blocker = dialog => Err(unseen_behind(&blocker)),
+        };
+        let (observation, changes, observation_error) = match looked {
+            Ok((view, changes)) => (Some(view), changes, None),
+            Err(error) => (None, None, Some(format!("{error:#}"))),
         };
         Ok(AgentStepResult {
             status,
@@ -1331,6 +1334,14 @@ impl AgentSession {
             observation_error,
         })
     }
+}
+
+fn unseen_behind(blocker: &Blocker) -> anyhow::Error {
+    anyhow!(
+        "{}: {}; handle the dialog, then observe again",
+        blocker.code(),
+        blocker.describe()
+    )
 }
 
 fn changed_text(before: &str, after: &str) -> Option<String> {

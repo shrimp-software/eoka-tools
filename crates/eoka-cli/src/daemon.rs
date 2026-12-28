@@ -141,7 +141,7 @@ pub async fn run(
                     frontdoor::Start::Apart(queued) => {
                         if let Some(apart) = handler.begin_apart(&req, None) {
                             drop(turn);
-                            apart_calls.spawn(frontdoor::answer_apart(board.clone(), reader, writer, queued, apart.work));
+                            apart_calls.spawn(frontdoor::answer_apart(board.clone(), reader, writer, queued, apart));
                             continue;
                         }
                         (Some(queued.ready().await), None)

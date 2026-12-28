@@ -82,3 +82,34 @@ async fn geo_alignment_switched_off_by_the_environment_starts_a_session() {
         defaults["geo_align"]
     );
 }
+
+#[test]
+fn a_sandbox_switched_off_by_the_environment_never_refuses_a_running_session() {
+    let anywhere = "ws://127.0.0.1:9/devtools/browser/none";
+    for start in [&["--cdp", anywhere][..], &["--headed"]] {
+        let session = without_chrome("sandbox-env").env(eoka_protocol::env::NO_SANDBOX, "1");
+        let mut open = start.to_vec();
+        open.extend(["open", "about:blank"]);
+        let started = session.output(&open).1;
+        let again = session.output(&["open", "about:blank"]).1;
+        assert_eq!(
+            again["error_detail"]["code"], started["error_detail"]["code"],
+            "{start:?}: {again}"
+        );
+        let refused = session.output(&["--no-js", "open", "about:blank"]).1;
+        assert_eq!(
+            refused["error_detail"]["code"], "session_configuration_conflict",
+            "{start:?}: {refused}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_sandbox_switched_off_by_the_environment_reaches_the_daemon() {
+    let session = without_chrome("sandbox-off").env(eoka_protocol::env::NO_SANDBOX, "1");
+    session.output(&["open", "about:blank"]);
+    assert_ne!(
+        hello(&session).await["settingFingerprints"]["sandbox"],
+        LaunchSpec::launch(true).setting_fingerprints()["sandbox"]
+    );
+}

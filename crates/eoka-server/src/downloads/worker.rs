@@ -1,6 +1,7 @@
 use super::{
     failure,
     files::{self, Destination, Publication},
+    loads::Loads,
     redact_url, DownloadJob,
 };
 use eoka::{DownloadEvent, DownloadWatch, NativeDownloadState, Page};
@@ -211,10 +212,13 @@ impl Transfer {
         guid: &mut Option<String>,
         verification: &mut Option<tokio::task::JoinHandle<Result<(), ErrorDetail>>>,
     ) -> Result<(), ErrorDetail> {
-        let frames: HashSet<eoka::FrameId> = self
-            .page
-            .frames()
-            .await
+        let (frames, loads) = tokio::join!(self.page.frames(), async {
+            match self.trigger {
+                Trigger::Navigate { .. } => Some(Loads::watch(&self.page).await),
+                Trigger::Click { .. } => None,
+            }
+        });
+        let frames: HashSet<eoka::FrameId> = frames
             .map_err(|_| {
                 failure(
                     "download_setup_failed",
@@ -224,6 +228,14 @@ impl Transfer {
             .into_iter()
             .map(|frame| frame.info.id)
             .collect();
+        let start_timeout = self.start_timeout;
+        let refused = async {
+            match loads {
+                Some(loads) => loads.refused(start_timeout).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(refused);
         self.action_status = ActionStatus::MayHaveExecuted;
         let trigger = self.trigger.run(&self.page, &self.job, self.start_timeout);
         tokio::pin!(trigger);
@@ -238,16 +250,20 @@ impl Transfer {
             let event = tokio::select! {
                 _ = cancellation.changed() => continue,
                 result = &mut trigger, if trigger_result.is_none() => {
-                    trigger_result = Some(result);
+                    match result {
+                        Err(error) if guid.is_none() && error.code() == "navigation_failed" => return Err(trigger_failed(&error)),
+                        result => trigger_result = Some(result),
+                    }
                     continue;
                 },
+                status = &mut refused, if guid.is_none() => {
+                    return Err(not_started(failure("download_not_started", format!("No native download started: the server answered with HTTP status {status}"))));
+                },
                 () = tokio::time::sleep_until(deadline), if guid.is_none() => {
-                    let error = match trigger_result.as_ref() {
-                        Some(Err(error)) if error.receipt().is_some() && error.code()=="action_timeout" => failure("download_not_started","No native download started before the deadline; the action was not replayed"),
-                        Some(Err(error)) => failure("download_trigger_failed", format!("No native download started; trigger failed: {error}")),
-                        _ => failure("download_not_started", "No native download started before the deadline; the action was not replayed"),
-                    };
-                    return Err(error.hint("Inspect this job and its page evidence before another action. No click or navigation was replayed."));
+                    return Err(match trigger_result.as_ref() {
+                        Some(Err(error)) if error.receipt().is_none() || error.code() != "action_timeout" => trigger_failed(error),
+                        _ => not_started(failure("download_not_started", "No native download started before the deadline; the action was not replayed")),
+                    });
                 },
                 _ = disk_check.tick(), if verification.is_none() => {
                     let record = self.job.snapshot();
@@ -385,6 +401,17 @@ impl Transfer {
             }
         }
     }
+}
+
+fn not_started(error: ErrorDetail) -> ErrorDetail {
+    error.hint("Inspect this job and its page evidence before another action. No click or navigation was replayed.")
+}
+
+fn trigger_failed(error: &eoka::Error) -> ErrorDetail {
+    not_started(failure(
+        "download_trigger_failed",
+        format!("No native download started; trigger failed: {error}"),
+    ))
 }
 
 fn byte_count(value: f64) -> Result<u64, ErrorDetail> {

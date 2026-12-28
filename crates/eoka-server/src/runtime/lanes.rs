@@ -11,6 +11,7 @@ pub(crate) enum Lane {
     Page(String),
     PageFetch(String),
     PageRead(String),
+    PageLook(String),
     PageWait(String),
     PageScript(String, u64),
     TabLoad(String),
@@ -33,6 +34,7 @@ impl Lane {
             Lane::Page(page)
             | Lane::PageFetch(page)
             | Lane::PageRead(page)
+            | Lane::PageLook(page)
             | Lane::PageWait(page)
             | Lane::PageScript(page, _) => Some(page),
             Lane::Barrier | Lane::TabLoad(_) | Lane::Independent => None,
@@ -64,6 +66,7 @@ impl Lane {
         };
         self.joins_scripts(occupied)
             && holders(Lane::Page) == 0
+            && (matches!(self, Lane::PageLook(_)) || holders(Lane::PageLook) == 0)
             && holders(Lane::PageFetch) < fetches
             && holders(Lane::PageRead) < reads
     }
@@ -81,12 +84,23 @@ impl Lane {
         }
     }
 
+    fn once_left(&self) -> Self {
+        match self {
+            Lane::PageLook(page) => Lane::PageWait(page.clone()),
+            lane => lane.clone(),
+        }
+    }
+
     fn waited_on(&self, occupied: &HashMap<Lane, usize>) -> bool {
         self.page()
             .is_some_and(|page| occupied.contains_key(&Lane::PageWait(page.to_owned())))
     }
 
-    pub(crate) fn delays(&self, other: &Lane) -> bool {
+    fn shares_its_page(&self) -> bool {
+        matches!(self, Lane::PageFetch(_) | Lane::PageRead(_))
+    }
+
+    fn delays(&self, other: &Lane) -> bool {
         if *self == Lane::Barrier || *other == Lane::Barrier {
             return true;
         }
@@ -95,7 +109,7 @@ impl Lane {
         }
         self.page().is_some()
             && self.page() == other.page()
-            && (self == other || matches!((self, other), (Lane::Page(_), _) | (_, Lane::Page(_))))
+            && (self == other || !self.shares_its_page() || !other.shares_its_page())
     }
 }
 
@@ -105,8 +119,8 @@ pub(crate) fn only_reads(http_method: Option<&str>) -> bool {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Overtakes {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overtakes {
     Nothing,
     Waits,
     ItsPage,
@@ -132,6 +146,7 @@ pub(crate) struct Lanes<T> {
     waiting: VecDeque<Waiting<T>>,
     running: Vec<Running>,
     next_ticket: u64,
+    scripts_hold_every_page: bool,
 }
 
 impl<T> Default for Lanes<T> {
@@ -140,21 +155,50 @@ impl<T> Default for Lanes<T> {
             waiting: VecDeque::new(),
             running: Vec::new(),
             next_ticket: 0,
+            scripts_hold_every_page: false,
         }
     }
 }
 
 impl<T> Lanes<T> {
+    pub(crate) fn with_scripts_holding_every_page() -> Self {
+        Self {
+            scripts_hold_every_page: true,
+            ..Self::default()
+        }
+    }
+
+    fn follows_another_script(&self, index: usize) -> bool {
+        let entry = &self.waiting[index];
+        let running = self.running.iter().map(|entry| &entry.once_left);
+        let ahead = self.waiting.iter().take(index).map(|entry| &entry.lane);
+        self.scripts_hold_every_page
+            && entry.overtakes != Overtakes::ItsPage
+            && running
+                .chain(ahead)
+                .any(|lane| matches!(lane, Lane::PageScript(..)) && *lane != entry.lane)
+    }
+
     pub(crate) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::Nothing, item);
+        self.admit_past(Overtakes::Nothing, lane, operation, item);
+    }
+
+    pub(crate) fn admit_past(
+        &mut self,
+        overtakes: Overtakes,
+        lane: Lane,
+        operation: Option<String>,
+        item: T,
+    ) {
+        self.enqueue(lane, operation, None, overtakes, item);
     }
 
     pub(crate) fn admit_beside_waits(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::Waits, item);
+        self.admit_past(Overtakes::Waits, lane, operation, item);
     }
 
     pub(crate) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::ItsPage, item);
+        self.admit_past(Overtakes::ItsPage, lane, operation, item);
     }
 
     pub(crate) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
@@ -232,7 +276,9 @@ impl<T> Lanes<T> {
                         entry.lane.free_of(&occupied) && !entry.lane.waited_on(&occupied)
                     }
                 };
-                unhindered && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
+                unhindered
+                    && !self.follows_another_script(index)
+                    && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
             };
             if !startable {
                 if barrier {
@@ -250,7 +296,7 @@ impl<T> Lanes<T> {
             self.running.push(Running {
                 ticket: entry.ticket,
                 lane,
-                once_left: entry.lane,
+                once_left: entry.lane.once_left(),
                 operation: entry.operation,
             });
             started.push((entry.ticket, entry.item));
@@ -282,6 +328,22 @@ impl<T> Lanes<T> {
                         })
             })
             .map(|running| running.ticket)
+    }
+
+    pub(crate) fn delays(&self, ticket: u64, lane: &Lane, overtakes: Overtakes) -> bool {
+        self.running
+            .iter()
+            .find(|entry| entry.ticket == ticket)
+            .is_some_and(|entry| {
+                let holds_every_page =
+                    self.scripts_hold_every_page && matches!(entry.once_left, Lane::PageScript(..));
+                let passes = match overtakes {
+                    Overtakes::Nothing => false,
+                    Overtakes::Waits => matches!(entry.lane, Lane::PageWait(_)),
+                    Overtakes::ItsPage => true,
+                };
+                (holds_every_page || entry.lane.delays(lane)) && !passes
+            })
     }
 
     pub(crate) fn finish(&mut self, ticket: u64) {
@@ -492,6 +554,37 @@ mod tests {
         assert!(lanes.ready().is_empty());
         lanes.finish(ticket(&wait, "wait"));
         assert_eq!(names(lanes.ready()), ["close the browser"]);
+    }
+
+    #[test]
+    fn looks_start_together_in_line_and_hold_everything_else_until_they_leave() {
+        let look = || Lane::PageLook("a".to_owned());
+        let mut lanes = Lanes::default();
+        lanes.admit(read("a"), None, "read");
+        lanes.admit_beside_waits(look(), None, "wait 1");
+        lanes.admit_beside_waits(look(), None, "wait 2");
+        lanes.admit_beside_waits(page("a"), None, "click");
+        lanes.admit_beside_waits(look(), None, "wait 3");
+        lanes.admit(read("a"), None, "read after");
+        let first = lanes.ready();
+        assert_eq!(names(first.clone()), ["read"]);
+        lanes.finish(ticket(&first, "read"));
+        let waits = lanes.ready();
+        assert_eq!(names(waits.clone()), ["wait 1", "wait 2"]);
+        assert_eq!(lanes.wanted().count(), 2);
+        lanes.leave(ticket(&waits, "wait 1"));
+        assert!(lanes.ready().is_empty());
+        lanes.leave(ticket(&waits, "wait 2"));
+        let click = lanes.ready();
+        assert_eq!(names(click.clone()), ["click"]);
+        lanes.finish(ticket(&click, "click"));
+        let last = lanes.ready();
+        assert_eq!(names(last.clone()), ["wait 3"]);
+        lanes.finish(ticket(&waits, "wait 1"));
+        lanes.finish(ticket(&waits, "wait 2"));
+        assert!(lanes.ready().is_empty());
+        lanes.finish(ticket(&last, "wait 3"));
+        assert_eq!(names(lanes.ready()), ["read after"]);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use eoka_protocol::wire;
 use eoka_sdk::ipc::{Listener, ServerStream};
 use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
-use eoka_server::engine::{Begun, Engine, LoadedTab, TabLoad};
+use eoka_server::engine::{Apart, Engine, LoadedTab, TabLoad};
 use eoka_server::operations::OperationManager;
 use eoka_server::rest::{Awake, Rest};
 use eoka_server::session_lanes::{tab_loads_at_once, Admission, Pass, Place, SessionLanes};
@@ -582,17 +582,17 @@ pub(super) async fn answer_apart(
     mut reader: Reader,
     mut writer: Replier,
     queued: Queued,
-    work: Begun,
+    apart: Apart,
 ) {
     let name = queued.name.clone();
     let started = {
         let _queued = Counted::new(&board.queued);
         queued.started(&board, hung_up(&mut reader)).await
     };
-    let _pass = match started {
+    let pass = match started {
         Ok(pass) => pass,
         Err(refusal) => {
-            drop(work);
+            drop(apart);
             return refusal.explain(&board, &mut writer).await;
         }
     };
@@ -600,7 +600,7 @@ pub(super) async fn answer_apart(
     let answer = tokio::select! {
         biased;
         () = board.lanes.stopping() => Err(stopped()),
-        answer = blockers::abandonable(left, work) => answer,
+        answer = blockers::abandonable(left, apart.answer(&pass)) => answer,
     };
     if let Err(error) = writer.send(&Response::answered(answer)).await {
         eprintln!("[eoka] caller left before `{name}` answered: {error}");

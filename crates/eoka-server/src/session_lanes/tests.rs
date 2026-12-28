@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 fn request(cmd: &str, args: Value) -> Request {
-    eoka_protocol::request_from_cmd(cmd, args).unwrap()
+    eoka_protocol::request_from_cmd(cmd, args).unwrap_or_else(|error| panic!("{cmd}: {error}"))
 }
 
 fn admission(cmd: &str, args: Value) -> Admission {
@@ -14,7 +14,16 @@ fn page(tab: &str) -> Admission {
     Admission {
         lane: Lane::Page(tab.to_owned()),
         apart: true,
+        overtakes: Overtakes::Nothing,
     }
+}
+
+fn waiting(tab: &str) -> Admission {
+    Admission::of(&request("wait", json!({"text": "Done"})), Some(tab))
+}
+
+fn click(tab: &str) -> Admission {
+    Admission::of(&request("click", json!({"target": "Go"})), Some(tab))
 }
 
 fn read(tab: &str) -> Admission {
@@ -42,8 +51,12 @@ async fn waits(place: Place) -> bool {
 
 fn lanes_of(cases: Vec<(&str, Value, Lane)>, apart: bool) {
     for (cmd, args, lane) in cases {
-        let expected = Admission { lane, apart };
-        assert_eq!(admission(cmd, args.clone()), expected, "{cmd} {args}");
+        let admission = admission(cmd, args.clone());
+        assert_eq!(
+            (admission.lane, admission.apart),
+            (lane, apart),
+            "{cmd} {args}"
+        );
     }
 }
 
@@ -83,7 +96,18 @@ fn reads_and_waits_leave_the_turn_and_other_page_calls_hold_it() {
     let tab = || Lane::Page("tab".into());
     lanes_of(
         vec![
-            ("wait", json!({"text": "Done"}), tab()),
+            (
+                "wait",
+                json!({"text": "Done"}),
+                Lane::PageLook("tab".into()),
+            ),
+            (
+                "network_wait",
+                json!({"pattern": "/api"}),
+                Lane::PageLook("tab".into()),
+            ),
+            ("wait", json!({"ms": 100}), tab()),
+            ("wait", json!({"load": "networkidle"}), tab()),
             ("text", json!({}), Lane::PageRead("tab".into())),
             ("snapshot", json!({}), tab()),
         ],
@@ -98,6 +122,160 @@ fn reads_and_waits_leave_the_turn_and_other_page_calls_hold_it() {
         ],
         false,
     );
+}
+
+#[test]
+fn only_waits_and_calls_that_act_on_the_page_run_beside_a_wait() {
+    let id = "11111111-1111-4111-8111-111111111111";
+    let command =
+        |name: &str| json!({"operation_id": id, "command": name, "arguments": {"target": "Go"}});
+    for (cmd, args) in [
+        ("wait", json!({"text": "Done"})),
+        ("wait", json!({"ms": 100})),
+        ("network_wait", json!({"pattern": "/api"})),
+        ("exec", json!({"code": "go()"})),
+        ("open", json!({"url": "https://a.test/"})),
+        ("click", json!({"target": "Go"})),
+        ("dblclick", json!({"target": "Go"})),
+        ("fill", json!({"target": "Name", "text": "Ada"})),
+        ("reload", json!({})),
+        ("scroll", json!({"target": "Go"})),
+        ("mouse_down", json!({"x": 1, "y": 1, "button": "left"})),
+        ("action_command", command("click")),
+        ("action_command", command("dblclick")),
+        (
+            "action_perform",
+            json!({"operation_id": id, "action": {"kind": "reload"}}),
+        ),
+        ("agent_step", json!({"action": {"kind": "back"}})),
+    ] {
+        let overtakes = admission(cmd, args.clone()).overtakes;
+        assert_eq!(overtakes, Overtakes::Waits, "{cmd} {args}");
+    }
+    for (cmd, args) in [
+        ("eval", json!({"code": "1"})),
+        ("fetch", json!({"url": "https://a.test/"})),
+        ("text", json!({})),
+        ("snapshot", json!({})),
+        ("agent_observe", json!({})),
+        ("tab_close", json!({"tab_id": "tab"})),
+        ("cookies", json!({})),
+        ("close", json!({})),
+        ("action_command", command("download_start")),
+    ] {
+        let overtakes = admission(cmd, args.clone()).overtakes;
+        assert_eq!(overtakes, Overtakes::Nothing, "{cmd} {args}");
+    }
+}
+
+#[tokio::test]
+async fn a_wait_starts_in_order_and_then_lets_the_page_move_on() {
+    let lanes = SessionLanes::default();
+    let read = starts(lanes.enter(page("a"), "text")).await;
+    let mut wait = lanes.enter(waiting("a"), "wait");
+    let mut acting = lanes.enter(click("a"), "click");
+    let reading = lanes.enter(page("a"), "text");
+    assert!(wait.started.try_recv().is_err(), "the wait overtook a read");
+    drop(read);
+    let wait = starts(wait).await;
+    assert!(
+        acting.started.try_recv().is_err(),
+        "a click ran before the wait looked"
+    );
+    let occupant = |admission: &Admission| lanes.occupant(Some(admission)).map(|(name, _)| name);
+    assert_eq!(occupant(&click("a")).as_deref(), Some("wait"));
+    let turn = wait.turn();
+    let looked = turn.leave_once_wanted(std::future::pending::<()>(), async { true });
+    let clicked = tokio::select! {
+        () = looked => unreachable!(),
+        clicked = starts(acting) => clicked,
+    };
+    assert_eq!(occupant(&page("a")).as_deref(), Some("wait"));
+    drop(clicked);
+    assert_eq!(occupant(&click("a")), None);
+    assert!(waits(lanes.enter(Admission::whole_session(), "close")).await);
+    drop(wait);
+    starts(reading).await;
+}
+
+fn script(tab: &str, argument: u64) -> Admission {
+    let call = json!({"function": true, "code": "n => n", "arguments": [argument]});
+    Admission::of(&request("eval", call), Some(tab))
+}
+
+#[test]
+fn only_functions_that_leave_the_page_alone_run_beside_each_other() {
+    assert_eq!(script("a", 1), script("a", 2));
+    assert!(matches!(script("a", 1).lane, Lane::PageScript(..)));
+    for call in [
+        json!({"function": true, "code": "n => n"}),
+        json!({"code": "n => n", "arguments": [1]}),
+        json!({"code": "1"}),
+        json!({"function": true, "code": "n => n", "arguments": [1], "raw": true}),
+        json!({"function": true, "code": "async id => { document.getElementById(id).click(); await 0; return document.title }", "arguments": ["a"]}),
+        json!({"function": true, "code": "url => fetch(url, {method: 'POST'})", "arguments": ["/a"]}),
+    ] {
+        let admission = admission("eval", call.clone());
+        assert_eq!(admission.lane, Lane::Page("tab".into()), "{call}");
+        assert!(!admission.runs_apart(), "{call}");
+    }
+}
+
+#[tokio::test]
+async fn scripts_of_one_function_overlap_and_every_other_call_waits_for_them() {
+    let lanes = SessionLanes::default();
+    let first = starts(lanes.enter(script("a", 1), "eval")).await;
+    let mut second = lanes.enter(script("a", 2), "eval");
+    assert!(
+        second.started.try_recv().is_err(),
+        "a script began too soon"
+    );
+    first.turn().leave();
+    let second = starts(second).await;
+    let of = |cmd: &str, args: Value, tab: &str| Admission::of(&request(cmd, args), Some(tab));
+    let mut held = Vec::new();
+    for admission in [
+        read("a"),
+        read("b"),
+        click("b"),
+        waiting("b"),
+        fetch("b"),
+        script("b", 1),
+        of("tab_switch", json!({"tab_id": "b"}), "a"),
+        of("tab_new", json!({"url": "https://b.test/"}), "a"),
+        of("tab_list", json!({}), "a"),
+    ] {
+        let occupant = lanes.occupant(Some(&admission)).map(|(name, _)| name);
+        assert_eq!(occupant.as_deref(), Some("eval"), "{admission:?}");
+        held.push(lanes.enter(admission, "held"));
+    }
+    drop(first);
+    for place in &mut held {
+        assert!(
+            place.started.try_recv().is_err(),
+            "a call overtook a script"
+        );
+    }
+    starts(lanes.enter(of("dialog_accept", json!({}), "a"), "accept")).await;
+    drop(second);
+    for place in held.into_iter().take(5) {
+        starts(place).await;
+    }
+}
+
+#[tokio::test]
+async fn any_number_of_waits_leaves_room_for_the_call_that_satisfies_them() {
+    let lanes = SessionLanes::default();
+    let mut passes = Vec::new();
+    for _ in 0..MAX_APART * 3 {
+        passes.push(starts(lanes.enter(waiting("a"), "wait")).await);
+    }
+    let acting = lanes.enter(click("a"), "click");
+    for pass in &passes {
+        pass.turn().leave();
+    }
+    starts(acting).await;
+    starts(lanes.enter(fetch("b"), "fetch")).await;
 }
 
 #[test]

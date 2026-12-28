@@ -363,6 +363,107 @@ fn a_wait_holds_only_its_own_tab_and_names_itself_there() {
     sleeper.wait().unwrap();
 }
 
+const ORDER: &str = "<title>order</title><button id=\"go\" onclick=\"fetch('/api').then(()=>setTimeout(()=>{document.body.append(Object.assign(document.createElement('p'),{id:'done',textContent:'All done'}))},200))\">Go</button>";
+
+const SHOWN: &str = r#"{"kind":"visible","target":"css:#done"}"#;
+
+#[test]
+#[ignore = "requires Chrome; a click from another command ends a wait on the same tab"]
+fn a_wait_ends_with_the_click_another_command_makes() {
+    let site = Site::start(|_| Reply::html(ORDER));
+    let session = session("stuck-satisfied");
+    session.run(&["open", &site.url("/")]);
+    session.run(&["network", "record", "start"]);
+    for wait in [
+        &["wait", "--text", "All done", "--timeout", "30000"][..],
+        &[
+            "network",
+            "wait",
+            "--pattern",
+            "*/api",
+            "--timeout",
+            "30000",
+        ],
+    ] {
+        session.run(&["reload"]);
+        let waiting = session
+            .command(wait)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        until("the wait to run", || {
+            session.run(&["status"])["busy"]["cmd"]
+                .as_str()
+                .is_some_and(|busy| busy.contains("wait"))
+        });
+        let refused = session.refused(&["info"], "daemon_busy", Duration::from_secs(20));
+        assert!(
+            refused["error"].as_str().unwrap().contains("wait"),
+            "{refused}"
+        );
+        session.run(&["click", "css:#go", "--expect", SHOWN]);
+        let answer = support::parse(wait, &waiting.wait_with_output().unwrap());
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert!(session.run(&["status"])["busy"].is_null());
+    }
+    let script = session.run(&["script", "show"]);
+    let recorded: Vec<&str> = script["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["command"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        recorded,
+        ["open", "reload", "click", "reload", "click"],
+        "{script}"
+    );
+}
+
+#[test]
+#[ignore = "requires Chrome; a tack program can wait for what it does next"]
+fn a_tack_program_waits_and_acts_together() {
+    let site = Site::start(|_| Reply::html(ORDER));
+    let session = session("stuck-tack");
+    session.run(&["open", &site.url("/")]);
+    session.run(&["network", "record", "start"]);
+    let program = "const eoka = tools.eoka;
+        const answers = await Promise.all([
+            ...Array.from({length: 40}, () => eoka.wait({text: 'All done', timeout: 30000})),
+            eoka.network.wait({pattern: '*/api', timeout: 30000}),
+            eoka.click({target: 'css:#go', expect: {kind: 'visible', target: 'css:#done'}}),
+        ]);
+        return answers.filter(answer => !answer.ok).map(answer => answer.error);";
+    let failed = session.run(&["tack", "--all-tools", "--raw-json", program]);
+    assert_eq!(failed["result"], serde_json::json!([]), "{failed}");
+}
+
+#[test]
+#[ignore = "requires Chrome; a tack program's scripts that only fetch overlap and none is refused"]
+fn a_tack_program_runs_scripts_that_only_fetch_together() {
+    let site = Site::start(|path| {
+        if path.starts_with("/fetch") {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        Reply::html(HOME)
+    });
+    let session = session("stuck-scripts");
+    session.run(&["open", &site.url("/")]);
+    let program = "const eoka = tools.eoka;
+        const code = 'async path => { await fetch(path); return path; }';
+        const answers = await Promise.all(Array.from({length: 5}, (_, k) =>
+            eoka.eval({code, function: true, arguments: ['/fetch?' + k]})));
+        return answers.map((answer, k) => answer.ok ? answer.data === '/fetch?' + k : answer.error);";
+    let answers = session.run(&["tack", "--all-tools", "--raw-json", program]);
+    assert_eq!(
+        answers["result"],
+        serde_json::json!(vec![true; 5]),
+        "{answers}"
+    );
+    assert!(session.run(&["status"])["busy"].is_null());
+}
+
 #[test]
 #[ignore = "requires Chrome; fetches overlap and none is refused"]
 fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {

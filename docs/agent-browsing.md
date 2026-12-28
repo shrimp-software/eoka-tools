@@ -195,10 +195,25 @@ started on its own is reported as `navigation_pending` and left to the caller.
 A CLI or MCP session takes commands in the order they arrive, and each one acts
 on the tab that is current at its turn. `GET` and `HEAD` fetches, waits and page
 reads (`text`, `read`, `extract`, `info`, `find`, `snapshot`) then run beside the
-commands that follow on other tabs, at most 32 at once. Commands on one tab never
-overtake each other; only `GET` and `HEAD` fetches and simple reads (`text`,
-`info`, `exists` and the like) overlap there, so wait for the answer of a fetch
-whose cookies the next needs. `tab new URL` (`new_tab` in MCP) commands that
+commands that follow on other tabs, at most 32 fetches and reads at once. Commands
+on one tab never overtake each other; only `GET` and `HEAD` fetches and simple
+reads (`text`, `info`, `exists` and the like) overlap there, so wait for the
+answer of a fetch whose cookies the next needs. A wait starts in its turn and then
+lets the commands that act on its tab run beside it: actions, `step`, `open`,
+`exec` and other waits. So a wait and the click that satisfies it can be sent
+together, the wait first. A wait looks at the page, and `network wait` notes the
+last recorded request, before anything runs beside it. Reads, `view`, `eval`,
+`fetch` and closing the tab still run after the wait, and a wait for a fixed time
+or for network idle lets nothing past. `eval` calls from a program or an MCP client
+that pass `arguments` to the same `function` run together on one tab, at most 32 at
+once, when that function can only fetch and compute, such as
+`async url => (await fetch(url)).status`. They answer in any order, and every other
+call, on any tab, waits until all of them have finished. A function that uses
+anything of the page (`document`, `window`, `this`, storage, a global of its own), or
+sends a `fetch` with another method, a body or options it did not write out, still
+runs one at a time, and so does one longer than 1,000 bytes. If the page navigates by
+itself, all the scripts running then fail. Send an action that must follow the wait
+only after its reply. `tab new URL` (`new_tab` in MCP) commands that
 arrive one after another load their pages together when the sites differ, two per
 processor and at most 8 at once. Tabs of one site (hosts with the same last two
 labels) load in order, so their cookies do too. The replies, the current tab and

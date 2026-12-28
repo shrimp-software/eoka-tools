@@ -459,6 +459,7 @@ fn with_operation(
     detail
 }
 
+#[derive(Clone)]
 pub struct Guard {
     pub(in crate::engine) operations: crate::operations::OperationManager,
     pub(in crate::engine) page: Option<Page>,

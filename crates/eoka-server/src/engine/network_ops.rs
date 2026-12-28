@@ -314,14 +314,18 @@ pub(super) async fn wait(recorder: Option<&NetworkRecorder>, args: &NetworkWaitA
             args.include_existing,
             timeout,
         )
-        .await
-        .ok_or_else(|| {
-            ServerError::coded(
-                eoka_protocol::DetailCode::NetworkWaitTimeout,
-                format!("Timed out waiting {timeout}ms for matching network entry"),
-            )
-        })?;
-    Reply::json(found)
+        .await;
+    match found {
+        Some(found) => Reply::json(found),
+        None if recorder.disconnected().await => Err(ServerError::coded(
+            eoka_protocol::DetailCode::BrowserLost,
+            "The browser connection ended before a matching network entry arrived",
+        )),
+        None => Err(ServerError::coded(
+            eoka_protocol::DetailCode::NetworkWaitTimeout,
+            format!("Timed out waiting {timeout}ms for matching network entry"),
+        )),
+    }
 }
 
 fn recorder_idle() -> ServerError {
