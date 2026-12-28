@@ -49,6 +49,16 @@ fn cdp_url_reports_the_browser_it_was_given_on_another_host() {
 }
 
 #[test]
+fn commands_that_need_no_browser_do_not_look_for_one() {
+    for flags in [&["--auto-connect"][..], &["--cdp", "auto"]] {
+        let session = Session::agent("no-browser-needed").flags(flags);
+        assert_eq!(session.run(&["status"])["running"], false);
+        assert_eq!(session.run(&["kill"])["killed"], false);
+        session.run(&["api", "list"]);
+    }
+}
+
+#[test]
 fn tools_manifest_matches_protocol_catalog() {
     let session = Session::new("eoka-manifest-test");
     let (output, actual, _) = session.output(&["tools", "manifest", "--json"]);

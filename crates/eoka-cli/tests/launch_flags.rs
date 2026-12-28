@@ -66,6 +66,19 @@ async fn every_launch_setting_reaches_the_daemon() {
     );
 }
 
+#[test]
+fn a_session_refuses_a_different_cdp_url() {
+    let session = without_chrome("other-cdp");
+    let code = |id: &str| {
+        let url = format!("ws://127.0.0.1:9/devtools/browser/{id}");
+        let response = session.output(&["--cdp", &url, "open", "about:blank"]).1;
+        response["error_detail"]["code"].clone()
+    };
+    assert_ne!(code("first"), "session_configuration_conflict");
+    assert_eq!(code("second"), "session_configuration_conflict");
+    assert_ne!(code("first"), "session_configuration_conflict");
+}
+
 #[tokio::test]
 async fn geo_alignment_switched_off_by_the_environment_starts_a_session() {
     let session = without_chrome("geo-env")

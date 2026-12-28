@@ -1,19 +1,32 @@
-use crate::cli::Cli;
+use crate::cli::{ApiAction, Cli, Command};
 use eoka_protocol::launch_spec::{self, LaunchSpec};
+use serde_json::Value;
+use std::time::{Duration, Instant};
 
-pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
+const SESSION_CHROME_LIMIT: Duration = Duration::from_millis(500);
+
+pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
     if cli.auto_solve_cloudflare && (cli.cdp.is_some() || cli.auto_connect) {
         return Err(
             "--auto-solve-cloudflare needs a browser eoka launches, not --cdp/--auto-connect"
                 .into(),
         );
     }
-    if let Some(spec) = &cli.cdp {
-        let ws_url = launch_spec::resolve_cdp_spec(spec)?;
+    if launch_spec::finds_chrome_itself(cli.cdp.as_deref(), cli.auto_connect) {
+        if !cli.daemon && !uses_a_browser(cli.command.as_ref()) {
+            return Ok(LaunchSpec::Reuse);
+        }
+        if let Some(status) = eoka_sdk::session_status(&cli.session).await {
+            let ports = launch_spec::AUTO_CONNECT_PORTS;
+            if let Some(connected) = chrome_of_session(&status, ports, SESSION_CHROME_LIMIT) {
+                return Ok(connected);
+            }
+        }
+        let (_port, ws_url) = launch_spec::auto_connect()?;
         return Ok(LaunchSpec::Connect { ws_url });
     }
-    if cli.auto_connect {
-        let (_port, ws_url) = launch_spec::auto_connect()?;
+    if let Some(spec) = &cli.cdp {
+        let ws_url = launch_spec::resolve_cdp_spec(spec)?;
         return Ok(LaunchSpec::Connect { ws_url });
     }
     if !cli.daemon
@@ -63,6 +76,48 @@ pub(crate) fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String> {
     })
 }
 
+fn uses_a_browser(command: Option<&Command>) -> bool {
+    !matches!(
+        command,
+        None | Some(
+            Command::Status
+                | Command::Kill
+                | Command::Sessions
+                | Command::Update(_)
+                | Command::Skill { .. }
+                | Command::Tools { .. }
+                | Command::Api {
+                    action: ApiAction::List(_) | ApiAction::Export(_)
+                }
+        )
+    )
+}
+
+fn chrome_of_session(
+    status: &Value,
+    ports: impl IntoIterator<Item = u16>,
+    limit: Duration,
+) -> Option<LaunchSpec> {
+    let running = serde_json::from_value(status["settingFingerprints"].clone()).ok()?;
+    let (sender, answers) = std::sync::mpsc::channel();
+    for port in ports {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            if let Ok(ws_url) = eoka::cdp::discover_browser_ws("127.0.0.1", port) {
+                let _ = sender.send(LaunchSpec::Connect { ws_url });
+            }
+        });
+    }
+    drop(sender);
+    let deadline = Instant::now() + limit;
+    std::iter::from_fn(|| {
+        answers
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+    })
+    .find(|chrome| chrome.conflicting_setting(&running).is_none())
+}
+
 fn read_proxy_from_stdin() -> Result<String, String> {
     let mut line = String::new();
     std::io::stdin()
@@ -85,4 +140,83 @@ fn resolve_profile_spec(spec: &str) -> Result<std::path::PathBuf, String> {
         return Err(format!("Profile path does not exist: {}", p.display()));
     }
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    fn port_answering(id: Option<&'static str>) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 1024]);
+                let Some(id) = id else {
+                    silent.push(stream);
+                    continue;
+                };
+                let body =
+                    format!(r#"{{"webSocketDebuggerUrl":"ws://localhost/devtools/browser/{id}"}}"#);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        port
+    }
+
+    fn url(port: u16, id: &str) -> String {
+        format!("ws://127.0.0.1:{port}/devtools/browser/{id}")
+    }
+
+    fn status_of(spec: &LaunchSpec) -> Value {
+        serde_json::json!({"settingFingerprints": spec.setting_fingerprints()})
+    }
+
+    fn status_connected_to(ws_url: String) -> Value {
+        status_of(&LaunchSpec::Connect { ws_url })
+    }
+
+    fn found(status: &Value, ports: &[u16]) -> Option<String> {
+        match chrome_of_session(status, ports.iter().copied(), PATIENCE) {
+            Some(LaunchSpec::Connect { ws_url }) => Some(ws_url),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_running_session_finds_its_chrome_past_silent_ports_and_other_chromes() {
+        let silent = port_answering(None);
+        let other = port_answering(Some("other"));
+        let mine = port_answering(Some("mine"));
+        let status = status_connected_to(url(mine, "mine"));
+        let started = Instant::now();
+        assert_eq!(
+            found(&status, &[silent, other, mine]),
+            Some(url(mine, "mine"))
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_restarted_chrome_is_not_the_chrome_of_the_session() {
+        let port = port_answering(Some("restarted"));
+        let status = status_connected_to(url(port, "before"));
+        assert_eq!(found(&status, &[port]), None);
+    }
+
+    #[test]
+    fn a_session_that_launched_its_chrome_matches_no_running_chrome() {
+        let port = port_answering(Some("running"));
+        assert_eq!(found(&status_of(&LaunchSpec::launch(true)), &[port]), None);
+        assert_eq!(found(&serde_json::json!({}), &[port]), None);
+    }
 }
