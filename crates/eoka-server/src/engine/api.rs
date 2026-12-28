@@ -114,7 +114,7 @@ impl Engine {
             tab: state.current_tab(),
             opened: None,
             tokens: self.api_tokens.clone(),
-            opened_tab: self.opened_tab.clone(),
+            sync_next_selected: self.sync_next_selected.clone(),
         })
     }
 }
@@ -204,7 +204,7 @@ pub(super) struct ApiClient {
     tab: Option<Arc<Tab>>,
     opened: Option<String>,
     tokens: ApiTokens,
-    opened_tab: Arc<AtomicBool>,
+    sync_next_selected: Arc<AtomicBool>,
 }
 
 impl ApiClient {
@@ -387,7 +387,7 @@ impl ApiClient {
         let page = state::open_page(&self.browser, self.context.as_deref(), url).await?;
         let id = page.target_id().to_string();
         let tab = self.tabs.insert(id.clone(), page);
-        self.opened_tab.store(true, Ordering::SeqCst);
+        self.sync_next_selected.store(true, Ordering::SeqCst);
         self.tab = Some(tab.clone());
         self.opened = Some(id);
         Ok(tab)

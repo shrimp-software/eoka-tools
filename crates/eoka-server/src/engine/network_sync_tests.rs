@@ -508,3 +508,162 @@ async fn stopping_keeps_response_bodies_and_long_scripts_are_not_fetched() {
         .starts_with("<button"));
     fixture.close().await;
 }
+
+impl Fixture {
+    async fn show_alert(&mut self, tab: usize) {
+        let code = "setInterval(() => fetch('/alive'), 100); setTimeout(() => alert('stuck'), 0)";
+        self.on(tab, "exec", json!({ "code": code })).await.unwrap();
+        let page = self.page(tab);
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while blockers::current(&page).is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the alert opened");
+    }
+
+    async fn record(&mut self, tab: usize, bytes: usize) {
+        self.on(
+            tab,
+            "network_record_start",
+            json!({ "max_body_bytes": bytes }),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn wait_for(&self, pattern: &str) -> bool {
+        let recorder = self.engine.network.as_ref().unwrap();
+        recorder
+            .wait(Some(pattern), None, None, None, true, 10_000)
+            .await
+            .is_some()
+    }
+
+    fn setups_sent_to(&self, page: &eoka::Page) -> usize {
+        let session = page.session().session_id().to_string();
+        crate::sync::lock(&self.relay.sent)
+            .iter()
+            .filter(|(recipient, method)| *recipient == session && method == "Network.enable")
+            .count()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_tab_showing_an_alert_is_set_up_once_and_recorded_when_it_answers() {
+    let mut fixture = Fixture::open(3).await;
+    fixture.show_alert(0).await;
+    let stuck = fixture.page(0);
+    fixture.took();
+    fixture.record(1, 200_000).await;
+    for tab in [2, 1, 2, 1, 2] {
+        assert_eq!(fixture.post(tab).await["bytes"], BODY_BYTES, "tab {tab}");
+    }
+    assert!(
+        fixture.setups_sent_to(&stuck) <= 2,
+        "not once per change of tab"
+    );
+    stuck
+        .session()
+        .send::<_, Value>("Page.handleJavaScriptDialog", &json!({ "accept": true }))
+        .await
+        .unwrap();
+    assert!(fixture.wait_for("*/alive").await, "its requests are kept");
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn the_last_settings_win_on_a_tab_that_answers_late() {
+    let mut fixture = Fixture::open(2).await;
+    fixture.show_alert(0).await;
+    let stuck = fixture.page(0);
+    fixture.took();
+    fixture.record(1, 10).await;
+    fixture.record(1, 200_000).await;
+    assert_eq!(fixture.setups_sent_to(&stuck), 2);
+    fixture.on(0, "dialog_dismiss", json!({})).await.unwrap();
+    assert_eq!(fixture.post(0).await["bytes"], BODY_BYTES);
+
+    fixture.show_alert(0).await;
+    fixture.record(1, 200_000).await;
+    fixture
+        .on(1, "network_record_stop", json!({}))
+        .await
+        .unwrap();
+    fixture.on(0, "dialog_dismiss", json!({})).await.unwrap();
+    fixture.relay.upload_event_bytes(&stuck);
+    let code = format!(
+        "fetch('/post/after', {{method:'POST', body:'b'.repeat({BODY_BYTES})}}).then(r => r.text())"
+    );
+    fixture
+        .on(0, "exec", json!({ "code": code }))
+        .await
+        .unwrap();
+    let sent = fixture.relay.upload_event_bytes(&stuck);
+    assert!(
+        (1..10_000).contains(&sent),
+        "after the recording stopped: {sent}"
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_call_waits_until_its_own_tab_is_recorded() {
+    let mut fixture = Fixture::open(3).await;
+    let busy = "setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end); }, 0)";
+    fixture
+        .on(0, "exec", json!({ "code": busy }))
+        .await
+        .unwrap();
+    fixture.record(1, 200_000).await;
+    assert_eq!(fixture.post(0).await["bytes"], BODY_BYTES);
+    fixture.took();
+    fixture.visit_every_tab().await;
+    assert_eq!(fixture.took(), (0, 0), "every tab is confirmed");
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_read_that_skips_the_engine_still_lands_after_the_recording_setup() {
+    let mut fixture = Fixture::open(2).await;
+    let busy = "setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end); }, 0)";
+    fixture
+        .on(0, "exec", json!({ "code": busy }))
+        .await
+        .unwrap();
+    fixture.record(1, 200_000).await;
+    let read = format!(
+        "fetch('/post/read', {{method:'POST', body:'b'.repeat({BODY_BYTES})}}).then(r => r.text())"
+    );
+    fixture.page(0).eval::<String>(&read).await.unwrap();
+    let recorder = fixture.engine.network.as_ref().unwrap();
+    let found = recorder
+        .wait(Some("*/post/read"), None, Some(200), None, true, 5000)
+        .await
+        .unwrap();
+    let entry = serde_json::to_value(found.entry).unwrap();
+    assert_eq!(entry["request_body"]["bytes"], BODY_BYTES);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn closing_a_tab_before_it_answers_leaves_the_others_recorded() {
+    let mut fixture = Fixture::open(3).await;
+    fixture.show_alert(0).await;
+    fixture.record(1, 200_000).await;
+    let closed = json!({ "tab_id": fixture.tabs[0] });
+    fixture.on(1, "tab_close", closed).await.unwrap();
+    fixture.tabs.remove(0);
+    fixture.took();
+    for tab in [1, 0, 1] {
+        assert_eq!(fixture.post(tab).await["bytes"], BODY_BYTES, "tab {tab}");
+    }
+    assert_eq!(fixture.took(), (0, 0));
+    fixture.close().await;
+}

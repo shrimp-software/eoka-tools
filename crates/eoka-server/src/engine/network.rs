@@ -25,6 +25,7 @@ use model::{
 
 const NO_UPLOADS: usize = 1;
 const STOP_LIMIT: Duration = Duration::from_millis(250);
+const OTHER_TAB_PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
 pub struct NetworkRecorder {
@@ -119,7 +120,7 @@ impl NetworkRecorder {
         config: NetworkConfig,
     ) -> Result<NetworkRecording, String> {
         let (session_id, target_id) = ids(tab.page.session());
-        self.store.lock().await.configured.clear();
+        self.store.lock().await.change_settings();
         let changes = tab.network_changes();
         enable(tab.page.session(), &config).await?;
         Ok(self
@@ -151,6 +152,41 @@ impl NetworkRecorder {
         })
         .await;
         Ok(())
+    }
+
+    pub async fn follow_beside(&self, tabs: &[Arc<Tab>]) {
+        futures_util::future::join_all(tabs.iter().map(|tab| self.follow_other_tab(tab))).await;
+    }
+
+    async fn follow_other_tab(&self, tab: &Tab) {
+        let session = tab.page.session().clone();
+        let (session_id, target_id) = ids(&session);
+        let changes = tab.network_changes();
+        let begun = self
+            .store
+            .lock()
+            .await
+            .begin_setup(&session_id, target_id, changes);
+        let Some((setup, config)) = begun else {
+            return;
+        };
+        let recorder = self.clone();
+        let setup_session = session_id.clone();
+        let mut answer = Box::pin(async move {
+            let accepted = enable(&session, &config).await.is_ok();
+            recorder
+                .store
+                .lock()
+                .await
+                .finish_setup(setup_session, setup, accepted);
+        });
+        if tokio::time::timeout(OTHER_TAB_PATIENCE, &mut answer)
+            .await
+            .is_err()
+        {
+            self.store.lock().await.unanswered.insert(session_id, setup);
+            tokio::spawn(answer);
+        }
     }
 
     pub async fn stop(&self, tabs: &[Arc<Tab>]) -> NetworkRecording {

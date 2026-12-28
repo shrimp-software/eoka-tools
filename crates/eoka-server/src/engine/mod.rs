@@ -128,7 +128,7 @@ pub struct Engine {
     feeds_camera: bool,
     loaded_page: Option<Result<eoka::Page, ServerError>>,
     api_tokens: api::ApiTokens,
-    opened_tab: Arc<AtomicBool>,
+    sync_next_selected: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -172,7 +172,7 @@ impl Engine {
             feeds_camera: false,
             loaded_page: None,
             api_tokens: Default::default(),
-            opened_tab: Default::default(),
+            sync_next_selected: Default::default(),
         }
     }
 
@@ -217,17 +217,20 @@ impl Engine {
         request: Request,
         spoken: Option<&str>,
     ) -> Answer {
-        self.select(tab_id).await?;
+        self.select(tab_id, &request).await?;
         self.answer_as(spoken, request).await
     }
 
-    async fn select(&mut self, tab_id: &str) -> Result<(), ServerError> {
-        let mut switched = self.opened_tab.swap(false, Ordering::SeqCst);
+    async fn select(&mut self, tab_id: &str, request: &Request) -> Result<(), ServerError> {
+        let mut switched = self.sync_next_selected.swap(false, Ordering::SeqCst);
         if let Some(state) = self.state.as_mut() {
             switched |= state.current_tab_id.as_deref() != Some(tab_id);
             state.current_tab_id = Some(tab_id.to_owned());
         }
-        if switched {
+        if switched && matches!(request, Request::DialogAccept(_) | Request::DialogDismiss) {
+            self.sync_next_selected.store(true, Ordering::SeqCst);
+            self.sync_blocked_target_features().await?;
+        } else if switched {
             self.sync_current_target_features().await?;
         }
         Ok(())
