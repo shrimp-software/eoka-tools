@@ -385,7 +385,7 @@ impl OperationManager {
                 result
                     .as_ref()
                     .and_then(|result| result.as_ref().err())
-                    .map(|error| diagnostic(error, &sensitive, &id))
+                    .map(|error| unready_target(diagnostic(error, &sensitive, &id)))
                     .map(|detail| without_frames(detail, kind, unpainted))
                     .map(|detail| closest_options::name(detail, closest))
             });
@@ -776,6 +776,28 @@ async fn frames_stalled(page: &Page) -> Option<Unpainted> {
     } else {
         Unpainted::Visible
     })
+}
+
+fn unready_target(mut detail: eoka_protocol::ErrorDetail) -> eoka_protocol::ErrorDetail {
+    let Some(reason) = detail
+        .message
+        .strip_prefix("Action deadline exceeded during preparation: target ")
+    else {
+        return detail;
+    };
+    let hint = if reason.starts_with("covered") {
+        "Close or dismiss what covers the target, such as a cookie banner or dialog, then repeat the action."
+    } else if reason.starts_with("disabled") {
+        "The page keeps this control disabled, so do first what enables it, such as filling the required fields, then repeat the action."
+    } else if reason.starts_with("readonly") {
+        "The page does not let this field be typed into; use the control that sets it, such as a picker or an edit button."
+    } else if reason.starts_with("hidden") {
+        "The target is not visible: act on its visible label, or open the menu, tab or section that holds it first."
+    } else {
+        return detail;
+    };
+    detail.hint = Some(hint.to_owned());
+    detail
 }
 
 fn without_frames(

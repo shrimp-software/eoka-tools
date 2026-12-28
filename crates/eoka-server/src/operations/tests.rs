@@ -557,6 +557,40 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     assert!(!visible.message.contains("hidden"));
 }
 
+#[test]
+fn a_target_that_cannot_be_used_gets_a_hint_that_says_what_to_do() {
+    for (reason, advice) in [
+        (
+            "covered by div#cookies[Cookies] (css:#go)",
+            "Close or dismiss what covers",
+        ),
+        ("covered (css:#go)", "Close or dismiss what covers"),
+        ("disabled (css:#go)", "do first what enables it"),
+        (
+            "readonly or not editable (css:#go)",
+            "use the control that sets it",
+        ),
+        ("hidden (css:#go)", "act on its visible label"),
+    ] {
+        let error = deadline(&format!("preparation: target {reason}"));
+        let stored = diagnostic(&error, &[], "operation");
+        let hinted = unready_target(stored.clone());
+        assert_eq!(hinted.message, stored.message);
+        let hint = hinted.hint.unwrap();
+        assert!(hint.contains(advice), "{reason}: {hint}");
+        assert!(!hint.contains("timeout"), "{reason}: {hint}");
+    }
+    for context in [
+        "preparation: target not found",
+        "preparation: target moving (css:#go)",
+        "input dispatch",
+        "verification",
+    ] {
+        let kept = unready_target(diagnostic(&deadline(context), &[], "operation"));
+        assert!(kept.hint.is_none(), "{context}");
+    }
+}
+
 fn finished(mut record: OperationRecord) -> OperationRecord {
     record.state = OperationState::Finished;
     record.finished_at_ms = Some(timestamp());
