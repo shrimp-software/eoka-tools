@@ -3,6 +3,8 @@ function (options, ...nodes) {
     const deadline = performance.now() + options.budget_ms;
     const chrome = 'nav,aside,header,footer,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=menu],[role=menubar],[role=dialog]';
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG', 'CANVAS', 'OPTION', 'DATALIST', 'SELECT', 'TEXTAREA']);
+    const gridRoles = new Set(['grid', 'table', 'treegrid']);
+    const cellRoles = new Set(['gridcell', 'cell', 'rowheader', 'columnheader']);
     let truncated = false;
     function* elementChildren(node) {
         for (const child of children(node)) if (child.nodeType === Node.ELEMENT_NODE) yield child;
@@ -96,13 +98,15 @@ function (options, ...nodes) {
             return count === 1 ? base : `${base}_${count}`;
         });
     }
-    function cellsOf(row) {
-        return [...row.children].filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
-    }
     const groups = [];
     const fields = {};
-    function tableGroup(table) {
-        const rows = [...table.rows].filter(shown);
+    function readCell(cell) {
+        const links = [...cell.querySelectorAll('a[href]')].filter(shown);
+        return { value: shown(cell) ? clean(text(cell)) : '', link: links.length === 1 ? href(links[0]) : '' };
+    }
+    function tableGroup(table, head) {
+        const headed = head ? [...head.rows].filter(shown) : [];
+        const rows = [...headed, ...[...table.rows].filter(shown)];
         if (rows.length < 2) return;
         const grid = [];
         const anchors = [];
@@ -113,9 +117,7 @@ function (options, ...nodes) {
             let x = 0;
             for (const cell of cellsOf(row)) {
                 while (grid[y][x] !== undefined) x++;
-                const value = shown(cell) ? clean(text(cell)) : '';
-                const links = [...cell.querySelectorAll('a[href]')].filter(shown);
-                const link = links.length === 1 ? href(links[0]) : '';
+                const { value, link } = readCell(cell);
                 const span = Math.max(1, Math.min(cell.colSpan || 1, widest - x));
                 const down = Math.min(cell.rowSpan || 1, 50);
                 for (let dy = 0; dy < down; dy++) {
@@ -131,21 +133,26 @@ function (options, ...nodes) {
         const counts = grid.map((row) => row.filter((cell) => cell).length);
         if (counts.filter((count) => count >= Math.max(2, width / 2)).length < Math.max(2, rows.length * 0.6)) return;
         const keyed = rows.every((row) => { const cells = cellsOf(row); return cells.length === 2 && cells[0].tagName === 'TH' && cells[1].tagName === 'TD'; });
-        if (keyed || (width === 2 && rows.length <= 40 && rows.every((row) => cellsOf(row)[0]?.tagName === 'TH'))) {
+        if (keyed || (!head && width === 2 && rows.length <= 40 && rows.every((row) => cellsOf(row)[0]?.tagName === 'TH'))) {
             for (let y = 0; y < grid.length; y++) {
                 const key = clean(grid[y][0] || '').replace(/:$/, '');
                 if (key && grid[y][1] && !(key in fields)) fields[key] = grid[y][1];
             }
             return;
         }
-        const headRows = table.tHead ? table.tHead.rows.length : (cellsOf(rows[0]).every((cell) => cell.tagName === 'TH') ? 1 : 0);
-        const header = headRows ? grid[headRows - 1] : [];
+        const headRows = head ? headed.length : table.tHead ? table.tHead.rows.length : (cellsOf(rows[0]).every((cell) => cell.tagName === 'TH') ? 1 : 0);
+        let lastNamed = headRows - 1;
+        while (lastNamed > 0 && !grid[lastNamed]?.some((name) => name)) lastNamed--;
+        const header = headRows ? grid[lastNamed] : [];
         const body = grid.slice(headRows).map((row) => Array.from({ length: width }, (_, i) => row[i] || ''));
         const bodyLinks = anchors.slice(headRows).map((row) => Array.from({ length: width }, (_, i) => (row && row[i]) || ''));
-        const names = Array.from({ length: width }, (_, i) => header[i] || `column_${i + 1}`);
+        tabulate(table, Array.from({ length: width }, (_, i) => header[i]), body, bodyLinks);
+    }
+    function tabulate(element, header, body, bodyLinks, unseen = {}) {
+        const names = Array.from(header, (name, i) => name || `column_${i + 1}`);
         const columns = [];
         const pick = [];
-        for (let i = 0; i < width; i++) {
+        for (let i = 0; i < names.length; i++) {
             if (body.every((row) => !row[i])) continue;
             columns.push(names[i]);
             pick.push((row, r) => row[i]);
@@ -156,7 +163,78 @@ function (options, ...nodes) {
             }
         }
         const filled = body.filter((row) => row.some((cell) => cell));
-        groups.push({ element: table, kind: 'table', columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+        groups.push({ element, kind: 'table', ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+    }
+    function* owned(node, wanted) {
+        for (const child of elementChildren(node)) {
+            const role = child.getAttribute('role');
+            if (wanted(role)) yield child;
+            else if (child.tagName !== 'TABLE' && !skipped.has(child.tagName.toUpperCase()) && !gridRoles.has(role) && !child.hidden && child.getAttribute('aria-hidden') !== 'true') yield* owned(child, wanted);
+        }
+    }
+    function gridLines(grid) {
+        const lines = [];
+        const byIndex = new Map();
+        for (const row of owned(grid, (role) => role === 'row')) {
+            if (performance.now() > deadline) { truncated = true; break; }
+            if (!shown(row)) continue;
+            const cells = new Map();
+            let next = 1;
+            let header = true;
+            for (const cell of owned(row, (role) => cellRoles.has(role))) {
+                const given = Number(cell.getAttribute('aria-colindex'));
+                while (cells.has(next)) next++;
+                const column = given > 0 && !cells.has(given) ? given : next;
+                const span = Number(cell.getAttribute('aria-colspan')) || 1;
+                cells.set(column, { ...readCell(cell), span, down: Number(cell.getAttribute('aria-rowspan')) || 1 });
+                next = column + span;
+                if (cell.getAttribute('role') !== 'columnheader') header = false;
+            }
+            if (!cells.size) continue;
+            const index = Number(row.getAttribute('aria-rowindex')) || 0;
+            if (index && !byIndex.has(index)) byIndex.set(index, []);
+            const peers = byIndex.get(index) || [];
+            const rest = peers.find((line) => line.header === header && [...cells.keys()].every((column) => !line.cells.has(column)));
+            if (rest) {
+                for (const [column, cell] of cells) rest.cells.set(column, cell);
+                continue;
+            }
+            const line = { index, header, cells };
+            lines.push(line);
+            peers.push(line);
+        }
+        return lines;
+    }
+    function gridGroup(grid) {
+        const lines = gridLines(grid);
+        const columns = [...new Set(lines.flatMap((line) => [...line.cells.keys()]))].sort((a, b) => a - b);
+        if (columns.length < 2) return false;
+        const start = Math.max(0, lines.findIndex((line) => line.header));
+        const end = start + lines.slice(start).findIndex((line) => !line.header);
+        const heads = lines.slice(start, end < start ? lines.length : end);
+        const body = lines.filter((line) => !heads.includes(line));
+        if (new Set(body.map((line) => line.index || null)).size === body.length) body.sort((a, b) => a.index - b.index);
+        function across(line) {
+            let held = null;
+            let until = 0;
+            return columns.map((column) => {
+                const cell = line.cells.get(column);
+                if (cell) { held = cell; until = column + cell.span; }
+                return column < until ? held : null;
+            });
+        }
+        const hanging = columns.map(() => ({ cell: null, left: 0 }));
+        const cells = body.map((line) => across(line).map((cell, i) => {
+            if (cell) hanging[i] = { cell, left: cell.down };
+            return hanging[i].left-- > 0 ? hanging[i].cell : null;
+        }));
+        if (!cells.some((row) => row.some((cell) => cell?.value))) return true;
+        const names = heads.map(across);
+        const header = columns.map((_, i) => names.findLast((row) => row[i]?.value)?.[i].value);
+        const unread = Math.max(0, Number(grid.getAttribute('aria-rowcount')) - lines.length) || 0;
+        const partial = Number(grid.getAttribute('aria-colcount')) > columns.length;
+        tabulate(grid, header, cells.map((row) => row.map((cell) => cell?.value || '')), cells.map((row) => row.map((cell) => cell?.link || '')), { unread, partial });
+        return true;
     }
     function leaves(item, index, out, path, depth) {
         const ordinals = new Map();
@@ -291,10 +369,18 @@ function (options, ...nodes) {
     try { scope = options.selector ? document.querySelector(options.selector) : document.body || document.documentElement; } catch { return { found: false, invalid_selector: true, groups: [], fields: {}, structured: [], truncated: false }; }
     if (!scope) return { found: false, groups: [], fields: {}, structured: [], truncated: false };
     const all = [scope, ...walk(scope)];
+    const tables = options.selector ? [...document.querySelectorAll('table')] : all.filter((element) => element.tagName === 'TABLE');
+    const heads = splitHeads(tables.filter(shown));
+    const spent = new Set(heads.values());
     for (const element of all) {
         if (performance.now() > deadline) { truncated = true; break; }
+        if (spent.has(element)) continue;
         if (element !== scope && inChrome(element)) continue;
-        if (element.tagName === 'TABLE') { if (shown(element)) tableGroup(element); continue; }
+        if (element.tagName === 'TABLE') { if (shown(element)) tableGroup(element, heads.get(element)); continue; }
+        if (gridRoles.has(element.getAttribute('role')) && shown(element) && gridGroup(element)) {
+            for (const inner of walk(element)) spent.add(inner);
+            continue;
+        }
         if (element.tagName === 'TR' || element.tagName === 'TBODY' && groups.some((group) => group.element === element.parentElement)) continue;
         if (!shown(element)) continue;
         repeated(element);
@@ -334,8 +420,9 @@ function (options, ...nodes) {
         found: true,
         groups: chosen.map((group) => {
             const rows = group.rows.slice(0, options.max_rows);
-            if (group.rows.length > rows.length) truncated = true;
-            return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count: group.rows.length, columns: group.columns, rows };
+            const count = group.rows.length + (group.unread || 0);
+            if (count > rows.length || group.partial) truncated = true;
+            return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count, columns: group.columns, rows };
         }),
         fields,
         structured: fitted(structured),
