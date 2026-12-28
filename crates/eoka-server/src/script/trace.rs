@@ -37,6 +37,13 @@ pub struct Recorder {
     awaiting: Option<String>,
     answers: std::collections::HashMap<String, ScriptDialog>,
     hastened: std::collections::HashSet<String>,
+    unverified: VecDeque<LeftOut>,
+}
+
+struct LeftOut {
+    earlier_steps: usize,
+    action: String,
+    code: String,
 }
 
 fn without_query(url: &str) -> &str {
@@ -211,6 +218,7 @@ impl Recorder {
         self.awaiting = None;
         self.answers.clear();
         self.hastened.clear();
+        self.unverified.clear();
         cleared
     }
 
@@ -270,6 +278,38 @@ impl Recorder {
         if self.store(origin, &action, options, frames, true, dialog) {
             self.awaiting = Some(target_id.to_owned());
         }
+    }
+
+    pub fn leave_out(&mut self, origin: Option<&Origin>, action: &Action, code: &str) {
+        if !recordable(action) {
+            return;
+        }
+        let mut action = serde_json::to_value(action).unwrap_or_default();
+        if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
+            action["target"] = serde_json::to_value(&target.locator).unwrap_or_default();
+        }
+        let (kind, detail) = super::locator::summary(&action);
+        if self.unverified.len() >= SCRIPT_MAX_STEPS {
+            self.unverified.pop_front();
+        }
+        self.unverified.push_back(LeftOut {
+            earlier_steps: self.dropped + self.steps.len(),
+            action: detail.map_or(kind.clone(), |detail| format!("{kind} {detail}")),
+            code: code.to_owned(),
+        });
+    }
+
+    pub fn left_out(&self, from_step: usize) -> Vec<String> {
+        self.unverified
+            .iter()
+            .map(|left_out| (left_out.earlier_steps.saturating_sub(self.dropped), left_out))
+            .filter(|(step, _)| from_step <= 1 || *step >= from_step)
+            .map(|(step, LeftOut { action, code, .. })| {
+                format!(
+                    "{action} (after step {step}) was sent but ended in {code}, so it is not in the script. If the task needs it, repeat it in a way that verifies and save again, or add it to the YAML."
+                )
+            })
+            .collect()
     }
 
     pub fn awaits_url(&self, target_id: &str) -> bool {

@@ -204,7 +204,9 @@ surface sent them (the CLI, MCP or a sidecar SDK):
 outcome is `verified_complete`, and exploratory actions (`step` with
 `mode: "explore"`, MCP clicks and keys without `expect`) that were sent and
 returned `outcome_unknown`. Raw JavaScript, coordinate and held input, and
-failed steps are never recorded. A JavaScript dialog answered (`dialog
+failed steps are never recorded. `script save` warns about each action that was
+sent but did not verify, such as a fill that ended in `value_mismatch`, because
+the script lacks it. A JavaScript dialog answered (`dialog
 accept`, `dialog accept --prompt-text`, `dialog dismiss`) while an action waits
 on it is recorded on that action: `script save` writes `dialog: accept`,
 `dialog: dismiss` or `dialog: {prompt: TEXT}` (the text becomes a `${prompt}`

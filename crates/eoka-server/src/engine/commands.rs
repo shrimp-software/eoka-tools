@@ -306,7 +306,10 @@ impl super::scope::PageScope {
             control.name.to_lowercase().contains(&needle)
         });
         Ok(Reply::text(if found.is_empty() {
-            format!("No elements found matching \"{}\"", args.text)
+            format!(
+                "No control's name contains \"{}\". Only buttons, links, fields and other controls are searched, not headings or page text.",
+                args.text
+            )
         } else {
             found
         }))

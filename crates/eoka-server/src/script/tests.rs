@@ -269,6 +269,44 @@ fn an_expectation_on_the_view_target_is_recorded_with_its_replayable_locator() {
 }
 
 #[test]
+fn a_saved_script_names_the_sent_actions_it_leaves_out() {
+    let recorder = Mutex::new(Recorder::default());
+    let fill = |target: LocatorSpec, value: &str| -> Action {
+        serde_json::from_value(json!({"kind": "fill", "target": target, "value": value})).unwrap()
+    };
+    let warnings = |args: Value| {
+        let saved = Response::answered(answer(&recorder, "script_save", &args).unwrap());
+        saved.data.unwrap()["warnings"].clone()
+    };
+    {
+        let mut recorder = recorder.lock().unwrap();
+        did(&mut recorder, &navigate("https://shop.test/pay"));
+        recorder.landed("https://shop.test/pay".into());
+        recorder.leave_out(
+            Some(&through_view("fill", 12)),
+            &fill(backend(12), "4242424242424242"),
+            "value_mismatch",
+        );
+        did(&mut recorder, &fill(css("#zip"), "12345"));
+    }
+    let named = warnings(json!({}));
+    assert_eq!(named.as_array().unwrap().len(), 1, "{named}");
+    let warning = named[0].as_str().unwrap();
+    assert!(
+        warning.starts_with(
+            "fill role:textbox:Password (after step 1) was sent but ended in value_mismatch"
+        ),
+        "{warning}"
+    );
+    assert!(!warning.contains("4242"), "{warning}");
+    assert_eq!(warnings(json!({"from_step": 2})), json!([]));
+
+    let mut recorder = recorder.lock().unwrap();
+    recorder.clear();
+    assert!(recorder.left_out(1).is_empty());
+}
+
+#[test]
 fn steps_without_a_stable_locator_are_marked_and_refused_by_save() {
     let controls = login_controls();
     let nameless = replayable(&controls, 15, "@ns:15");

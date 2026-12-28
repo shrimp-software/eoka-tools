@@ -119,7 +119,7 @@ struct Look {
     document: String,
     listed: Instant,
     capture: Controls,
-    context: Option<eoka_protocol::PageContext>,
+    context: Option<page_context::Captured>,
     tabs: eoka::Result<Option<Vec<eoka::TabInfo>>>,
 }
 
@@ -512,6 +512,9 @@ impl AgentSession {
         if context.is_none() {
             warnings.push("Page context unavailable; controls remain usable.".into());
         }
+        if let Some(status) = context.as_ref().and_then(|context| context.http_error) {
+            warnings.push(format!("The server answered this page with HTTP {status}."));
+        }
         let tabs = match tabs {
             Ok(None) => Vec::new(),
             Ok(Some(tabs)) => tabs
@@ -536,7 +539,7 @@ impl AgentSession {
         let observation = AgentObservation {
             observation_id: id,
             tab_id: page.target_id().into(),
-            page: context,
+            page: context.map(|context| context.page),
             tabs,
             total_controls: controls.len(),
             controls,

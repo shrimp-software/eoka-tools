@@ -368,7 +368,7 @@ impl Default for EmulateArgs {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, schemars::JsonSchema)]
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 pub struct TextArgs {
-    #[cfg_attr(feature = "clap", arg(help = "Text to search for"))]
+    #[cfg_attr(feature = "clap", arg(help = "Part of the control's name"))]
     #[schemars(description = "Text substring to search for, matched case-insensitively.")]
     pub text: String,
 }

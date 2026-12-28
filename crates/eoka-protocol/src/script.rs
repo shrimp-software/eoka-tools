@@ -409,7 +409,7 @@ pub struct ScriptSaveResult {
     #[schemars(description = "Required params script_run needs values for.")]
     pub params: Vec<String>,
     #[schemars(
-        description = "Unstable steps saved because allow_unstable was set, and steps recorded without an expectation whose saved expectation was inferred."
+        description = "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, and actions left out because they were sent but did not verify."
     )]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

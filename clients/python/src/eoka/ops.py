@@ -1559,8 +1559,9 @@ class ScriptSaveResult(TypedDict):
     url: str
     """URL the script starts at."""
     warnings: list[str]
-    """Unstable steps saved because allow_unstable was set, and steps recorded without
-    an expectation whose saved expectation was inferred.
+    """Unstable steps saved because allow_unstable was set, steps recorded without an
+    expectation whose saved expectation was inferred, and actions left out because
+    they were sent but did not verify.
     """
     yaml: str
     """eoka-runner YAML. Pass it to script_run, or store it; it holds no typed values

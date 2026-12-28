@@ -96,7 +96,7 @@ pub enum Command {
         long_about = "Turn the page's data into rows (columns plus arrays of values), without a model: records the page embeds (Next.js, Nuxt, Apollo or Redux state) that it shows come first, then tables, repeated lists and cards, with labelled fields and JSON-LD. Each group has a selector to narrow the next extract.\n\n--schema fills a JSON Schema by matching property names to columns and fields; properties it cannot map are listed in missing."
     )]
     Extract(eoka_protocol::ExtractArgs),
-    #[command(about = "Find elements by text substring")]
+    #[command(about = "Find buttons, links and fields by part of their name")]
     Find(eoka_protocol::TextArgs),
     #[command(about = "Get the page HTML")]
     Content,

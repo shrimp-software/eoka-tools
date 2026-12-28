@@ -10,9 +10,9 @@
 {"answered":"tool_error","arguments":{"selector":"#absent"},"reply":"element_not_found: no element matches #absent in the page or its iframes\nhint: No element matched. Check the selector against a fresh observation of the page, or wait for the element before retrying.","tool":"read"}
 {"answered":"ok","arguments":{},"reply":{"truncated":false,"url":"http://fixture/"},"tool":"extract"}
 {"answered":"ok","arguments":{"schema":{"items":{"properties":{"title":{"type":"string"}},"type":"object"},"type":"array"}},"reply":{"data":[],"missing":["[].title"],"truncated":false,"url":"http://fixture/"},"tool":"extract"}
-{"answered":"ok","arguments":{"text":"Heading"},"reply":"No elements found matching \"Heading\"","tool":"find_text"}
+{"answered":"ok","arguments":{"text":"Heading"},"reply":"No control's name contains \"Heading\". Only buttons, links, fields and other controls are searched, not headings or page text.","tool":"find_text"}
 {"answered":"ok","arguments":{"text":"Next"},"reply":"@e1 link \"Next\"\n","tool":"find_text"}
-{"answered":"ok","arguments":{"text":"Absent"},"reply":"No elements found matching \"Absent\"","tool":"find_text"}
+{"answered":"ok","arguments":{"text":"Absent"},"reply":"No control's name contains \"Absent\". Only buttons, links, fields and other controls are searched, not headings or page text.","tool":"find_text"}
 {"answered":"ok","arguments":{},"reply":"RootWebArea \"Fixture\" focused\n  heading \"Heading\"\n    StaticText \"Heading\"\n  paragraph\n    StaticText \"Body text\"\n  @e1 link \"Next\"\n    StaticText \"Next\"\n  @e2 button \"Press\"\n    StaticText \"Press\"\n  @e3 textbox \"Name\"\n  @e4 combobox value=\"a\" collapsed\n    MenuListPopup\n      option \"a\" selected\n      option \"b\"\n","tool":"snapshot"}
 {"answered":"ok","arguments":{},"reply":{"can_navigate":true,"current_path":"/","router_type":"HistoryApi"},"tool":"spa_info"}
 {"answered":"ok","arguments":{},"reply":[{"domain":"127.0.0.1","expires":null,"httpOnly":false,"name":"c","path":"/","sameSite":null,"secure":false,"value":"1"}],"tool":"cookies"}

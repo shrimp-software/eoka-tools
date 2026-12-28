@@ -557,6 +557,77 @@ fn a_preparation_timeout_without_frames_says_whether_the_tab_was_hidden() {
     assert!(!visible.message.contains("hidden"));
 }
 
+#[test]
+fn a_target_that_cannot_be_used_gets_a_hint_that_says_what_to_do() {
+    for (reason, advice) in [
+        (
+            "covered by div#cookies[Cookies] (css:#go)",
+            "Close or dismiss what covers",
+        ),
+        ("covered (css:#go)", "Close or dismiss what covers"),
+        ("disabled (css:#go)", "do first what enables it"),
+        (
+            "readonly or not editable (css:#go)",
+            "use the control that sets it",
+        ),
+        ("hidden (css:#go)", "act on its visible label"),
+    ] {
+        let error = deadline(&format!("preparation: target {reason}"));
+        let stored = diagnostic(&error, &[], "operation");
+        let hinted = unready_target(stored.clone());
+        assert_eq!(hinted.message, stored.message);
+        let hint = hinted.hint.unwrap();
+        assert!(hint.contains(advice), "{reason}: {hint}");
+        assert!(!hint.contains("timeout"), "{reason}: {hint}");
+    }
+    for context in [
+        "preparation: target not found",
+        "preparation: target moving (css:#go)",
+        "input dispatch",
+        "verification",
+    ] {
+        let kept = unready_target(diagnostic(&deadline(context), &[], "operation"));
+        assert!(kept.hint.is_none(), "{context}");
+    }
+}
+
+#[test]
+fn an_exact_expectation_that_saw_a_longer_text_names_contains() {
+    let explained = |seen: &str, expect: serde_json::Value| {
+        let error = deadline(&format!("verification; last seen: {seen}"));
+        let expect = serde_json::from_value(expect).unwrap();
+        let stored = diagnostic(&error, &sensitive("Page"), "operation");
+        let named = partial_match(stored.clone(), &error, Some(&expect));
+        let named_contains = named.message.contains("\"contains\":true");
+        assert_eq!(named_contains, named.message != stored.message);
+        assert_eq!(named_contains, named.hint.is_some());
+        named_contains
+    };
+    let text = |value: &str, contains: bool| serde_json::json!({"kind": "text", "target": "css:#n", "value": value, "contains": contains});
+    let seen = r#"css:#n text was "Page 2 of \"5\"""#;
+    assert!(explained(seen, text("Page 2", false)));
+    assert!(explained(seen, text("of  \"5\"", false)));
+    assert!(explained(
+        seen,
+        serde_json::json!({"kind": "all", "conditions": [{"kind": "document_ready"}, text("Page 2", false)]})
+    ));
+    assert!(explained(
+        "the URL was http://shop.test/home",
+        serde_json::json!({"kind": "url", "value": "/home"})
+    ));
+    assert!(!explained(seen, text("Page 3", false)));
+    assert!(!explained(seen, text("", false)));
+    assert!(!explained(seen, text("Page 2", true)));
+    assert!(!explained(
+        "css:#m text was \"Page 2\"",
+        text("Page", false)
+    ));
+    assert!(!explained(
+        "css:#n was not found",
+        serde_json::json!({"kind": "text", "target": "css:#n", "value": "found"})
+    ));
+}
+
 fn finished(mut record: OperationRecord) -> OperationRecord {
     record.state = OperationState::Finished;
     record.finished_at_ms = Some(timestamp());

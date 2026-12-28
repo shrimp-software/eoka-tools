@@ -385,7 +385,10 @@ impl OperationManager {
                 result
                     .as_ref()
                     .and_then(|result| result.as_ref().err())
-                    .map(|error| diagnostic(error, &sensitive, &id))
+                    .map(|error| {
+                        let detail = unready_target(diagnostic(error, &sensitive, &id));
+                        partial_match(detail, error, recorded.1.expect.as_ref())
+                    })
                     .map(|detail| without_frames(detail, kind, unpainted))
                     .map(|detail| closest_options::name(detail, closest))
             });
@@ -402,6 +405,14 @@ impl OperationManager {
                         )
                         .await;
                 }
+            }
+            if let Some(detail) = diagnostic
+                .as_ref()
+                .filter(|_| !navigation && dispatched.load(Ordering::Acquire))
+            {
+                manager
+                    .script()
+                    .leave_out(origin.as_ref(), &recorded.0, &detail.code);
             }
             manager.script().forget(&id);
             let finish = store
@@ -768,6 +779,82 @@ async fn frames_stalled(page: &Page) -> Option<Unpainted> {
     } else {
         Unpainted::Visible
     })
+}
+
+fn unready_target(mut detail: eoka_protocol::ErrorDetail) -> eoka_protocol::ErrorDetail {
+    let Some(reason) = detail
+        .message
+        .strip_prefix("Action deadline exceeded during preparation: target ")
+    else {
+        return detail;
+    };
+    let hint = if reason.starts_with("covered") {
+        "Close or dismiss what covers the target, such as a cookie banner or dialog, then repeat the action."
+    } else if reason.starts_with("disabled") {
+        "The page keeps this control disabled, so do first what enables it, such as filling the required fields, then repeat the action."
+    } else if reason.starts_with("readonly") {
+        "The page does not let this field be typed into; use the control that sets it, such as a picker or an edit button."
+    } else if reason.starts_with("hidden") {
+        "The target is not visible: act on its visible label, or open the menu, tab or section that holds it first."
+    } else {
+        return detail;
+    };
+    detail.hint = Some(hint.to_owned());
+    detail
+}
+
+fn seen_as_part(seen: &str, expect: &eoka::Expectation) -> bool {
+    let (subject, wanted) = match expect {
+        eoka::Expectation::All { conditions } => {
+            return conditions
+                .iter()
+                .any(|condition| seen_as_part(seen, condition));
+        }
+        eoka::Expectation::Text {
+            target,
+            value,
+            matching: eoka::TextMatch::Exact,
+        } => {
+            let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            let quoted = format!("{value:?}");
+            let inner = quoted.trim_start_matches('"');
+            let inner = inner.strip_suffix('"').unwrap_or(inner);
+            (format!("{target} text was "), inner.to_owned())
+        }
+        eoka::Expectation::Url {
+            value,
+            matching: eoka::TextMatch::Exact,
+        } => ("the URL was ".to_owned(), value.clone()),
+        _ => return false,
+    };
+    !wanted.is_empty()
+        && seen
+            .strip_prefix(&subject)
+            .is_some_and(|actual| actual.contains(&wanted))
+}
+
+fn partial_match(
+    mut detail: eoka_protocol::ErrorDetail,
+    error: &Error,
+    expect: Option<&eoka::Expectation>,
+) -> eoka_protocol::ErrorDetail {
+    let source = match error.detail() {
+        eoka::Detail::Action { cause, .. } => cause.to_string(),
+        _ => error.to_string(),
+    };
+    let seen = source.split_once("; last seen: ").map(|(_, seen)| seen);
+    if let (Some(seen), Some(expect)) = (seen, expect) {
+        if seen_as_part(seen, expect) {
+            detail.message.push_str(
+                ", which contains the expected value but does not equal it; \"contains\":true in the expectation accepts that",
+            );
+            detail.hint = Some(
+                "The action was sent, so do not repeat it. Read the page to confirm the result, and expect with \"contains\":true next time."
+                    .to_owned(),
+            );
+        }
+    }
+    detail
 }
 
 fn without_frames(
