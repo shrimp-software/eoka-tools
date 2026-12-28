@@ -7,6 +7,7 @@ use crate::Result;
 use eoka::{Browser, Page};
 use executor::ExecutionContext;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, info, warn};
 
@@ -22,7 +23,7 @@ pub struct RunResult {
 }
 
 pub struct Runner {
-    browser: Option<Browser>,
+    browser: Option<Arc<Browser>>,
     page: Page,
     fast: bool,
 }
@@ -69,7 +70,7 @@ impl Runner {
         let page = browser.new_page("about:blank").await?;
 
         Ok(Self {
-            browser: Some(browser),
+            browser: Some(Arc::new(browser)),
             page,
             fast: false,
         })
@@ -103,6 +104,7 @@ impl Runner {
     ) -> Result<RunResult> {
         let ctx = ExecutionContext {
             fast: self.fast,
+            browser: self.browser.clone(),
             ..ExecutionContext::new(base_path.as_ref())
         };
         let start = Instant::now();
@@ -111,7 +113,8 @@ impl Runner {
             return Err(crate::Error::Config("Whole-workflow retries are disabled for durable actions; inspect operation IDs and use bounded waits".into()));
         }
         let mut done = 0;
-        let (error, failed_step, operation) = match self.run_once(config, &ctx, &mut done).await {
+        let outcome = self.run_once(config, &ctx, &mut done).await;
+        let (error, failed_step, operation) = match outcome {
             Ok(true) => (None, None, None),
             Ok(false) => (Some("success conditions not met".into()), None, None),
             Err(error) => {
@@ -190,6 +193,9 @@ impl Runner {
             debug!("Executing action {}: {}", i + 1, action.name());
             executor::execute_with_context(&self.page, action, ctx).await?;
             *done += 1;
+            if let Some(page) = ctx.moved_to.lock().await.clone() {
+                self.page = page;
+            }
         }
 
         let success = self.check_success(config).await?;
@@ -238,7 +244,7 @@ impl Runner {
     }
 
     pub async fn close(self) -> Result<()> {
-        if let Some(browser) = self.browser {
+        if let Some(browser) = self.browser.and_then(Arc::into_inner) {
             browser.close().await?;
         }
         Ok(())

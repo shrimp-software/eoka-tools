@@ -78,6 +78,9 @@ fn serve(listener: std::net::TcpListener, body: String) {
             std::thread::spawn(move || {
                 let mut request = [0u8; 4096];
                 let _ = std::io::Read::read(&mut stream, &mut request);
+                if request.starts_with(b"GET /slow") {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                }
                 let _ = std::io::Write::write_all(
                     &mut stream,
                     format!(
@@ -395,5 +398,59 @@ async fn a_step_with_a_row_acts_only_in_that_row() {
         };
         assert!(refused.contains("Lamp 3"), "{refused}");
     }
+    runner.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; waits for an answer and follows the tab a perform step opens"]
+async fn a_recorded_step_waits_for_its_answer_and_follows_the_tab_it_opens() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let start = format!("http://{}/requests", listener.local_addr().unwrap());
+    let page = r#"<!doctype html><button id=ok>Approve</button><a href="/receipt" target=_blank>Receipt</a><p id=log></p><script>
+const waiting = ["Ava", "Bob"], done = [];
+if (location.pathname === "/receipt") { ok.onclick = () => { log.textContent = "Receipt approved"; }; }
+else ok.onclick = async () => {
+  const name = waiting[0];
+  await fetch("/slow");
+  done.push(name);
+  waiting.shift();
+  log.textContent = done.join(", ");
+};
+</script>"#;
+    serve(listener, page.into());
+    let approve = json!({"perform": {
+        "action": {"kind": "click", "target": "role:button:Approve"}, "exploratory": true
+    }});
+    let text = |value: &str| json!({"kind": "text", "target": "css:#log", "value": value});
+    let config = Config::parse(
+        &json!({
+            "name": "approvals",
+            "target": {"url": start},
+            "actions": [
+                approve,
+                approve,
+                {"perform": {
+                    "action": {"kind": "click", "target": "role:link:Receipt"},
+                    "options": {
+                        "destination": "new_tab",
+                        "expect": {"kind": "url", "value": "/receipt", "contains": true}
+                    }
+                }},
+                {"perform": {
+                    "action": {"kind": "click", "target": "role:button:Approve"},
+                    "options": {"expect": text("Receipt approved")}
+                }}
+            ],
+            "success": {"all": [{"text_contains": "Receipt approved"}]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    let first = runner.page().clone();
+    let result = runner.run(&config).await.unwrap();
+    assert!(result.success, "{result:?}");
+    let log: String = first.eval("log.textContent").await.unwrap();
+    assert_eq!(log, "Ava, Bob");
     runner.close().await.unwrap();
 }

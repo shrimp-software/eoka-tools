@@ -6,12 +6,12 @@ use crate::{
     },
     Error, Result,
 };
-use eoka::{Action as Core, ActionOptions, LocatorSpec, Page};
+use eoka::{Action as Core, ActionOptions, LocatorSpec, Page, TargetId};
 use eoka_protocol::{
     ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationRecord,
     OperationState, ScriptFrame,
 };
-use eoka_server::script::types_fast;
+use eoka_server::script::{types_fast, Answers};
 use futures_util::stream::{self, StreamExt};
 use std::time::Duration;
 
@@ -146,6 +146,11 @@ enum Check {
     Sent,
 }
 
+enum Settled {
+    Done { destination: Option<TargetId> },
+    Missing(Box<OperationRecord>),
+}
+
 async fn settle(
     page: &Page,
     ctx: &ExecutionContext,
@@ -153,7 +158,7 @@ async fn settle(
     (mut action, options): (Core, ActionOptions),
     check: Check,
     wait_ms: u64,
-) -> Result<Option<Box<OperationRecord>>> {
+) -> Result<Settled> {
     let (page, id) = (page.clone(), id.to_owned());
     if ctx.fast {
         eoka_server::script::hasten(&mut action);
@@ -185,16 +190,20 @@ async fn settle(
         tokio::time::sleep(eoka_server::script::AFTER_TYPING).await;
     }
     match record.outcome {
-        ActionOutcome::VerifiedComplete => Ok(None),
+        ActionOutcome::VerifiedComplete => Ok(Settled::Done {
+            destination: record
+                .receipt
+                .and_then(|receipt| receipt.destination_target_id),
+        }),
         ActionOutcome::OutcomeUnknown
             if check == Check::Sent && record.dispatch_intent && record.error_code.is_none() =>
         {
-            Ok(None)
+            Ok(Settled::Done { destination: None })
         }
         ActionOutcome::NotDispatched
             if record.error_code.as_deref() == Some(TARGET_UNAVAILABLE) =>
         {
-            Ok(Some(Box::new(record)))
+            Ok(Settled::Missing(Box::new(record)))
         }
         _ => Err(Error::Operation(Box::new(record))),
     }
@@ -219,7 +228,6 @@ pub(super) async fn perform(
     row: &[String],
 ) -> Result<()> {
     let limit = Duration::from_millis(request.options.timeout_ms);
-    let paused = ctx.fast && types_fast(&request.action);
     let mut answers = ctx.answers.lock().await;
     answers.before(&request.action, limit).await;
     let frame_id = match frame {
@@ -244,14 +252,12 @@ pub(super) async fn perform(
             .map_err(Error::ActionFailed)?;
         let pinned = eoka_server::script::pin_script_step(&request, &target, &found)
             .map_err(config_error)?;
-        run(page, ctx, pinned, false).await?;
-        answers.sent(&request, paused, limit).await;
-        return Ok(());
+        let destination = run(page, ctx, pinned, false).await?;
+        return move_on(page, ctx, &mut answers, &request, destination).await;
     }
     if fallback.is_empty() {
-        run(page, ctx, bind(request.clone())?, false).await?;
-        answers.sent(&request, paused, limit).await;
-        return Ok(());
+        let destination = run(page, ctx, bind(request.clone())?, false).await?;
+        return move_on(page, ctx, &mut answers, &request, destination).await;
     }
     let budget = std::time::Duration::from_millis(request.options.missing_target_ms);
     let started = tokio::time::Instant::now();
@@ -285,17 +291,36 @@ pub(super) async fn perform(
                     }
                 }
             }
-            Ok(()) => {
+            Ok(destination) => {
                 if let Some(target) = candidate {
                     tracing::warn!(fallback = %target, "The recorded target matched nothing; the step ran on a fallback target. Update the script.");
                 }
-                answers.sent(&request, paused, limit).await;
-                return Ok(());
+                return move_on(page, ctx, &mut answers, &request, destination).await;
             }
             Err(error) => return Err(error),
         }
     }
     Err(Error::Config("a step has no target to try".into()))
+}
+
+async fn move_on(
+    page: &Page,
+    ctx: &ExecutionContext,
+    answers: &mut Answers,
+    request: &ActionPerformArgs,
+    destination: Option<TargetId>,
+) -> Result<()> {
+    match (destination, &ctx.browser) {
+        (Some(tab), Some(browser)) if tab != *page.target_id() => {
+            *ctx.moved_to.lock().await = Some(browser.attach_page(&tab).await?);
+        }
+        _ => {
+            let limit = Duration::from_millis(request.options.timeout_ms);
+            let paused = ctx.fast && types_fast(&request.action);
+            answers.sent(request, paused, limit).await;
+        }
+    }
+    Ok(())
 }
 
 async fn framed(page: &Page, frame: &ScriptFrame, timeout_ms: u64) -> Result<String> {
@@ -334,7 +359,7 @@ pub(super) async fn run(
     ctx: &ExecutionContext,
     request: ActionPerformArgs,
     optional: bool,
-) -> Result<()> {
+) -> Result<Option<TargetId>> {
     super::policy::ensure_perform_allowed(&request)?;
     let id = request.operation_id;
     tracing::info!(operation_id=%id,"Executing durable action");
@@ -345,8 +370,9 @@ pub(super) async fn run(
     };
     let performed = (request.action, request.options);
     match settle(page, ctx, &id, performed, check, 86_400_000).await? {
-        Some(missing) if !optional => Err(Error::Operation(missing)),
-        _ => Ok(()),
+        Settled::Done { destination } => Ok(destination),
+        Settled::Missing(_) if optional => Ok(None),
+        Settled::Missing(missing) => Err(Error::Operation(missing)),
     }
 }
 
@@ -426,7 +452,7 @@ pub(super) async fn try_click_any(
             .with_timeout(Duration::from_millis(remaining))
             .with_expect(action.operation.expect.clone())
             .fail_fast();
-        if settle(
+        let settled = settle(
             page,
             ctx,
             &id,
@@ -434,9 +460,8 @@ pub(super) async fn try_click_any(
             Check::Verified,
             remaining.saturating_add(1000),
         )
-        .await?
-        .is_none()
-        {
+        .await?;
+        if matches!(settled, Settled::Done { .. }) {
             return Ok(());
         }
     }

@@ -571,12 +571,21 @@ next.onclick = async () => {
 };
 </script></body></html>"#;
 
+const REPORTS: &str = r#"<html><head><title>Reports</title></head><body>
+<h1>Reports</h1><a href="/report/7" target=_blank>Open report</a>
+<button onclick="out.textContent='Approved all reports'">Approve</button><p id=out></p></body></html>"#;
+
+const REPORT: &str = r#"<html><head><title>Report 7</title></head><body>
+<h1>Report 7</h1><button onclick="out.textContent='Approved report 7'">Approve</button><p id=out></p></body></html>"#;
+
 const ANSWERED_LATE: std::time::Duration = std::time::Duration::from_millis(1500);
 
 fn office(path: &str) -> Option<Reply> {
     match path {
         "/requests" => Reply::html(REQUESTS),
         "/order" => Reply::html(ORDER),
+        "/reports" => Reply::html(REPORTS),
+        "/report/7" => Reply::html(REPORT),
         "/slow" => {
             std::thread::sleep(ANSWERED_LATE);
             Reply::html("done")
@@ -639,4 +648,62 @@ fn a_fallback_is_not_tried_on_the_page_that_is_about_to_change() {
         session.run(&["eval", "out.textContent"]),
         "Ordered after 1 check"
     );
+}
+
+fn tab_titled(session: &Session, title: &str) -> String {
+    let tabs = session.run(&["tab", "list"]);
+    let listed = tabs.as_str().unwrap();
+    let line = listed.lines().find(|line| line.ends_with(title)).unwrap();
+    line.split(['[', ']']).nth(1).unwrap().to_owned()
+}
+
+#[test]
+#[ignore = "requires Chrome; replays work in a tab that a click opened"]
+fn work_in_a_tab_a_click_opened_replays_in_that_tab() {
+    let session = Session::agent("script-new-tab");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/reports")]);
+    explore(&session, "Open report");
+    session.run(&["tab", "switch", &tab_titled(&session, "Report 7")]);
+    expecting_text(&session, "Approve", "Approved report 7");
+    session.run(&["script", "save", "--name", "Report"]);
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts/report.yaml")).unwrap();
+    assert!(yaml.contains("destination: new_tab"), "{yaml}");
+
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    let replayed = session.run(&["script", "run", "report", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "out.textContent"]),
+        "Approved report 7"
+    );
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    assert_eq!(session.run(&["eval", "out.textContent"]), "");
+}
+
+#[test]
+#[ignore = "requires Chrome; refuses to save steps replay would run in the wrong tab"]
+fn a_step_in_a_tab_no_step_leads_to_is_not_saved() {
+    let session = Session::agent("script-stranded");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/reports")]);
+    session.run(&["tab", "new", &site.url("/report/7")]);
+    expecting_text(&session, "Approve", "Approved report 7");
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    expecting_text(&session, "Approve", "Approved all reports");
+    let (output, refused, _) = session.output(&["script", "save", "--name", "Mixed"]);
+    assert!(!output.status.success(), "{refused}");
+    assert_eq!(refused["error_detail"]["code"], "script_not_saved");
+    assert!(
+        refused.to_string().contains("step 4 ran in another tab"),
+        "{refused}"
+    );
+    let saved = session.run(&["script", "save", "--name", "Mixed", "--allow-unstable"]);
+    assert!(
+        saved["warnings"]
+            .to_string()
+            .contains("step 4 ran in another tab"),
+        "{saved}"
+    );
+    session.run(&["script", "save", "--name", "Tail", "--from-step", "4"]);
 }

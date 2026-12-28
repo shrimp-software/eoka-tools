@@ -4,7 +4,7 @@ use crate::config::actions::{
 };
 use crate::config::{Action, Config, Params, PerformAction};
 use crate::{Error, Result};
-use eoka::Page;
+use eoka::{Browser, Page};
 use eoka_email::{
     extract_code, extract_first_link, AsyncImapClient, ImapConfig, LinkFilter, SearchCriteria,
     WaitOptions,
@@ -34,6 +34,8 @@ const MAX_INCLUDE_DEPTH: usize = 10;
 pub struct ExecutionContext {
     pub operations: eoka_server::operations::OperationManager,
     pub answers: Arc<Mutex<Answers>>,
+    pub browser: Option<Arc<Browser>>,
+    pub moved_to: Arc<Mutex<Option<Page>>>,
     pub base_path: PathBuf,
     pub include_depth: usize,
     pub fast: bool,
@@ -44,6 +46,8 @@ impl ExecutionContext {
         Self {
             operations: Default::default(),
             answers: Arc::default(),
+            browser: None,
+            moved_to: Arc::default(),
             base_path: base_path.into(),
             include_depth: 0,
             fast: false,
@@ -59,6 +63,8 @@ impl ExecutionContext {
         Ok(Self {
             operations: self.operations.clone(),
             answers: self.answers.clone(),
+            browser: self.browser.clone(),
+            moved_to: self.moved_to.clone(),
             base_path: new_base.into(),
             include_depth: self.include_depth + 1,
             fast: self.fast,
@@ -87,6 +93,8 @@ pub async fn execute_with_context(
     action: &Action,
     ctx: &ExecutionContext,
 ) -> Result<()> {
+    let moved_to = ctx.moved_to.lock().await.clone();
+    let page = moved_to.as_ref().unwrap_or(page);
     match action {
         Action::Perform(_)
         | Action::Goto(_)
@@ -114,7 +122,9 @@ pub async fn execute_with_context(
                     super::operations::perform(page, ctx, request, frame.as_ref(), fallback, row)
                         .await?;
                 }
-                _ => super::operations::run(page, ctx, request, optional).await?,
+                _ => {
+                    super::operations::run(page, ctx, request, optional).await?;
+                }
             }
         }
         Action::Wait(a) => {

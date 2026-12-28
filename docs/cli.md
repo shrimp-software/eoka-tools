@@ -325,6 +325,13 @@ until the requests that the step caused are answered, at most 5 s. Requests that
 the page repeats or keeps open by itself (polls, long polls, streams) do not
 count.
 
+A `tab switch` to the tab that the last exploratory step opened saves that step
+with the new tab's URL as its `expect` and `destination: new_tab`, so replay
+moves there too. A step in a tab that no step leads to is refused, because replay
+would run it in the earlier tab: repeat the click that opens the tab with an
+`expect`, save from the first step in that tab with `--from-step`, or save it
+anyway with `--allow-unstable`.
+
 `script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by

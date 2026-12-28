@@ -1958,3 +1958,54 @@ async fn a_row_step_takes_its_typed_text_from_a_param_and_never_acts_without_its
         }
     }
 }
+
+fn in_new_tab(opened: &[&str]) -> Recorder {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    did(&mut recorder, &navigate("https://shop.test/reports"));
+    recorder.ran_in("A", None, Vec::new());
+    recorder.landed("https://shop.test/reports".into());
+    recorder.record_unverified("op", "A", None, &click(text("Open")), &defaults, &[]);
+    recorder.ran_in("A", None, vec!["older".into()]);
+    recorder.landed("https://shop.test/reports".into());
+    let opened: Vec<String> = opened.iter().map(ToString::to_string).collect();
+    recorder.switched("B", &opened);
+    if recorder.awaits_url("B") {
+        recorder.arrived("https://shop.test/report/7?from=list".into());
+    }
+    recorder.record("op", None, &click(text("Approve")), &saved_status(), &[]);
+    recorder.ran_in("B", None, Vec::new());
+    recorder
+}
+
+#[test]
+fn switching_to_the_tab_a_click_opened_makes_the_click_lead_there() {
+    let recorder = in_new_tab(&["older", "B"]);
+    assert_eq!(recorder.stranded(1), Vec::<String>::new());
+    let saved = save(&recorder.steps(), &options("report"), remedies()).unwrap();
+    let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
+    let Planned::Perform(request, ..) = &planned.steps[1] else {
+        panic!("not a perform step");
+    };
+    assert!(!request.exploratory);
+    assert_eq!(request.options.destination, eoka::Destination::NewTab);
+    assert_eq!(
+        serde_json::to_value(&request.options.expect).unwrap()["value"],
+        "https://shop.test/report/7"
+    );
+}
+
+#[test]
+fn a_switch_to_a_tab_the_last_step_did_not_open_strands_the_next_step() {
+    for opened in [&["older"][..], &[]] {
+        let recorder = in_new_tab(opened);
+        assert_eq!(recorder.stranded(1).len(), 1);
+        assert_eq!(recorder.stranded(2).len(), 1);
+        assert!(recorder.stranded(3).is_empty());
+        let shared = Mutex::new(recorder);
+        let answer = |args: Value| super::answer(&shared, "script_save", &args).unwrap();
+        assert!(answer(json!({"name": "report"})).is_err());
+        assert!(answer(json!({"name": "report", "allow_unstable": true})).is_ok());
+        assert!(answer(json!({"name": "report", "from_step": 3})).is_ok());
+    }
+}
