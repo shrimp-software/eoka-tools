@@ -62,10 +62,11 @@ fn turnstile_solve_and_auto_solve_watcher_stop_with_the_browser() {
 #[test]
 #[ignore = "requires Chrome"]
 fn turnstile_survives_the_navigations_of_a_page_that_resolves() {
-    let opened = Instant::now();
+    let visits = std::sync::atomic::AtomicUsize::new(0);
     let address = serve(move |_| {
-        let body = if opened.elapsed() < Duration::from_secs(2) {
-            "<title>Just a moment...</title><script>location.replace('/')</script>"
+        let visit = visits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let body = if visit < 150 {
+            "<title>Just a moment...</title><script>setTimeout(()=>location.replace('/'),10)</script>"
         } else {
             "<title>Shop</title>"
         };
