@@ -135,3 +135,62 @@ async fn each_selector_finds_the_table_it_was_printed_for() {
         assert_eq!(narrowed.groups, std::slice::from_ref(group));
     }
 }
+
+const COMPONENT_CARDS: &str = r"
+customElements.define('x-card', class extends HTMLElement {
+    connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = `<h3>${this.dataset.name}</h3><span class=price>${this.dataset.price}</span>`; }
+});
+document.body.innerHTML = `<main><div>${[1, 2, 3, 4].map((n) => `<x-card data-name='Lamp ${n}' data-price='$${n}.50'></x-card>`).join('')}</div></main>`;";
+
+const SPARSE_TABLE: &str = r"
+const row = (n) => `<tr><td>Lamp ${n}</td>${[0, 1, 2, 3, 4, 5].map((k) => `<td>${n % 12 === k ? 'yes' : ''}</td>`).join('')}</tr>`;
+document.body.innerHTML = `<main><table><thead><tr><th>Name</th>${['A', 'B', 'C', 'D', 'E', 'F'].map((name) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: 24 }, (_, n) => row(n)).join('')}</tbody></table></main>`;";
+
+const TALL_SPAN: &str = r"
+const row = (n) => `<tr>${n % 70 ? '' : `<td rowspan=${n ? 0 : 70}>Group ${n / 70 + 1}</td>`}<td>Lamp ${n}</td><td>$${n}</td></tr>`;
+document.body.innerHTML = `<main><table><thead><tr><th>Group</th><th>Name</th><th>Price</th></tr></thead><tbody>${Array.from({ length: 140 }, (_, n) => row(n)).join('')}</tbody><tfoot><tr><td>Total</td><td>140 lamps</td><td>$9</td></tr></tfoot></table></main>`;";
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn cards_built_as_web_components_are_rows() {
+    let (_browser, page) = draw(COMPONENT_CARDS).await;
+    let extracted = extract(&page, None).await;
+    assert_eq!(extracted.groups.len(), 1, "{:?}", extracted.groups);
+    assert_eq!(extracted.groups[0].columns, ["title", "price"]);
+    assert_eq!(extracted.groups[0].rows[3], ["Lamp 4", "$4.50"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_table_keeps_sparse_columns_and_cells_that_span_many_rows() {
+    let (browser, page) = draw(SPARSE_TABLE).await;
+    let sparse = &extract(&page, None).await.groups[0];
+    assert_eq!(sparse.columns, ["Name", "A", "B", "C", "D", "E", "F"]);
+    assert_eq!(sparse.rows[14], ["Lamp 14", "", "", "yes", "", "", ""]);
+
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval(TALL_SPAN).discard().await.unwrap();
+    let args = ExtractArgs {
+        max_rows: 200,
+        ..ExtractArgs::default()
+    };
+    let spanned = eoka_server::extract::extract(&page, args).await.unwrap();
+    let rows = &spanned.groups[0].rows;
+    assert_eq!(rows.len(), 141);
+    assert_eq!(rows[69], ["Group 1", "Lamp 69", "$69"]);
+    assert_eq!(rows[139], ["Group 2", "Lamp 139", "$139"]);
+    assert_eq!(rows[140], ["Total", "140 lamps", "$9"]);
+    let text = eoka_server::extract::read(
+        &page,
+        ReadArgs {
+            max_chars: 100_000,
+            ..ReadArgs::default()
+        },
+    )
+    .await
+    .unwrap()
+    .text;
+    assert!(text.contains("| Group 1 | Lamp 69 | $69 |"), "{text}");
+    assert!(text.contains("| Group 2 | Lamp 139 | $139 |"), "{text}");
+    assert!(text.contains("| Total | 140 lamps | $9 |"), "{text}");
+}

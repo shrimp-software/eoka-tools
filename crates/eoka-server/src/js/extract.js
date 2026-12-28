@@ -129,6 +129,7 @@ function (options, ...nodes) {
         const grid = [];
         const anchors = [];
         const widest = Math.max(...rows.map((row) => cellsOf(row).length));
+        const left = rowsLeft(rows);
         rows.forEach((row, y) => {
             grid[y] = grid[y] || [];
             anchors[y] = anchors[y] || [];
@@ -137,7 +138,7 @@ function (options, ...nodes) {
                 while (grid[y][x] !== undefined) x++;
                 const { value, link } = readCell(cell);
                 const span = Math.max(1, Math.min(cell.colSpan || 1, widest - x));
-                const down = Math.min(cell.rowSpan || 1, 50);
+                const down = Math.min(cell.rowSpan || left[y], left[y]);
                 for (let dy = 0; dy < down; dy++) {
                     grid[y + dy] = grid[y + dy] || [];
                     anchors[y + dy] = anchors[y + dy] || [];
@@ -149,7 +150,8 @@ function (options, ...nodes) {
         const width = Math.max(...grid.map((row) => row.length));
         if (width < 2) return;
         const counts = grid.map((row) => row.filter((cell) => cell).length);
-        if (counts.filter((count) => count >= Math.max(2, width / 2)).length < Math.max(2, rows.length * 0.6)) return;
+        const named = head || table.tHead?.rows.length || cellsOf(rows[0]).length && cellsOf(rows[0]).every((cell) => cell.tagName === 'TH');
+        if (!named && counts.filter((count) => count >= Math.max(2, width / 2)).length < Math.max(2, rows.length * 0.6)) return;
         const keyed = rows.every((row) => { const cells = cellsOf(row); return cells.length === 2 && cells[0].tagName === 'TH' && cells[1].tagName === 'TD'; });
         if (keyed || (!head && width === 2 && rows.length <= 40 && rows.every((row) => cellsOf(row)[0]?.tagName === 'TH'))) {
             for (let y = 0; y < grid.length; y++) {
@@ -377,9 +379,9 @@ function (options, ...nodes) {
             if (signature(child) === lead) { current = [child]; members.push(current); continue; }
             if (current && current.length < 4) current.push(child);
         }
-        const textful = members.filter((chunk) => chunk.some((element) => clean(element.textContent).length));
+        const textful = members.filter((chunk) => chunk.some((element) => clean(element.textContent).length || rootOf(element)));
         if (textful.length < 3) return;
-        if (members.every((chunk) => chunk.every((element) => element.children.length === 0)) && container.tagName !== 'UL' && container.tagName !== 'OL') return;
+        if (members.every((chunk) => chunk.every((element) => element.children.length === 0 && !rootOf(element))) && container.tagName !== 'UL' && container.tagName !== 'OL') return;
         listGroup(container, members);
     }
     ignoreVisibility = !shown(document.body || document.documentElement);
