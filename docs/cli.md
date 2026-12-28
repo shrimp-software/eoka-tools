@@ -320,6 +320,11 @@ with `exploratory: true` on its `perform`, and replay (both `script run` and
 eoka-runner) only checks that it was sent. Both kinds are listed as warnings
 when the file is saved; add an `expect` to verify them.
 
+After such a step, and before a key press that follows typing, replay waits
+until the requests that the step caused are answered, at most 5 s. Requests that
+the page repeats or keeps open by itself (polls, long polls, streams) do not
+count.
+
 `script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by

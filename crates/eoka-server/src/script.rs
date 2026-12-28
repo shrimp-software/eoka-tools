@@ -1,3 +1,4 @@
+mod answers;
 mod fallback;
 mod fast;
 pub mod library;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
+pub use answers::Answers;
 pub use fallback::collect as fallbacks;
 pub use fast::{hasten, types_fast, AFTER_TYPING};
 pub use locator::{describe, describe_value, in_row, replayable, summary, Control, Replayable};

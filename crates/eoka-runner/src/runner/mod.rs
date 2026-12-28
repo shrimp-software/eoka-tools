@@ -176,6 +176,13 @@ impl Runner {
             options: Default::default(),
             exploratory: false,
         };
+        if config
+            .actions
+            .iter()
+            .any(|action| matches!(action, crate::config::Action::Perform(_)))
+        {
+            ctx.answers.lock().await.begin(Some(&self.page), None).await;
+        }
         operations::run(&self.page, ctx, navigate, false).await?;
         *done = 1;
 

@@ -541,3 +541,60 @@ fn a_step_saved_by_position_says_so_and_still_runs() {
     assert_eq!(replayed["completed"], 2, "{replayed}");
     assert_eq!(deleted(&session), "bottom");
 }
+
+const REQUESTS: &str = r#"<html><head><title>Requests</title></head><body>
+<h1>Request from Ava</h1><button id=ok>Approve</button><p id=log></p>
+<script>
+const waiting = ["Ava", "Bob", "Cy"], done = [];
+fetch("/forever");
+ok.onclick = async () => {
+  const name = waiting[0];
+  await fetch("/slow", { method: "POST" });
+  done.push(name);
+  log.textContent = `Approved ${done.join(", ")}`;
+  waiting.shift();
+  document.querySelector("h1").textContent = `Request from ${waiting[0]}`;
+};
+</script></body></html>"#;
+
+const ANSWERED_LATE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+fn office(path: &str) -> Option<Reply> {
+    match path {
+        "/requests" => Reply::html(REQUESTS),
+        "/slow" => {
+            std::thread::sleep(ANSWERED_LATE);
+            Reply::html("done")
+        }
+        "/forever" => None,
+        _ => Reply::not_found(),
+    }
+}
+
+fn explore(session: &Session, name: &str) {
+    let view = session.run(&["view"]);
+    let step = json!({
+        "action": {"kind": "click", "target": target(&view, name)},
+        "mode": "explore"
+    });
+    session.output(&["step", &step.to_string()]);
+}
+
+#[test]
+#[ignore = "requires Chrome; a click recorded without an expectation waits for the server's answer"]
+fn a_click_without_an_expectation_replays_its_answer_before_the_next_step() {
+    let session = Session::agent("script-answers");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/requests")]);
+    explore(&session, "Approve");
+    session.run(&["wait", "--text", "Request from Bob"]);
+    explore(&session, "Approve");
+    session.run(&["wait", "--text", "Request from Cy"]);
+    session.run(&["script", "save", "--name", "Approvals"]);
+    let replayed = session.run(&["script", "run", "approvals", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "log.textContent"]),
+        "Approved Ava, Bob"
+    );
+}

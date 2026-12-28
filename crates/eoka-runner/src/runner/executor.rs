@@ -9,9 +9,12 @@ use eoka_email::{
     extract_code, extract_first_link, AsyncImapClient, ImapConfig, LinkFilter, SearchCriteria,
     WaitOptions,
 };
+use eoka_server::script::Answers;
 use regex::Regex;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Mutex;
 use tracing::{debug, info};
 
 fn imap_config(a: &ImapConfigAction) -> ImapConfig {
@@ -30,6 +33,7 @@ const MAX_INCLUDE_DEPTH: usize = 10;
 #[derive(Clone)]
 pub struct ExecutionContext {
     pub operations: eoka_server::operations::OperationManager,
+    pub answers: Arc<Mutex<Answers>>,
     pub base_path: PathBuf,
     pub include_depth: usize,
     pub fast: bool,
@@ -39,6 +43,7 @@ impl ExecutionContext {
     pub fn new(base_path: impl Into<PathBuf>) -> Self {
         Self {
             operations: Default::default(),
+            answers: Arc::default(),
             base_path: base_path.into(),
             include_depth: 0,
             fast: false,
@@ -53,6 +58,7 @@ impl ExecutionContext {
         }
         Ok(Self {
             operations: self.operations.clone(),
+            answers: self.answers.clone(),
             base_path: new_base.into(),
             include_depth: self.include_depth + 1,
             fast: self.fast,

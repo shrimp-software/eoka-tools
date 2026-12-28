@@ -605,6 +605,10 @@ struct Fake<F> {
 }
 
 impl<F: FnMut(&Request, usize) -> Response + Send> Driver for Fake<F> {
+    fn page(&self) -> Option<eoka::Page> {
+        None
+    }
+
     fn send(&mut self, request: Request) -> Sent<'_> {
         let count = {
             let mut sent = self.sent.lock().unwrap();
@@ -783,6 +787,10 @@ async fn replay_accepts_an_exploratory_step_once_it_was_sent() {
 async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
     struct Slow;
     impl Driver for Slow {
+        fn page(&self) -> Option<eoka::Page> {
+            None
+        }
+
         fn send(&mut self, request: Request) -> Sent<'_> {
             Box::pin(async move {
                 if let Request::AgentObserve(_) = request {

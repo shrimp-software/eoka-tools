@@ -11,6 +11,7 @@ use eoka_protocol::{
     ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationRecord,
     OperationState, ScriptFrame,
 };
+use eoka_server::script::types_fast;
 use futures_util::stream::{self, StreamExt};
 use std::time::Duration;
 
@@ -157,7 +158,7 @@ async fn settle(
     if ctx.fast {
         eoka_server::script::hasten(&mut action);
     }
-    let types_fast = ctx.fast && eoka_server::script::types_fast(&action);
+    let types_fast = ctx.fast && types_fast(&action);
     let record = match check {
         Check::Verified => {
             ctx.operations
@@ -217,10 +218,15 @@ pub(super) async fn perform(
     fallback: &[LocatorSpec],
     row: &[String],
 ) -> Result<()> {
+    let limit = Duration::from_millis(request.options.timeout_ms);
+    let paused = ctx.fast && types_fast(&request.action);
+    let mut answers = ctx.answers.lock().await;
+    answers.before(&request.action, limit).await;
     let frame_id = match frame {
         Some(frame) => Some(framed(page, frame, request.options.timeout_ms).await?),
         None => None,
     };
+    answers.begin(Some(page), frame_id.as_deref()).await;
     let bind = |request: ActionPerformArgs| match &frame_id {
         Some(frame_id) => eoka_protocol::bind_script_frame(request, frame_id).map_err(config_error),
         None => Ok(request),
@@ -238,10 +244,14 @@ pub(super) async fn perform(
             .map_err(Error::ActionFailed)?;
         let pinned = eoka_server::script::pin_script_step(&request, &target, &found)
             .map_err(config_error)?;
-        return run(page, ctx, pinned, false).await;
+        run(page, ctx, pinned, false).await?;
+        answers.sent(&request, paused, limit).await;
+        return Ok(());
     }
     if fallback.is_empty() {
-        return run(page, ctx, bind(request)?, false).await;
+        run(page, ctx, bind(request.clone())?, false).await?;
+        answers.sent(&request, paused, limit).await;
+        return Ok(());
     }
     let budget = std::time::Duration::from_millis(request.options.missing_target_ms);
     let started = tokio::time::Instant::now();
@@ -263,6 +273,7 @@ pub(super) async fn perform(
                 if let Some(target) = candidate {
                     tracing::warn!(fallback = %target, "The recorded target matched nothing; the step ran on a fallback target. Update the script.");
                 }
+                answers.sent(&request, paused, limit).await;
                 return Ok(());
             }
             other => return other,

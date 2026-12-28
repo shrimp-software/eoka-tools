@@ -4,6 +4,11 @@ use eoka::LocatorSpec;
 use std::time::Duration;
 
 impl Driver for Engine {
+    fn page(&self) -> Option<eoka::Page> {
+        let tab = self.require_state().ok()?.current_tab()?;
+        Some(tab.page.clone())
+    }
+
     fn send(&mut self, request: Request) -> Sent<'_> {
         Box::pin(async move { Response::answered(self.handle(request).await) })
     }
@@ -16,12 +21,7 @@ impl Driver for Engine {
         wait: Duration,
     ) -> Found<'a> {
         Box::pin(async move {
-            let page = self
-                .require_state()
-                .ok()
-                .and_then(super::state::BrowserState::current_tab)
-                .map(|tab| tab.page.clone())
-                .ok_or("no page is open")?;
+            let page = self.page().ok_or("no page is open")?;
             let found = tokio::select! {
                 biased;
                 found = crate::row::find(&page, &target, row, wait) => found?,
@@ -44,6 +44,14 @@ impl Driver for Engine {
 struct Fast<'a>(&'a mut Engine);
 
 impl Driver for Fast<'_> {
+    fn page(&self) -> Option<eoka::Page> {
+        self.0.page()
+    }
+
+    fn pauses_after(&self, action: &eoka::Action) -> bool {
+        crate::script::types_fast(action)
+    }
+
     fn send(&mut self, mut request: Request) -> Sent<'_> {
         let mut types = false;
         if let Request::ActionPerform(perform) = &mut request {
