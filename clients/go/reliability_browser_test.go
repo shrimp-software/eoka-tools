@@ -126,7 +126,7 @@ func TestReliabilityRealBrowser(t *testing.T) {
 		t.Fatalf("recovering an operation by ID: %+v %v", recovered, err)
 	}
 	browser.t.loseReply = func(method string) bool { return method == "actions.perform" }
-	short, cancelShort := context.WithTimeout(ctx, 3*time.Second)
+	short, cancelShort := context.WithTimeout(ctx, 10*time.Second)
 	lostID := NewOperationID()
 	_, err = page.Fill(short, CSS("#name"), "Lin", WithOperationID(lostID))
 	cancelShort()

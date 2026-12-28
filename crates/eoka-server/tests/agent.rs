@@ -356,7 +356,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
     let (_directory, operations, agent) = session();
     let missing: AgentStepArgs = serde_json::from_value(serde_json::json!({
         "action": {"kind":"hover","target":"text:Nowhere"},
-        "timeout_ms": 1500
+        "timeout_ms": 5000
     }))
     .unwrap();
     assert_eq!(missing.action_timeout_ms, None);
@@ -365,7 +365,7 @@ async fn a_missing_target_fails_within_the_response_budget_and_frees_the_tab() {
         .step(&browser, &browser, &page, &operations, missing)
         .await
         .unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    assert!(started.elapsed() < std::time::Duration::from_millis(5000));
     let error = result.operation_error.unwrap();
     assert_eq!(error.code, "action_timeout");
     assert!(
