@@ -459,3 +459,48 @@ fn function_eval_names_the_raw_form_when_the_code_is_not_a_function() {
     assert_eq!(sum, 5);
     blocked.finish();
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn scroll_moves_the_box_that_holds_the_page_and_says_when_nothing_moved() {
+    let mut tabs = Blocked::current();
+    let page = tabs.page();
+    let draw = |tabs: &mut Blocked, html: &str| {
+        let code = format!(
+            "()=>{{document.body.innerHTML={};return 1}}",
+            serde_json::to_string(html).unwrap()
+        );
+        tabs.ok("eval", json!({"pageId":page,"function":true,"code":code}));
+    };
+    let scroll = |tabs: &mut Blocked, target: &str| {
+        let reply = tabs.ok("scroll", json!({"pageId":page,"target":target}));
+        let at = tabs.ok(
+            "eval",
+            json!({"pageId":page,"function":true,
+                "code":"()=>document.querySelector('#list')?.scrollTop??0"}),
+        );
+        (reply.as_str().unwrap().to_owned(), at.as_f64().unwrap())
+    };
+    draw(
+        &mut tabs,
+        "<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id=list style='height:100%;overflow:auto'><div style='height:9000px'></div></div>",
+    );
+    let (down, first) = scroll(&mut tabs, "down");
+    assert_eq!(down, "Scrolled down in div#list");
+    assert!(first > 0.0);
+    let (_, last) = scroll(&mut tabs, "bottom");
+    assert!(last > first);
+    let (stopped, still) = scroll(&mut tabs, "down");
+    assert!(stopped.starts_with("Nothing moved"), "{stopped}");
+    assert_eq!(still.to_bits(), last.to_bits());
+    let (_, top) = scroll(&mut tabs, "top");
+    assert!(top < 1.0);
+    draw(
+        &mut tabs,
+        "<div id=list style='height:90vh;overflow:auto'><div style='height:9000px'></div></div><div style='height:9000px'></div>",
+    );
+    let (page_first, inner) = scroll(&mut tabs, "down");
+    assert_eq!(page_first, "Scrolled down");
+    assert!(inner < 1.0);
+    tabs.finish();
+}
