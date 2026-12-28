@@ -707,3 +707,31 @@ fn a_step_in_a_tab_no_step_leads_to_is_not_saved() {
     );
     session.run(&["script", "save", "--name", "Tail", "--from-step", "4"]);
 }
+
+const LETTER: &str = r#"<html><head><title>Letter</title></head><body>
+<h1>Letter</h1><p>
+<script>
+const renamed = localStorage.renamed ? " and send to customer" : "";
+document.write(`<button id=${renamed ? "send" : "keep"} onclick="out.textContent=this.textContent">Save${renamed}</button>`);
+</script></p><p id=out></p></body></html>"#;
+
+#[test]
+#[ignore = "requires Chrome; a saved name matches only the whole name"]
+fn a_saved_name_does_not_press_a_button_whose_name_only_contains_it() {
+    let session = Session::agent("script-exact-name");
+    let site = Site::start(|path| (path == "/letter").then(|| Reply::html(LETTER)).flatten());
+    session.run(&["open", &site.url("/letter")]);
+    let expect = json!({"kind": "text", "target": "css:#out", "value": "Save", "contains": true})
+        .to_string();
+    let view = session.run(&["view"]);
+    session.run(&["--expect", &expect, "click", &target(&view, "Save")]);
+    session.run(&["script", "save", "--name", "Letter"]);
+    let replayed = session.run(&["script", "run", "letter", "--fast"]);
+    assert_eq!(replayed["completed"], 2, "{replayed}");
+
+    session.run(&["eval", "localStorage.renamed = 1"]);
+    let (output, stopped, _) = session.output(&["script", "run", "letter", "--fast"]);
+    assert!(!output.status.success(), "{stopped}");
+    assert_eq!(stopped["error_detail"]["code"], "script_step_failed");
+    assert_eq!(session.run(&["eval", "out.textContent"]), "");
+}

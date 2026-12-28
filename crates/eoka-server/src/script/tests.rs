@@ -1429,11 +1429,15 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
             .find(|(key, _)| *key == name)
             .map(|(_, value)| (*value).to_owned())
     };
-    let found: Vec<String> =
-        super::fallback::candidates("button", attribute, Some(("button", " Sign  in ")))
-            .into_iter()
-            .map(|query| LocatorSpec::new(query).to_string())
-            .collect();
+    let found: Vec<String> = super::fallback::candidates(
+        "button",
+        attribute,
+        Some(("button", " Sign  in ")),
+        eoka::TextMatch::Contains,
+    )
+    .into_iter()
+    .map(|query| LocatorSpec::new(query).to_string())
+    .collect();
     assert_eq!(
         found,
         [
@@ -1457,16 +1461,24 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
         "a",
         link,
         Some(("link", "nokogiri 1.19.7 1,321,528,187 downloads")),
+        eoka::TextMatch::Contains,
     )
     .into_iter()
     .map(|query| LocatorSpec::new(query).to_string())
     .collect();
     assert_eq!(found[0], r#"css:a[href="/gems/nokogiri"]"#);
     let tokened = |name: &str| (name == "href").then(|| "/go?session=abc".to_owned());
-    assert!(!super::fallback::candidates("a", tokened, None)
-        .iter()
-        .any(|query| matches!(query, LocatorQuery::Css { .. })));
-    let found = super::fallback::candidates("input", generated, Some(("textbox", "Email")));
+    assert!(
+        !super::fallback::candidates("a", tokened, None, eoka::TextMatch::Contains)
+            .iter()
+            .any(|query| matches!(query, LocatorQuery::Css { .. }))
+    );
+    let found = super::fallback::candidates(
+        "input",
+        generated,
+        Some(("textbox", "Email")),
+        eoka::TextMatch::Contains,
+    );
     assert_eq!(
         found,
         [LocatorQuery::Label {

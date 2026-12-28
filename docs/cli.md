@@ -282,6 +282,11 @@ element, recorded when the step ran: its test id (`data-testid`, `data-test`,
 placeholder, and its label or text. A fallback is kept only when it matched that
 element and nothing else.
 
+A target taken from a `view` is saved with `exact: true` when, as the step ran,
+its whole name found that control and nothing else, and so are its label and text
+fallbacks. "Save" then never presses "Save and send". Other names, and scripts
+saved earlier, match any control whose name contains the text.
+
 ```yaml
 - perform:
     action:

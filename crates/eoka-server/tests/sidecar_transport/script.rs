@@ -61,7 +61,7 @@ fn sidecar_steps_are_recorded_saved_and_replayed() {
     assert_eq!(steps[1]["action"]["value"], "<3 characters>");
     assert_eq!(
         steps[1]["action"]["target"]["query"],
-        json!({"kind":"role","role":"textbox","name":"Name","exact":false})
+        json!({"kind":"role","role":"textbox","name":"Name","exact":true})
     );
 
     let saved = result(
