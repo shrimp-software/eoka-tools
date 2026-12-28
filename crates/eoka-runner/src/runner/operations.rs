@@ -11,10 +11,13 @@ use eoka_protocol::{
     ActionOutcome, ActionPerformArgs, ActionSettings, FrameSummary, OperationRecord,
     OperationState, ScriptFrame,
 };
+use futures_util::stream::{self, StreamExt};
 use std::time::Duration;
 
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const TARGET_UNAVAILABLE: &str = "target_unavailable";
+const LOOKS_AT_ONCE: usize = 16;
+const DISTANT_LOOK_ROUND_TRIPS: u32 = 10;
 
 fn config_error(error: impl std::fmt::Display) -> Error {
     Error::Config(error.to_string())
@@ -304,6 +307,44 @@ pub(super) async fn run(
     }
 }
 
+async fn may_match(page: &Page, target: LocatorSpec) -> bool {
+    !matches!(page.locator(target).exists().await, Ok(false))
+}
+
+async fn round_trip(page: &Page) -> Option<Duration> {
+    let started = tokio::time::Instant::now();
+    let browser = page.session().transport();
+    browser
+        .send::<_, serde_json::Value>("Browser.getVersion", &serde_json::json!({}))
+        .await
+        .ok()?;
+    Some(started.elapsed())
+}
+
+async fn first_present(page: &Page, targets: &[LocatorSpec]) -> Option<usize> {
+    let (first, rest) = targets.split_first()?;
+    if page.dialog().is_some() {
+        return Some(0);
+    }
+    let started = tokio::time::Instant::now();
+    let look = async { (may_match(page, first.clone()).await, started.elapsed()) };
+    let (round_trip, (present, took)) = tokio::join!(round_trip(page), look);
+    if present {
+        return Some(0);
+    }
+    let distant = round_trip.is_some_and(|trip| took < trip * DISTANT_LOOK_ROUND_TRIPS);
+    let looks = stream::iter(rest.to_vec())
+        .map(|target| may_match(page, target))
+        .buffered(if distant { LOOKS_AT_ONCE } else { 1 });
+    let mut looks = std::pin::pin!(looks.enumerate());
+    while let Some((index, present)) = looks.next().await {
+        if present {
+            return Some(index + 1);
+        }
+    }
+    None
+}
+
 pub(super) async fn try_click_any(
     page: &Page,
     action: &TryClickAnyAction,
@@ -313,23 +354,31 @@ pub(super) async fn try_click_any(
         Some(id) => uuid::Uuid::parse_str(id).map_err(config_error)?,
         None => uuid::Uuid::new_v4(),
     };
-    let targets = action
+    let targets: Vec<LocatorSpec> = action
         .selectors
         .iter()
         .flatten()
         .map(LocatorSpec::css)
-        .chain(action.texts.iter().flatten().map(LocatorSpec::text));
-    let started = tokio::time::Instant::now();
-    let timeout = action.operation.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
-    for (index, target) in targets.enumerate() {
-        let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let remaining = timeout.saturating_sub(elapsed);
+        .chain(action.texts.iter().flatten().map(LocatorSpec::text))
+        .collect();
+    let timeout = Duration::from_millis(action.operation.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
+    let deadline = tokio::time::Instant::now() + timeout;
+    let out_of_time = || Error::Config("try_click_any deadline exceeded".into());
+    let mut next = 0;
+    while let Some(found) = tokio::time::timeout_at(deadline, first_present(page, &targets[next..]))
+        .await
+        .map_err(|_| out_of_time())?
+    {
+        let index = next + found;
+        next = index + 1;
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let remaining = u64::try_from(left.as_millis()).unwrap_or(u64::MAX);
         if remaining == 0 {
-            return Err(Error::Config("try_click_any deadline exceeded".into()));
+            return Err(out_of_time());
         }
         let id = uuid::Uuid::new_v5(&group, &index.to_be_bytes()).to_string();
         tracing::info!(operation_id=%id,group_id=%group,"Trying durable click candidate");
-        let click = Core::click(target);
+        let click = Core::click(targets[index].clone());
         let options = ActionOptions::default()
             .with_timeout(Duration::from_millis(remaining))
             .with_expect(action.operation.expect.clone())

@@ -739,6 +739,7 @@ dependencies = [
  "eoka-email",
  "eoka-protocol",
  "eoka-server",
+ "futures-util",
  "regex",
  "serde_json",
  "serde_yaml",

@@ -98,7 +98,7 @@ fill, type, select, key and navigation steps use the operation manager; click,
 type and key steps require `expect`. Optional `operation_id` and `timeout_ms`
 fields apply to action steps. Generated IDs are logged. `try_click_any` assigns
 stable UUIDv5 candidate IDs from its group ID and logs them; it only advances
-past a candidate proven unavailable before dispatch. Unknown outcomes stop the
+past a candidate that is not on the page or proven unavailable before dispatch. Unknown outcomes stop the
 sequence. Whole-workflow retries (`on_failure.retry.attempts > 1`) are rejected
 because restarting the workflow could replay a completed or uncertain action.
 User-authored JavaScript remains a raw primitive.
