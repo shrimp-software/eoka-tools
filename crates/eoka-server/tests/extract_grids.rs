@@ -136,6 +136,16 @@ async fn each_selector_finds_the_table_it_was_printed_for() {
     }
 }
 
+const VARIED_CARDS: &str = r"
+const card = (n) => `<div class='card ${n % 4 ? '' : 'sold-out'}'><h3>Lamp ${n}</h3><span class=price>$${n}.50</span></div>`;
+const plain = (n) => `<li${n % 3 ? '' : ' class=featured'}><b>Chair ${n}</b> <i>$${n}.25</i></li>`;
+const range = Array.from({ length: 12 }, (_, i) => i + 1);
+document.body.innerHTML = `<main><div>${range.map(card).join('')}</div><ul>${range.map(plain).join('')}</ul></main>`;";
+
+const HEADED_ROWS: &str = r"
+const block = (n) => `<div class='row title'><h3>Room ${n}</h3></div><div class='row note'><p>Sleeps ${n}</p></div>`;
+document.body.innerHTML = `<main><div>${[1, 2, 3, 4].map(block).join('')}</div></main>`;";
+
 const COMPONENT_CARDS: &str = r"
 customElements.define('x-card', class extends HTMLElement {
     connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = `<h3>${this.dataset.name}</h3><span class=price>${this.dataset.price}</span>`; }
@@ -149,6 +159,29 @@ document.body.innerHTML = `<main><table><thead><tr><th>Name</th>${['A', 'B', 'C'
 const TALL_SPAN: &str = r"
 const row = (n) => `<tr>${n % 70 ? '' : `<td rowspan=${n ? 0 : 70}>Group ${n / 70 + 1}</td>`}<td>Lamp ${n}</td><td>$${n}</td></tr>`;
 document.body.innerHTML = `<main><table><thead><tr><th>Group</th><th>Name</th><th>Price</th></tr></thead><tbody>${Array.from({ length: 140 }, (_, n) => row(n)).join('')}</tbody><tfoot><tr><td>Total</td><td>140 lamps</td><td>$9</td></tr></tfoot></table></main>`;";
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_list_keeps_items_with_an_extra_class_and_joins_the_parts_of_an_item() {
+    let (browser, page) = draw(VARIED_CARDS).await;
+    let extracted = extract(&page, None).await;
+    let first = |index: usize| -> Vec<String> {
+        extracted.groups[index]
+            .rows
+            .iter()
+            .map(|row| row[0].clone())
+            .collect()
+    };
+    let named = |name: &str| -> Vec<String> { (1..=12).map(|n| format!("{name} {n}")).collect() };
+    assert_eq!(first(0), named("Lamp"));
+    assert_eq!(first(1), named("Chair"));
+
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval(HEADED_ROWS).discard().await.unwrap();
+    let rooms = &extract(&page, None).await.groups[0];
+    assert_eq!(rooms.count, 4, "{rooms:?}");
+    assert_eq!(rooms.rows[1], ["Room 2", "Sleeps 2"]);
+}
 
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]

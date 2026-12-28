@@ -358,6 +358,16 @@ function (options, ...nodes) {
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
         groups.push({ element: container, kind: 'list', columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
     }
+    function alike(child, model) {
+        if (child.tagName !== model.tagName) return false;
+        const names = stableClasses(model).split('.').filter(Boolean);
+        const shape = (element) => new Set([...elementChildren(element)].map(signature));
+        const own = shape(child);
+        const wanted = shape(model);
+        const shared = [...own].filter((part) => wanted.has(part)).length;
+        if (!names.length) return shared > 0 && shared === own.size && shared === wanted.size;
+        return names.some((name) => child.classList.contains(name)) && shared * 2 >= Math.max(own.size, wanted.size);
+    }
     function repeated(container) {
         const children = [...elementChildren(container)].filter((child) => !skipped.has(child.tagName.toUpperCase()) && shown(child));
         if (children.length < 3) return;
@@ -371,12 +381,19 @@ function (options, ...nodes) {
         const most = Math.max(...counts.values());
         if (most < 3) return;
         const lead = [...counts].filter(([, count]) => count >= most * 0.8).sort((a, b) => first.get(a[0]) - first.get(b[0]))[0][0];
-        const leaders = children.filter((child) => signature(child) === lead);
+        const model = children[first.get(lead)];
+        const kin = new Map([[lead, true]]);
+        function leads(child) {
+            const own = signature(child);
+            if (!kin.has(own)) kin.set(own, alike(child, model));
+            return kin.get(own);
+        }
+        const leaders = children.filter(leads);
         if (leaders.length < children.length * 0.3) return;
         const members = [];
         let current = null;
         for (const child of children) {
-            if (signature(child) === lead) { current = [child]; members.push(current); continue; }
+            if (leads(child)) { current = [child]; members.push(current); continue; }
             if (current && current.length < 4) current.push(child);
         }
         const textful = members.filter((chunk) => chunk.some((element) => clean(element.textContent).length || rootOf(element)));
