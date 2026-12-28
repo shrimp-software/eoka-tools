@@ -1376,3 +1376,40 @@ async fn a_wrong_option_in_a_cross_site_frame_names_the_closest_ones() {
     assert_eq!(changed[0].options.len(), 30);
     browser.close().await.unwrap();
 }
+
+async fn write_page(page: &eoka_server::eoka::Page, html: &str) {
+    let html = serde_json::to_string(html).unwrap();
+    page.eval(&format!(
+        "document.open();document.write({html});document.close()"
+    ))
+    .discard()
+    .await
+    .unwrap();
+}
+
+async fn view_of(browser: &Browser, html: &str, args: serde_json::Value) -> AgentObservation {
+    let page = browser.new_blank_page().await.unwrap();
+    write_page(&page, html).await;
+    AgentSession::default()
+        .observe(browser, &page, serde_json::from_value(args).unwrap())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn slotted_text_names_a_control_and_a_tree_item_leaves_out_its_children() {
+    let browser = browser().await;
+    let view = view_of(
+        &browser,
+        r#"<script>customElements.define("x-button", class extends HTMLElement {
+            constructor() { super(); this.attachShadow({mode: "open"}).innerHTML = "<button><slot name=icon></slot><slot>Fallback</slot></button>"; }
+        })</script>
+        <x-button>Create <b>order</b></x-button><x-button></x-button>
+        <ul role=tree><li role=treeitem aria-expanded=true>Europe<ul role=group><li role=treeitem>France</li></ul></li></ul>"#,
+        serde_json::json!({}),
+    )
+    .await;
+    let names: Vec<&str> = view.controls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Create order", "Fallback", "Europe", "France"]);
+}

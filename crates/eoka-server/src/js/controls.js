@@ -43,6 +43,11 @@
         return implicitRole(el);
     };
     const shown = el => el.checkVisibility({ visibilityProperty: true });
+    const contents = el => getComputedStyle(el).display === 'contents';
+    const childrenOf = el => {
+        const assigned = el.localName === 'slot' ? el.assignedNodes({ flatten: true }) : [];
+        return assigned.length ? assigned : (el.shadowRoot || el).childNodes;
+    };
     const generated = (el, pseudo) => {
         const content = getComputedStyle(el, pseudo).content;
         if (!content || content === 'none' || content === 'normal') return '';
@@ -51,9 +56,10 @@
     };
     const ownContent = (el, visited) => {
         let out = generated(el, '::before');
-        for (const child of (el.shadowRoot || el).childNodes) out += alternative(child, visited);
+        for (const child of childrenOf(el)) out += alternative(child, visited);
         return out + generated(el, '::after');
     };
+    let treeName = false;
     const alternative = (node, visited) => {
         if (node.nodeType === Node.TEXT_NODE) return node.data;
         if (node.nodeType !== Node.ELEMENT_NODE || visited.has(node)) return '';
@@ -61,7 +67,8 @@
         const el = node;
         const tag = el.localName;
         if (tag === 'script' || tag === 'style' || tag === 'template') return '';
-        if (el.getAttribute('aria-hidden') === 'true' || (tag !== 'option' && !shown(el))) return '';
+        if (el.getAttribute('aria-hidden') === 'true' || (tag !== 'option' && !shown(el) && !contents(el))) return '';
+        if (treeName && (el.getAttribute('role') === 'group' || el.getAttribute('role') === 'treeitem')) return '';
         const label = squash(el.getAttribute('aria-label'));
         if (label) return ` ${label} `;
         switch (tag) {
@@ -128,7 +135,9 @@
         }
         if ((tag === 'img' || tag === 'area') && squash(el.getAttribute('alt'))) return squash(el.getAttribute('alt'));
         if (FROM_CONTENT.has(role)) {
+            treeName = role === 'treeitem';
             const text = contentOf(el);
+            treeName = false;
             if (text) return text;
         }
         return squash(el.getAttribute('title'))
@@ -311,7 +320,7 @@
                 const tag = el.localName;
                 if (SKIP.has(tag) || el.getAttribute('aria-hidden') === 'true') continue;
                 const shownHere = el.checkVisibility({ visibilityProperty: true });
-                if (!shownHere && !el.checkVisibility()) continue;
+                if (!shownHere && !el.checkVisibility() && !contents(el)) continue;
                 const index = position.get(el);
                 const control = index === undefined ? null : controls[index];
                 let role;
