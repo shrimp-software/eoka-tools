@@ -34,6 +34,7 @@ mod wasm;
 
 use fetch_worker::*;
 use futures_util::future::BoxFuture;
+pub(crate) use page_ops::another_call_may_satisfy;
 pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
 pub use tab_load::{LoadedTab, TabLoad};

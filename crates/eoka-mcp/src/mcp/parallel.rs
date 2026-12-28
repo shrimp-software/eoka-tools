@@ -327,6 +327,169 @@ async fn a_call_that_waits_holds_only_its_own_tab() {
     done(&client, "close", json!({})).await;
 }
 
+fn run(code: &str) -> (&'static str, Value) {
+    ("exec", json!({"code": code}))
+}
+
+const APPEARS: &str = "document.body.append(Object.assign(document.createElement('p'), {id: 'done', textContent: 'All done'}))";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; the call that satisfies a wait runs while the wait does"]
+async fn the_call_sent_after_a_wait_can_satisfy_it() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(true)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    done(&client, "network_record_start", json!({})).await;
+    let limit = 20_000;
+    let asks = format!("fetch('{}')", site.url("/api"));
+    let shows = format!("setTimeout(() => {APPEARS}, 300)");
+    let cases = [
+        (
+            "wait_for_text",
+            json!({"text": "All done", "timeout": limit}),
+            run(&shows),
+        ),
+        (
+            "wait",
+            json!({"url": "#moved", "timeout": limit}),
+            run("location.hash = 'moved'"),
+        ),
+        (
+            "network_wait",
+            json!({"pattern": "*/api", "timeout": limit}),
+            run(&asks),
+        ),
+        (
+            "wait_for_text",
+            json!({"text": "/next", "timeout": limit}),
+            ("navigate", json!({"url": site.url("/next")})),
+        ),
+    ];
+    for (wait, arguments, act) in cases {
+        let replies = together(&client, &[(wait, arguments.clone()), act]).await;
+        for (ok, reply) in replies {
+            assert!(ok, "{wait} {arguments}: {reply}");
+        }
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a wait looks before the next call and a read after it waits"]
+async fn a_wait_keeps_its_place_before_and_after_it() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(true)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    done(&client, "network_record_start", json!({})).await;
+    let api = |k: usize| {
+        run(&format!(
+            "await fetch('{}')",
+            site.url(&format!("/api?{k}"))
+        ))
+    };
+    for round in 0..8 {
+        let calls = [
+            run(APPEARS),
+            (
+                "wait_for_text",
+                json!({"text": "All done", "timeout": 20_000}),
+            ),
+            run("document.querySelector('#done').remove()"),
+            (
+                "wait_for_text",
+                json!({"text": "All done", "timeout": 20_000}),
+            ),
+            run(&format!("setTimeout(() => {APPEARS}, 50)")),
+            ("page_text", json!({})),
+            run("document.querySelector('#done').remove()"),
+            api(2 * round),
+            (
+                "network_wait",
+                json!({"pattern": "*/api*", "timeout": 20_000}),
+            ),
+            api(2 * round + 1),
+        ];
+        let replies = together(&client, &calls).await;
+        for (call, (ok, reply)) in calls.iter().zip(&replies) {
+            assert!(ok, "round {round}: {call:?}: {reply}");
+        }
+        assert!(replies[5].1.contains("All done"), "{}", replies[5].1);
+        let seen = &replies[8].1;
+        assert!(
+            seen.contains(&format!("/api?{}\"", 2 * round + 1)),
+            "{seen}"
+        );
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a hundred waits leave room for the call that satisfies them"]
+async fn a_hundred_waits_end_with_the_one_call_they_wait_for() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/start")})).await;
+    let mut calls = vec![
+        (
+            "wait_for_text",
+            json!({"text": "All done", "timeout": 60_000})
+        );
+        100
+    ];
+    calls.push(run(APPEARS));
+    for (ok, reply) in together(&client, &calls).await {
+        assert!(ok, "{reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; a wait outlives tab changes and ends with a dialog or its browser"]
+async fn a_wait_stays_on_its_tab_and_ends_with_a_dialog_or_a_lost_browser() {
+    let site = Site::start().await;
+    let server = EokaServer::listing(true);
+    let client = Client::connect(server.clone()).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let first = current_tab(&client).await;
+    let forever = json!({"text": "All done", "timeout": 60_000});
+    let wait = client.ask("wait_for_text", &forever).await;
+    soon(&client, "new_tab", json!({"url": site.url("/second")})).await;
+    soon(&client, "exec", json!({"code": APPEARS})).await;
+    soon(
+        &client,
+        "close_tab",
+        json!({"tab_id": current_tab(&client).await}),
+    )
+    .await;
+    soon(&client, "switch_tab", json!({"tab_id": first})).await;
+    soon(&client, "exec", json!({"code": APPEARS})).await;
+    let (ok, reply) = outcome(&wait.await.unwrap());
+    assert!(ok, "{reply}");
+
+    done(&client, "exec", json!({"code": "done.remove()"})).await;
+    let wait = client.ask("wait_for_text", &forever).await;
+    soon(
+        &client,
+        "exec",
+        json!({"code": "setTimeout(() => alert('stop'), 50)"}),
+    )
+    .await;
+    let (ok, reply) = outcome(&wait.await.unwrap());
+    assert!(!ok && reply.contains("dialog_open"), "{reply}");
+    soon(&client, "accept_dialog", json!({})).await;
+
+    let page = server.engine.lock().await.current_page().unwrap();
+    let wait = client.ask("wait_for_text", &forever).await;
+    soon(&client, "exec", json!({"code": "1"})).await;
+    let behind = client.ask("page_text", &json!({})).await;
+    page.session().transport().close().await.unwrap();
+    for lost in [wait, behind] {
+        let (ok, reply) = outcome(&lost.await.unwrap());
+        assert!(!ok, "{reply}");
+    }
+    done(&client, "close", json!({})).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires Chrome; close waits for the calls sent before it"]
 async fn close_sent_behind_running_calls_waits_for_them() {

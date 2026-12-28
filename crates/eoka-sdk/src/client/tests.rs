@@ -720,3 +720,60 @@ fn a_hint_quotes_a_session_name_with_a_space() {
     assert_eq!(super::session_flag("work"), "--session work ");
     assert_eq!(super::session_flag("my work"), "--session 'my work' ");
 }
+
+#[tokio::test]
+async fn calls_made_together_are_sent_in_order_and_answered_in_any() {
+    const CALLS: u64 = 24;
+    let (session, socket, listener) = fake_daemon("in-order");
+    let (arrived, mut arrivals) = tokio::sync::mpsc::unbounded_channel();
+    let server = tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let arrived = arrived.clone();
+            tokio::spawn(async move {
+                let (reader, mut writer) = stream.into_split();
+                let mut reader = BufReader::new(reader);
+                let greeting = hello(serde_json::json!({}));
+                let Ok(Some((id, request))) =
+                    wire::accept(&mut reader, &mut writer, &greeting).await
+                else {
+                    return;
+                };
+                let Request::Wait(args) = request else {
+                    panic!("{request:?}")
+                };
+                arrived
+                    .send((args.ms.unwrap(), id, reader, writer))
+                    .unwrap();
+            });
+        }
+    });
+    let client = test_client(&session);
+    let calls: Vec<_> = (0..CALLS)
+        .map(|ms| {
+            let client = client.clone();
+            tokio::spawn(async move {
+                let args = eoka_protocol::WaitArgs {
+                    ms: Some(ms),
+                    ..Default::default()
+                };
+                client.wait(args).await.unwrap().data
+            })
+        })
+        .collect();
+    let mut waiting = Vec::new();
+    for expected in 0..CALLS {
+        let call = arrivals.recv().await.unwrap();
+        assert_eq!(call.0, expected);
+        waiting.push(call);
+    }
+    for (ms, id, _reader, mut writer) in waiting.into_iter().rev() {
+        let reply = wire::reply_frame(&id, &Response::ok(serde_json::json!(ms)));
+        wire::write_frame(&mut writer, &reply).await.unwrap();
+    }
+    for (ms, call) in (0..CALLS).zip(calls) {
+        assert_eq!(call.await.unwrap(), Some(serde_json::json!(ms)));
+    }
+    server.abort();
+    std::fs::remove_file(socket).unwrap();
+}

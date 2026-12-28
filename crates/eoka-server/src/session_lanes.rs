@@ -1,10 +1,12 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use eoka_protocol::{Request, TabNewArgs};
-use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
+use eoka_protocol::{operation_by_cmd, Request, TabNewArgs};
+use tokio::sync::{oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
+use crate::engine::another_call_may_satisfy;
 use crate::runtime::lanes::{only_reads, Lane, Lanes};
+use crate::runtime::{runs_beside_waits, Turn};
 use crate::sync::lock;
 
 const MAX_APART: usize = 32;
@@ -22,6 +24,15 @@ pub fn tab_loads_at_once() -> usize {
 pub struct Admission {
     lane: Lane,
     apart: bool,
+    beside_waits: bool,
+}
+
+fn acts_or_waits(request: &Request) -> bool {
+    let command = match request {
+        Request::ActionCommand(action) => &action.command,
+        _ => request.cmd(),
+    };
+    operation_by_cmd(command).is_some_and(|operation| runs_beside_waits(operation.path))
 }
 
 impl Admission {
@@ -29,6 +40,7 @@ impl Admission {
         Self {
             lane: Lane::Barrier,
             apart: false,
+            beside_waits: false,
         }
     }
 
@@ -36,6 +48,7 @@ impl Admission {
         Self {
             lane: Lane::TabLoad(crate::url_policy::cookie_site(url)),
             apart: false,
+            beside_waits: false,
         }
     }
 
@@ -43,6 +56,7 @@ impl Admission {
         Self {
             lane: Lane::Independent,
             apart: false,
+            beside_waits: false,
         }
     }
 
@@ -61,8 +75,12 @@ impl Admission {
         }
         let (lane, apart) = match request {
             Request::Fetch(_) if only_reads(http_method) => (on_tab(), true),
-            Request::Wait(_)
-            | Request::Text
+            Request::Wait(args) if !another_call_may_satisfy(args) => (on_tab(), true),
+            Request::Wait(_) | Request::NetworkWait(_) => (
+                tab.map_or(Lane::Independent, |tab| Lane::PageLook(tab.to_owned())),
+                true,
+            ),
+            Request::Text
             | Request::Read(_)
             | Request::Extract(_)
             | Request::Content
@@ -117,25 +135,32 @@ impl Admission {
             | Request::HandoffWait(_) => (Lane::Independent, false),
             _ => (Lane::Barrier, false),
         };
-        Self { lane, apart }
+        Self {
+            beside_waits: lane != Lane::Barrier && acts_or_waits(request),
+            lane,
+            apart,
+        }
     }
 
     pub fn runs_apart(&self) -> bool {
         self.apart
     }
+
+    fn is_bounded(&self) -> bool {
+        self.apart && !matches!(self.lane, Lane::PageLook(_))
+    }
 }
 
 struct Waiting {
     name: String,
-    admission: Admission,
-    start: oneshot::Sender<Turn>,
+    start: oneshot::Sender<Slot>,
 }
 
 struct Running {
     ticket: u64,
     name: String,
-    lane: Lane,
     since: Instant,
+    wanted: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -165,22 +190,34 @@ impl Shared {
                 .is_some()
             {}
             for (ticket, waiting) in queue.lanes.ready() {
+                let wanted = Arc::new(Notify::new());
                 queue.running.push(Running {
                     ticket,
                     name: waiting.name,
-                    lane: waiting.admission.lane,
                     since: Instant::now(),
+                    wanted: wanted.clone(),
                 });
-                let turn = Turn {
+                let slot = Slot {
                     ticket,
+                    wanted,
                     shared: self.clone(),
                 };
-                starting.push((waiting.start, turn));
+                starting.push((waiting.start, slot));
+            }
+            for ticket in queue.lanes.wanted() {
+                if let Some(holder) = queue.running.iter().find(|entry| entry.ticket == ticket) {
+                    holder.wanted.notify_one();
+                }
             }
         }
-        for (start, turn) in starting {
-            let _ = start.send(turn);
+        for (start, slot) in starting {
+            let _ = start.send(slot);
         }
+    }
+
+    fn leave(self: &Arc<Self>, ticket: u64) {
+        self.queue().lanes.leave(ticket);
+        self.advance();
     }
 }
 
@@ -204,16 +241,20 @@ impl Default for SessionLanes {
 impl SessionLanes {
     pub fn enter(&self, admission: Admission, name: &str) -> Place {
         let (start, started) = oneshot::channel();
-        let apart = admission.apart.then(|| self.shared.apart.clone());
-        self.shared.queue().lanes.admit(
-            admission.lane.clone(),
-            None,
-            Waiting {
-                name: name.to_owned(),
-                admission,
-                start,
-            },
-        );
+        let apart = admission.is_bounded().then(|| self.shared.apart.clone());
+        let lane = admission.lane;
+        let waiting = Waiting {
+            name: name.to_owned(),
+            start,
+        };
+        {
+            let lanes = &mut self.shared.queue().lanes;
+            if admission.beside_waits {
+                lanes.admit_beside_waits(lane, None, waiting);
+            } else {
+                lanes.admit(lane, None, waiting);
+            }
+        }
         self.shared.advance();
         Place {
             started,
@@ -223,11 +264,17 @@ impl SessionLanes {
     }
 
     pub fn occupant(&self, delayed: Option<&Admission>) -> Option<(String, Duration)> {
-        self.shared
-            .queue()
+        let queue = self.shared.queue();
+        queue
             .running
             .iter()
-            .filter(|running| delayed.is_none_or(|admission| running.lane.delays(&admission.lane)))
+            .filter(|running| {
+                delayed.is_none_or(|call| {
+                    queue
+                        .lanes
+                        .delays(running.ticket, &call.lane, call.beside_waits)
+                })
+            })
             .min_by_key(|running| running.since)
             .map(|running| (running.name.clone(), running.since.elapsed()))
     }
@@ -243,14 +290,14 @@ impl SessionLanes {
 }
 
 pub struct Place {
-    started: oneshot::Receiver<Turn>,
+    started: oneshot::Receiver<Slot>,
     apart: Option<Arc<Semaphore>>,
     shared: Arc<Shared>,
 }
 
 impl Place {
     pub async fn ready(mut self) -> Pass {
-        let Ok(turn) = (&mut self.started).await else {
+        let Ok(slot) = (&mut self.started).await else {
             return std::future::pending().await;
         };
         let permit = match self.apart.take() {
@@ -258,7 +305,7 @@ impl Place {
             None => None,
         };
         Pass {
-            _turn: turn,
+            slot,
             _permit: permit,
         }
     }
@@ -273,16 +320,24 @@ impl Drop for Place {
 }
 
 pub struct Pass {
-    _turn: Turn,
+    slot: Slot,
     _permit: Option<OwnedSemaphorePermit>,
 }
 
-struct Turn {
+impl Pass {
+    pub(crate) fn turn(&self) -> Turn {
+        let (ticket, shared) = (self.slot.ticket, self.slot.shared.clone());
+        Turn::new(self.slot.wanted.clone(), move || shared.leave(ticket))
+    }
+}
+
+struct Slot {
     ticket: u64,
+    wanted: Arc<Notify>,
     shared: Arc<Shared>,
 }
 
-impl Drop for Turn {
+impl Drop for Slot {
     fn drop(&mut self) {
         {
             let mut queue = self.shared.queue();

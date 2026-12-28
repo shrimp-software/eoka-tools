@@ -81,7 +81,10 @@ before its deadline is stopped and reported as `navigation_timeout`, leaving the
 tab on its previous page. Commands on one tab run in the order they arrive. A
 `GET` or `HEAD` fetch, wait or page read that is still running does not hold up
 commands on other tabs, and those fetches and simple reads (`text`, `info`,
-`exists` and the like) also overlap on the same tab. A fetch
+`exists` and the like) also overlap on the same tab. While `wait` or
+`network wait` waits, commands that act on its tab run beside it, so a click from
+another shell can end the wait
+([details](agent-browsing.md#blocked-and-busy-sessions)). A fetch
 with any other method, such as `POST`, runs alone in the session. Several
 `tab new URL` commands started together load pages of different sites together. A command that
 has to wait waits at most 5 s and is then refused with `daemon_busy`, naming the

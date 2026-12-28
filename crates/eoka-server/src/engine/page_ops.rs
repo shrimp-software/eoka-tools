@@ -326,7 +326,7 @@ fn check_wait(args: &WaitArgs) -> Result<(), ServerError> {
     Ok(())
 }
 
-fn another_call_may_satisfy(args: &WaitArgs) -> bool {
+pub(crate) fn another_call_may_satisfy(args: &WaitArgs) -> bool {
     match &args.expect {
         Some(expect) => !matches!(expect, Expectation::NetworkIdle { .. }),
         None => args.text.is_some() || args.url.is_some() || args.selector.is_some(),

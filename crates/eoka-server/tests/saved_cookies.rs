@@ -234,7 +234,16 @@ async fn a_cookie_chrome_will_not_expire_is_deleted_singly() {
     tokio::spawn(async move {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         while let Ok((mut socket, _)) = listener.accept().await {
-            let _ = socket.read(&mut [0; 4096]).await;
+            let mut request = [0; 4096];
+            let length = socket.read(&mut request).await.unwrap_or(0);
+            if !request[..length].starts_with(b"GET / ") {
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
             let _ = socket
                 .write_all("HTTP/1.1 200 OK\r\nSet-Cookie: raw_path=1; Path=/café\r\nSet-Cookie: a=1\r\nSet-Cookie: b=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_bytes())
                 .await;
