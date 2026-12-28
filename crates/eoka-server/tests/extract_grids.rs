@@ -119,3 +119,19 @@ async fn a_grid_with_one_cell_per_row_stays_a_list() {
     assert_eq!(chats.columns, ["who", "message"]);
     assert_eq!(chats.rows[0], ["Ava", "Hello from Ava"]);
 }
+
+const TWINS: &str = r"
+const table = (names) => `<div class=panel><table class='t data'><tr><th>Name</th><th>Role</th></tr>${names.map((name) => `<tr><td>${name}</td><td>Role of ${name}</td></tr>`).join('')}</table></div>`;
+document.body.innerHTML = `<main>${table(['Ava', 'Ben', 'Cara'])}${table(['Dan', 'Eve', 'Finn'])}</main>`;";
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn each_selector_finds_the_table_it_was_printed_for() {
+    let (_browser, page) = draw(TWINS).await;
+    let extracted = extract(&page, None).await;
+    assert_eq!(extracted.groups.len(), 2, "{:?}", extracted.groups);
+    for group in &extracted.groups {
+        let narrowed = extract(&page, Some(group.selector.clone())).await;
+        assert_eq!(narrowed.groups, std::slice::from_ref(group));
+    }
+}

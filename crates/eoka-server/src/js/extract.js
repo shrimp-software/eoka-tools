@@ -66,7 +66,25 @@ function (options, ...nodes) {
         }
         return '';
     }
+    function selects(selector, element) {
+        const root = element.getRootNode();
+        const found = root.querySelectorAll(selector);
+        return found.length === 1 && found[0] === element;
+    }
     function selectorOf(element) {
+        const short = shortSelector(element);
+        if (selects(short, element)) return short;
+        const parts = [];
+        for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
+            const id = `#${CSS.escape(node.id)}`;
+            if (node.id && selects(id, node)) { parts.unshift(id); break; }
+            const tag = CSS.escape(node.localName);
+            const same = [...node.parentNode.children].filter((child) => child.localName === node.localName);
+            parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag);
+        }
+        return parts.join(' > ');
+    }
+    function shortSelector(element) {
         const parts = [];
         for (let node = element; node && node.nodeType === Node.ELEMENT_NODE && parts.length < 6; node = node.parentElement) {
             if (node.id && /^[A-Za-z][\w-]*$/.test(node.id)) { parts.unshift(`#${node.id}`); return parts.join(' > '); }
