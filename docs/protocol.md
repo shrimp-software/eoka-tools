@@ -70,7 +70,8 @@ consume those contracts.
   observation targets are kept per page.
 - `wait`, `network.wait` and `download.wait` start in the order received. While
   one waits, requests that act on the page run beside it: input, navigation,
-  `actions.perform`, `agent.step`, `exec` and other waits. So the request that
+  `actions.perform`, `agent.step`, `exec`, `download.start`, `download.cancel`
+  and other waits. So the request that
   satisfies a wait can be sent right after it. A `wait` for one condition checks
   it before anything runs beside it, so one that already holds is not lost to the
   next request. Every other request received

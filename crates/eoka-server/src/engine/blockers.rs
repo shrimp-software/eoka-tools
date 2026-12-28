@@ -278,6 +278,15 @@ impl Sessions {
         }
     }
 
+    fn answered(&mut self, session: &str, since: Instant) -> bool {
+        self.states.get_mut(session).is_some_and(|state| {
+            state
+                .dialog
+                .take_if(|dialog| dialog.since == since)
+                .is_some()
+        })
+    }
+
     fn unverified(&self, session: &str) -> bool {
         self.lost != self.states.get(session).map_or(0, |state| state.verified)
     }
@@ -541,6 +550,24 @@ async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiv
 
 pub fn watch(page: &Page) {
     watcher(page);
+}
+
+pub async fn handle_dialog(page: &Page, response: eoka::DialogResponse) -> eoka::Result<()> {
+    let open = match current(page) {
+        Some(Blocker::Dialog(dialog)) => Some(dialog.since),
+        _ => None,
+    };
+    page.handle_dialog(response).await?;
+    let watcher = watcher(page);
+    let cleared = open.is_some_and(|since| {
+        watcher
+            .sessions()
+            .answered(page.session().session_id().as_str(), since)
+    });
+    if cleared {
+        watcher.bump();
+    }
+    Ok(())
 }
 
 pub fn current(page: &Page) -> Option<Blocker> {

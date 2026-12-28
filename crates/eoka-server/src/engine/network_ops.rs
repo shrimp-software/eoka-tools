@@ -29,7 +29,7 @@ impl Engine {
             .into_iter()
             .filter(|tab| tab.page.session().session_id() != current.page.session().session_id())
             .collect();
-        futures_util::future::join_all(others.iter().map(|tab| recorder.follow_tab(tab))).await;
+        recorder.follow_beside(&others).await;
         recorder
             .follow_tab(&current)
             .await
@@ -51,6 +51,14 @@ impl Engine {
     pub(super) async fn sync_current_target_features(&mut self) -> Result<(), ServerError> {
         self.sync_fetch_interception().await?;
         self.sync_network_recording().await
+    }
+
+    pub(super) async fn sync_blocked_target_features(&mut self) -> Result<(), ServerError> {
+        self.sync_fetch_interception().await?;
+        if let Some(recorder) = &self.network {
+            recorder.follow_beside(&self.open_tabs()).await;
+        }
+        Ok(())
     }
 
     pub fn is_network_recording(&self) -> BoxFuture<'_, bool> {

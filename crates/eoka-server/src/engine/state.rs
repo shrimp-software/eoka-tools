@@ -463,7 +463,7 @@ impl BrowserState {
         self.tabs.remove(tab_id);
         let tabs = &self.tabs;
         if let Some(next_tab_id) =
-            reconcile_closed_tab(&mut self.current_tab_id, tab_id, || tabs.any_id())
+            reconcile_closed_tab(&mut self.current_tab_id, tab_id, || tabs.next_id())
         {
             self.browser
                 .activate_tab(&eoka::TargetId::from(&next_tab_id))

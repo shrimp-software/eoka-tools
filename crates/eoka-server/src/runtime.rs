@@ -56,6 +56,8 @@ const ACTIONS: &[&str] = &[
     "key.down",
     "key.up",
     "release_all_inputs",
+    "download.start",
+    "download.cancel",
 ];
 
 trait Backend: Clone + Send + Sync + 'static {

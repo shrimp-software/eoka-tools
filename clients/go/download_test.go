@@ -260,7 +260,7 @@ func TestFetchReleaseRefusesAnOversizedAsset(t *testing.T) {
 	t.Cleanup(srv.Close)
 	withFakeReleaseServer(t, srv)
 
-	if _, err := fetchRelease(context.Background(), "SHA256SUMS"); err == nil {
+	if _, err := fetchRelease(context.Background(), "SHA256SUMS", ""); err == nil {
 		t.Fatal("expected an oversized asset to be refused")
 	}
 }

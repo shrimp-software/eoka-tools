@@ -69,7 +69,7 @@ async fn main() {
     let agent_mode = cli.agent;
     let json_mode = cli.json || agent_mode;
     command_request::report_usage_errors_as_json(json_mode);
-    let spec = launch::resolve_launch_spec(&cli);
+    let spec = launch::resolve_launch_spec(&cli).await;
     if cli.daemon {
         let spec = spec.unwrap_or_else(|e| {
             eprintln!("[eoka] {e}");
